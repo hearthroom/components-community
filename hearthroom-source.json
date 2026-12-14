@@ -8,5 +8,7 @@
   "owner": "hearthroom",
   "contact": "https://github.com/hearthroom/components-community/issues",
   "license": "MIT",
-  "components": []
+  "components": [
+    "components/ci-label"
+  ]
 }
