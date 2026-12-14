@@ -19,10 +19,10 @@ A maintainer then checks one fixed list: the rating matches the content, there a
 ## Submitting
 
 1. Fork this repository, add your folder under `components/` and list it in `hearthroom-source.json`.
-2. From the repository root, run `hearthroom component submit --to community components/<name>`. It runs the CI checks and updates `component.json` and `hearthroom-index.json`; commit both with your files.
+2. From the repository root, run `hearthroom component submit --to community components/<name>`. It checks the package and its catalog dependencies, then updates `component.json` and `hearthroom-index.json`; commit both with your files.
 3. Open a pull request and fill in the template: build steps, licenses and credits for bundled files, and the reason for the rating.
 
-After the merge, a maintainer tags the release commit `<name>@<version>`, and the component appears in the catalog.
+After the pull request is merged and the version is approved for release, an upstream maintainer tags the release commit `<name>@<version>`.
 
 ## New versions
 
