@@ -1,0 +1,51 @@
+name: Component source checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Read the tested Hearthroom CLI revision
+        id: cli
+        working-directory: source
+        shell: bash
+        run: |
+          revision=$(cat .github/hearthroom-cli-revision)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: hearthroom/cli
+          ref: ${{ steps.cli.outputs.revision }}
+          persist-credentials: false
+          path: cli
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Build the verifier
+        working-directory: cli
+        run: go build -o "$RUNNER_TEMP/hearthroom" ./cmd/hearthroom
+      - name: Check packages, licenses, dependencies, digests and index
+        working-directory: source
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          args=(component pack --check --catalog --target community)
+          if [[ "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ && "$BASE_COMMIT" != 0000000000000000000000000000000000000000 ]]; then
+            args+=(--base "$BASE_COMMIT")
+          fi
+          "$RUNNER_TEMP/hearthroom" "${args[@]}"

@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "name": "community",
+  "title": {
+    "zh-Hant": "社群組件",
+    "en": "Community components"
+  },
+  "owner": "hearthroom",
+  "contact": "https://github.com/hearthroom/components-community/issues",
+  "license": "MIT",
+  "components": []
+}
