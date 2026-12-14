@@ -1,0 +1,42 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.png",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 62,
+      "sha256": "32babdc15b3ea1d181c859989ed70458f671f675ab6dada40c2a8508a556327b"
+    }
+  ],
+  "id": "community/ci-label",
+  "kind": "ui",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "summary": {
+    "en": "Formats a numeric game counter",
+    "zh-Hant": "顯示遊戲計數"
+  },
+  "title": {
+    "en": "Count label",
+    "zh-Hant": "計數標籤"
+  },
+  "version": "1.0.0"
+}
