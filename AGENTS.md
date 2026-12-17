@@ -1,0 +1,136 @@
+# Submitting Components to the Hearthroom Community Source (Agent Guide)
+
+Read this file end to end when an author asks you to submit a new game component or update an existing component in `hearthroom/components-community`.
+
+## 1. Rules and Hard Limits
+
+- **Repository & ID**: Target `https://github.com/hearthroom/components-community`. Every component ID must be `community/<name>` where `<name>` matches `^[a-z0-9-]{2,48}$`, placed under `components/<name>/` and listed in root `hearthroom-source.json`.
+- **Allowed licenses (whitelist)**: The component and every bundled third-party file (code, fonts, images, audio) must use one of:
+  - `MIT`
+  - `Apache-2.0`
+  - `BSD-2-Clause`
+  - `BSD-3-Clause`
+  - Every third-party file in `files` must declare its own `license` in `component.json` and be credited in root `NOTICE`.
+- **Default core dependency**:
+  - **Non-core components should depend on `official/game-core`** (e.g. `"official/game-core": "^1.0.0"`) when the stable game core interface is sufficient. This lets card authors pair the stable official core with community components without installing two copies of `game-core`.
+  - Depend on `community/game-core` only when your component genuinely requires an API that has not yet been synced to `official/game-core`.
+  - Every declared dependency in `requires.components` must already be published in the `official` or `community` catalog.
+- **Security & anti-theft boundaries (reject on violation)**:
+  - **Self-contained, no external network calls**: Component code (`.js`, `.mjs`, `.cjs`, `.html`, `.css`) must not call external hosts or load remote scripts (`fetch`, `import`, `WebSocket`, `EventSource`, `importScripts`, `src`, or `href` pointing to `http://`, `https://`, or `//` will fail CI).
+  - **No private card content**: Never include another author's private card settings, Lorebooks, prompts, rules, or unlicensed media.
+  - **Immutable published versions**: Once a version is listed in `main`'s `hearthroom-index.json` or tagged as `<name>@<version>`, never change its files under the same version number. Always bump SemVer (e.g. `1.0.0` → `1.0.1` or `1.1.0`).
+- **Size and format limits**:
+  - Entry file (`entry`): ≤ **2 MiB**
+  - Total package `files`: ≤ **20 MiB**
+  - `cover` and `screenshots` (up to 4): PNG, JPEG, or WebP, ≤ **512 KiB** each
+  - Each `README*.md`: ≤ **64 KiB** (plain Markdown only; embedded HTML renders as text)
+  - `agentGuide` (`AGENTS.md`): ≤ **64 KiB**
+
+## 2. Required Directory Structure
+
+```text
+components/<name>/
+├── component.json        # Required: component manifest (component.schema.json)
+├── AGENTS.md             # Required: agent-facing API & wiring guide (referenced by agentGuide)
+├── README.md             # Required: catalog detail page README (English recommended)
+├── README.zh-Hant.md     # Recommended: Traditional Chinese (optional: zh-Hans, en, ja, ko)
+├── dist/
+│   └── index.mjs         # Required for core/engine-adapter/ui/library: built bundle
+├── src/                  # Recommended: source files when dist/ is built
+├── test/
+│   └── *.test.mjs        # Required: automated tests run by `npm test`
+└── media/
+    ├── cover.webp        # Required: catalog tile cover (16:9, 1600×900 WebP, ≤ 512 KiB)
+    └── preview.webp      # Required for visual components: live 16:9 screenshot (1600×900 WebP, ≤ 512 KiB)
+```
+
+### `component.json` Checklist
+
+- `id`: `"community/<name>"`
+- `version`: strict SemVer (e.g. `"1.0.0"`)
+- `kind`: `"core"` | `"engine-adapter"` | `"ui"` | `"library"` | `"template"` | `"asset-pack"` (use `"library"` for headless code libraries)
+- `engine`: `"phaser"` | `"three"` | `"godot"` | `"dom"` | `"none"`
+- `license`: one of the 4 allowed SPDX IDs
+- `authors`: non-empty unique array of author names
+- `title`, `summary`: localized objects containing at least `zh-Hant` and `en` (adding `zh-Hans`, `ja`, `ko` is recommended)
+- `keywords`: optional array (≤ 20 items, ≤ 40 chars each) so agents can find it via `hearthroom component search`
+- `rating`: `"G"` | `"P"` | `"PG12"` | `"PG15"` | `"R"` matching actual content and screenshots
+- `cover`: e.g. `"media/cover.webp"`; `screenshots`: e.g. `["media/preview.webp"]` (headless libraries may use `["media/cover.webp"]`)
+- `requires`: `{ "protocol": 1, "capabilities": [...], "components": { ... } }` (default to `"official/game-core"` for non-core components that use the game core)
+- `entry`: relative path to main module (e.g. `"dist/index.mjs"`)
+- `files`: populated automatically by `hearthroom component submit` (do not hand-calculate SHA-256 digests)
+- `provides`: `{ "commands": [], "events": [], "contexts": [], "tools": [], "variables": null }`
+- `saveVersion`: positive integer (`1` by default; increment when save format changes)
+- `agentGuide`: `"AGENTS.md"`
+
+## 3. README and Screenshot Standard (`engine-phaser` Style)
+
+Component detail pages render `README.md` (or the visitor's `README.<lang>.md`) and `screenshots`. Follow this exact structure:
+
+1. **H1 title**: Clear component name.
+2. **Opening (1–2 short paragraphs)**: State plainly what the component does, what state it owns or leaves to `game-core`, and what boilerplate it handles for the author.
+3. **When to use it** (`**When to use it**:` / `**什麼時候用**：`): One sentence on when to pick it, and one sentence on when not to use it or what to pick instead.
+4. **Live screenshot + italic caption**:
+   ```markdown
+   ![Real scene rendered with community/my-widget.](media/preview.webp)
+
+   *Real scene rendered with `community/my-widget`.*
+   ```
+   - Use **16:9 (1600×900 recommended) WebP, ≤ 512 KiB** showing the component running for real. Text must be legible with no clipping, overlap, or edge collision.
+   - Include the same image in `component.json`'s `screenshots` array.
+   - For headless libraries without UI, embed `media/cover.webp` with a clear capability visual.
+5. **`## Install`**:
+   ```sh
+   hearthroom component add community/<name> --dir my-game
+   hearthroom media manifest my-game
+   ```
+   Mention the install path (`assets/components/community/<name>@<version>/`) and remind authors to map entry files to short asset-manifest keys so future upgrades do not break imports.
+6. **`## Minimal example`**: Short, runnable snippet importing through `url(key)` from the card's asset manifest (no hard-coded URLs).
+7. **`## API`**: Concise tables for entry functions, options/parameters, callbacks, and returned methods.
+8. **`## FAQ`**: 3–5 concrete gotchas and answers. **Never include roadmap, TODO, or wishlist sections**—document only what actually ships in this version.
+9. **Localized READMEs (optional)**: If providing `README.zh-Hant.md`, `README.zh-Hans.md`, `README.en.md`, `README.ja.md`, or `README.ko.md`, write naturally in each language rather than doing literal sentence-by-sentence translation.
+
+### Writing `components/<name>/AGENTS.md`
+
+`hearthroom component guide` fetches your component's `AGENTS.md` directly for downstream card-building agents. Keep it ≤ 64 KiB and include: exact exports and TypeScript-like signatures, required lifecycle hooks and error events, determinism/state invariants, and a minimal copy-ready wiring example.
+
+## 4. Step-by-Step Submission Workflow
+
+1. **Fork and branch from latest `main`**:
+   ```bash
+   git clone https://github.com/<your-account>/components-community.git
+   cd components-community
+   git remote add upstream https://github.com/hearthroom/components-community.git
+   git fetch upstream
+   git checkout -b feat/<name>-v<version> upstream/main
+   ```
+2. **Add component files and register in `hearthroom-source.json`**:
+   - Place files under `components/<name>/`.
+   - Add `"components/<name>"` to `"components"` in root `hearthroom-source.json` (skip if updating an existing component).
+   - Add third-party attributions to root `NOTICE` if any bundled file is not original work.
+3. **Run automated tests**:
+   ```bash
+   npm test
+   ```
+   Every component should ship automated tests under `components/<name>/test/*.test.mjs`. If the component touches game state or RNG, verify deterministic replay.
+4. **Pack and run the exact CI checks locally**:
+   ```bash
+   # Recalculates files[].bytes / sha256, updates hearthroom-index.json, checks online dependencies
+   hearthroom component submit --to community components/<name>
+
+   # Runs the exact check enforced by GitHub Actions CI (including immutable version check)
+   hearthroom component pack --check --catalog --target community --base "$(git rev-parse upstream/main)"
+   ```
+   Both commands must exit with code `0`.
+5. **Commit and open a Pull Request**:
+   - Keep one PR scoped to one component addition or version bump. (If component B depends on new component A, merge and publish A first.)
+   - Commit all component files plus the updated `components/<name>/component.json` and root `hearthroom-index.json`.
+   - Push to your fork and open a PR against `hearthroom/components-community` `main`. Fill out every section of the PR template.
+   - **Updating someone else's component**: Open a PR just like your own, `@`-mention the original author in the PR description for functional review, and wait for a community maintainer to approve.
+
+## 5. What Happens After Approval
+
+Once CI (`source` and `test`) is green and a community maintainer approves and merges your PR to `main`, GitHub Actions automatically:
+1. Creates and pushes the immutable release tag `<name>@<version>` pointing to the merged `main` commit;
+2. Indexes the updated source metadata and new component release into the platform catalog using the same pipeline as the official source;
+3. Verifies durable readback so authors can immediately run `hearthroom component add community/<name>`.

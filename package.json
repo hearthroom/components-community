@@ -1,0 +1,11 @@
+{
+  "name": "@hearthroom/components-community",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hearthroom community game components source",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/run-tests.mjs"
+  }
+}

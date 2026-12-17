@@ -1,0 +1,73 @@
+name: Index community components
+
+on:
+  push:
+    branches: [main]
+    tags: ['*@*']
+  schedule:
+    - cron: '27 3,15 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing component release tag, for example game-barrier@1.1.4
+        type: string
+        required: true
+
+concurrency:
+  group: index-community
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  index-main:
+    if: >-
+      github.repository == 'hearthroom/components-community' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Configure release tag identity
+        run: |
+          git config user.name "Suki"
+          git config user.email "suki@sukisuki.ai"
+      - name: Tag new releases and index the community catalog
+        env:
+          GAME_COMPONENT_INDEX_KEY: ${{ secrets.GAME_COMPONENT_INDEX_KEY }}
+        run: node scripts/index-community.mjs
+
+  index-readonly:
+    if: >-
+      github.repository == 'hearthroom/components-community' &&
+      ((github.event_name == 'push' && github.ref != 'refs/heads/main' && !github.event.deleted) ||
+       (github.event_name != 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Register releases and check the community catalog
+        env:
+          GAME_COMPONENT_TAG: ${{ inputs.tag }}
+          GAME_COMPONENT_INDEX_KEY: ${{ secrets.GAME_COMPONENT_INDEX_KEY }}
+        run: node scripts/index-community.mjs
