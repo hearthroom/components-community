@@ -48,7 +48,10 @@ jobs:
           GAME_COMPONENT_INDEX_KEY: ${{ secrets.GAME_COMPONENT_INDEX_KEY }}
         run: node scripts/index-community.mjs
 
-  index-readonly:
+  # Reconciles already-tagged releases on tag push / schedule / manual dispatch.
+  # Git permissions stay read-only (no tag creation), while GAME_COMPONENT_INDEX_KEY
+  # is still required to authenticate POST /internal/components/index-{source/,}community.
+  index-reconcile:
     if: >-
       github.repository == 'hearthroom/components-community' &&
       ((github.event_name == 'push' && github.ref != 'refs/heads/main' && !github.event.deleted) ||
