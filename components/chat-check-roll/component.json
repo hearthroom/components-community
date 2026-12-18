@@ -1,0 +1,68 @@
+{
+  "id": "community/chat-check-roll",
+  "version": "1.0.1",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Chat skill checks and visual dice roller",
+    "ja": "チャット判定・ダイスロールカード",
+    "ko": "채팅 판정·주사위 굴림 카드",
+    "zh-Hans": "聊天检定与视觉掷骰卡片",
+    "zh-Hant": "聊天檢定與視覺擲骰卡片"
+  },
+  "summary": {
+    "en": "Resolves d20, d100 (CoC), 2d6 (PbtA), and opposed skill checks in deterministic code with a visual rolling dice card and a hidden-DC firewall so the AI narrates the real outcome without fudging rolls.",
+    "ja": "d20・d100（CoC）・2d6（PbtA）・対抗判定をプログラムで確定計算し、ダイス演出カードと非公開目標値ファイアウォールで AI の手加減を防ぎます。",
+    "ko": "d20·d100(CoC)·2d6(PbtA)·대항 판정을 코드로 결정적 계산하고, 주사위 연출 카드와 숨겨진 난이도 방화벽으로 AI의 봐주기를 막아 줘요.",
+    "zh-Hans": "用确定性代码计算 d20、d100（CoC）、2d6（PbtA）与对抗检定，附带视觉掷骰卡片与隐藏难度防火墙，把真实成败交给 AI 演出，根治放水。",
+    "zh-Hant": "用確定性程式計算 d20、d100（CoC）、2d6（PbtA）與對抗檢定，附帶視覺擲骰卡片與隱藏難度防火牆，把真實成敗交給 AI 演出，根治放水。"
+  },
+  "keywords": [
+    "dice",
+    "skill-check",
+    "trpg",
+    "d20",
+    "d100",
+    "coc",
+    "pbta",
+    "hidden-dc",
+    "檢定",
+    "擲骰",
+    "跑團",
+    "隱藏難度"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-rng-kit": "^1.0.0"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 37221,
+      "sha256": "177477e565e001b65d9046df35e37b55faf805ef32cecb814197eb8d9010906f",
+      "license": "MIT"
+    }
+  ]
+}

@@ -9,6 +9,7 @@
     "test": "node scripts/run-tests.mjs"
   },
   "devDependencies": {
-    "ajv": "8.17.1"
+    "ajv": "8.17.1",
+    "three": "0.187.0"
   }
 }

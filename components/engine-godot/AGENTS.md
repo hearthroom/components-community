@@ -1,0 +1,36 @@
+# Godot 4 game engine (`community/engine-godot`)
+
+`dist/index.mjs` exports `createGodotAdapter`, `createGodotBridge`, `createGodotUrlRouter`, and `computeCanvasMetrics`.
+It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `community/game-core` inside Hearthroom's sandbox stage.
+
+## Usage
+
+```js
+const { createGodotAdapter } = await import(game.assets.url('engine/godot'));
+sdk.stage.open('full');
+const adapter = createGodotAdapter({
+  sdk,
+  files: {
+    loader: 'godot/game.js',
+    wasm: 'godot/game.wasm',
+    pck: 'godot/game.pck',
+    worklet: 'godot/game.audio.worklet.js',
+    positionWorklet: 'godot/game.audio.position.worklet.js',
+  },
+  options: {
+    onProgress: (loaded, total) => { /* render progress bar */ },
+  },
+});
+await game.save.restore();
+await adapter.mount(sdk.stage.el(), game);
+```
+
+## Rules for agents and authors
+
+- **Single-threaded Web export only**: export from Godot 4.3+ with Thread Support disabled (`variant/thread_support=false`) and Compatibility Renderer (`gl_compatibility`). Multi-threaded exports require COOP/COEP and fail with `code: 'threads_unsupported'`. C# projects are not supported on Web.
+- **Keep `.wasm` and `.pck` in card `assets/`**: this component does not bundle Godot's `.wasm` binary so each card matches its own Godot version. Both `library` and `github` hosting accept `.js`, `.wasm`, and `.pck` up to 100 MiB per file; prefer `github` hosting for large builds.
+- **No quote barrier or cost estimates in canvas**: call `Hearthroom.run_turn(steps)` in GDScript. The bridge calls `game.turn.run(steps)` directly per the 2026-12-17 game P0 contract and never passes charge caps or estimates to Godot. Let the host stage control bar own model selection (`card.json` `model.prefer`) and actual usage history.
+- **State and replay determinism**: route every state change through `Hearthroom.dispatch(cmd, args)` so Node `game test` and browser execution produce identical state hashes. Redraw scenes on `state_rebuilt` after load, rewind, or conversation switch.
+- **Content protection boundary**: `window.__hearthroomGodot` is frozen and null-prototype, exposing only `game-core` public methods over JSON strings. It never exposes raw `sdk`, `window.parent`, `postMessage`, lorebooks, regex rules, or system prompts.
+- **Safari / mobile guardrails**: the adapter caps canvas DPR at 2 and total drawing buffer pixels at 2,400,000, probes WebGL 2 on a detached canvas (`webgl2_unsupported`) without locking Godot's canvas attributes, routes `audio.worklet.js` and `audio.position.worklet.js` directly to their manifest HTTPS/same-origin URLs (compliant with `script-src`), pauses on `webglcontextlost`, and releases the WebGL context on `stage:close` and `dispose`. Enable ETC2/ASTC VRAM texture compression and set long music players to `PLAYBACK_TYPE_STREAM`.
+- **GDScript addon**: copy `addons/hearthroom/` into your Godot project and enable `Hearthroom` as an Autoload (`res://addons/hearthroom/hearthroom_bridge.gd`).

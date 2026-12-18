@@ -131,6 +131,43 @@
       "dir": "components/beat-pager"
     },
     {
+      "id": "community/chat-check-roll",
+      "version": "1.0.1",
+      "kind": "ui",
+      "engine": "none",
+      "title": {
+        "en": "Chat skill checks and visual dice roller",
+        "ja": "チャット判定・ダイスロールカード",
+        "ko": "채팅 판정·주사위 굴림 카드",
+        "zh-Hans": "聊天检定与视觉掷骰卡片",
+        "zh-Hant": "聊天檢定與視覺擲骰卡片"
+      },
+      "summary": {
+        "en": "Resolves d20, d100 (CoC), 2d6 (PbtA), and opposed skill checks in deterministic code with a visual rolling dice card and a hidden-DC firewall so the AI narrates the real outcome without fudging rolls.",
+        "ja": "d20・d100（CoC）・2d6（PbtA）・対抗判定をプログラムで確定計算し、ダイス演出カードと非公開目標値ファイアウォールで AI の手加減を防ぎます。",
+        "ko": "d20·d100(CoC)·2d6(PbtA)·대항 판정을 코드로 결정적 계산하고, 주사위 연출 카드와 숨겨진 난이도 방화벽으로 AI의 봐주기를 막아 줘요.",
+        "zh-Hans": "用确定性代码计算 d20、d100（CoC）、2d6（PbtA）与对抗检定，附带视觉掷骰卡片与隐藏难度防火墙，把真实成败交给 AI 演出，根治放水。",
+        "zh-Hant": "用確定性程式計算 d20、d100（CoC）、2d6（PbtA）與對抗檢定，附帶視覺擲骰卡片與隱藏難度防火牆，把真實成敗交給 AI 演出，根治放水。"
+      },
+      "keywords": [
+        "dice",
+        "skill-check",
+        "trpg",
+        "d20",
+        "d100",
+        "coc",
+        "pbta",
+        "hidden-dc",
+        "檢定",
+        "擲骰",
+        "跑團",
+        "隱藏難度"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/chat-check-roll"
+    },
+    {
       "id": "community/chat-state-sync",
       "version": "1.0.0",
       "kind": "core",
@@ -204,6 +241,75 @@
       "rating": "G",
       "license": "MIT",
       "dir": "components/context-kit"
+    },
+    {
+      "id": "community/engine-godot",
+      "version": "1.0.0",
+      "kind": "engine-adapter",
+      "engine": "godot",
+      "title": {
+        "en": "Godot 4 game engine",
+        "ja": "Godot 4 ゲームエンジン",
+        "ko": "Godot 4 게임 엔진",
+        "zh-Hans": "Godot 4 游戏引擎",
+        "zh-Hant": "Godot 4 遊戲引擎"
+      },
+      "summary": {
+        "en": "Runs Godot 4 Web exports inside a card so GDScript scenes can trigger AI turns, sync state, and save progress. Includes a starter project.",
+        "ja": "Godot 4 から Web 出力したゲームをカード内で動かせます。GDScript から直接 AI の手番、状態同期、セーブを扱え、入門プロジェクトも同梱しています。",
+        "ko": "Godot 4에서 웹으로 내보낸 게임을 카드 안에서 실행해요. GDScript에서 바로 AI 차례, 상태 동기화, 저장을 다룰 수 있고 입문 프로젝트도 들어 있어요.",
+        "zh-Hans": "让 Godot 4 导出的网页游戏在卡片里运行，直接从 GDScript 调用 AI、同步状态与存档，附带入门项目。",
+        "zh-Hant": "讓 Godot 4 匯出的網頁遊戲在卡片裡執行，直接從 GDScript 呼叫 AI、同步狀態與存檔，附入門專案。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/engine-godot"
+    },
+    {
+      "id": "community/engine-phaser",
+      "version": "1.0.3",
+      "kind": "engine-adapter",
+      "engine": "phaser",
+      "title": {
+        "en": "Phaser 2D game engine",
+        "ja": "Phaser 2D ゲームエンジン",
+        "ko": "Phaser 2D 게임 엔진",
+        "zh-Hans": "Phaser 2D 游戏引擎",
+        "zh-Hant": "Phaser 2D 遊戲引擎"
+      },
+      "summary": {
+        "en": "Build full-page 2D visuals with Phaser 4, with resize, pause, and audio unlock handled for you. Includes a harbor example.",
+        "ja": "Phaser 4 で全画面の 2D 画面を作れます。サイズ調整、一時停止、音声のアンロックを自動で処理し、港のサンプルも同梱しています。",
+        "ko": "Phaser 4로 전체 화면 2D 그래픽을 만들 수 있어요. 크기 조절, 일시 정지, 오디오 잠금 해제를 알아서 처리하며 항구 예제가 들어 있어요.",
+        "zh-Hans": "用 Phaser 4 做全页 2D 画面，自动处理缩放、暂停和音效解锁，附带港口示例。",
+        "zh-Hant": "用 Phaser 4 做全頁 2D 畫面，自動處理縮放、暫停與音效解鎖，附港口範例。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/engine-phaser"
+    },
+    {
+      "id": "community/engine-three",
+      "version": "1.0.2",
+      "kind": "engine-adapter",
+      "engine": "three",
+      "title": {
+        "en": "Three.js 3D scene engine",
+        "ja": "Three.js 3D シーンエンジン",
+        "ko": "Three.js 3D 씬 엔진",
+        "zh-Hans": "Three.js 3D 场景引擎",
+        "zh-Hant": "Three.js 3D 場景引擎"
+      },
+      "summary": {
+        "en": "Build full-page 3D scenes with Three.js, with camera, click picking, and GPU cleanup handled for you. Includes a harbor example.",
+        "ja": "Three.js で全画面の 3D シーンを作れます。カメラ、クリック選択、GPU リソースの解放を自動で処理し、港のサンプルも同梱しています。",
+        "ko": "Three.js로 전체 화면 3D 씬을 만들 수 있어요. 카메라, 클릭 선택, GPU 리소스 정리를 알아서 처리하며 항구 예제가 들어 있어요.",
+        "zh-Hans": "用 Three.js 做全页 3D 场景，自动处理镜头、点击选取和资源释放，附带港口示例。",
+        "zh-Hant": "用 Three.js 做全頁 3D 場景，自動處理鏡頭、點擊選取與資源釋放，附港口範例。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/engine-three"
     },
     {
       "id": "community/game-barrier",
@@ -325,6 +431,29 @@
       "rating": "G",
       "license": "MIT",
       "dir": "components/game-fsm"
+    },
+    {
+      "id": "community/game-hud-kit",
+      "version": "1.0.2",
+      "kind": "ui",
+      "engine": "none",
+      "title": {
+        "en": "Game header and components drawer",
+        "ja": "ゲームヘッダーとコンポーネント一覧",
+        "ko": "게임 상단 바와 컴포넌트 서랍",
+        "zh-Hans": "游戏顶栏与组件抽屉",
+        "zh-Hant": "遊戲頂欄與組件抽屜"
+      },
+      "summary": {
+        "en": "Provides a standard game header, phase banners, brief tips, and a components drawer so players and authors can inspect and install what a card uses, in five languages.",
+        "ja": "ゲームのヘッダー、フェーズ表示、短いガイド、使用コンポーネント一覧の引き出しをまとめて用意します。5 言語対応。",
+        "ko": "게임 상단 바, 단계 배너, 짧은 안내 줄, 사용 컴포넌트 서랍을 한 번에 제공해요. 5개 언어 지원.",
+        "zh-Hans": "游戏顶栏、阶段横幅、轻量引导条和组件抽屉一次备齐，让玩家和作者随时查看本卡使用的官方组件，内置五种语言。",
+        "zh-Hant": "遊戲頂欄、階段橫幅、輕量引導條與組件抽屜一次備齊，讓玩家與作者隨時查看本卡使用的官方組件，五語內建。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/game-hud-kit"
     },
     {
       "id": "community/game-juice",
@@ -453,6 +582,29 @@
       "rating": "G",
       "license": "MIT",
       "dir": "components/map-render"
+    },
+    {
+      "id": "community/multi-context-table",
+      "version": "1.1.0",
+      "kind": "core",
+      "engine": "none",
+      "title": {
+        "en": "Multi-AI Independent Memory",
+        "ja": "マルチAI 独立記憶",
+        "ko": "멀티 AI 독립 기억",
+        "zh-Hans": "多 AI 独立记忆",
+        "zh-Hant": "多 AI 獨立記憶"
+      },
+      "summary": {
+        "en": "Lets several AI characters take turns at one table while keeping their own secrets, for Werewolf, auctions, negotiations, and palace intrigue.",
+        "ja": "複数の AI キャラが同じ卓で順番に行動し、それぞれ自分が知るべきことだけを把握します。人狼、オークション、交渉、宮廷の暗躍などにそのまま使えます。",
+        "ko": "여러 AI 캐릭터가 한 테이블에서 차례로 행동하고, 각자 알아야 할 정보만 따로 기억해요. 늑대인간·마피아, 경매, 협상, 궁중 암투 같은 카드에 두루 쓸 수 있어요.",
+        "zh-Hans": "让好几位 AI 角色同桌轮流行动，每个人只知道自己该知道的事，狼人杀、拍卖、谈判、宫斗暗线都用得上。",
+        "zh-Hant": "讓好幾位 AI 角色同桌輪流行動，每個人只知道自己該知道的事，狼人殺、拍賣、談判、宮鬥暗線都用得上。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/multi-context-table"
     },
     {
       "id": "community/particle-fx",

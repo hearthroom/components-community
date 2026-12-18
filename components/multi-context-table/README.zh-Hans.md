@@ -1,0 +1,184 @@
+# 多 AI 独立记忆
+
+这个组件（`community/multi-context-table`）让你把好几位 AI 角色放到同一张桌上轮流发言和行动，而且每个人只知道自己该知道的事。不管是狼人杀的狼队夜聊、拍卖会的底价、谈判桌上的私下条件，还是宫斗剧里的暗线盘算，都不会串戏，也不会漏给其他座位看到；对局结束后，还能逐席摊开每位 AI 当下的记忆和想法做复盘。
+
+在底层，每位 AI 角色各自绑定独立的对话 context（`history: "append"`）和按局次隔开的 `instanceKey`，轮到它时只会收到自己频道白名单内的新事件。整张桌子的状态都是纯 JSON，可直接存进 `community/game-core` 的游戏状态并在命令的 `apply(draft)` 里原地更新，完整支持存档还原与回放。这个组件不含画面，也不会发起外部网络请求。
+
+**什么时候用**：只要卡片里有两位以上 AI 角色需要各自保有秘密、分阵营私聊、轮流决策或局末复盘，就安装这个组件；可搭配 `community/game-core`、`community/game-turn-ux` 与 `community/ai-player-roster` 使用。如果整张卡所有信息都公开、或只有单一共用 AI 对话，就不需要安装。
+
+![使用 community/multi-context-table 让各席 AI 接收公开事件并各自保留独立私密记忆](media/cover.webp)
+
+*使用 `community/multi-context-table` 让各席 AI 接收公开事件并各自保留独立私密记忆*
+
+## 安装
+
+```sh
+hearthroom component add community/multi-context-table --dir my-game
+hearthroom media manifest my-game
+```
+
+安装时会一并带入 `community/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 取个短键名（例如 `table`）。
+
+## 最小示例
+
+```js
+const {
+  createTableState,
+  attachTable,
+  defineTableStep,
+  deriveRunId,
+  validateSeatTarget,
+  assertAllStepsIsolated,
+} = await import(url('table'));
+
+const def = {
+  id: 'werewolf-demo',
+  saveVersion: 1,
+  requires: ['contexts', 'cardTools', 'saves'],
+  initial(seed) {
+    const table = createTableState({
+      runId: deriveRunId(seed, 1),
+      seats: [
+        { seatId: 'seat_1', isHuman: true, channels: ['public'], label: '你' },
+        { seatId: 'seat_2', isHuman: false, contextId: 'ai_1', channels: ['public', 'private:seat_2'], label: '预言家' },
+        { seatId: 'seat_5', isHuman: false, contextId: 'ai_4', channels: ['public', 'wolves', 'private:seat_5'], label: '狼人' },
+      ],
+    });
+    return { round: 1, matchNo: 1, seed, table };
+  },
+  project(state) {
+    return attachTable(state.table).publicView();
+  },
+  commands: {
+    begin_turn: {
+      description: 'Bind the acting AI seat before running its step',
+      schema: { type: 'object', required: ['actor'], additionalProperties: false, properties: { actor: { type: 'string' } } },
+      sources: ['system'],
+      apply(draft, args) {
+        attachTable(draft.table).beginSeatTurn(args.actor);
+        return [{ type: 'turn:bound', actor: args.actor }];
+      },
+    },
+    night_act: {
+      description: 'Record the active AI seat night decision',
+      schema: { type: 'object', required: ['target'], additionalProperties: false, properties: { target: { type: ['string', 'null'] }, privateNote: { type: 'string' } } },
+      sources: ['model'],
+      apply(draft, args, ctx) {
+        const t = attachTable(draft.table);
+        const actor = t.requireActiveSeat();
+        const allowed = t.getAliveSeats().map((s) => s.seatId);
+        const checked = validateSeatTarget(args.target, allowed, {
+          selfSeatId: actor,
+          excludeSelf: true,
+          rng: ctx.rng,
+        });
+        if (args.privateNote) {
+          t.pushThought(actor, { round: draft.round, phase: 'night', text: args.privateNote, target: checked.target });
+        }
+        t.endSeatTurn({ advanceCursor: true });
+        return [{ type: 'night:acted', seatId: actor }];
+      },
+    },
+    night_fallback: {
+      description: 'Fallback on failed AI turn without advancing the cursor',
+      schema: { type: 'object', additionalProperties: false, properties: {} },
+      sources: ['system'],
+      apply(draft, _args, ctx) {
+        const t = attachTable(draft.table);
+        const actor = t.getActiveSeat();
+        if (actor) {
+          validateSeatTarget(null, t.getAliveSeats().map((s) => s.seatId), { selfSeatId: actor, excludeSelf: true, rng: ctx.rng });
+        }
+        t.endSeatTurn({ advanceCursor: false });
+        return [{ type: 'night:fallback', seatId: actor }];
+      },
+    },
+  },
+  steps: {
+    wolf_night: defineTableStep({
+      context: 'ai_4',
+      tool: 'night_act',
+      purpose: 'wolf_night',
+      extraVars: (state) => ({ round: state.round }),
+      fallback: () => ({ name: 'night_fallback', args: {} }),
+    }),
+  },
+};
+
+assertAllStepsIsolated(def.steps);
+
+// 搭配 community/game-turn-ux 执行回合：
+game.dispatch('begin_turn', { actor: 'seat_5' }, { source: 'system' });
+const table = attachTable(game.state.table);
+await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
+```
+
+## API
+
+### 创建与挂载状态
+
+| 函数 | 说明 |
+|---|---|
+| `createTableState({ runId, seats, limits? })` | 创建纯 JSON 的 `TableState`，可直接放在 `game-core` 的 `initial(seed)` |
+| `attachTable(tableState)` | 直接挂载到已有 `TableState` 或命令 `apply(draft)` 的可变草稿上操作 |
+| `createMultiContextTable(configOrState)` | 传入配置创建独立实例，或传入已有 `TableState` 直接挂载 |
+| `restoreMultiContextTable(snapshot)` | 深拷贝并校验已存档的 `TableSnapshot`（检查座位、游标与私密频道名单），返回新的操作对象 |
+
+### 回合桌方法
+
+| 成员 | 说明 |
+|---|---|
+| `pushEvent(event)` | 写入事件（`round`、`phase`、`channel`、`speaker`、`text`，选填 `kind`、`target`、`visibleTo`、`action`），并在写入时锁定可见席位 |
+| `pushThought(seatId, { round, phase, text, target?, action? })` | 写入只属于 `seatId` 的每夜盘算（锁定 `private:<seatId>`），永不进入其他座位的增量或复盘 |
+| `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 写入公开投票（`voter -> target`，弃票为 `null`；目标是否存活请先用 `validateSeatTarget` 校验），并可附带只给投票者本人看的私密理由 |
+| `getVotes(round?)` | 获取指定轮次（省略则取全部轮次）的公开投票列表 `[{ seq, round, phase, voter, target, text }]` |
+| `getVisibleDelta(seatId)` | 获取 `seatId` 自上次游标后新增的可见事件（已出局座位返回空数组） |
+| `recordTurnCursor(seatId, lastSeenSeq, { source })` | 单调推进 `seatId` 的已读游标并限制在可见范围内；`source` 为必填，仅在 `source === 'model'` 时推进 |
+| `beginSeatTurn(seatId)`、`getActiveSeat()`、`requireActiveSeat()`、`endSeatTurn({ advanceCursor? })`、`advanceCursor(seatId)` | 在状态中绑定当前行动的 AI 席位，避免模型工具冒用其他座位，仅在模型回合提交时推进游标（回退时传 `advanceCursor: false`）；当前席在回合内淘汰自己或未绑定即进入回退时，`endSeatTurn` 平稳收尾不抛错 |
+| `buildVars(seatId, extra?)` | 组装纯 JSON 的 `vars`（含 `seatId`、`runId`、`instanceKey`、`alive`、`aliveSeats`、`cursor`、`lastSeenSeq`、`evictedThroughSeq`、`deltaTruncated`、`delta` 与卡片传入的 `extra`），自动拦截作者私密字段与不安全原型键 |
+| `buildTurnStep(seatId, { step, input?, actorLabel? })` | 生成符合 `community/game-turn-ux` 与 `game.turn.run` 的 `{ step, input?, instance, actorLabel }`；传入人类席或已出局席会直接报错 |
+| `getPrivateTranscript(seatId, opts?)` | 按时间顺序返回 `seatId` 可见的对局记录（出局席保留至出局为止），供局末记忆复盘（`opts`：`privateOnly`、`kinds`、`round`、`phase`） |
+| `publicView()` | 返回只含公开事件、公开投票与座位存活状态的只读投影，供界面与 `game-core` 的 `project(state)` 使用，不暴露私密频道或每夜盘算 |
+| `eliminateSeat(seatId)` | 将座位标记为出局：停止接收后续增量且不能执行回合，复盘记录保留至出局前 |
+| `setSeatChannels(seatId, channels)` | 更新 `seatId` 后续事件的频道白名单（不会回溯放宽已有事件） |
+| `resetRun(newRunId, newSeats?)` | 以全新 `runId` 开新局，清空事件与游标并全面替换各 AI 席的 `instanceKey` |
+| `snapshot()`、`restore(snapshot)` | 导出或还原深拷贝的纯 JSON 快照 |
+| `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 只读查询与绑定当前桌存活席位的目标校验 |
+
+### 独立辅助函数
+
+| 导出 | 说明 |
+|---|---|
+| `defineTableStep(options)` | 创建 `game-core` 的 `StepDef`，强制锁定 `channel: 'context'` 与 `replay: 'none'`，并将 `vars` 与 `fallback` 接到 `TableState`（单步省略 `seatId` 时读取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 请每步显式传 `seatId`；`fallback` 遇未绑定席位时降级不抛错） |
+| `deriveRunId(seed, matchNo?)` | 按 `seed` 与局数生成固定的 `runId`，避免新局重名 |
+| `redactTableState(tableState)` | `attachTable(tableState).publicView()` 的独立快捷方式 |
+| `validateSeatTarget(target, allowedSeatIds, options?)` | 校验目标是否合法（存活、非自己、在允许列表内），无效或超时时按 `ctx.rng`（或弃票、第一个合法席位）选出固定结果 |
+| `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | 将 `community/ai-player-roster` 的 `getState()` 转为 `TableSeatConfig[]`（跳过空位、不复制 `promptVars`） |
+| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在测试中校验 context 声明已设 `history: 'append'`，且 `def.steps` 每个步骤均设 `replay: 'none'` |
+| `makeInstanceKey(runId, seatId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION` | 防碰撞 `instanceKey` 生成器（符合 `^[A-Za-z0-9_-]{1,64}$`）与常量 |
+
+### 状态大小限制
+
+为了让存档稳定落在 `community/game-core` 的 64 KiB 空间内，`TableState` 内置条数与字节数限制（可在 `createTableState` 通过 `limits` 调整）：
+
+| 参数 | 默认值 | 行为 |
+|---|---|---|
+| `maxEvents` | `120` | 超过时按先进先出移除最旧事件，`seq` 持续单调递增并更新 `evictedThroughSeq` |
+| `maxStateBytes` | `32768` | 限制 `TableState` 的 UTF-8 JSON 字节数，超过时按先进先出移除最旧事件并在 `buildVars` 标记 `deltaTruncated` |
+| `maxTextChars` | `240` | 超长事件文本截断并补 `…`，不切断 emoji 等代理字符对 |
+| `maxThoughtChars` | `160` | 超长私密盘算文本截断并补 `…` |
+| `maxMetaBytes` | `512` | 超过字节数的 `action.meta` 直接拒绝写入（`phase`、`kind`、`action.kind` 限 48 字符、`seat.label` 限 64 字符，非空 `target` 必须是已知 `seatId`） |
+
+## 常见问题
+
+**中途扩大某席的频道权限，会看到更早之前的私密消息吗？**
+不会。每条事件在 `pushEvent` 写入时就已冻结可见席位名单，事后调用 `setSeatChannels` 只影响之后的新事件。
+
+**局末记忆复盘或回放封包会暴露私密身份、每夜盘算或卡片的世界书（Lorebook）与提示词吗？**
+只要把私密内容留在回合桌内就不会：界面与 `project(state)` 只传 `publicView()`，私密目标与盘算不放进公开命令事件或公开状态，且 `def.steps` 全部设为 `replay: 'none'`（可用 `assertAllStepsIsolated` 校验）。`buildVars` 也会主动拒绝作者私密字段（完整列表见 `FORBIDDEN_VAR_KEYS`）。
+
+**开新局或回退存档时怎么避免 AI 残留旧记忆？**
+开局用 `deriveRunId(seed, matchNo)` 生成 `runId`，开新局调用 `resetRun(nextRunId)` 即可让所有 AI 席换上防碰撞的新 `instanceKey`。如果卡片支持回退已有存档，`community/game-core` 不会在回退时自动截断 `history: "append"` 的对话历史，请为各 AI 席调用 `sdk.context.truncate`，或通过 `resetRun` 换新 `runId`（单个 context 声明最多 64 个实例）。
+
+**AI 座位用 `history: "append"` 会不会一开局就卡住新手玩家的余额？**
+不会。每个座位开局以及历史尚未接近整理记忆门槛前，平台准入只看该次请求本身的花费，不会多留整理记忆的额度，只有注册赠点的新玩家也能正常进行 AI 回合。历史累积到接近整理门槛时，准入才会按该座位声明的 `contextBudget` 与当前历史长度计入相应的整理成本，结算一律按实际用量扣费。短局桌游建议为各座位设置贴合需求的 `contextBudget`（例如 `12000`–`16000`，不必沿用默认 `64000`），能让整理回合的准入门槛更轻。

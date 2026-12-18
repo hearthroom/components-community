@@ -1,0 +1,66 @@
+{
+  "id": "community/engine-phaser",
+  "version": "1.0.3",
+  "kind": "engine-adapter",
+  "engine": "phaser",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "Phaser 2D 遊戲引擎",
+    "en": "Phaser 2D game engine",
+    "zh-Hans": "Phaser 2D 游戏引擎",
+    "ja": "Phaser 2D ゲームエンジン",
+    "ko": "Phaser 2D 게임 엔진"
+  },
+  "summary": {
+    "zh-Hant": "用 Phaser 4 做全頁 2D 畫面，自動處理縮放、暫停與音效解鎖，附港口範例。",
+    "en": "Build full-page 2D visuals with Phaser 4, with resize, pause, and audio unlock handled for you. Includes a harbor example.",
+    "zh-Hans": "用 Phaser 4 做全页 2D 画面，自动处理缩放、暂停和音效解锁，附带港口示例。",
+    "ja": "Phaser 4 で全画面の 2D 画面を作れます。サイズ調整、一時停止、音声のアンロックを自動で処理し、港のサンプルも同梱しています。",
+    "ko": "Phaser 4로 전체 화면 2D 그래픽을 만들 수 있어요. 크기 조절, 일시 정지, 오디오 잠금 해제를 알아서 처리하며 항구 예제가 들어 있어요."
+  },
+  "rating": "G",
+  "cover": "media/harbor-2d.webp",
+  "screenshots": [
+    "media/harbor-2d.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-core": "^1.0.0"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 3271,
+      "sha256": "3ef46c9d3067f2c5fb53190a89ab589ca00c5857fae3ee3495f8baee6d279a7c",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/phaser.esm.min.js",
+      "bytes": 1563161,
+      "sha256": "7fbdd1e707d0268cdce2a8e04eb2177e6bc7425f451fdff4f643d331b3275d95",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/templates/harbor.mjs",
+      "bytes": 5414,
+      "sha256": "f8bac7c3c6a9c8461e956ff5247603e2e35caf14753a7afaebd4fe1bca76d8c4",
+      "license": "MIT"
+    }
+  ],
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md"
+}
