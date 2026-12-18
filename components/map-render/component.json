@@ -1,0 +1,52 @@
+{
+  "id": "community/map-render",
+  "version": "1.0.0",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "互動地區地圖",
+    "en": "Interactive region map",
+    "zh-Hans": "互动地区地图",
+    "ja": "インタラクティブ地域マップ",
+    "ko": "인터랙티브 지역 지도"
+  },
+  "summary": {
+    "zh-Hant": "在畫布上畫可拖曳、縮放與點選的地區地圖，支援分塊底圖、群組外框和自動標籤排版。",
+    "en": "Draw pannable, zoomable, tappable region maps on canvas, with tiled artwork, group borders, and label layout.",
+    "zh-Hans": "在画布上画可拖拽、缩放和点选的地区地图，支持分块底图、群组外框和自动标签排版。",
+    "ja": "ドラッグ・拡大縮小・タップできる地域マップをキャンバスに描画します。タイル背景、グループ枠、自動ラベル配置に対応します。",
+    "ko": "캔버스에 드래그·확대·탭할 수 있는 지역 지도를 그려요. 타일 배경, 그룹 외곽선, 자동 라벨 배치를 지원해요."
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 31483,
+      "sha256": "7858f783f598e29b1abdabead89e1e39e4c7efa8264af6d8af112156ae658f5e",
+      "license": "MIT"
+    }
+  ]
+}

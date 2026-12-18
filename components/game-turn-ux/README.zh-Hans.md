@@ -1,0 +1,85 @@
+# AI 回合状态条
+
+这个组件（`community/game-turn-ux`）把 AI 回合的各种状态（思考中、输入未完成、冷却倒计时、积分不足、模型不支持工具、需核对进度、进度锁定和执行失败）整理成一条固定放在内容区最上方的状态条。待命（`ready`）时完全隐藏；出现时只用一句话告诉玩家现在发生了什么，并自动附上对应操作按钮（状态不明时显示“核对进度”、可重试失败显示“重试”，有换模型入口时一并显示“换模型”）。
+
+状态条不显示金额或试算，实际花费以画面上方的“记录”为准。五种语言（繁、简、英、日、韩）皆已内置，配色自动跟随对话页主题。
+
+**什么时候用**：适合有 AI 步骤、需要把执行中、冷却倒计时和失败结果清楚呈现给玩家的游戏卡。搭配 `official/game-core` 使用；如果卡片完全没有 AI 调用步骤，就不需要装。
+
+![使用 community/game-turn-ux 在内容区上方呈现的 AI 回合状态条](media/preview.webp)
+
+*使用 `community/game-turn-ux` 在内容区上方呈现的 AI 回合状态条*
+
+## 安装
+
+```sh
+hearthroom component add community/game-turn-ux --dir my-game
+hearthroom media manifest my-game
+```
+
+安装时会一并带上 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `turn-ux`）。
+
+## 最小示例
+
+```js
+const { createTurnUx } = await import(url('turn-ux'));
+
+const turnUx = createTurnUx({
+  game,
+  sdk,
+  barrier: true,                                      // 与 community/game-barrier 并用时避免重复显示锁定条
+  onStatusChange: (state) => {
+    playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
+  },
+});
+
+const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
+
+playButton.onclick = async () => {
+  await turnUx.execute(steps).catch(() => {});
+};
+
+// 离开时清理：removeBanner(); turnUx.dispose();
+```
+
+## API
+
+### `createTurnUx(options)`
+
+创建回合状态控制器并返回冻结对象。
+
+| 参数 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `game` | 是 | — | `official/game-core` 创建的游戏实例 |
+| `sdk` | 否 | `null` | 用来自动检测玩家语系 |
+| `barrier` | 否 | `false` | 与 `community/game-barrier` 并用时设为 `true`，开页锁定和核对交给 `game-barrier` |
+| `onStatusChange(state)` | 否 | — | 状态切换时调用，用来同步禁用或启用卡片主按钮 |
+| `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |
+
+### 返回对象与其他导出
+
+| 成员 | 说明 |
+|---|---|
+| `renderBanner(container)` | 把状态条插入 `container` 最上方并返回移除函数 |
+| `execute(steps)` | 执行一轮 AI 步骤，按进度和结果自动切换状态条；若 `game.turn.run` 抛错，会先更新状态条再把错误往外抛 |
+| `reconcile()` | 联网核对上一轮尚未确认的进度（仅在玩家按下“核对进度”时调用） |
+| `refresh()` | 按本地游戏状态重算当前状态条，不主动发网络请求 |
+| `setInvalid(message?)`、`clearInvalid()` | 显示或清除卡片自定义的输入未完成提示 |
+| `dismiss()` | 关闭当前的失败提示，回到 `ready` |
+| `getState()`、`getRunLog()` | 读取当前状态对象或本次执行记录 |
+| `dispose()` | 停止倒计时计时器并移除事件监听 |
+| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale` | 无界面核心和辅助工具 |
+
+## 常见问题
+
+**加载页面时，状态条会自动联网核对未完成的回合吗？**
+不会。加载时只读取本地状态，只有在玩家实际按下“核对进度”按钮时才会联网核对。
+
+**和 `community/game-barrier` 同时装的时候，两条提示会重叠吗？**
+不会。创建时传入 `barrier: true` 就不会重复显示锁定和开页核对；只要放状态条的容器在 `game-barrier` 的 `root` 里面，提示条出现时状态条就会自动让位到下方。
+
+**失败提示会自动消失吗？**
+不会。失败消息会留在状态条上，直到玩家按右侧关闭按钮，或开始下一次操作才回到 `ready`。
+
+**为什么状态条里不显示花了多少积分？**
+实际花费统一由画面上方的“记录”呈现，状态条只在确定没有扣积分时说明未扣积分，已扣或未确认时则引导玩家查看上方“记录”。

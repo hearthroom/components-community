@@ -1,0 +1,13 @@
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "rules": [
+    {
+      "id": "rpg-sheet-demo-launch",
+      "name": "Launch RPG Sheet Demo",
+      "find": "⟦hearthroom-game-launch⟧",
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nfunction assetUrl(key) {\n  const u = manifest.assets[key]?.url;\n  if (!u) throw new Error('Missing asset: ' + key);\n  return new URL(u, location.origin).href;\n}\nconst { mountDemo } = await import(assetUrl('demo'));\nawait mountDemo(window.sdk, assetUrl);\n</script>",
+      "enabled": true
+    }
+  ]
+}

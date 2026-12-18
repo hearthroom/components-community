@@ -11,5 +11,27 @@
   "owner": "hearthroom",
   "contact": "https://github.com/hearthroom/components-community/issues",
   "license": "MIT",
-  "components": []
+  "components": [
+    "components/adv-kit",
+    "components/ai-judge",
+    "components/ai-narrator",
+    "components/ai-player-roster",
+    "components/beat-pager",
+    "components/chat-state-sync",
+    "components/context-kit",
+    "components/game-barrier",
+    "components/game-core",
+    "components/game-flow-shell",
+    "components/game-fsm",
+    "components/game-juice",
+    "components/game-rng-kit",
+    "components/game-turn-ux",
+    "components/map-render",
+    "components/particle-fx",
+    "components/rpg-sheet-kit",
+    "components/sfx-synth",
+    "components/template-harbor",
+    "components/virtual-input",
+    "components/wait-stage"
+  ]
 }

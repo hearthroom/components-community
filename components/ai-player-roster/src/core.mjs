@@ -1,0 +1,208 @@
+// Headless core of official/ai-player-roster: lobby seats, bots, spectating, personas
+// and per-seat models. Each AI seat is bound to one context the card declares
+// (contexts/bot_1.json ...); a seat's model is that context's model, read with
+// sdk.context.models(id) and changed with sdk.context.setModel(id, modelId).
+// The core never shows prices: model rows carry only id, name, lane and series.
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const fail = (msg) => { throw new TypeError('ai-player-roster: ' + msg); };
+
+/** Groups model rows by series (or family), keeping the platform's order inside each group. */
+export function groupModels(models, { requiresTools = false } = {}) {
+  const groups = new Map();
+  for (const m of Array.isArray(models) ? models : []) {
+    if (!object(m) || typeof m.id !== 'string' || typeof m.name !== 'string') continue;
+    const key = m.series || m.family || '';
+    if (!groups.has(key)) groups.set(key, []);
+    // Only a model the platform marks as unable to call tools is disabled; no mark means usable.
+    const disabled = requiresTools && m.supportsTools === false;
+    groups.get(key).push({ id: m.id, name: m.name, lane: typeof m.lane === 'string' ? m.lane : null, disabled, reason: disabled ? 'tools' : null });
+  }
+  return [...groups].map(([series, rows]) => ({ series, models: [...rows.filter((r) => !r.disabled), ...rows.filter((r) => r.disabled)] }));
+}
+
+/**
+ * @param {{
+ *   sdk?: {context?: {models(id: string): Promise<{models: object[], selected: string | null}>, setModel(id: string, modelId: string): Promise<{selected: string | null}>},
+ *          model?: {get(): {name?: string}}, on?(event: string, cb: Function): void},
+ *   slots: {seatId: string, contextId?: string, allowHuman?: boolean}[],
+ *   minPlayers: number, maxPlayers: number, allowSpectate?: boolean, requiresTools?: boolean,
+ *   personas: {id: string, label: string, hint?: string, promptVars?: object}[],
+ *   defaultActiveBots?: number, botName?: (index: number, seat: object) => string, humanName?: string,
+ *   onChange?: (state: object) => void,
+ * }} config
+ */
+export function createRosterCore(config) {
+  if (!object(config)) fail('config');
+  const { sdk = null, slots, minPlayers, maxPlayers, allowSpectate = true, requiresTools = false, personas,
+    defaultActiveBots = 1, onChange, humanName = 'You', botName = (i) => `AI ${i}` } = config;
+  if (!Array.isArray(slots) || !slots.length) fail('slots must list at least one seat');
+  const seen = new Set();
+  slots.forEach((s, i) => {
+    if (!object(s) || !ID.test(s.seatId) || seen.has(s.seatId)) fail(`slot ${i} needs a unique seatId`);
+    if (s.contextId !== undefined && !ID.test(s.contextId)) fail(`slot ${s.seatId} contextId`);
+    seen.add(s.seatId);
+  });
+  if (!Number.isInteger(minPlayers) || !Number.isInteger(maxPlayers) || minPlayers < 1 || maxPlayers < minPlayers || maxPlayers > slots.length) {
+    fail('need 1 <= minPlayers <= maxPlayers <= number of slots');
+  }
+  if (!Array.isArray(personas) || !personas.every((p) => object(p) && ID.test(p.id) && typeof p.label === 'string')) fail('personas need id and label');
+  const personaById = new Map(personas.map((p) => [p.id, p]));
+  const humanSeat = slots.find((s, i) => (s.allowHuman ?? i === 0))?.seatId ?? null;
+
+  let spectating = false, live = true;
+  const seats = slots.map((s) => ({ seatId: s.seatId, contextId: s.contextId ?? null, kind: s.seatId === humanSeat ? 'human' : 'empty',
+    personaId: null, modelId: null, modelName: null, error: null }));
+  const seat = (id) => seats.find((s) => s.seatId === id);
+  const active = () => seats.filter((s) => s.kind !== 'empty').length;
+  const bots = () => seats.filter((s) => s.kind === 'bot').length;
+  const nextPersona = () => {
+    const used = new Set(seats.filter((s) => s.kind === 'bot').map((s) => s.personaId));
+    return (personas.find((p) => !used.has(p.id)) || personas[0])?.id ?? null;
+  };
+
+  function hostModelName() {
+    try { const n = sdk?.model?.get?.()?.name; return typeof n === 'string' && n ? n : null; } catch { return null; }
+  }
+  function view(s) {
+    const index = seats.filter((x) => x.kind === 'bot').indexOf(s) + 1;
+    return Object.freeze({
+      seatId: s.seatId, kind: s.kind, contextId: s.kind === 'bot' ? s.contextId : null,
+      name: s.kind === 'human' ? humanName : s.kind === 'bot' ? botName(index, s) : '',
+      modelId: s.kind === 'bot' ? s.modelId : null,
+      // A seat that follows the card shows the model the host resolves, so the label never lies.
+      modelName: s.kind === 'bot' ? (s.modelId ? s.modelName || s.modelId : hostModelName()) : null,
+      personaId: s.kind === 'bot' ? s.personaId : null,
+      error: s.kind === 'bot' ? s.error : null,
+    });
+  }
+  function getState() { return Object.freeze({ spectating, seats: Object.freeze(seats.map(view)) }); }
+  function changed() { if (live && typeof onChange === 'function') { try { onChange(getState()); } catch { /* card bug */ } } }
+
+  function placeBot(s) { s.kind = 'bot'; s.personaId = s.personaId && personaById.has(s.personaId) ? s.personaId : nextPersona(); s.error = null; }
+
+  function addBot(seatId) {
+    if (!live || active() >= maxPlayers) return false;
+    const s = seatId ? seat(seatId) : seats.find((x) => x.kind === 'empty' && x.contextId);
+    if (!s || s.kind !== 'empty' || !s.contextId) return false;
+    placeBot(s);
+    changed();
+    return true;
+  }
+  function removeBot(seatId) {
+    const s = seat(seatId);
+    if (!live || !s || s.kind !== 'bot' || active() - 1 < minPlayers) return false;
+    if (spectating && bots() - 1 < Math.max(minPlayers, 2)) return false;
+    if (s.seatId === humanSeat) return false; // the human seat's bot leaves only when the player sits back down
+    s.kind = 'empty'; s.error = null;
+    changed();
+    return true;
+  }
+
+  /** Spectating hands the player's seat to a bot when it has a context, then fills seats up to minPlayers. */
+  function setSpectating(enabled) {
+    if (!live || !allowSpectate || !!enabled === spectating) return false;
+    const h = humanSeat ? seat(humanSeat) : null;
+    if (enabled) {
+      const empties = seats.filter((x) => x.kind === 'empty' && x.contextId);
+      const fromHuman = h && h.contextId ? 1 : 0;
+      const need = Math.max(minPlayers, 2) - bots() - fromHuman;
+      if (need > empties.length) return false;
+      spectating = true;
+      if (h) {
+        if (h.contextId) placeBot(h); else h.kind = 'empty';
+      }
+      for (const s of empties.slice(0, Math.max(0, need))) placeBot(s);
+    } else {
+      if (h && active() - (h.kind === 'bot' ? 1 : 0) + 1 > maxPlayers) return false;
+      spectating = false;
+      if (h) { h.kind = 'human'; h.error = null; }
+    }
+    changed();
+    return true;
+  }
+
+  function setSeatPersona(seatId, personaId) {
+    const s = seat(seatId);
+    if (!live || !s || s.kind !== 'bot' || !personaById.has(personaId)) return false;
+    s.personaId = personaId;
+    changed();
+    return true;
+  }
+  /** Vars a seat's context run should receive: the persona's promptVars plus the seat's identity. */
+  function seatVars(seatId) {
+    const s = seat(seatId);
+    if (!s || s.kind !== 'bot') return null;
+    const p = personaById.get(s.personaId);
+    return { ...(object(p?.promptVars) ? p.promptVars : {}), seatId: s.seatId, persona: p ? p.label : null };
+  }
+
+  async function listModels(seatId) {
+    const s = seat(seatId);
+    if (!s || !s.contextId || typeof sdk?.context?.models !== 'function') return { ok: false, error: 'NOT_SUPPORTED', groups: [] };
+    try {
+      const r = await sdk.context.models(s.contextId);
+      return { ok: true, selected: r?.selected ?? null, groups: groupModels(r?.models, { requiresTools }) };
+    } catch (e) { return { ok: false, error: e?.code || 'UNKNOWN', groups: [] }; }
+  }
+
+  /** null follows the card's model. Errors are kept on the seat so the lobby can point at it. */
+  async function setSeatModel(seatId, modelId) {
+    const s = seat(seatId);
+    if (!live || !s || s.kind !== 'bot' || !s.contextId) return { ok: false, error: 'INVALID_ARGS' };
+    if (modelId !== null && (typeof modelId !== 'string' || !modelId || modelId.length > 128)) return { ok: false, error: 'INVALID_ARGS' };
+    if (typeof sdk?.context?.setModel !== 'function') return { ok: false, error: 'NOT_SUPPORTED' };
+    try {
+      const r = await sdk.context.setModel(s.contextId, modelId ?? '');
+      s.modelId = r?.selected ?? null;
+      s.modelName = s.modelId ? await nameOf(s, s.modelId) : null;
+      s.error = null;
+      changed();
+      return { ok: true };
+    } catch (e) {
+      const error = e?.code || 'UNKNOWN';
+      s.error = error === 'MODEL_UNSUPPORTED' ? 'MODEL_UNSUPPORTED' : s.error;
+      changed();
+      return { ok: false, error };
+    }
+  }
+  async function nameOf(s, id) {
+    try {
+      const r = await sdk.context.models(s.contextId);
+      return (Array.isArray(r?.models) ? r.models : []).find((m) => m?.id === id)?.name || id;
+    } catch { return id; }
+  }
+
+  /** Marks a seat whose run came back MODEL_UNSUPPORTED (or clears it with null). */
+  function markSeatError(seatId, code) {
+    const s = seat(seatId);
+    if (!s || s.kind !== 'bot') return false;
+    s.error = code === null ? null : String(code);
+    changed();
+    return true;
+  }
+
+  /** Re-reads every AI seat's real selection, e.g. after the host's model picker cleared them. */
+  async function syncFromHost() {
+    if (!live || typeof sdk?.context?.models !== 'function') return;
+    await Promise.all(seats.filter((s) => s.kind === 'bot' && s.contextId).map(async (s) => {
+      try {
+        const r = await sdk.context.models(s.contextId);
+        s.modelId = r?.selected ?? null;
+        s.modelName = s.modelId ? ((Array.isArray(r?.models) ? r.models : []).find((m) => m?.id === s.modelId)?.name || s.modelId) : null;
+      } catch { /* keep the last known label; the next change event tries again */ }
+    }));
+    changed();
+  }
+
+  // The host's picker may clear per-context choices; re-read so the labels stay true.
+  if (typeof sdk?.on === 'function') sdk.on('model:change', () => { if (live) syncFromHost().catch(() => {}); });
+
+  // Place the starting bots.
+  for (let i = 0; i < Math.max(0, defaultActiveBots); i++) if (!addBot()) break;
+
+  function dispose() { live = false; }
+
+  return Object.freeze({ getState, addBot, removeBot, setSpectating, setSeatPersona, seatVars, listModels, setSeatModel, markSeatError, syncFromHost, dispose });
+}

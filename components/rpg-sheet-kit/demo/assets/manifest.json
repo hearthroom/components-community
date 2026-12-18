@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "assets": {
+    "rpg-sheet-kit": {
+      "path": "rpg-sheet-kit.mjs",
+      "bytes": 78115,
+      "sha256": "409789fe9e57e471a077c2735932565962c645200537671fd16e17c29b1e2d8e",
+      "group": "boot",
+      "kind": "script",
+      "aiGenerated": false
+    },
+    "demo": {
+      "path": "demo.mjs",
+      "bytes": 12987,
+      "sha256": "1fb80cd9a7d88341375826dbc9b21e0f1a9bad6083a2935d1ef06c3862ad339c",
+      "group": "boot",
+      "kind": "script",
+      "aiGenerated": false
+    }
+  }
+}

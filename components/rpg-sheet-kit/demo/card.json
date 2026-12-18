@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "name": "雨夜古董店・角色帳本示範",
+  "language": "zh-Hant",
+  "game": {
+    "engine": "dom",
+    "tags": [19]
+  },
+  "tools": []
+}

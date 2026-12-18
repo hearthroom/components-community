@@ -1,0 +1,1594 @@
+import { byteLength, canonical, clone, executionId } from './state.mjs';
+import { contextKey, readHistory } from './saves.mjs';
+
+const MAX_STEPS = 16;
+const USER_CANCEL = Symbol('player cancelled');
+const RECONCILE_ATTEMPTS = 2;
+const modelFailures = new Set(['interrupted', 'stopped', 'failed', 'moderated', 'discarded']);
+const deniedBeforeSend = new Set(['UNAUTHORIZED', 'INVALID_ARGS', 'NOT_SUPPORTED', 'BUSY',
+  'PAUSED', 'RATE_LIMITED', 'tool_mode_unsupported']);
+const admissionRefusals = new Set(['INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'PAUSED', 'RATE_LIMITED',
+  'BUSY', 'CONFLICT', 'INVALID_ARGS', 'NOT_SUPPORTED', 'CONTEXT_UNAVAILABLE', 'MODEL_UNSUPPORTED', 'BATCH_CLOSED']);
+
+function repairCount(step) {
+  return Number.isFinite(step.repair) ? Math.min(2, Math.max(0, Math.trunc(step.repair))) : 1;
+}
+
+function waitHint(error) {
+  const reason = error?.code ?? error?.error;
+  if (reason !== 'PAUSED' && reason !== 'RATE_LIMITED') return {};
+  const retryAfter = Math.ceil(Number(error?.data?.retryAfter ?? error?.retryAfter));
+  return Number.isSafeInteger(retryAfter) && retryAfter > 0 ? { retryAfter } : {};
+}
+
+function mainReply(history, operation, matchesUser) {
+  if (!operation.conversationKey || history?.conversationKey !== operation.conversationKey ||
+      !/^\d+$/.test(history.revision) || !/^\d+$/.test(operation.historyRevision) ||
+      BigInt(history.revision) <= BigInt(operation.historyRevision)) return null;
+  const tail = operation.historyTail === null ? -1 : history.items.findIndex((item) => item.id === operation.historyTail);
+  if (operation.historyTail !== null && tail === -1) return null;
+  const appended = history.items.slice(tail + 1);
+  const users = appended.filter((item) => item.role === 'user' && matchesUser(item));
+  if (users.length !== 1 || !users[0].complete) return null;
+  const [user] = users;
+  const replies = appended.slice(appended.indexOf(user) + 1).filter((item) => item.role === 'ai' && item.replyTo === user.id);
+  return replies.length === 1 && replies[0].complete ? { user, reply: replies[0], revision: history.revision } : null;
+}
+
+function knownMainReply(history, operation) {
+  const user = history?.items.find((item) => item.id === operation.userId && item.role === 'user');
+  if (typeof user?.content !== 'string') return null;
+  const match = mainReply(history, operation, (item) => item.content === user.content);
+  return match?.user.id === operation.userId ? match : null;
+}
+
+function truncateUtf8(text, maxBytes) {
+  if (byteLength(text) <= maxBytes) return text;
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const b = byteLength(ch);
+    if (used + b > maxBytes) break;
+    out += ch;
+    used += b;
+  }
+  return out;
+}
+
+function formatRepairReason(raw, maxBytes = 240) {
+  if (typeof raw !== 'string') return '';
+  return truncateUtf8(raw.replace(/\s+/g, ' ').trim(), maxBytes);
+}
+
+function buildRepairHint(spec, expectedTool = null, fallbackError = null) {
+  if (!spec || typeof spec !== 'object') return null;
+  const expected = typeof expectedTool === 'string' && expectedTool.trim() ? expectedTool.trim() : null;
+  if (spec.code === 'tool_missing') {
+    return expected
+      ? `No tool call was returned. Call ${expected} with valid arguments instead of replying with plain text.`
+      : 'No tool call was returned. Call a declared tool with valid arguments instead of replying with plain text.';
+  }
+  if (spec.code === 'wrong_tool') {
+    const called = formatRepairReason(spec.called, 64) || 'another tool';
+    return expected
+      ? `Called ${called} instead of ${expected}. Call ${expected} with valid arguments.`
+      : `Called ${called}, which is not an available tool. Call a declared tool with valid arguments.`;
+  }
+  if (spec.code === 'invalid_tool_args') {
+    const target = expected || formatRepairReason(spec.called, 64) || 'the required tool';
+    const detail = formatRepairReason(spec.detail, 240);
+    return detail
+      ? `Arguments for ${target} were invalid: ${detail}. Call ${target} again with valid arguments matching its schema.`
+      : `Arguments for ${target} failed schema validation. Call ${target} again with valid arguments matching its schema.`;
+  }
+  if (spec.code === 'command_rejected') {
+    return formatRepairReason(spec.detail ?? fallbackError, 240) || 'Command rejected';
+  }
+  return null;
+}
+
+function materializeOperationVars(operation, repairError = null) {
+  if (!operation?.vars) return operation?.vars;
+  if (operation.vars.hgRepair !== undefined || !operation.repair) return operation.vars;
+  const hint = buildRepairHint(operation.repair, operation.tool ?? null, repairError);
+  return hint ? { ...operation.vars, hgRepair: hint } : operation.vars;
+}
+
+function contextAdmission(task, history) {
+  const operation = task.inFlight;
+  if (operation.vars.hg?.operation !== operation.key) return 'missing';
+  const scopeKey = contextKey({ context: operation.context, instance: operation.instance });
+  const after = task.position.contexts.find(({ key }) => key === scopeKey)?.seq ?? 0;
+  const entries = history.contexts.find(scope => contextKey(scope) === scopeKey)?.entries ?? [];
+  const matches = entries.filter((entry) => entry.seq > after && entry.role === 'user' &&
+    entry.vars?.hg?.operation === operation.key);
+  if (!matches.length) return 'missing';
+  const expectedVars = materializeOperationVars(operation, task.repairError);
+  if (matches.length === 1 && matches[0].callId && canonical(matches[0].vars) === canonical(expectedVars)) return 'accepted';
+  return 'ambiguous';
+}
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+    function stop() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
+function abortError(message = 'Narration aborted') {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  error.code = 'ABORTED';
+  return error;
+}
+
+function busyError(message = 'A turn is already running') {
+  const error = new Error(message);
+  error.code = 'BUSY';
+  return error;
+}
+
+function raceAbort(promise, signal, toError) {
+  if (signal.aborted) {
+    Promise.resolve(promise).catch(() => {});
+    return Promise.reject(toError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(toError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(signal.aborted ? toError() : error); },
+    );
+  });
+}
+
+export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
+  const { def, sdk, emit } = runtime;
+  let proposed;
+  let unsent;
+  let retryState = null;
+  let cancelToken = 0;
+  let controller;
+  let liveTurn;
+  let activeNarration = null;
+  let lastNarrationPacket = Promise.resolve();
+  let wakeMain;
+  let wakeMainPhase;
+  const calls = [];
+  sdk.on?.('message:done', (message) => wakeMain?.(message));
+  sdk.on?.('generation:phase', () => wakeMainPhase?.());
+
+  function abortActiveNarration(reason = 'cancelled') {
+    const current = activeNarration;
+    if (!current) return null;
+    activeNarration = null;
+    current.reason = reason;
+    current.controller.abort();
+    return current;
+  }
+  function clearRetryable() {
+    retryState = null;
+  }
+  function currentRetryState() {
+    if (!retryState || runtime.disposed || runtime.busy || runtime.progressLock || !runtime.routeReady) return null;
+    if (retryState.epoch !== runtime.epoch || retryState.revision !== runtime.revision) return null;
+    if (pending()) return null;
+    return retryState;
+  }
+  function restoreRetryable(meta) {
+    if (!meta || !Array.isArray(meta.steps) || !meta.steps.length) { retryState = null; return; }
+    if (typeof meta.execution !== 'string' || !meta.execution ||
+        !Number.isSafeInteger(meta.turn) || meta.turn < 1 || !Number.isSafeInteger(meta.baseOffset) || meta.baseOffset < 0) {
+      retryState = null;
+      return;
+    }
+    if (meta.steps.some((item) => getStep(item.step)?.version !== item.version)) {
+      retryState = null;
+      return;
+    }
+    retryState = {
+      epoch: runtime.epoch,
+      revision: runtime.revision,
+      execution: meta.execution,
+      turn: meta.turn,
+      steps: clone(meta.steps),
+      baseOffset: meta.baseOffset,
+      retryCount: Number.isSafeInteger(meta.retryCount) && meta.retryCount > 0 ? meta.retryCount : 1,
+      maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
+      error: typeof meta.error === 'string' ? meta.error : null,
+      channel: meta.channel === 'main' ? 'main' : 'context',
+      charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
+    };
+  }
+  function exportRetryable() {
+    const saved = currentRetryState();
+    if (!saved) return null;
+    return clone({
+      execution: saved.execution,
+      turn: saved.turn,
+      steps: saved.steps,
+      baseOffset: saved.baseOffset,
+      retryCount: saved.retryCount,
+      maxCharge: saved.maxCharge,
+      error: saved.error,
+      channel: saved.channel,
+      charge: saved.charge ?? 'unknown',
+    });
+  }
+  function retryable() {
+    const saved = currentRetryState();
+    if (!saved) return null;
+    return clone({
+      turn: saved.turn,
+      steps: saved.steps,
+      offset: saved.baseOffset,
+      retryCount: saved.retryCount,
+      error: saved.error,
+      channel: saved.channel,
+      charge: saved.charge ?? 'unknown',
+    });
+  }
+  runtime.clearRetryable = clearRetryable;
+  runtime.restoreRetryable = restoreRetryable;
+  runtime.exportRetryable = exportRetryable;
+  runtime.abortNarration = abortActiveNarration;
+
+  const getStep = (name) => def.steps && Object.hasOwn(def.steps, name) ? def.steps[name] : undefined;
+  const code = (error) => error?.code ?? 'NETWORK';
+
+  function taskScopes(task) {
+    const scopes = [];
+    if (task?.inFlight?.channel === 'context') {
+      scopes.push({ context: task.inFlight.context, instance: task.inFlight.instance ?? '', source: 'card' });
+    }
+    for (const item of task?.steps ?? []) {
+      const step = getStep(item.step);
+      if (step?.channel === 'context') {
+        scopes.push({ context: step.context, instance: item.instance ?? '', source: 'card' });
+      }
+    }
+    return scopes;
+  }
+
+  function resultOf(task) {
+    return {
+      rows: clone(task.rows),
+      charged: task.rows.some((row) => row.charged === null) ? null :
+        task.rows.reduce((sum, row) => sum + row.charged, 0),
+    };
+  }
+
+  function requiredCapability(step) {
+    const supports = runtime.capabilities();
+    const required = [...(def.requires ?? []), 'contexts'];
+    if (step.channel === 'main' && step.tool) required.push('cardTools');
+    return required.find((capability) => !supports[capability]);
+  }
+
+  async function vars(step, input, { repair, task, operation, allowCheckpoint = false } = {}) {
+    const state = clone(runtime.machine.state);
+    const projected = step.vars?.(state, input) ?? def.project?.(state, step.purpose) ?? {};
+    const exec = task?.execution ?? runtime.execution;
+    let hg = step.replay === 'none' ? null : await saves.packet(false, operation, undefined, exec);
+    let frame;
+    if (step.replay === 'none' || task?.compact && hg?.broken && !runtime.broken) {
+      frame = await saves.turnFrame(task?.position);
+      hg = { execution: exec, base: saves.baseline(frame), ...(operation ? { operation } : {}) };
+      if (step.replay !== 'none') Object.assign(hg, { from: frame.machine.g + 1, through: frame.machine.g, commands: [] });
+    } else if ((allowCheckpoint || task && !task.compact) && hg.broken) {
+      hg = await saves.packet(true, operation, undefined, exec);
+    }
+    return { variables: clone({ ...projected, ...(repair ? { hgRepair: repair } : {}), hg }), frame };
+  }
+
+  async function plan(steps) {
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_STEPS) throw new Error('Plan requires 1–16 steps');
+    await runtime.probe();
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    const revision = runtime.revision;
+    const epoch = runtime.epoch;
+    const ordered = steps.map(({ step, input, instance }) => {
+      const defStep = getStep(step);
+      if (!defStep) throw new Error('Unknown step');
+      return { step, version: defStep.version, input: clone(input ?? null), ...(instance === undefined ? {} : { instance }) };
+    });
+    const pendingQuotes = [];
+    const rows = [];
+    for (const [index, item] of ordered.entries()) {
+      const step = getStep(item.step);
+      const missing = requiredCapability(step);
+      const row = { step: item.step, channel: step.channel, ok: !missing, expectedCharge: null };
+      rows.push(row);
+      if (missing) {
+        emit('capability:missing', { capability: missing, step: item.step });
+        row.code = 'capability_missing';
+      } else if (step.channel === 'context') {
+        pendingQuotes.push({ index, request: {
+          id: step.context, vars: (await vars(step, item.input, {
+            operation: key({ execution: runtime.execution, turn: runtime.machine.turn + 1 }, index, 0),
+          })).variables,
+          ...(item.instance === undefined ? {} : { instance: item.instance }),
+        } });
+      }
+    }
+
+    let maxCharge = 0;
+    let expiresAt = null;
+    if (pendingQuotes.length) {
+      let values;
+      try {
+        values = await sdk.context.quoteMany(pendingQuotes.map(({ request }) => request));
+      } catch (error) {
+        values = pendingQuotes.map(() => ({ ok: false, code: code(error), ...waitHint(error) }));
+      }
+      pendingQuotes.forEach(({ index }, offset) => {
+        const result = values[offset];
+        if (!result?.ok) Object.assign(rows[index], { ok: false, code: result?.code ?? 'NETWORK', ...waitHint(result) });
+        else {
+          rows[index].expectedCharge = result.quote.expectedCharge;
+          maxCharge += result.quote.maxCharge * (1 + repairCount(getStep(rows[index].step)));
+          const expiry = result.quote.expiresAt;
+          if (expiry && (expiresAt === null || Date.parse(expiry) < Date.parse(expiresAt))) expiresAt = expiry;
+        }
+      });
+    }
+    const quote = {
+      id: executionId(), maxCharge, expiresAt, steps: rows,
+      expectedCharge: rows.some((row) => row.expectedCharge === null) ? null :
+        rows.reduce((sum, row) => sum + row.expectedCharge, 0),
+    };
+    if (runtime.epoch !== epoch || runtime.revision !== revision) throw new Error('Turn quote is stale');
+    proposed = { quote, steps: ordered, epoch, revision };
+    retryState = null;
+    emit('turn:quote', { quote });
+    return clone(quote);
+  }
+
+  async function metered(invoke, signal) {
+    for (;;) {
+      signal?.throwIfAborted();
+      const now = Date.now();
+      while (calls.length && calls[0] <= now - 60000) calls.shift();
+      if (calls.length < 30) {
+        calls.push(now);
+        break;
+      }
+      await wait(calls[0] + 60000 - now, signal);
+    }
+    return invoke();
+  }
+
+  function key(task, offset, attempt) {
+    const realOffset = typeof offset === 'number' ? (task.baseOffset ?? 0) + offset : offset;
+    const parts = ['hg', def.id, task.execution, task.turn, realOffset, attempt];
+    if (task.retryCount > 0) parts.push(`r${task.retryCount}`);
+    return parts.join(':');
+  }
+
+  function row(task, offset, status, charged, settled, error) {
+    const step = task.steps[offset].step;
+    const channel = getStep(step).channel;
+    const delivery = channel === 'main' && error === 'main_not_sent' ? 'not_sent' :
+      channel === 'main' && status === 'unknown' ? 'unknown' : undefined;
+    return { step, channel, status, charged, settled, ...(error ? { error } : {}), ...(delivery ? { delivery } : {}) };
+  }
+
+  function note(task, record) {
+    task.rows.push(record);
+    emit('turn:step', { ...record });
+  }
+
+  function fallback(step, item) {
+    if (typeof step.fallback !== 'function') return null;
+    const action = step.fallback(clone(runtime.machine.state), clone(item.input));
+    return action ? runtime.commit(action.name, action.args, 'system') : null;
+  }
+
+  function adoptModel(step, result) {
+    const tool = result.toolCall;
+    const expected = typeof step.tool === 'string' && step.tool.trim() ? step.tool.trim() : null;
+    if (!tool || typeof tool.name !== 'string' || !tool.name.trim()) {
+      return { ok: false, error: 'tool_missing', repairSpec: { code: 'tool_missing' } };
+    }
+    if ((expected && tool.name !== expected) || (!tool.valid && tool.error === 'unknown_tool')) {
+      const called = formatRepairReason(tool.name, 64);
+      return {
+        ok: false,
+        error: 'wrong_tool',
+        repairSpec: { code: 'wrong_tool', ...(called ? { called } : {}) },
+      };
+    }
+    if (!tool.valid) {
+      const called = formatRepairReason(tool.name, 64);
+      const detail = formatRepairReason(tool.error, 240);
+      return {
+        ok: false,
+        error: 'invalid_tool_args',
+        repairSpec: {
+          code: 'invalid_tool_args',
+          ...(called ? { called } : {}),
+          ...(detail ? { detail } : {}),
+        },
+      };
+    }
+    const committed = runtime.commit(tool.name, tool.args, 'model');
+    if (committed.ok) return committed;
+    return { ...committed, repairSpec: { code: 'command_rejected' } };
+  }
+
+  async function invokeContext(operation, signal, repairError = null) {
+    let submitted = Boolean(operation.recovery);
+    const sendVars = materializeOperationVars(operation, repairError);
+    const invoke = (currentSignal) => metered(() => {
+      submitted = true;
+      return sdk.context.run(operation.context, clone(sendVars), {
+        ...(operation.batch ? { batch: operation.batch } : {}),
+        ...(operation.tool ? { tool: operation.tool } : {}),
+        ...(operation.instance === undefined ? {} : { instance: operation.instance }),
+        idempotencyKey: operation.key,
+        ...(currentSignal ? { signal: currentSignal } : {}),
+      });
+    }, currentSignal);
+    const attempts = operation.recovery ? 1 : RECONCILE_ATTEMPTS;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (signal?.aborted) {
+        return submitted ? null : { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
+      }
+      try {
+        const response = await invoke(signal);
+        if (response.settled && Number.isSafeInteger(response.charged) && response.charged >= 0) return response;
+      } catch (error) {
+        if (!submitted && signal?.aborted) return { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
+        const reason = code(error);
+        if (admissionRefusals.has(reason)) {
+          const refusal = { error: reason, ...waitHint(error) };
+          return attempt === 0 && !operation.recovery
+            ? { ...refusal, status: 'admission_denied', settled: true, charged: 0 }
+            : { ...refusal, status: 'receipt_unavailable', settled: null, charged: null };
+        }
+        if (reason !== 'NETWORK') return null;
+        // A failed transport can hide an accepted paid call. Reuse its key.
+      }
+    }
+    return null;
+  }
+
+  async function persist(task, epoch, options) {
+    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    task.commands = runtime.rows.filter((command) => command.g > task.startG);
+    task.carry = [...runtime.carry, ...runtime.rows].filter((command) => command.g <= task.startG && command.g > runtime.sentThrough);
+    task.sentThrough = runtime.sentThrough;
+    task.replayBaseline = runtime.base;
+    await saves.writePending(task, options);
+  }
+
+  async function persistBeforeSend(task, epoch) {
+    const hasRepair = task.steps.some((item) => repairCount(getStep(item.step) ?? {}) > 0);
+    const reserve = task.compact && !task.spent && !task.rows.length && !task.commands?.length
+      ? Math.max(1024, task.steps.length * 256 + 512) + (hasRepair ? 512 : 0)
+      : 0;
+    try {
+      await persist(task, epoch, { reserve });
+      if (epoch === runtime.epoch) {
+        retryState = null;
+        return;
+      }
+      // A known pre-send switch left a journal for the old conversation. Retire just that operation.
+      await saves.writePending({ ...task, inFlight: null, stopReason: 'cancelled', offset: task.steps.length,
+        ...(task.compact ? { completed: true } : {}) });
+      throw new Error('Conversation changed');
+    } catch (error) {
+      // This step never called the SDK. Release any unused reservation in its batch.
+      if (task.batch) {
+        try { await sdk.batch.close(task.batch); } catch { /* the reservation expires automatically */ }
+        if (epoch === runtime.epoch && retryState && task.retryCount > 0) {
+          retryState = { ...retryState, retryCount: task.retryCount + 1 };
+        }
+      }
+      throw error;
+    }
+  }
+
+  async function contextStep(task, step, item, offset, epoch, pendingOperation = null) {
+    const signal = controller.signal;
+    const repairs = pendingOperation?.attempt ?? repairCount(step);
+    let repairSpec = null;
+    for (let attempt = pendingOperation?.attempt ?? task.attempt ?? 0; attempt <= repairs; attempt++) {
+      let operation;
+      if (pendingOperation) {
+        operation = { ...pendingOperation, recovery: true };
+      } else {
+        if (signal.aborted) return 'stopped';
+        const idempotencyKey = key(task, offset, attempt);
+        const { variables, frame } = await vars(step, item.input, { task, operation: idempotencyKey });
+        const activeRepair = repairSpec ?? (task.repairError ? { code: 'command_rejected' } : null);
+        operation = {
+          channel: 'context', context: step.context, attempt, vars: variables,
+          ...(activeRepair ? { repair: activeRepair } : {}),
+          ...(task.batch ? { batch: task.batch } : {}),
+          key: idempotencyKey,
+          ...(step.tool ? { tool: step.tool } : {}),
+          ...(item.instance === undefined ? {} : { instance: item.instance }),
+        };
+        if (task.maxCharge != null) {
+          let allowance;
+          try {
+            allowance = await sdk.context.quote(step.context, clone(materializeOperationVars(operation, task.repairError)),
+              item.instance === undefined ? undefined : { instance: item.instance });
+          } catch (error) {
+            const err = code(error);
+            task.failedAt ??= { offset, error: err, channel: 'context' };
+            note(task, { ...row(task, offset, 'stopped', 0, true, err), ...waitHint(error) });
+            return 'blocked';
+          }
+          const validAllowance = Number.isSafeInteger(allowance.maxCharge) && allowance.maxCharge >= 0;
+          if (!validAllowance || allowance.maxCharge > task.maxCharge - task.spent) {
+            if (validAllowance && task.repairError) {
+              const applied = fallback(step, item);
+              if (applied?.ok) {
+                task.stopReason = 'budget_exceeded';
+                note(task, row(task, offset, 'fallback', 0, true, 'budget_exceeded'));
+                return 'done';
+              }
+            }
+            task.failedAt ??= { offset, error: 'budget_exceeded', channel: 'context' };
+            note(task, row(task, offset, 'stopped', 0, true, 'budget_exceeded'));
+            return 'blocked';
+          }
+        }
+        task.inFlight = operation;
+        if (frame) {
+          const before = { base: runtime.base, sentThrough: runtime.sentThrough };
+          // Commit the replay anchor and the request identity in the same save.
+          task.frame = frame;
+          task.startG = frame.machine.g;
+          runtime.base = variables.hg.base;
+          runtime.sentThrough = frame.machine.g;
+          try { await persistBeforeSend(task, epoch); } catch (error) {
+            if (epoch === runtime.epoch) Object.assign(runtime, before);
+            throw error;
+          }
+        } else await persistBeforeSend(task, epoch);
+        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      }
+
+      const response = operation.admissionError
+        ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
+        : await invokeContext(operation, signal, task.repairError);
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (!response) return 'unknown';
+      if (response.status === 'receipt_unavailable') {
+        delete task.inFlight.retryAfter;
+        Object.assign(task.inFlight, { error: response.error, recoveryRefused: true, ...waitHint(response) });
+        // Retry only the history read so a transient error cannot lose the
+        // manual-only marker. Verify the route before updating its journal.
+        const confirmed = await captureAgainIfUnavailable(epoch, taskScopes(task));
+        if (epoch !== runtime.epoch || !saves.positionMatches(task.position, confirmed)) return 'unknown';
+        if (hasLaterAdmission(task, confirmed)) return 'stale';
+        if (signal.reason === USER_CANCEL) task.cancelledPending = true;
+        await persist(task, epoch);
+        return 'unknown';
+      }
+      if (!task.compact && response.status === 'admission_denied' && !operation.admissionError && response.error !== 'cancelled') {
+        // Save the denial before updating the offset, which may fail independently.
+        task.inFlight.admissionError = response.error;
+        try {
+          await persist(task, epoch);
+        } catch (error) {
+          if (epoch === runtime.epoch) {
+            // A stale submitted journal cannot admit a new request on a closed batch.
+            if (task.batch) {
+              try { await sdk.batch.close(task.batch); } catch { /* clearing the journal is independent */ }
+            }
+            let retained = !task.commands.length;
+            if (epoch === runtime.epoch && !retained) retained = (await saves.checkpoint(undefined,
+              { execution: task.execution, turn: task.turn })).ok;
+            if (epoch === runtime.epoch && retained) await saves.clearPending();
+          }
+          throw error;
+        }
+      }
+      if (response.status !== 'admission_denied') {
+        const confirmed = await saves.capture({ scopes: taskScopes(task) });
+        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+        if (!saves.positionMatches(task.position, confirmed)) return 'unknown';
+        if (hasLaterAdmission(task, confirmed)) return 'stale';
+        if (response.callId && !confirmed.contexts.some((scope) => (scope.source ?? 'card') === 'card' &&
+          scope.context === operation.context && (scope.instance ?? '') === (operation.instance ?? '') &&
+          scope.entries.some((entry) => entry.callId === response.callId))) return 'unknown';
+        if (response.status === 'complete' || modelFailures.has(response.status)) {
+          task.admitted = true;
+          task.position = saves.settlePosition(confirmed.position, operation);
+        }
+      }
+      task.inFlight = null;
+      task.spent += response.charged;
+      if (response.status === 'admission_denied') {
+        if (response.error !== 'cancelled') {
+          task.contextAdmissionError = response.error;
+          task.failedAt ??= { offset, error: response.error, channel: 'context' };
+        }
+        note(task, { ...row(task, offset, 'stopped', 0, true, response.error), ...waitHint(response) });
+        return 'blocked';
+      }
+      if (Number.isSafeInteger(operation.vars.hg?.through)) {
+        runtime.sentThrough = Math.max(runtime.sentThrough, operation.vars.hg.through);
+      }
+      if (response.status === 'complete') {
+        const applied = adoptModel(step, response);
+        if (applied.ok) {
+          note(task, row(task, offset, 'applied', response.charged, true));
+          return 'done';
+        }
+        task.repairError = applied.error;
+        repairSpec = applied.repairSpec ?? { code: 'command_rejected' };
+        task.attempt = attempt + 1;
+        if (!pendingOperation && attempt < repairs && !signal.aborted) {
+          note(task, row(task, offset, 'failed', response.charged, true, applied.error));
+          if (!task.compact) await persist(task, epoch);
+          continue;
+        }
+      } else if (!modelFailures.has(response.status)) {
+        task.inFlight = operation;
+        task.spent -= response.charged;
+        return 'unknown';
+      }
+      const applied = fallback(step, item);
+      const err = applied?.error ?? task.repairError ?? response.status;
+      note(task, row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err));
+      if (!applied?.ok) {
+        task.failedAt ??= { offset, error: err, channel: 'context' };
+        return 'blocked';
+      }
+      return 'done';
+    }
+    return 'stopped';
+  }
+
+  async function waitForMainReply(before, operation, text, signal, send) {
+    const seen = new Set(before?.items.map(({ id }) => id));
+    let observed = send ? 0 : 1;
+    let nextCheck = 0;
+    let reading = false;
+    let confirmed;
+    let submission = send ? undefined : { sent: true };
+    let wake;
+    let idleSince = Date.now();
+    const poke = () => wake?.();
+    function nextTick(delay) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(done, delay);
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          wake = undefined;
+          resolve();
+        }
+        wake = done;
+        signal.addEventListener('abort', done, { once: true });
+      });
+    }
+    wakeMainPhase = poke;
+    wakeMain = (event) => {
+      if (event?.role === 'ai' && !seen.has(event.serverId)) {
+        observed++;
+        nextCheck = 0;
+        poke();
+      }
+    };
+    if (send) {
+      Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return send();
+      }).then(
+        () => { submission = { sent: true }; },
+        (error) => { submission = { sent: false, error }; },
+      ).finally(poke);
+    }
+    try {
+      while (!signal.aborted) {
+        if (submission?.sent === false) return { sendError: submission.error, error: 'send_failed' };
+        if (confirmed?.observed === observed) return { match: confirmed.match };
+        if (submission?.sent && observed && before && !reading && Date.now() >= nextCheck) {
+          const sequence = observed;
+          reading = true;
+          nextCheck = Date.now() + 500;
+          void readHistory(sdk, true).then((history) => {
+            const match = mainReply(history, operation, (user) => user.content === text);
+            if (match && (!operation.userId || match.user.id === operation.userId)) {
+              confirmed = { observed: sequence, match };
+            }
+          }).catch(() => {}).finally(() => { reading = false; poke(); });
+        }
+        const phase = sdk.generation?.get().phase;
+        if (phase && phase !== 'idle') idleSince = null;
+        else idleSince ??= Date.now();
+        const remaining = idleSince === null ? mainReplyTimeoutMs : mainReplyTimeoutMs - (Date.now() - idleSince);
+        if (remaining <= 0) return { error: 'confirmation_timeout' };
+        await nextTick(Math.min(100, remaining));
+      }
+      return { error: 'confirmation_unavailable' };
+    } finally {
+      wakeMain = undefined;
+      wakeMainPhase = undefined;
+    }
+  }
+
+  function finishMainStep(task, step, item, offset, match, recovering = false) {
+    const applied = step.tool ? adoptModel(step, match.reply) : { ok: true };
+    if (!applied.ok && recovering) return 'unknown';
+    const backup = applied.ok ? null : fallback(step, item);
+    task.admitted = true;
+    task.position.message = match.reply.id;
+    task.position.mainReceipt = match.reply.id;
+    task.position.mainReceiptRevision = match.revision;
+    saves.adoptPosition(task.position);
+    task.inFlight = null;
+    task.stopReason = 'main_charge_unknown';
+    // The durable message proves the reply, but the main channel never exposes its charge here.
+    note(task, row(task, offset, applied.ok ? 'applied' : backup?.ok ? 'fallback' : 'failed', null, null,
+      applied.error));
+    if (!applied.ok && !backup?.ok) {
+      task.failedAt ??= { offset, error: applied.error ?? 'failed', channel: 'main' };
+      return 'blocked';
+    }
+    return 'done';
+  }
+
+  async function recoverMain(task, step, item, offset, epoch) {
+    const operation = task.inFlight;
+    if (!operation.userId) return 'unknown';
+    const history = await readHistory(sdk, true).catch(() => null);
+    if (epoch !== runtime.epoch || controller.signal.aborted) return 'unknown';
+    const match = knownMainReply(history, operation);
+    if (!match) return 'unknown';
+    const now = await saves.capture({ scopes: taskScopes(task) });
+    if (epoch !== runtime.epoch || controller.signal.aborted || !saves.positionMatches(task.position, now)) return 'unknown';
+    if (hasLaterAdmission(task, now)) return 'stale';
+    return finishMainStep(task, step, item, offset, match, true);
+  }
+
+  async function mainStep(task, step, item, offset, epoch) {
+    const signal = controller.signal;
+    if (signal.aborted) return 'stopped';
+    const rendered = step.text?.(clone(runtime.machine.state), clone(item.input));
+    const text = typeof rendered === 'string' ? rendered.trim() : '';
+    if (!text) {
+      note(task, row(task, offset, 'failed', 0, true, 'invalid_main_text'));
+      return 'blocked';
+    }
+    const before = await readHistory(sdk).catch(() => null);
+    if (signal.aborted) return 'stopped';
+    task.inFlight = { channel: 'main', conversationKey: before?.conversationKey ?? null,
+      historyRevision: before?.revision ?? null, historyTail: before?.items.at(-1)?.id ?? null };
+    await persistBeforeSend(task, epoch);
+    if (signal.aborted) return 'stopped';
+    const options = { ...(task.batch ? { batch: task.batch } : {}), ...(step.tool ? { tool: step.tool } : {}) };
+    let result = await metered(() => waitForMainReply(before, task.inFlight, text, signal,
+      () => sdk.message.send(text, options)), signal).catch((error) => {
+      if (!signal.aborted) throw error;
+      return { error: 'confirmation_unavailable' };
+    });
+    if (epoch !== runtime.epoch) return 'unknown';
+    if (result.match) {
+      task.inFlight.userId = result.match.user.id;
+      if (!task.compact) await persist(task, epoch);
+      if (signal.aborted || epoch !== runtime.epoch) return 'unknown';
+      // Persisting may wait for the save budget. Verify the pairing again after that wait.
+      result = await waitForMainReply(before, task.inFlight, text, signal);
+      if (epoch !== runtime.epoch) return 'unknown';
+      if (result.match) return finishMainStep(task, step, item, offset, result.match);
+    }
+    if (result.error === 'send_failed') {
+      const after = await readHistory(sdk).catch(() => null);
+      if (epoch !== runtime.epoch) return 'unknown';
+      if (before && after?.conversationKey === before.conversationKey && after.revision === before.revision &&
+          sdk.generation?.get().phase === 'idle' && deniedBeforeSend.has(code(result.sendError))) {
+        task.inFlight = null;
+        unsent = { item: clone(item), epoch };
+        task.failedAt ??= { offset, error: 'main_not_sent', channel: 'main' };
+        note(task, { ...row(task, offset, 'failed', 0, true, 'main_not_sent'), ...waitHint(result.sendError) });
+        return 'blocked';
+      }
+    }
+    Object.assign(task.inFlight, { error: result.error, ...waitHint(result.sendError) });
+    if (signal.reason === USER_CANCEL) task.cancelledPending = true;
+    await persist(task, epoch);
+    return 'unknown';
+  }
+
+  function retryChargeOf(task) {
+    const rows = Array.isArray(task.rows) ? task.rows : [];
+    if (task.spent > 0 || rows.some((r) => Number.isFinite(r?.charged) && r.charged > 0)) return 'some';
+    if (rows.length > 0 && rows.every((r) => r?.charged === 0 && r?.settled === true)) return 'none';
+    return 'unknown';
+  }
+
+  function buildRetryMeta(task) {
+    if (!task.failedAt || task.stopReason === 'cancelled' || task.cancelledPending || controller?.signal?.reason === USER_CANCEL) {
+      return null;
+    }
+    const start = task.failedAt.offset;
+    const remaining = task.steps.slice(start);
+    if (!remaining.length) return null;
+    const prevRetryCount = Number.isSafeInteger(task.retryCount) && task.retryCount > 0 ? task.retryCount : 0;
+    const advanceRetry = prevRetryCount === 0 || Boolean(task.admitted || task.batchOpened || task.batch);
+    return {
+      execution: task.execution,
+      turn: task.turn,
+      failedOffset: start,
+      steps: clone(remaining),
+      baseOffset: (task.baseOffset ?? 0) + start,
+      retryCount: advanceRetry ? prevRetryCount + 1 : prevRetryCount,
+      maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
+      error: task.failedAt.error ?? null,
+      channel: task.failedAt.channel ?? getStep(remaining[0].step)?.channel ?? 'context',
+      charge: retryChargeOf(task),
+    };
+  }
+
+  function compactRetryMeta(retryMeta) {
+    if (!retryMeta) return null;
+    const { steps: _omit, ...rest } = retryMeta;
+    return rest;
+  }
+
+  async function finish(task, epoch) {
+    const retryMeta = buildRetryMeta(task);
+    if (retryMeta) task.retryable = compactRetryMeta(retryMeta);
+    else delete task.retryable;
+    try {
+      if (runtime.epoch === epoch && task.compact &&
+          (task.batch || saves.pending(task.position)?.execution === task.execution)) {
+        // The terminal record also serves as the automatic checkpoint.
+        task.completed = true;
+        try { await persist(task, epoch); } catch (error) {
+          if (task.contextAdmissionError && epoch === runtime.epoch && !task.commands.length && task.frame.machine.g === 0) {
+            await saves.clearPending();
+          }
+          throw error;
+        }
+      } else if (runtime.epoch === epoch && !task.compact) {
+        // Retain a durable snapshot after a turn before removing its journal.
+        const saved = await saves.checkpoint(undefined, { execution: task.execution, turn: task.turn }, undefined, retryMeta);
+        if (saved.ok && runtime.epoch === epoch) await saves.clearPending();
+      }
+      if (runtime.epoch === epoch) {
+        retryState = retryMeta ? { ...retryMeta, epoch: runtime.epoch, revision: runtime.revision } : null;
+      }
+    } finally {
+      if (task.batch) {
+        try { await sdk.batch.close(task.batch); } catch { /* each usable context terminal is already settled */ }
+      }
+    }
+    const result = resultOf(task);
+    emit('turn:done', { result });
+    return result;
+  }
+
+  function unresolvedResult(task) {
+    const provisional = {
+      ...row(task, task.offset, 'unknown', null, null, task.inFlight?.error ?? 'confirmation_unavailable'),
+      ...(task.inFlight?.retryAfter ? { retryAfter: task.inFlight.retryAfter } : {}),
+    };
+    emit('turn:needs-attention', { ...provisional });
+    return resultOf({ ...task, rows: [...task.rows, provisional] });
+  }
+
+  function newerProgress(task) {
+    return lockProgress('newer_progress', task);
+  }
+
+  function lockProgress(reason, task) {
+    if (runtime.progressLock) return reportProgressLock();
+    runtime.routeReady = false;
+    runtime.missingSave = null;
+    runtime.epoch++;
+    abortActiveNarration('cancelled');
+    proposed = undefined;
+    unsent = undefined;
+    retryState = null;
+    const step = task?.steps[task.offset]?.step ?? task?.steps.at(-1)?.step ?? 'turn';
+    const channel = getStep(step)?.channel;
+    const record = { step, ...(channel ? { channel } : {}), status: 'unknown', charged: null,
+      settled: null, error: reason };
+    runtime.progressLock = resultOf({ rows: [...(task?.rows ?? []), record] });
+    return reportProgressLock();
+  }
+
+  function reportProgressLock() {
+    emit('turn:needs-attention', runtime.progressLock.rows.at(-1));
+    return clone(runtime.progressLock);
+  }
+
+  async function captureAgainIfUnavailable(epoch, scopes) {
+    const position = await saves.capture({ scopes });
+    if (position || epoch !== runtime.epoch) return position;
+    return saves.capture({ scopes });
+  }
+
+  async function keepUnresolved(task, epoch) {
+    if (controller.signal.reason === USER_CANCEL && !task.cancelledPending) {
+      const now = await captureAgainIfUnavailable(epoch, taskScopes(task));
+      if (epoch !== runtime.epoch || !saves.positionMatches(task.position, now)) return unresolvedResult(task);
+      if (hasLaterAdmission(task, now)) return newerProgress(task);
+      task.cancelledPending = true;
+      await persist(task, epoch);
+    }
+    return unresolvedResult(task);
+  }
+
+  function finishStep(task, status) {
+    const cancelled = controller.signal.aborted;
+    if (status === 'stopped') note(task, row(task, task.offset, 'stopped', 0, true, 'cancelled'));
+    task.offset++;
+    task.repairError = null;
+    task.attempt = 0;
+    if (status !== 'done') task.stopReason = cancelled ? 'cancelled' : 'previous_step_stopped';
+  }
+
+  async function finishRemaining(task, epoch) {
+    task.stopReason ??= controller.signal.aborted ? 'cancelled' : null;
+    for (let offset = task.offset; offset < task.steps.length; offset++) {
+      note(task, row(task, offset, 'stopped', 0, true, task.stopReason ?? 'previous_step_stopped'));
+    }
+    task.offset = task.steps.length;
+    if (!task.compact) await persist(task, epoch);
+    return finish(task, epoch);
+  }
+
+  async function advance(task, epoch) {
+    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    liveTurn = { task, epoch };
+    await saves.guardStateWrite(task);
+    if (task.maxCharge != null && !task.batch && !task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
+      if (task.offset === 0 && !task.inFlight) {
+        let opened;
+        try {
+          opened = await sdk.batch.open({ maxCharge: task.maxCharge, idempotencyKey: key(task, 'batch', 0) });
+        } catch (error) {
+          if (epoch === runtime.epoch && admissionRefusals.has(code(error))) {
+            const err = code(error);
+            task.batchOpenDenied = true;
+            note(task, { ...row(task, task.offset, 'stopped', 0, true, err), ...waitHint(error) });
+            if (!task.compact) {
+              try { await persist(task, epoch); } finally {
+                if (epoch === runtime.epoch) await saves.clearPending();
+              }
+            }
+            if (epoch === runtime.epoch) {
+              retryState = {
+                epoch: runtime.epoch,
+                revision: runtime.revision,
+                execution: task.execution,
+                turn: task.turn,
+                steps: clone(task.steps),
+                baseOffset: task.baseOffset ?? 0,
+                retryCount: err === 'BATCH_CLOSED' ? (task.retryCount ?? 0) + 1 : (task.retryCount > 0 ? task.retryCount : 1),
+                maxCharge: task.maxCharge,
+                error: err,
+                channel: getStep(task.steps[0].step)?.channel ?? 'context',
+                charge: 'none',
+              };
+            }
+          }
+          throw error;
+        }
+        task.batch = opened.batchId;
+        task.batchOpened = true;
+        if (!task.compact) await persist(task, epoch);
+        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      } else {
+        throw new Error('Pending turn has no batch');
+      }
+    }
+    runtime.machine.turn = task.turn;
+    while (!task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      const offset = task.offset;
+      const item = task.steps[offset];
+      const step = getStep(item.step);
+      const status = step.channel === 'main' ? await mainStep(task, step, item, offset, epoch) :
+        await contextStep(task, step, item, offset, epoch);
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (status === 'stale') return newerProgress(task);
+      if (status === 'unknown') return keepUnresolved(task, epoch);
+      finishStep(task, status);
+      const nextStep = task.offset < task.steps.length ? getStep(task.steps[task.offset].step) : null;
+      const coalesceNext = task.compact && !task.stopReason && task.maxCharge == null &&
+        nextStep?.channel === 'context' && !controller.signal.aborted;
+      if (!coalesceNext && (!task.compact || !task.stopReason && task.offset < task.steps.length)) {
+        await persist(task, epoch);
+      }
+    }
+    return finishRemaining(task, epoch);
+  }
+
+  async function exclusive(operation) {
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    const epoch = runtime.epoch;
+    runtime.busy = true;
+    controller = new AbortController();
+    abortActiveNarration('turn');
+    try {
+      await lastNarrationPacket;
+      if (runtime.progressLock) return reportProgressLock();
+      if (runtime.epoch !== epoch) throw new Error('Conversation changed');
+      return await operation(epoch);
+    } catch (error) {
+      if (error?.progressResult) return error.progressResult;
+      const task = liveTurn?.task;
+      if (task && code(error) === 'newer_progress') return newerProgress(task);
+      if (task && code(error) === 'progress_unverified') return lockProgress('progress_unverified', task);
+      if (task && code(error) === 'settled_pending') return unresolvedResult(task);
+      throw error;
+    } finally {
+      controller = undefined;
+      liveTurn = undefined;
+      runtime.busy = false;
+      runtime.afterTurn?.();
+    }
+  }
+
+  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch) {
+    const rows = steps.map((item, idx) => {
+      const channel = getStep(item.step)?.channel ?? 'context';
+      return {
+        step: item.step,
+        channel,
+        status: 'stopped',
+        charged: 0,
+        settled: true,
+        error: idx === 0 ? 'NETWORK' : 'previous_step_stopped',
+      };
+    });
+    for (const record of rows) emit('turn:step', { ...record });
+    if (epoch === runtime.epoch) {
+      retryState = {
+        epoch: runtime.epoch,
+        revision: runtime.revision,
+        execution,
+        turn,
+        steps: clone(steps),
+        baseOffset,
+        retryCount: retryCount > 0 ? retryCount : 1,
+        maxCharge,
+        error: 'NETWORK',
+        channel: rows[0]?.channel ?? 'context',
+        charge: 'none',
+      };
+    }
+    const result = { rows: clone(rows), charged: 0 };
+    emit('turn:done', { result });
+    return result;
+  }
+
+  async function run(quoteOrSteps, options = {}) {
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    let steps;
+    let maxCharge = null;
+    if (Array.isArray(quoteOrSteps)) {
+      if (!runtime.routeReady) throw new Error('Restore or start a new game first');
+      if (quoteOrSteps.length < 1 || quoteOrSteps.length > MAX_STEPS) throw new Error('Plan requires 1–16 steps');
+      const startEpoch = runtime.epoch;
+      const startRevision = runtime.revision;
+      await runtime.probe();
+      if (runtime.busy) throw busyError('A turn is already running');
+      if (runtime.epoch !== startEpoch || runtime.revision !== startRevision || !runtime.routeReady) {
+        throw new Error('Conversation changed');
+      }
+      if (runtime.restoring) throw busyError('A restore is in progress');
+      steps = quoteOrSteps.map(({ step, input, instance }) => {
+        const defStep = getStep(step);
+        if (!defStep) throw new Error('Unknown step');
+        const missing = requiredCapability(defStep);
+        if (missing) {
+          emit('capability:missing', { capability: missing, step });
+          throw new Error('Missing step capability');
+        }
+        return { step, version: defStep.version, input: clone(input ?? null), ...(instance === undefined ? {} : { instance }) };
+      });
+      if (options?.maxCharge !== undefined && options?.maxCharge !== null) {
+        if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1) {
+          throw new Error('Turn requires a positive charge limit');
+        }
+        maxCharge = options.maxCharge;
+      }
+    } else {
+      const agreed = proposed;
+      const hasLimit = options != null && options.maxCharge !== undefined && options.maxCharge !== null;
+      if (!agreed || canonical(quoteOrSteps) !== canonical(agreed.quote) || agreed.revision !== runtime.revision ||
+          agreed.epoch !== runtime.epoch || (hasLimit && agreed.quote.expiresAt && Date.parse(agreed.quote.expiresAt) <= Date.now())) {
+        throw new Error('Turn quote is stale');
+      }
+      if (hasLimit) {
+        if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1 || !agreed.quote.steps.every((step) => step.ok)) {
+          throw new Error('Turn requires an accepted quote and positive charge limit');
+        }
+        maxCharge = options.maxCharge;
+      } else if (agreed.quote.steps.some((step) => step.code === 'capability_missing')) {
+        throw new Error('Missing step capability');
+      }
+      steps = agreed.steps;
+    }
+    proposed = undefined;
+    unsent = undefined;
+    retryState = null;
+    return exclusive(async (epoch) => {
+      if (!runtime.capabilities().saves) {
+        emit('capability:missing', { capability: 'saves' });
+        throw new Error('A paid turn requires durable pending storage');
+      }
+      const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps }) });
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (controller.signal.aborted) {
+        return cancelledRetryResult(steps);
+      }
+      if (!start) {
+        if (transientNetwork) {
+          return transientOfflineResult(steps, runtime.execution, runtime.machine.turn + 1, 0, 1, maxCharge, epoch);
+        }
+        return lockProgress('progress_unverified', { steps, offset: 0, rows: [] });
+      }
+      const unresolved = saves.pending(start.position);
+      if (unresolved) {
+        if (saves.positionMatches(unresolved.position, start)) throw new Error('Resume the unfinished turn first');
+        await saves.clearPending(start.position);
+      }
+      const position = saves.representedPosition(start.position);
+      const frame = await saves.turnFrame(position);
+      const task = {
+        version: 1, compact: true, game: def.id, execution: runtime.execution, turn: runtime.machine.turn + 1,
+        baseOffset: 0, retryCount: 0,
+        position, frame, startG: runtime.machine.g,
+        steps, maxCharge, spent: 0, batch: null, offset: 0, attempt: 0,
+        inFlight: null, rows: [], repairError: null, stopReason: null,
+      };
+      return advance(task, epoch);
+    });
+  }
+
+  function cancelledRetryResult(steps) {
+    const rows = steps.map((item) => ({
+      step: item.step,
+      channel: getStep(item.step)?.channel ?? 'context',
+      status: 'stopped',
+      charged: 0,
+      settled: true,
+      error: 'cancelled',
+    }));
+    for (const record of rows) emit('turn:step', { ...record });
+    const result = { rows: clone(rows), charged: 0 };
+    emit('turn:done', { result });
+    return result;
+  }
+
+  async function retry(options = {}) {
+    if (runtime.disposed) throw new Error('Game disposed');
+    if (runtime.progressLock) return reportProgressLock();
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
+    if (pending()) throw new Error('Resume the unfinished turn first');
+    const saved = currentRetryState();
+    if (!saved) throw new Error('No failed turn to retry');
+    for (const item of saved.steps) {
+      const defStep = getStep(item.step);
+      if (!defStep || defStep.version !== item.version) {
+        retryState = null;
+        throw new Error('Retry step definition changed');
+      }
+    }
+    let maxCharge = saved.maxCharge;
+    if (options?.maxCharge !== undefined) {
+      if (options.maxCharge === null) {
+        maxCharge = null;
+      } else if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1) {
+        throw new Error('Turn requires a positive charge limit');
+      } else {
+        maxCharge = options.maxCharge;
+      }
+    } else if (maxCharge !== null && maxCharge < 1) {
+      throw new Error('Turn requires a positive charge limit');
+    }
+    const myCancel = cancelToken;
+    const startEpoch = runtime.epoch;
+    const startRevision = runtime.revision;
+    await runtime.probe();
+    if (runtime.disposed) throw new Error('Game disposed');
+    if (runtime.progressLock) return reportProgressLock();
+    if (myCancel !== cancelToken) return cancelledRetryResult(saved.steps);
+    if (runtime.epoch !== startEpoch || runtime.revision !== startRevision || !runtime.routeReady) {
+      throw new Error('Conversation changed');
+    }
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    if (retryState !== saved) throw new Error('No failed turn to retry');
+    for (const item of saved.steps) {
+      const defStep = getStep(item.step);
+      const missing = requiredCapability(defStep);
+      if (missing) {
+        emit('capability:missing', { capability: missing, step: item.step });
+        throw new Error('Missing step capability');
+      }
+    }
+    proposed = undefined;
+    unsent = undefined;
+    return exclusive(async (epoch) => {
+      if (myCancel !== cancelToken || controller.signal.aborted) {
+        return cancelledRetryResult(saved.steps);
+      }
+      if (retryState !== saved) throw new Error('No failed turn to retry');
+      if (!runtime.capabilities().saves) {
+        emit('capability:missing', { capability: 'saves' });
+        throw new Error('A paid turn requires durable pending storage');
+      }
+      const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }) });
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (myCancel !== cancelToken || controller.signal.aborted) {
+        return cancelledRetryResult(saved.steps);
+      }
+      if (!start) {
+        if (transientNetwork) {
+          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, saved.retryCount, maxCharge, epoch);
+        }
+        return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
+      }
+      const unresolved = saves.pending(start.position);
+      if (unresolved) {
+        if (saves.positionMatches(unresolved.position, start)) throw new Error('Resume the unfinished turn first');
+        await saves.clearPending(start.position);
+      }
+      const position = saves.representedPosition(start.position);
+      const frame = await saves.turnFrame(position);
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (myCancel !== cancelToken || controller.signal.aborted) {
+        return cancelledRetryResult(saved.steps);
+      }
+      const task = {
+        version: 1, compact: true, game: def.id, execution: saved.execution, turn: saved.turn,
+        baseOffset: saved.baseOffset, retryCount: saved.retryCount,
+        position, frame, startG: runtime.machine.g,
+        steps: clone(saved.steps), maxCharge, spent: 0, batch: null, offset: 0, attempt: 0,
+        inFlight: null, rows: [], repairError: null, stopReason: null,
+      };
+      return advance(task, epoch);
+    });
+  }
+
+  async function closeForReconciliation(task, now, epoch) {
+    if (!task.batch) return now;
+    try { await sdk.batch.close(task.batch); } catch { return null; }
+    if (epoch !== runtime.epoch) return null;
+    const fresh = await saves.capture({ scopes: taskScopes(task) });
+    if (epoch !== runtime.epoch || !saves.positionMatches(task.position, fresh)) return null;
+    task.batchOpened = true;
+    task.batch = null;
+    return fresh;
+  }
+
+  function hasLaterAdmission(task, now) {
+    return mainHistoryContinued(task, now) || saves.paidConflict(task.position, task.inFlight, true) === 'newer_progress';
+  }
+
+  function mainHistoryContinued(task, now) {
+    const tail = task.position.message;
+    if (now.position.message === tail) return false;
+    const operation = task.inFlight;
+    if (operation?.channel !== 'main' || !operation.userId || !now.history) return true;
+    const items = now.history.items;
+    const index = tail === null ? -1 : items.findIndex(item => item.id === tail);
+    if (tail !== null && index === -1) return true;
+    const appended = items.slice(index + 1);
+    const [user, reply] = appended;
+    return appended.length > 2 || user?.role !== 'user' || user.id !== operation.userId ||
+      Boolean(reply && (reply.role !== 'ai' || reply.replyTo !== user.id));
+  }
+
+  async function reconcile(task, now, epoch) {
+    liveTurn = { task, epoch };
+    const operation = task.inFlight;
+    const offset = task.offset;
+    if (!operation && offset < task.steps.length && task.batch) {
+      const fresh = await closeForReconciliation(task, now, epoch);
+      if (!fresh) return unresolvedResult(task);
+      if (hasLaterAdmission(task, fresh)) return newerProgress(task);
+    }
+    if (operation && offset < task.steps.length && !task.stopReason) {
+      const item = task.steps[offset];
+      const step = getStep(item.step);
+      let status;
+      if (operation.channel === 'main') {
+        status = await recoverMain(task, step, item, offset, epoch);
+      } else {
+        let admission = operation.admissionError ? 'denied' : contextAdmission(task, now);
+        if (operation.recoveryRefused && admission !== 'accepted') return unresolvedResult(task);
+        const mayHaveMoreWork = task.batch && (offset + 1 < task.steps.length || operation.attempt < repairCount(step));
+        if (admission === 'missing' || (admission === 'accepted' && mayHaveMoreWork)) {
+          // Fence further admissions on the older page, then account for any that already happened.
+          const fresh = await closeForReconciliation(task, now, epoch);
+          if (!fresh) return unresolvedResult(task);
+          if (hasLaterAdmission(task, fresh)) return newerProgress(task);
+          admission = contextAdmission(task, fresh);
+        }
+        if (admission === 'ambiguous' || saves.ambiguousOperation(task.position, operation)) {
+          return keepUnresolved(task, epoch);
+        }
+        if (admission === 'missing') {
+          // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
+          task.inFlight = null;
+          task.stopReason = 'confirmation_required';
+          task.failedAt ??= { offset, error: task.stopReason, channel: 'context' };
+          note(task, row(task, offset, 'stopped', null, null, task.stopReason));
+          status = 'done';
+        } else {
+          status = await contextStep(task, step, item, offset, epoch, operation);
+        }
+      }
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (status === 'stale') return newerProgress(task);
+      if (status === 'unknown') return keepUnresolved(task, epoch);
+      finishStep(task, status);
+    }
+    if (task.offset < task.steps.length) {
+      task.stopReason ??= 'confirmation_required';
+      task.failedAt ??= {
+        offset: task.offset,
+        error: task.stopReason,
+        channel: getStep(task.steps[task.offset].step)?.channel ?? 'context',
+      };
+    }
+    return finishRemaining(task, epoch);
+  }
+
+  async function resume({ manual = false } = {}) {
+    if (runtime.progressLock) return reportProgressLock();
+    if (!runtime.capabilities().saves) return null;
+    if (manual !== true) {
+      if (runtime.restoring) return null;
+      const pending = saves.pending();
+      return pending?.version === 1 && pending.steps[pending.offset] ? unresolvedResult(pending) : null;
+    }
+    return exclusive(async (epoch) => {
+      const now = await saves.capture();
+      if (!now || epoch !== runtime.epoch) return null;
+      const saved = saves.pending(now.position);
+      if (!saved) return null;
+      const task = clone(saved);
+      liveTurn = { task, epoch };
+      if (hasLaterAdmission(task, now)) return newerProgress(task);
+      if (!saves.positionMatches(task.position, now)) {
+        await saves.clearPending();
+        return null;
+      }
+      if (task.batchOpenDenied) {
+        await saves.clearPending();
+        return null;
+      }
+      if (task.version !== 1 || task.game !== def.id ||
+          task.steps.some((item) => getStep(item.step)?.version !== item.version)) {
+        const failed = { step: task.steps[task.offset]?.step ?? 'turn', status: 'failed', charged: null,
+          settled: null, error: 'step_version_changed' };
+        if (task.batch) {
+          try { await sdk.batch.close(task.batch); } catch { /* no new invocation is needed */ }
+        }
+        if (epoch !== runtime.epoch) return null;
+        await saves.clearPending();
+        emit('turn:step', failed);
+        return { rows: [failed], charged: null };
+      }
+      if (epoch !== runtime.epoch) return null;
+      if (task.offset === task.steps.length && await saves.completed(task, now, epoch)) {
+        await saves.clearPending();
+        return resultOf(task);
+      }
+      if (!await saves.pendingBase(task, now, epoch, { recovery: true })) return null;
+      return reconcile(task, now, epoch);
+    });
+  }
+
+  async function cancel({ discardPending = true } = {}) {
+    cancelToken += 1;
+    retryState = null;
+    if (controller) {
+      controller.abort(discardPending ? USER_CANCEL : undefined);
+      return;
+    }
+    if (activeNarration) {
+      abortActiveNarration('cancelled');
+      return;
+    }
+    if (!discardPending) return;
+    if (runtime.progressLock) {
+      reportProgressLock();
+      return;
+    }
+    if (!runtime.capabilities().saves) return;
+    await exclusive(async (epoch) => {
+      const now = await saves.capture();
+      if (!now || epoch !== runtime.epoch) return;
+      const saved = saves.pending(now.position);
+      if (!saved) return;
+      const task = clone(saved);
+      liveTurn = { task, epoch };
+      if (hasLaterAdmission(task, now)) {
+        newerProgress(task);
+        return;
+      }
+      if (!saves.positionMatches(task.position, now)) return;
+      const fresh = await closeForReconciliation(task, now, epoch);
+      if (!fresh) {
+        const checked = await saves.capture({ scopes: taskScopes(task) });
+        if (epoch !== runtime.epoch) return;
+        if (checked && hasLaterAdmission(task, checked)) newerProgress(task);
+        else if (task.offset < task.steps.length) unresolvedResult(task);
+        return;
+      }
+      if (hasLaterAdmission(task, fresh)) {
+        newerProgress(task);
+        return;
+      }
+      if (!await saves.pendingBase(task, fresh, epoch, { recovery: true })) return;
+      const beforeWrite = await saves.capture({ scopes: taskScopes(task) });
+      if (epoch !== runtime.epoch || !saves.positionMatches(task.position, beforeWrite)) return;
+      if (hasLaterAdmission(task, beforeWrite)) {
+        newerProgress(task);
+        return;
+      }
+      if (task.inFlight?.channel === 'context' && contextAdmission(task, beforeWrite) === 'accepted') {
+        task.cancelledPending = true;
+        await persist(task, epoch);
+        unresolvedResult(task);
+        return;
+      }
+      if (task.inFlight) {
+        note(task, row(task, task.offset, 'unknown', null, null, task.inFlight.error ?? 'confirmation_unavailable'));
+        task.offset++;
+      }
+      for (; task.offset < task.steps.length; task.offset++) {
+        note(task, row(task, task.offset, 'stopped', 0, true, 'cancelled'));
+      }
+      task.inFlight = null;
+      if (!task.compact) await persist(task, epoch);
+      await finish(task, epoch);
+    });
+  }
+
+  async function call(stepName, input, options = {}) {
+    const step = getStep(stepName);
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    if (!step || step.channel !== 'context' || runtime.busy || !runtime.routeReady) {
+      throw new Error('Cannot run direct context step right now');
+    }
+    return exclusive(async (epoch) => {
+      if (requiredCapability(step)) throw new Error('Missing step capability');
+      if (step.replay === 'none') {
+        const saved = await saves.checkpoint();
+        if (!saved.ok || epoch !== runtime.epoch) throw new Error('Cannot store private replay baseline');
+        runtime.base = saves.baseline(saved.record);
+        runtime.sentThrough = saved.record.machine.g;
+      }
+      const { variables } = await vars(step, input ?? null, { allowCheckpoint: true });
+      const routeSignal = controller.signal;
+      const signal = options.signal ? AbortSignal.any([routeSignal, options.signal]) : routeSignal;
+      if (epoch !== runtime.epoch) return { step: stepName, status: 'unknown', charged: null, settled: null };
+      const response = await invokeContext({
+        context: step.context, vars: variables,
+        ...(options.batch ? { batch: options.batch } : {}),
+        tool: step.tool,
+        instance: options.instance, key: ['hg', def.id, runtime.execution, executionId()].join(':'),
+      }, signal);
+      if (epoch !== runtime.epoch || !response) return { step: stepName, status: 'unknown', charged: null, settled: null };
+      if (response.status === 'receipt_unavailable' || response.status === 'admission_denied') {
+        return { step: stepName, status: response.settled ? 'stopped' : 'unknown', charged: response.charged,
+          settled: response.settled, error: response.error, ...waitHint(response) };
+      }
+      if (response.status !== 'admission_denied' && Number.isSafeInteger(variables.hg?.through)) {
+        runtime.sentThrough = variables.hg.through;
+      }
+      const applied = response.status === 'complete' && adoptModel(step, response);
+      return {
+        step: stepName,
+        status: applied?.ok ? 'applied' : 'failed',
+        charged: response.charged,
+        settled: true,
+        ...(applied && !applied.ok && applied.error ? { error: applied.error } : {}),
+      };
+    });
+  }
+
+  async function narrate(id, variables, options = {}) {
+    if (runtime.disposed) throw abortError('Game disposed');
+    if (runtime.busy) throw busyError('A turn is already running');
+    if (runtime.restoring) throw busyError('A restore is in progress');
+    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
+    if (!runtime.capabilities().contexts) throw new Error('Missing contexts capability');
+    if (options.signal?.aborted) throw abortError('Narration aborted');
+
+    abortActiveNarration('superseded');
+    const epoch = runtime.epoch;
+    const localController = new AbortController();
+    const signal = options.signal ? AbortSignal.any([localController.signal, options.signal]) : localController.signal;
+    let finishPacket;
+    const packetDone = new Promise((resolve) => { finishPacket = resolve; });
+    const entry = { controller: localController, epoch, reason: null, packetDone };
+    activeNarration = entry;
+    const prevPacket = lastNarrationPacket;
+    lastNarrationPacket = Promise.all([prevPacket, packetDone]).then(() => {});
+
+    const toAbortError = () => {
+      if (entry.reason === 'conversation_changed') return new Error('Conversation changed');
+      if (entry.reason === null && epoch !== runtime.epoch) return new Error('Conversation changed');
+      return abortError('Narration aborted');
+    };
+
+    try {
+      let packet;
+      try {
+        packet = await saves.packet(true, undefined, signal);
+      } finally {
+        finishPacket();
+      }
+      if (signal.aborted) throw toAbortError();
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      const baseKey = !packet.broken && packet.base ? canonical(packet.base) : null;
+      const idempotencyKey = ['hg', def.id, runtime.execution, executionId()].join(':');
+      const args = clone({ ...variables, hg: packet });
+      const onDelta = typeof options.onDelta === 'function'
+        ? (...deltaArgs) => {
+          if (signal.aborted || epoch !== runtime.epoch) return;
+          options.onDelta(...deltaArgs);
+        }
+        : undefined;
+      const response = await raceAbort(
+        metered(() => sdk.context.run(id, args, {
+          idempotencyKey, onDelta, signal,
+        }), signal),
+        signal,
+        toAbortError,
+      );
+      if (signal.aborted) throw toAbortError();
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (response.settled && !packet.broken && baseKey !== null &&
+          Number.isSafeInteger(packet.through) && canonical(runtime.base) === baseKey) {
+        runtime.sentThrough = Math.max(runtime.sentThrough, packet.through);
+      }
+      return { text: response.settled ? response.text : '', charged: response.charged, settled: response.settled };
+    } finally {
+      finishPacket();
+      if (activeNarration === entry) activeNarration = null;
+    }
+  }
+
+  async function retryQuote() {
+    if (!unsent || unsent.epoch !== runtime.epoch) throw new Error('No step was confirmed as unsent');
+    return plan([unsent.item]);
+  }
+
+  function pending() {
+    if (!runtime.routeReady || !runtime.capabilities().saves) return null;
+    const task = liveTurn?.epoch === runtime.epoch ? liveTurn.task : saves.pending();
+    if (!task || task.version !== 1 || task.game !== def.id || task.batchOpenDenied) return null;
+    const step = task.steps[task.offset]?.step ?? task.steps.at(-1)?.step;
+    const channel = getStep(step)?.channel;
+    if (!channel) return null;
+    const state = task.stopReason || task.inFlight?.admissionError || task.offset >= task.steps.length ? 'finished' :
+      task.inFlight ? 'in-flight' : 'not-sent';
+    return { step, channel, state };
+  }
+
+  runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
+  return { turn: { plan, run, retry, retryable, resume, pending, cancel, retryQuote }, ai: { call, narrate } };
+}

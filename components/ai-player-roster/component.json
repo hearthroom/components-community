@@ -1,0 +1,54 @@
+{
+  "id": "community/ai-player-roster",
+  "version": "1.0.1",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "AI 玩家席位大廳",
+    "en": "AI player lobby",
+    "zh-Hans": "AI 玩家席位大厅",
+    "ja": "AI プレイヤー席ロビー",
+    "ko": "AI 플레이어 좌석 로비"
+  },
+  "summary": {
+    "zh-Hant": "開局前讓玩家安排座位、增減 AI、開純觀戰，並為每位 AI 挑選模型與風格，五語內建。",
+    "en": "Pre-game lobby for managing seats, AI bots, watch-only mode, and per-seat models and styles, in five languages.",
+    "zh-Hans": "开局前让玩家安排座位、增减 AI、开纯观战，并为每位 AI 挑选模型和风格，内置五种语言。",
+    "ja": "対戦前に席の調整、AI の追加・削除、観戦モード、AI ごとのモデルとスタイル選択をまとめて提供します。5 言語対応。",
+    "ko": "게임 시작 전 좌석 구성, AI 추가·제거, 관전 모드, AI별 모델과 스타일 선택을 바로 붙여 쓸 수 있어요. 5개 언어 지원."
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "contexts"
+    ],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 26275,
+      "sha256": "576be4cc487ca398d79496d7c4e2013be6ba9efaf3e023d071abfff085977907",
+      "license": "MIT"
+    }
+  ]
+}

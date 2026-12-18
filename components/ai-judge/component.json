@@ -1,0 +1,57 @@
+{
+  "id": "community/ai-judge",
+  "version": "1.1.0",
+  "kind": "core",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "AI Judge & Scoring",
+    "ja": "AI 審判・採点",
+    "ko": "AI 심판·채점",
+    "zh-Hans": "AI 当裁判与评分",
+    "zh-Hant": "AI 當裁判與評分"
+  },
+  "summary": {
+    "en": "AI judge for free-text scoring, persuasion checks, spell creativity, and secret-truth QA (like lateral-thinking puzzles). Computes weighted totals in code and keeps secrets server-side.",
+    "ja": "ウミガメのスープのような是非推理、自由入力の採点、説得判定や呪文の独創性評価に使える AI 審判です。合計点はコード側で計算し、真相はサーバー側だけに留めます。",
+    "ko": "바다거북 수프 추리, 자유 입력 채점, 설득 판정, 주문 창의력 평가에 쓰는 AI 심판이에요. 총점은 코드에서 직접 계산하고 정답은 서버 쪽에만 보관해요.",
+    "zh-Hans": "AI 当裁判：做海龟汤是非推理、自由打字评分、嘴炮说服过关与咒语创意判定。总分由程序计算防作弊，谜底只留服务器端不外泄。",
+    "zh-Hant": "AI 當裁判：做海龜湯是非推理、自由打字評分、嘴砲說服過關與咒語創意判定。總分由程式計算防作弊，謎底只留伺服器端不外洩。"
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "contexts",
+      "cardTools"
+    ],
+    "components": {
+      "official/game-core": "^1.0.7"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 14316,
+      "sha256": "be1244fb19be5436fea14b1d97b7891a8b34ff681675e3a0b0feebfc59a4de6c",
+      "license": "MIT"
+    }
+  ]
+}

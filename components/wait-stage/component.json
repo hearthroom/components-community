@@ -1,0 +1,67 @@
+{
+  "id": "community/wait-stage",
+  "version": "1.0.0",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "AI wait stage & recovery",
+    "ja": "AI 待機演出・エラー復旧",
+    "ko": "AI 대기 연출 및 오류 복구",
+    "zh-Hans": "AI 等待期互动与错误恢复",
+    "zh-Hant": "AI 等待期互動與錯誤恢復"
+  },
+  "summary": {
+    "en": "Turns AI wait time into an interactive staging area with live phase updates, an elapsed timer, and clickable idle activities, plus native retry and model-switch buttons when a turn fails, in five languages.",
+    "ja": "AI の応答待ち時間をフェーズ表示や経過秒数、ミニ演出つき待機ステージに変え、失敗時は公式の再試行・モデル切替ボタンをそのまま出します。5 言語対応。",
+    "ko": "AI 응답 대기 시간을 단계 안내, 경과 초 표시, 가벼운 인터랙션이 있는 대기 무대로 바꾸고, 실패 시 공식 재시도·모델 전환 버튼을 바로 보여줘요. 5개 언어 지원.",
+    "zh-Hans": "把等 AI 回复的空窗变成有过场演出、读秒和小互动的等待舞台，失败时直接显示官方重试和换模型按钮，内置五种语言。",
+    "zh-Hant": "把等 AI 回覆的空窗變成有過場演出、讀秒與小互動的等待舞台，失敗時直接顯示官方重試與換模型按鈕，五語內建。"
+  },
+  "keywords": [
+    "loading",
+    "waiting",
+    "generation",
+    "recovery",
+    "retry",
+    "summarizing",
+    "banter",
+    "等待期",
+    "過場演出",
+    "錯誤恢復",
+    "重試",
+    "讀秒"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp",
+    "media/recovery.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 22623,
+      "sha256": "ceb73f74d610aa7a09e07cbeef8eacac8a3fce5a0593a2f49e8c97175dd865d6",
+      "license": "MIT"
+    }
+  ]
+}

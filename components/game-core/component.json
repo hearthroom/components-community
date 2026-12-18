@@ -1,0 +1,91 @@
+{
+  "id": "community/game-core",
+  "version": "1.0.8",
+  "kind": "core",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom",
+    "Starcandy Soft"
+  ],
+  "title": {
+    "zh-Hant": "遊戲規則與存檔核心",
+    "zh-Hans": "游戏规则与存档核心",
+    "en": "Game rules and save core",
+    "ja": "ゲームルールとセーブコア",
+    "ko": "게임 규칙과 저장 코어"
+  },
+  "summary": {
+    "zh-Hant": "替遊戲管規則、存檔與重播，AI 操作也走同一套檢查，重整不怕掉進度。",
+    "zh-Hans": "帮游戏管规则、存档和回放，AI 操作也走同一套校验，刷新不丢进度。",
+    "en": "Manages game rules, saves, and replay so AI moves follow the same checks and reloads keep progress.",
+    "ja": "ゲームのルール管理、セーブ、リプレイをまとめて担当します。AI の操作も同じチェックを通るため、再読み込みしても進行が消えません。",
+    "ko": "게임 규칙, 저장, 리플레이를 한곳에서 관리해요. AI 동작도 같은 검증을 거치고, 새로고침해도 진행 상황이 유지돼요."
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "conformance/canvas.mjs",
+      "bytes": 2626,
+      "sha256": "70ea28e650851027057f4d6e5cbf4136bfc7b4fdb057daf6e4ae6348aba05372",
+      "license": "MIT"
+    },
+    {
+      "path": "conformance/fixture.mjs",
+      "bytes": 4648,
+      "sha256": "2c0a7e99f92c1a11f0eb114e793fa65518740090cf968bc65b15a59119056a49",
+      "license": "MIT"
+    },
+    {
+      "path": "conformance/run.mjs",
+      "bytes": 1086,
+      "sha256": "eda4ff9b079bc714c29e9838ac557cdc397914954ebaececcb1461758fd889a9",
+      "license": "MIT"
+    },
+    {
+      "path": "conformance/runtime.mjs",
+      "bytes": 73640,
+      "sha256": "a2df033d69ea5d044e4f85c63cfb907a8cd2344fd9d82656d92a72190ea2c65a",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/index.mjs",
+      "bytes": 206988,
+      "sha256": "b57afbf8407598febd5b73618a148638b1a9339992ad9e1f5d2c91cd3c2937b8",
+      "license": "MIT"
+    }
+  ],
+  "provides": {
+    "commands": [],
+    "events": [
+      "state:change",
+      "turn:quote",
+      "turn:step",
+      "turn:done",
+      "turn:needs-attention",
+      "save:written",
+      "save:over-budget",
+      "save:missing",
+      "capability:missing",
+      "asset:fallback",
+      "asset:missing",
+      "route:invalidate",
+      "dispose"
+    ],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md"
+}

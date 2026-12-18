@@ -1,0 +1,72 @@
+{
+  "id": "community/sfx-synth",
+  "version": "1.0.1",
+  "kind": "library",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Procedural SFX Synth",
+    "ja": "パラメトリック効果音シンセ",
+    "ko": "파라미터 효과음 엔진",
+    "zh-Hans": "参数音效引擎",
+    "zh-Hant": "參數音效引擎"
+  },
+  "summary": {
+    "en": "Zero-asset procedural sfx and sfxr-style Web Audio synthesizer with 32 game presets and deterministic text-to-sfx prompts.",
+    "ja": "音声ファイル不要で 32 種のゲーム効果音とテキストからの即時生成をこなす Web Audio パラメトリック効果音（sfxr）シンセです。",
+    "ko": "오디오 파일 없이 32가지 게임 효과음 프리셋과 텍스트 기반 즉석 효과음 생성을 제공하는 Web Audio 파라미터 효과음(sfxr) 엔진이에요.",
+    "zh-Hans": "零音频文件的参数音效（sfxr）与 Web Audio 实时合成器，内置 32 组游戏预设与中英文文字描述生成音效。",
+    "zh-Hant": "零音檔的參數音效（sfxr）與 Web Audio 即時合成器，內建 32 組遊戲預設與中英文文字描述生成音效。"
+  },
+  "keywords": [
+    "音效",
+    "參數音效",
+    "零音檔",
+    "文字生成音效",
+    "打擊音效",
+    "金幣音效",
+    "按鈕點擊",
+    "翻牌音效",
+    "爆炸音效",
+    "蓋章木槌",
+    "復古音效",
+    "sfx",
+    "sfxr",
+    "procedural sfx",
+    "sound effects",
+    "web audio",
+    "text-to-sfx",
+    "audio synth"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 20470,
+      "sha256": "9f556994092d8aff9a1f1966be98fc35788a73f1a22d0dea4cce693bb02a4a43",
+      "license": "MIT"
+    }
+  ]
+}

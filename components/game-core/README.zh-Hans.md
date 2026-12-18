@@ -1,0 +1,116 @@
+# 游戏规则与存档核心
+
+这个组件（`community/game-core`）负责游戏卡的规则与存档。你写好开局状态和每个动作的规则（例如捡一枚代币、结束回合），核心会校验每次操作合不合法、更新 JSON 状态，再通知画面重绘。AI 想走一步棋时，也必须经过同一套规则，不能乱改分数。
+
+它同时帮你把进度自动存在这段对话里：玩家刷新、换聊天再回来、回溯对话时，进度都对得上。花积分的 AI 步骤支持先报价再确认，断线也不会重复扣费。
+
+**什么时候用**：只要你的游戏卡有代码规则、分数、存档，或需要让按钮、键盘和 AI 共用同一套操作校验，就装这个组件。其他四个官方组件都会自动带上它。如果你的卡只靠 AI 文字推进、没有代码规则（例如纯文字冒险），就不需要装。
+
+![由 community/game-core 统一管理的操作校验、对话存档与回放流程](media/cover.webp)
+
+*由 `community/game-core` 统一管理的操作校验、对话存档与回放流程*
+
+## 安装
+
+先登录能访问组件目录的账号，从卡片文件夹的上一层执行（把 `my-game` 换成你的文件夹名）：
+
+```sh
+hearthroom component add community/game-core --dir my-game
+hearthroom component verify my-game
+```
+
+CLI 会把安装版本和目录记在 `hearthroom.lock.json`，把这份文件和卡片留在一起，其他人就能装到同一个版本。
+
+## 最小示例
+
+下面示例需要 Node.js 24 或更新版本。存成 `my-game/demo-counter.mjs`，在本地用空对象代替 SDK，就能直接跑通计数规则：
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
+const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
+const core = components.find(({ id }) => id === 'community/game-core');
+if (!core) throw new Error('Install community/game-core first.');
+
+const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
+const game = createGame({
+  id: 'demo-counter',
+  saveVersion: 1,
+  initial: () => ({ tokens: 0 }),
+  commands: {
+    collect: {
+      description: 'Collect one token',
+      schema: { type: 'object', additionalProperties: false },
+      apply(state) {
+        state.tokens += 1;
+        return [{ type: 'token:collected' }];
+      },
+    },
+  },
+}, {}, { seed: 'counter-demo' });
+
+const move = game.dispatch('collect', {});
+if (!move.ok) throw new Error(move.error);
+console.log(game.state.tokens); // 1
+```
+
+运行后，终端会打印 `1`：
+
+```sh
+node my-game/demo-counter.mjs
+```
+
+### 接到卡片画面
+
+卡片正式启动时，环境会提供 `sdk`，建卡流程会生成素材地址清单 `assetManifest`，一起传进 `createGame(definition, sdk, { assetManifest })` 即可（参考 [港口卡启动示例](../../cards/harbor/launch.mjs)）。
+
+用 `game.on('state:change', () => render(game.state))` 让画面跟着状态更新。如果游戏有存档，先等 `await game.save.restore()` 返回 `true` 再开放操作；玩家确认开新局时调用 `game.save.startNew()`，同样等返回 `true` 再开放。
+
+## API
+
+### `createGame(definition, sdk, options)`
+
+创建游戏实例，绑定规则定义、环境 SDK 和素材清单。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `definition` | 是 | 游戏定义对象，包含 `id`、`saveVersion`、`initial()` 和 `commands` |
+| `sdk` | 是 | 游戏环境提供的 SDK 对象；本地单独测试规则时可传 `{}` |
+| `options` | 否 | 额外配置，例如本地回放用的 `{ seed }` 或正式启动用的 `{ assetManifest }` |
+
+### 常用方法与属性
+
+| 成员 | 说明 |
+|---|---|
+| `game.dispatch(name, args)` | 校验并执行一个动作，返回执行结果（`{ ok, error }`） |
+| `game.state` | 读取当前的游戏状态（JSON 对象） |
+| `game.on('state:change', fn)` | 状态变更或还原后触发回调，用来更新画面 |
+| `game.log()`、`game.replay(log)`、`hashState(state)` | 导出操作记录、从相同起点回放并比对状态哈希，方便排查 bug |
+| `game.turn.run(steps)` | 玩家按下行动后直接执行 AI 回合；不向玩家显示预估或上限积分，实际花费由平台卡片操作记录显示 |
+| `game.turn.resume({ manual: true })` | 付费回合发出结果不明时，等玩家点击核对后继续确认状态 |
+| `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 读取当前对话的存档、开新局，或主动存下一个检查点 |
+| `game.assets.url(key)`、`game.assets.preload(group)` | 从素材清单查询地址，或预先加载一整组素材 |
+| `game.locked` | 进度因发现较新存档或无法核对而锁定时的状态 |
+
+更多整合细节见 [整合指南](./AGENTS.md) 与 [TypeScript 类型](../../contracts/game.d.ts)。
+
+## 常见问题
+
+**为什么用同一份记录回放，结果跟原本不一样？**
+状态和动作参数都必须能序列化成 JSON；规则里如果需要随机数，改用 `ctx.rng` 而不是 `Math.random()`，回放才会得到完全相同的结果。
+
+**付费 AI 回合需要什么条件？发出结果不明时怎么办？**
+付费回合需要可写入的存档、已核对的当前对话进度，以及该步骤所需的 SDK 功能。如果发出后结果不明，先保留尚未确认的状态，等玩家手动点核对再调用 `game.turn.resume({ manual: true })`。
+
+**游戏里有不想让 AI 看到的隐藏信息怎么办？**
+不要把机密或隐藏数据放进模型输入。含隐藏信息的步骤可以设 `replay: 'none'`，并只传入模型当下需要知道的字段。
+
+**`game.locked` 上锁时，画面该怎么处理？**
+这表示核心检测到较新的存档进度，或当前无法核对进度。请用文字提示玩家刷新网页，或离开后再重新进入这张卡片。
+
+**组件本身包含游戏画面吗？**
+不包含。画面可以直接用普通网页元素（HTML/DOM）写，也可以搭配 `official/engine-phaser`（2D）或 `official/engine-three`（3D）。
+
+**卡片换成另一个游戏，旧存档会怎样？**
+存档跟着定义里的游戏 `id`。换成 `id` 不同的游戏后，旧游戏的存档会被跳过，新游戏第一次存档时覆盖。想让玩家保留进度，请沿用同一个 `id`，并提高 `saveVersion`、提供 `migrate`。

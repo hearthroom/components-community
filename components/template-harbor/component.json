@@ -1,0 +1,90 @@
+{
+  "id": "community/template-harbor",
+  "version": "1.0.3",
+  "kind": "template",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "港口小遊戲範本",
+    "en": "Harbor mini-game template",
+    "zh-Hans": "港口小游戏模板",
+    "ja": "港ミニゲームテンプレート",
+    "ko": "항구 미니게임 템플릿"
+  },
+  "summary": {
+    "zh-Hant": "開船賣貨的完整小遊戲，示範規則、存檔與 AI 決定天氣，適合當第一張遊戲卡的起點。",
+    "en": "A complete cargo-sailing mini-game showing rules, saves, and AI-driven weather. Good starting point for your first game card.",
+    "zh-Hans": "开船卖货的完整小游戏，演示规则、存档和 AI 决定天气，适合作为第一张游戏卡的起点。",
+    "ja": "船で荷物を運んで売るミニゲーム一式です。ルール、セーブ、AI が天気を決める仕組みを試せて、最初のゲームカードの土台にそのまま使えます。",
+    "ko": "배로 화물을 실어 파는 완성된 미니게임이에요. 규칙, 저장, AI 날씨 결정을 한눈에 볼 수 있어 첫 게임 카드의 출발점으로 좋아요."
+  },
+  "rating": "G",
+  "cover": "media/forecast.webp",
+  "screenshots": [
+    "media/forecast.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [
+      "contexts"
+    ],
+    "components": {
+      "official/game-core": "^1.0.0"
+    }
+  },
+  "entry": "dist/harbor.mjs",
+  "files": [
+    {
+      "path": "dist/harbor.mjs",
+      "bytes": 3081,
+      "sha256": "2e86adc38d78690e40362af3f1666859ce33efac7f5b5205121fddd3a6b28b91",
+      "license": "MIT"
+    },
+    {
+      "path": "templates/contexts/harbormaster.json",
+      "bytes": 880,
+      "sha256": "50e4f9af8989855ae96d776674fce75a5f984d712294bf81a4c52762a2bf869e",
+      "license": "MIT"
+    },
+    {
+      "path": "templates/contexts/harbormaster.preset.json",
+      "bytes": 1232,
+      "sha256": "f84014f97667250fdcb8d5fcfce27675c3899694a10f7e65cf5f81edc149fb47",
+      "license": "MIT"
+    },
+    {
+      "path": "templates/tools.json",
+      "bytes": 482,
+      "sha256": "08fe69c4b828ee6497566d8e2e364ffec74164cec2c974b1752174ae5df91b36",
+      "license": "MIT"
+    }
+  ],
+  "provides": {
+    "commands": [
+      "start",
+      "move",
+      "dock",
+      "weather"
+    ],
+    "events": [
+      "harbor:started",
+      "boat:moved",
+      "crate:picked",
+      "cargo:sold",
+      "harbor:over",
+      "weather:changed"
+    ],
+    "contexts": [
+      "templates/contexts/harbormaster.json"
+    ],
+    "tools": [
+      "templates/tools.json"
+    ],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md"
+}
