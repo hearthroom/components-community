@@ -319,7 +319,7 @@ test('checking a timed-out attempt does not by itself count as a charge', async 
   const t = manualTimers();
   const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer });
   await drive(ux.execute([{ step: 'resolve' }]), t);
-  assert.equal(n, 3, 'one check, then one retry');
+  assert.equal(n, 4, 'the first send, the check (same request, same key), then both retries');
   assert.equal(ux.getState().status, 'failed_uncharged', JSON.stringify(ux.getState()));
   ux.dispose();
 });
@@ -347,3 +347,31 @@ test('a model that finishes without calling the tool is repaired, then retried o
   assert.ok(!seen.includes('needs_reconcile') && !seen.includes('locked'), seen.join(','));
   ux.dispose();
 });
+
+// A reply the platform answered with a call id but kept no record of: the outcome is unknown,
+// a check proves it was never admitted, and the step is sent again instead of stopping on
+// "check progress".
+for (const [bad, sends, status] of [[1, 2, 'ready'], [2, 3, 'ready'], [9, 3, 'failed_charged']]) {
+  test(`a reply with no record is checked and retried on its own (${bad} without a record)`, async () => {
+    const f = fixture();
+    let n = 0;
+    f.sdk.context.run = async (_id, vars) => {
+      n += 1;
+      if (n <= bad) return { callId: `ghost-${n}`, status: 'complete', text: 'I pick seat 3', charged: 0, settled: true, toolCall: null };
+      const callId = f.admit(vars);
+      f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'complete', settled: true, charged: 2 });
+      return { ...model(5), callId };
+    };
+    const game = await newGame(`auto-ghost-${bad}`, f);
+    const t = manualTimers();
+    const seen = [];
+    const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (s) => seen.push(s.status) });
+    await drive(ux.execute([{ step: 'resolve' }]), t);
+    assert.equal(n, sends);
+    assert.equal(ux.getState().status, status);
+    assert.ok(!seen.includes('needs_reconcile'), 'never stops on check progress: ' + seen.join(','));
+    if (status === 'ready') assert.equal(game.state.value, 5);
+    else assert.equal(ux.getState().canRetry, true, 'ends on Retry');
+    ux.dispose();
+  });
+}

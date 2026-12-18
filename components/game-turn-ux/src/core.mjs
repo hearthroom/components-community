@@ -19,7 +19,7 @@ const WAIT_CODES = new Set(['RATE_LIMITED', 'PAUSED']);
 // player's wait (credits, a model that cannot use tools, a refused or changed step).
 const NO_AUTO_RETRY = new Set(['cancelled', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
   'INVALID_ARGS', 'NOT_SUPPORTED', 'MODEL_UNSUPPORTED', 'tool_mode_unsupported', 'moderated',
-  'step_version_changed', 'budget_exceeded', 'confirmation_required', 'confirmation_unavailable',
+  'step_version_changed', 'budget_exceeded', 'confirmation_unavailable',
   'confirmation_timeout', 'newer_progress', 'progress_unverified']);
 export const AUTO_RETRY_DEFAULT = Object.freeze({ attempts: 2, delaysMs: Object.freeze([1000, 3000]) });
 const AUTO_RETRY_MAX = 5;
@@ -297,32 +297,35 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (code && (NO_AUTO_RETRY.has(code) || WAIT_CODES.has(code) || TOOL_CODES.has(code))) return false;
     return canRetryNow();
   }
-  // An answer whose arrival is unknown (a timeout or a dropped reply after sending): checking
-  // progress is the only safe next step, and it may turn into a plain retryable failure.
+  // An answer whose arrival is unknown (a timeout, a dropped reply, or a reply the platform kept
+  // no record of): checking progress is the only safe next step, and it usually turns into a
+  // plain retryable failure. A check sends nothing, so it does not use up an attempt.
   function autoCheckable(result) {
-    if (!live || autoUsed >= policy.attempts || lockStatus() || typeof game.turn.resume !== 'function') return false;
+    if (!live || policy.attempts < 1 || lockStatus() || typeof game.turn.resume !== 'function') return false;
     const row = failingRow(result);
     if (!row || row.status !== 'unknown' || LOCKS.has(row.error)) return false;
     return ownsPending(pendingInfo());
   }
   // Retries the failed tail through game.turn.retry() (no repeat charge, no repeat apply)
   // until it succeeds, fails on something retrying cannot fix, or the attempts run out.
-  // An unknown outcome is first checked with game.turn.resume(), which counts as an attempt.
+  // An unknown outcome is first checked with game.turn.resume(), at most once per send, so a
+  // turn that ran out of attempts still ends on Retry rather than on "check progress".
   // `now` skips the check and the pause for the first attempt (the cooldown already waited).
   async function autoRetryTail(result, { now = false } = {}) {
-    let first = now;
+    let first = now, checked = false;
     for (;;) {
       const mode = first
         ? (live && autoUsed < policy.attempts && canRetryNow() ? 'retry' : null)
-        : (autoRetryable(result) ? 'retry' : autoCheckable(result) ? 'check' : null);
+        : (autoRetryable(result) ? 'retry' : !checked && autoCheckable(result) ? 'check' : null);
       if (!mode) break;
-      autoUsed += 1;
+      if (mode === 'retry') autoUsed += 1;
+      checked = mode === 'check';
       const attempt = autoUsed;
       const steps = mode === 'retry' ? retryStepsOf(retryableInfo()) : (lastSteps ?? []);
       running = { steps, index: 0, turn: turnNo, retryAttempt: attempt };
-      set({ status: 'running', actorLabel: labelOf(steps, 0), retryAttempt: attempt });
+      set({ status: 'running', actorLabel: labelOf(steps, 0), ...(attempt ? { retryAttempt: attempt } : {}) });
       if (!first) {
-        const delay = policy.delaysMs[Math.min(attempt - 1, policy.delaysMs.length - 1)];
+        const delay = policy.delaysMs[Math.min(Math.max(attempt - 1, 0), policy.delaysMs.length - 1)];
         if (!(await pauseBeforeRetry(delay)) || !live) return { result, earlier: autoCharge, cancelled: true };
         if (mode === 'retry' ? !canRetryNow() : !ownsPending(pendingInfo())) return { result, earlier: autoCharge };
       }

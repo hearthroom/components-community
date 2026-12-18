@@ -31,7 +31,9 @@ and run every AI turn through it:
   after those attempts, with the last TurnResult; meanwhile getState() is 'running' with
   retryAttempt: n and the bar says which attempt runs. Retries go through
   game.turn.retry(), so nothing applies twice; an answer whose arrival is unknown (a
-  timeout after sending) is first checked with game.turn.resume(). Low credits, models without tools, refused
+  timeout after sending, or a reply the platform kept no record of) is first checked with
+  game.turn.resume(), once per send and without using up an attempt, so a turn that runs
+  out of attempts ends on Retry, not on the check-progress button. Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
 - With autoRetry on, execute() may also resolve null (a timed-out step was checked and is
   still unconfirmed: the bar shows the check button) or reject when an automatic retry
