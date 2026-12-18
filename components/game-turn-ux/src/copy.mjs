@@ -20,6 +20,7 @@ export const TURN_TEXT = Object.freeze({
     failed_unknown: '這一步沒有完成，結果可在上方「紀錄」確認。',
     retry: '重試',
     switchModel: '換模型',
+    skip: '跳過',
     close: '關閉',
   }),
   'zh-Hans': Object.freeze({
@@ -39,6 +40,7 @@ export const TURN_TEXT = Object.freeze({
     failed_unknown: '这一步没有完成，结果可在上方“记录”确认。',
     retry: '重试',
     switchModel: '换模型',
+    skip: '跳过',
     close: '关闭',
   }),
   en: Object.freeze({
@@ -58,6 +60,7 @@ export const TURN_TEXT = Object.freeze({
     failed_unknown: "This step didn't finish. Check Records above for the outcome.",
     retry: 'Retry',
     switchModel: 'Switch model',
+    skip: 'Skip',
     close: 'Close',
   }),
   ja: Object.freeze({
@@ -77,6 +80,7 @@ export const TURN_TEXT = Object.freeze({
     failed_unknown: 'このステップは完了しませんでした。結果は上の「履歴」で確認できます。',
     retry: '再試行',
     switchModel: 'モデルを変更',
+    skip: 'スキップ',
     close: '閉じる',
   }),
   ko: Object.freeze({
@@ -96,6 +100,7 @@ export const TURN_TEXT = Object.freeze({
     failed_unknown: '이 단계를 끝내지 못했어요. 결과는 위의 ‘기록’에서 확인하세요.',
     retry: '다시 시도',
     switchModel: '모델 변경',
+    skip: '건너뛰기',
     close: '닫기',
   }),
 });

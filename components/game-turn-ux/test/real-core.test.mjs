@@ -380,6 +380,76 @@ test('repair success, repair-pending, and rate-limited cooldown preserve charge 
   }
 });
 
+test('renderBanner omits Skip when onSkip is absent and wires Skip button when onSkip is provided', async () => {
+  const f1 = fixture();
+  f1.sdk.context.run = async (_id, vars) => {
+    const callId = f1.admit(vars);
+    f1.transcript.contexts.push({ role: 'assistant', seq: f1.transcript.contexts.length + 1, callId, status: 'failed', settled: true, charged: 0 });
+    return { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null };
+  };
+  const g1 = createGame(defNoFallback(), f1.sdk, { seed: 'ux-no-skip' });
+  await g1.save.restore();
+  assert.equal(g1.save.startNew('ux-no-skip'), true);
+
+  const dom1 = fakeDom();
+  const ux1 = createTurnUx({ game: g1, sdk: f1.sdk, locale: 'zh-Hant', dismissible: false, onSwitchModel: () => {} });
+  const rm1 = ux1.renderBanner(dom1.container);
+  await ux1.execute(planSteps);
+  assert.equal(ux1.getState().canSkip, undefined);
+  assert.deepEqual(dom1.container.findAll((n) => n.dataset?.action).map((n) => n.dataset.action), ['retry', 'switch-model']);
+  rm1();
+  ux1.dispose();
+
+  const f2 = fixture();
+  let runCount = 0;
+  f2.sdk.context.run = async (_id, vars) => {
+    runCount += 1;
+    const callId = f2.admit(vars);
+    f2.transcript.contexts.push({ role: 'assistant', seq: f2.transcript.contexts.length + 1, callId, status: 'failed', settled: true, charged: 0 });
+    return { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null };
+  };
+  const g2 = createGame(defNoFallback(), f2.sdk, { seed: 'ux-with-skip' });
+  await g2.save.restore();
+  assert.equal(g2.save.startNew('ux-with-skip'), true);
+
+  let skipped = 0;
+  let seenState = null;
+  const dom2 = fakeDom();
+  const ux2 = createTurnUx({
+    game: g2,
+    sdk: f2.sdk,
+    locale: 'zh-Hant',
+    dismissible: false,
+    onSwitchModel: () => {},
+    onSkip: (st) => {
+      skipped += 1;
+      seenState = st;
+      // Card plays its own rule-book move; game-turn-ux never applies a fallback on its own.
+      g2.dispatch('move', { by: 1 }, { source: 'system' });
+    },
+  });
+  const rm2 = ux2.renderBanner(dom2.container);
+  await ux2.execute(planSteps);
+  assert.equal(ux2.getState().status, 'failed_uncharged');
+  assert.equal(ux2.getState().canSkip, true);
+  const btns = dom2.container.findAll((n) => n.dataset?.action);
+  assert.deepEqual(btns.map((n) => n.dataset.action), ['retry', 'switch-model', 'skip']);
+  const skipBtn = btns.find((n) => n.dataset.action === 'skip');
+  assert.equal(skipBtn.textContent, '跳過');
+  assert.match(skipBtn.className, /hr-turn-btn--secondary/);
+  assert.equal(g2.state.value, 0, 'component must not auto-apply fallback before player clicks Skip');
+
+  skipBtn.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(skipped, 1);
+  assert.equal(seenState.status, 'failed_uncharged');
+  assert.equal(g2.state.value, 1, 'card onSkip applied its own fallback move');
+  assert.equal(ux2.getState().status, 'ready');
+  assert.equal(runCount, 1, 'skip must not trigger another AI call');
+  rm2();
+  ux2.dispose();
+});
+
 test('O3: refresh clears a stale failure banner to ready when barrier: true and game becomes locked', async () => {
   const f = fixture();
   f.sdk.context.run = async (_id, vars) => {

@@ -1,6 +1,6 @@
 # AI turn status bar
 
-This component (`community/game-turn-ux`) turns every AI turn state (thinking, incomplete input, cooldown countdown, low credits, unsupported model, progress check, locked progress, and failures) into a single status bar pinned at the top of your content area. When `ready`, it stays hidden. When active, it shows one clear sentence with built-in action buttons ("Check progress" when delivery is uncertain, "Retry" on retryable failures, and "Switch model" when a picker is provided).
+This component (`community/game-turn-ux`) turns every AI turn state (thinking, incomplete input, cooldown countdown, low credits, unsupported model, progress check, locked progress, and failures) into a single status bar pinned at the top of your content area. When `ready`, it stays hidden. When active, it shows one clear sentence with built-in action buttons ("Check progress" when delivery is uncertain, "Retry" on retryable failures, "Switch model" when a picker is provided, and an optional "Skip" button when you pass `onSkip`).
 
 The bar never displays quotes or amounts; actual spending lives in the site's top Records panel. Built-in labels cover five languages and follow the chat page theme automatically.
 
@@ -31,6 +31,8 @@ const turnUx = createTurnUx({
   onStatusChange: (state) => {
     playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
   },
+  onSwitchModel: () => roster.pickModel(currentSeatId), // optional: switch only the failed seat's model
+  onSkip: () => playRulebookFallback(currentSeatId),    // optional: omit to hide the Skip button
 });
 
 const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
@@ -54,6 +56,9 @@ Creates the turn status controller and returns a frozen object.
 | `sdk` | No | `null` | Used to detect the player's locale |
 | `barrier` | No | `false` | Set `true` when paired with `community/game-barrier` so lock and startup checks are not duplicated |
 | `onStatusChange(state)` | No | — | Called whenever status changes, useful for enabling or disabling your primary button |
+| `onSwitchModel(state)` | No | — | Called when the player clicks "Switch model" (e.g. `roster.pickModel(seatId)` from `community/ai-player-roster`) |
+| `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
+| `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
 
 ### Returned object and other exports
@@ -62,6 +67,9 @@ Creates the turn status controller and returns a frozen object.
 |---|---|
 | `renderBanner(container)` | Prepends the status bar inside `container` and returns a remove function |
 | `execute(steps)` | Runs an AI turn and updates the status bar across progress and outcomes; if `game.turn.run` throws, updates the bar first and then rethrows |
+| `retry()` | Retries the failed tail on the same turn via `game.turn.retry()` |
+| `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
+| `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
 | `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |
@@ -80,6 +88,9 @@ No. Pass `barrier: true` so startup lock and reconcile prompts aren't duplicated
 
 **Do failure notices disappear on their own?**
 No. Failure messages stay visible until the player clicks the close button or starts the next action.
+
+**Does the status bar play a fallback move automatically when the player clicks "Skip"?**
+No. The component never invents a fallback move. If you omit `onSkip`, the Skip button is not shown at all; when you provide `onSkip`, your card decides how to substitute or advance the failed step.
 
 **Why doesn't the status bar show credit amounts?**
 Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise.

@@ -1,6 +1,6 @@
 # AI 玩家席位大廳
 
-這個組件（`community/ai-player-roster`）替多人 AI 對戰或合玩遊戲卡畫出開局大廳：玩家可以在開局前增減 AI 玩家、切換「純觀戰（AI 對戰）」模式，並幫每一位 AI 單獨挑選模型與遊玩風格。未單獨指定的 AI 席位會跟隨畫面上方的全卡模型，切換上方模型時只會更新跟隨席位，玩家單獨挑好的模型會保留原樣。
+這個組件（`community/ai-player-roster`）替多人 AI 對戰或合玩遊戲卡畫出開局大廳，也公開 `pickModel(seatId)` 讓卡片在對局中隨時打開單一席位的模型選單（例如直接接 `community/game-turn-ux` 的 `onSwitchModel`）。玩家可以在開局前增減 AI 玩家、切換「純觀戰（AI 對戰）」模式，並幫每一位 AI 單獨挑選模型與遊玩風格。未單獨指定的 AI 席位會跟隨畫面上方的全卡模型，切換上方模型時只會更新跟隨席位，玩家單獨挑好的模型會保留原樣。
 
 組件只負責開局大廳的座位與選單，對局中的血量、徽章與「開始遊戲」按鈕仍由卡片自己畫。五種語言（繁、簡、英、日、韓）皆已內建，顏色跟隨對話頁主題。
 
@@ -44,6 +44,8 @@ const roster = createRoster({
 });
 
 await roster.mount(document.querySelector('#lobby'));
+// 搭配 community/game-turn-ux 的 onSwitchModel 只換失敗那一席：
+// const picked = await roster.pickModel(failedSeatId, { title: '換模型' });
 // 開局時為每席取得提示詞變數：const vars = roster.seatVars('s2');
 // 離開大廳時清理：roster.unmount();
 ```
@@ -60,6 +62,9 @@ await roster.mount(document.querySelector('#lobby'));
 | `personas` | 是 | — | 風格清單 `[{ id, label, hint?, promptVars? }]`；只有 `label` 與 `hint` 會顯示給玩家，`promptVars` 不會進畫面或無障礙文字 |
 | `minPlayers`、`maxPlayers` | 是 | — | 開局人數下限與上限 |
 | `sdk` | 否 | `null` | 用來讀取語系與向環境取得可用模型清單 |
+| `container` | 否 | `null` | 不掛載大廳、單獨呼叫 `pickModel()` 時的預設定位容器 |
+| `requiresTools` | 否 | `false` | 設為 `true` 時停用未支援工具呼叫的模型 |
+| `defaultActiveBots` | 否 | `1` | 初始化時啟用的 AI 席數 |
 | `allowSpectate` | 否 | `true` | 是否顯示「純觀戰（AI 對戰）」開關 |
 | `onChange(state)` | 否 | — | 座位、觀戰、模型或風格變動時呼叫 |
 | `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `ROSTER_TEXT` 裡的任一字串 |
@@ -77,6 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 標記或清除該席的模型錯誤（例如 `'MODEL_UNSUPPORTED'`） |
 | `syncFromHost()` | 與上方全卡模型同步跟隨席位的顯示名稱 |
 | `seatVars(seatId)` | 取得該席對應風格的 `promptVars`，供卡片送 AI 呼叫用 |
+| `pickModel(seatId, options?)` | 打開單一 AI 席位的完整系列分組模型選單（不需先 `mount()`），選定後只對該席 context 呼叫 `setModel`；回傳 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, error }`，可傳 `{ container?, title?, opener? }` |
 | `listModels(seatId)` | 讀取該席可選的模型清單 |
 | `createRosterCore`、`groupModels`、`rosterView`、`modelMenuView`、`ROSTER_TEXT`、`rosterLocale`、`rosterCopy` | 無介面核心與輔助工具 |
 
@@ -87,6 +93,9 @@ await roster.mount(document.querySelector('#lobby'));
 
 **風格的 `promptVars` 會暴露給玩家看到嗎？**
 不會。畫面與無障礙屬性只會顯示你明寫在 `personas` 裡的 `label` 與 `hint`，`promptVars` 只透過 `seatVars(seatId)` 回傳給卡片程式使用。
+
+**不在畫面上掛載整套開局大廳，也能只幫失敗的那一席開模型選單嗎？**
+可以。建立時傳入各 AI 席位 `slots`（可搭配 `container: root` 與 `defaultActiveBots`），在 `game-turn-ux` 的 `onSwitchModel` 呼叫 `await roster.pickModel(seatId, { title })` 即可；選單以 `sdk.context.models` 完整目錄依系列分組，選定後只對該席 context 執行 `setModel`。
 
 **某席選的模型在實際呼叫時被拒絕怎麼辦？**
 呼叫 `roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')`，該席的模型晶片就會加上紅框與更換提示，玩家換成別的模型成功後會自動清除。

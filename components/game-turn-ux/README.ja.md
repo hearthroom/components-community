@@ -1,6 +1,6 @@
 # AI ターン状態バー
 
-このコンポーネント（`community/game-turn-ux`）は、AI ターンの状態（思考中、入力不足、待機カウントダウン、ポイント不足、ツール非対応モデル、進行確認、進行ロック、失敗）をコンテンツ最上部のバーにまとめて表示します。待機状態（`ready`）では非表示になり、表示中は 1 文で状況を伝え、状況に応じた操作ボタン（手動確認時は「進行を確認」、再試行可能な失敗では「再試行」、モデル切替入口があるときは「モデルを変更」）を自動で出します。
+このコンポーネント（`community/game-turn-ux`）は、AI ターンの状態（思考中、入力不足、待機カウントダウン、ポイント不足、ツール非対応モデル、進行確認、進行ロック、失敗）をコンテンツ最上部のバーにまとめて表示します。待機状態（`ready`）では非表示になり、表示中は 1 文で状況を伝え、状況に応じた操作ボタン（手動確認時は「進行を確認」、再試行可能な失敗では「再試行」、モデル切替入口があるときは「モデルを変更」、`onSkip` を渡したときは「スキップ」）を自動で出します。
 
 バーには金額を表示せず、実際の消費は画面上部の「履歴」で確認します。5 言語を内蔵し、配色は会話ページのテーマに自動で合わせます。
 
@@ -31,6 +31,8 @@ const turnUx = createTurnUx({
   onStatusChange: (state) => {
     playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
   },
+  onSwitchModel: () => roster.pickModel(currentSeatId), // 任意：失敗した席だけモデル変更
+  onSkip: () => playRulebookFallback(currentSeatId),    // 任意：省略時は「スキップ」を出さない
 });
 
 const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
@@ -54,6 +56,9 @@ playButton.onclick = async () => {
 | `sdk` | いいえ | `null` | プレイヤーの言語判定に使用 |
 | `barrier` | いいえ | `false` | `community/game-barrier` と併用する場合は `true` にして初回ロック・確認を委譲 |
 | `onStatusChange(state)` | いいえ | — | 状態変化時に呼び出し（主ボタンの有効／無効切替に利用） |
+| `onSwitchModel(state)` | いいえ | — | 「モデルを変更」押下時に呼び出し（例：`community/ai-player-roster` の `roster.pickModel(seatId)`） |
+| `onSkip(state)` | いいえ | — | 失敗時の「スキップ」ボタン用フック。未指定時はボタンを出さず、`false` を返すと失敗バーを残します |
+| `dismissible` | いいえ | `true` | 自動進行テーブルでは `false` にして閉じるボタンを省略できます |
 | `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `TURN_TEXT` の一部上書き |
 
 ### 戻り値とその他のエクスポート
@@ -62,6 +67,9 @@ playButton.onclick = async () => {
 |---|---|
 | `renderBanner(container)` | `container` の先頭に状態バーを追加し、削除関数を返します |
 | `execute(steps)` | AI ステップを実行し、進行と結果に合わせて状態バーを更新。`game.turn.run` が例外を投げた場合は先にバーを更新してから再送出します |
+| `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
+| `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |
+| `skip()` | 失敗状態で `onSkip(state)` を呼び出し、`false` 以外ならバーを閉じます |
 | `reconcile()` | 未確認ステップを照合（「進行を確認」ボタン押下時のみ通信） |
 | `refresh()` | ローカル状態から再計算（通信は行いません） |
 | `setInvalid(message?)`、`clearInvalid()` | カード独自の入力不足メッセージを表示・解除 |
@@ -80,6 +88,9 @@ playButton.onclick = async () => {
 
 **失敗メッセージは自動で消えますか？**
 消えません。プレイヤーが閉じるボタンを押すか、次の操作を始めるまで残ります。
+
+**「スキップ」を押すと状態バーが自動で代打ちしますか？**
+いいえ。コンポーネントは代打ちを行いません。`onSkip` を渡さないとボタン自体が表示されず、渡した場合はカード側でルール代行や手番スキップを処理します。
 
 **消費ポイント数をバーに表示しないのはなぜですか？**
 消費の記録は上部の「履歴」に一本化しているためです。バーでは消費なしが確定したときだけその旨を伝え、それ以外は「履歴」へ案内します。

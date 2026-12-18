@@ -1,6 +1,6 @@
 # AI 턴 상태 표시줄
 
-이 컴포넌트(`community/game-turn-ux`)는 AI 턴의 모든 상태(생각 중, 입력 부족, 대기 카운트다운, 포인트 부족, 도구 미지원 모델, 진행 확인, 진행 잠금, 실패)를 콘텐츠 맨 위 상태 표시줄로 보여 줘요. 대기 상태(`ready`)에서는 숨겨지고, 활성화되면 한 문장으로 현재 상황을 알리며 상황에 맞는 버튼(수동 확인 시 “진행 확인”, 재시도 가능한 실패 시 “다시 시도”, 모델 변경 경로가 있을 때 “모델 변경”)을 자동으로 띄워요.
+이 컴포넌트(`community/game-turn-ux`)는 AI 턴의 모든 상태(생각 중, 입력 부족, 대기 카운트다운, 포인트 부족, 도구 미지원 모델, 진행 확인, 진행 잠금, 실패)를 콘텐츠 맨 위 상태 표시줄로 보여 줘요. 대기 상태(`ready`)에서는 숨겨지고, 활성화되면 한 문장으로 현재 상황을 알리며 상황에 맞는 버튼(수동 확인 시 “진행 확인”, 재시도 가능한 실패 시 “다시 시도”, 모델 변경 경로가 있을 때 “모델 변경”, `onSkip`을 넘기면 “건너뛰기”)을 자동으로 띄워요.
 
 표시줄에는 금액을 적지 않고 실제 차감 내역은 화면 위쪽 ‘기록’에서 확인해요. 5개 언어가 기본 내장돼 있으며 색상은 대화 페이지 테마를 자동으로 따라가요.
 
@@ -31,6 +31,8 @@ const turnUx = createTurnUx({
   onStatusChange: (state) => {
     playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
   },
+  onSwitchModel: () => roster.pickModel(currentSeatId), // 선택: 실패한 좌석 모델만 변경
+  onSkip: () => playRulebookFallback(currentSeatId),    // 선택: 생략하면 “건너뛰기” 버튼 숨김
 });
 
 const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
@@ -54,6 +56,9 @@ playButton.onclick = async () => {
 | `sdk` | 아니오 | `null` | 플레이어 언어 감지에 사용 |
 | `barrier` | 아니오 | `false` | `community/game-barrier`와 함께 쓸 때 `true`로 두면 잠금·초기 확인을 중복 표시하지 않아요 |
 | `onStatusChange(state)` | 아니오 | — | 상태가 바뀔 때마다 호출(카드 기본 버튼 활성/비활성 전환용) |
+| `onSwitchModel(state)` | 아니오 | — | “모델 변경” 클릭 시 호출(예: `community/ai-player-roster`의 `roster.pickModel(seatId)`) |
+| `onSkip(state)` | 아니오 | — | 실패 상태의 “건너뛰기” 버튼 훅. 넘기지 않으면 버튼이 표시되지 않으며, `false`를 반환하면 실패 안내를 유지해요 |
+| `dismissible` | 아니오 | `true` | 자동 진행 테이블 카드는 `false`로 닫기 버튼을 숨길 수 있어요 |
 | `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `TURN_TEXT` 문구 일부 덮어쓰기 |
 
 ### 반환 객체와 기타 내보내기
@@ -62,6 +67,9 @@ playButton.onclick = async () => {
 |---|---|
 | `renderBanner(container)` | `container` 맨 위에 상태 표시줄을 붙이고 제거 함수를 반환해요 |
 | `execute(steps)` | AI 단계를 실행하고 진행과 결과에 따라 표시줄을 자동 갱신해요. `game.turn.run`이 예외를 던지면 표시줄을 먼저 갱신한 뒤 예외를 다시 던져요 |
+| `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
+| `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |
+| `skip()` | 실패 상태에서 `onSkip(state)`를 호출하고 `false`가 아니면 표시줄을 닫아요 |
 | `reconcile()` | 미확인 단계를 네트워크로 확인(“진행 확인” 버튼을 눌렀을 때만 호출) |
 | `refresh()` | 네트워크 요청 없이 로컬 게임 상태로 표시줄을 다시 계산해요 |
 | `setInvalid(message?)`, `clearInvalid()` | 카드 자체 입력 부족 안내 표시 또는 해제 |
@@ -80,6 +88,9 @@ playButton.onclick = async () => {
 
 **실패 안내는 자동으로 사라지나요?**
 사라지지 않아요. 플레이어가 닫기 버튼을 누르거나 다음 행동을 시작할 때까지 유지돼요.
+
+**“건너뛰기”를 누르면 상태 표시줄이 AI 대신 자동으로 수를 두나요?**
+아니요. 컴포넌트는 대신 두지 않아요. `onSkip`을 넘기지 않으면 버튼 자체가 보이지 않으며, 넘겼을 때 카드가 직접 규칙 대리나 턴 건너뛰기를 처리해요.
 
 **차감 포인트 금액을 표시줄에 보여 주지 않는 이유는 무엇인가요?**
 실제 차감 내역은 상단 ‘기록’ 한 곳에서만 안내해요. 표시줄은 차감되지 않은 게 확실할 때만 그 사실을 알리고, 그 외에는 상단 ‘기록’을 안내해요.

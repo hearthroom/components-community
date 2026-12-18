@@ -143,7 +143,10 @@ export function createRosterCore(config) {
     if (!s || !s.contextId || typeof sdk?.context?.models !== 'function') return { ok: false, error: 'NOT_SUPPORTED', groups: [] };
     try {
       const r = await sdk.context.models(s.contextId);
-      return { ok: true, selected: r?.selected ?? null, groups: groupModels(r?.models, { requiresTools }) };
+      if (!object(r) || !Array.isArray(r.models)) {
+        return { ok: false, error: (object(r) && typeof r.error === 'string' && r.error) || 'INVALID_RESPONSE', groups: [] };
+      }
+      return { ok: true, selected: r.selected ?? null, groups: groupModels(r.models, { requiresTools }) };
     } catch (e) { return { ok: false, error: e?.code || 'UNKNOWN', groups: [] }; }
   }
 

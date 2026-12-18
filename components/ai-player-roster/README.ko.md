@@ -1,6 +1,6 @@
 # AI 플레이어 좌석 로비
 
-이 컴포넌트(`community/ai-player-roster`)는 여러 AI와 대결하거나 함께 즐기는 게임 카드의 시작 전 로비를 그려 줘요. 플레이어는 시작 전에 AI를 추가·제거하고 “관전만 (AI 대결)” 모드를 켜거나 끄며, 각 AI 좌석마다 모델과 플레이 스타일을 따로 고를 수 있어요. 따로 지정하지 않은 좌석은 상단 전체 모델을 따라가며, 상단 모델을 바꿔도 개별 지정한 좌석은 그대로 유지돼요.
+이 컴포넌트(`community/ai-player-roster`)는 여러 AI와 대결하거나 함께 즐기는 게임 카드의 시작 전 로비를 그려 주고, 대국 중 언제든 한 좌석의 모델 선택 메뉴만 띄우는 `pickModel(seatId)`도 제공해요(`community/game-turn-ux`의 `onSwitchModel`에 바로 연결 가능). 플레이어는 시작 전에 AI를 추가·제거하고 “관전만 (AI 대결)” 모드를 켜거나 끄며, 각 AI 좌석마다 모델과 플레이 스타일을 따로 고를 수 있어요. 따로 지정하지 않은 좌석은 상단 전체 모델을 따라가며, 상단 모델을 바꿔도 개별 지정한 좌석은 그대로 유지돼요.
 
 로비의 좌석 목록과 선택 메뉴만 담당하고, 대국 중 체력이나 배지, “게임 시작” 버튼은 카드가 직접 그려요. 5개 언어가 기본 내장돼 있으며 색상은 대화 페이지 테마를 자동으로 따라가요.
 
@@ -44,6 +44,8 @@ const roster = createRoster({
 });
 
 await roster.mount(document.querySelector('#lobby'));
+// community/game-turn-ux의 onSwitchModel에서 실패한 좌석 모델만 변경:
+// const picked = await roster.pickModel(failedSeatId, { title: '모델 변경' });
 // 시작 시 좌석별 프롬프트 변수 읽기: const vars = roster.seatVars('s2');
 // 로비를 떠날 때 정리: roster.unmount();
 ```
@@ -60,6 +62,9 @@ await roster.mount(document.querySelector('#lobby'));
 | `personas` | 예 | — | 스타일 목록 `[{ id, label, hint?, promptVars? }]`. 화면에는 `label`과 `hint`만 노출되며 `promptVars`는 DOM이나 접근성 문구에 들어가지 않아요 |
 | `minPlayers`, `maxPlayers` | 예 | — | 시작에 필요한 최소·최대 인원 |
 | `sdk` | 아니오 | `null` | 언어 감지와 사용 가능한 모델 목록 조회에 사용 |
+| `container` | 아니오 | `null` | 로비를 마운트하지 않고 `pickModel()`만 쓸 때 기준이 되는 컨테이너 |
+| `requiresTools` | 아니오 | `false` | `true`이면 도구 미지원 모델을 선택 불가로 표시해요 |
+| `defaultActiveBots` | 아니오 | `1` | 처음에 활성화할 AI 좌석 수 |
 | `allowSpectate` | 아니오 | `true` | “관전만 (AI 대결)” 스위치 표시 여부 |
 | `onChange(state)` | 아니오 | — | 좌석, 관전, 모델, 스타일이 바뀔 때마다 호출 |
 | `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `ROSTER_TEXT` 문구 일부 덮어쓰기 |
@@ -77,6 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 좌석 모델 오류(`'MODEL_UNSUPPORTED'` 등) 표시 또는 해제 |
 | `syncFromHost()` | 상단 모델 변경 후 따라가기 좌석의 표시 이름을 동기화해요 |
 | `seatVars(seatId)` | AI 호출에 쓸 해당 좌석의 `promptVars` 반환 |
+| `pickModel(seatId, options?)` | 한 AI 좌석의 시리즈별 전체 모델 선택 메뉴를 열어요(`mount()` 없이도 동작). 선택한 좌석의 context에만 `setModel`을 호출하고 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, error }`를 반환해요. `{ container?, title?, opener? }` 지원 |
 | `listModels(seatId)` | 해당 좌석에서 선택 가능한 모델 목록 조회 |
 | `createRosterCore`, `groupModels`, `rosterView`, `modelMenuView`, `ROSTER_TEXT`, `rosterLocale`, `rosterCopy` | UI 없는 코어와 보조 함수 |
 
@@ -87,6 +93,9 @@ await roster.mount(document.querySelector('#lobby'));
 
 **`personas`의 `promptVars`가 플레이어에게 보이나요?**
 보이지 않아요. 화면과 접근성 라벨에는 `label`과 `hint`만 쓰이며, `promptVars`는 `seatVars(seatId)`를 통해서만 카드 코드에 전달돼요.
+
+**로비 전체를 마운트하지 않고 실패한 좌석 하나의 모델 선택 메뉴만 띄울 수 있나요?**
+네. AI 좌석 `slots`(필요 시 `container: root`와 `defaultActiveBots`)로 인스턴스를 만들고 `game-turn-ux`의 `onSwitchModel`에서 `await roster.pickModel(seatId, { title })`를 호출하면 돼요. `sdk.context.models` 전체 카탈로그를 시리즈별로 보여 주고 그 좌석의 context만 바꿔요.
 
 **특정 좌석의 모델이 실제 호출에서 거부되면 어떻게 알리나요?**
 `roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')`를 호출하면 해당 좌석의 모델 칩에 빨간 테두리와 안내 문구가 뜨고, 다른 모델로 바꾸면 자동으로 사라져요.

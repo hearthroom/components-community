@@ -28,8 +28,15 @@ and run every AI turn through it:
 - On retryable failures (upstream 5xx, exhausted repair, admission refusal, offline before
   send, or post-reconcile unsubmitted turn), the banner automatically shows a Retry button
   wired to retry() -> game.turn.retry() with zero extra card code. Pass onSwitchModel to
-  also show a Switch model button (or it appears automatically when sdk.model.openPicker
-  is available on the host).
+  also show a Switch model button (for example calling roster.pickModel(seatId) from
+  community/ai-player-roster; or it appears automatically when sdk.model.openPicker is
+  available on the host).
+- Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
+  Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
+  The component never applies a fallback move on its own: your onSkip handler decides how
+  to advance or substitute the failed seat, and returning false keeps the failure banner
+  open. skip() guards against re-entrancy and refuses to run while needs_reconcile or
+  locked.
 - Use setInvalid(message) for your own input checks before execute, dismiss() to close
   a failure notice, and dispose() plus the remove function when leaving.
 - For auto-driven table cards, pass dismissible: false so closing the banner cannot

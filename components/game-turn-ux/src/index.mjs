@@ -61,7 +61,8 @@ function injectCss(doc) {
 
 /**
  * @param {{ game: object, sdk?: object, onStatusChange?: (state: object) => void,
- *   onSwitchModel?: (state: object) => void | Promise<void>, barrier?: boolean,
+ *   onSwitchModel?: (state: object) => void | Promise<void>,
+ *   onSkip?: (state: object) => boolean | void | Promise<boolean | void>, barrier?: boolean,
  *   dismissible?: boolean, locale?: string, copy?: Record<string, string> }} options
  */
 export function createTurnUx(options = {}) {
@@ -128,6 +129,9 @@ export function createTurnUx(options = {}) {
         }
         if (state.canSwitchModel) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
+        }
+        if (state.canSkip) {
+          action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {
           const close = doc.createElement('button');

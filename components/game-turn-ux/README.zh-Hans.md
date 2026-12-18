@@ -1,6 +1,6 @@
 # AI 回合状态条
 
-这个组件（`community/game-turn-ux`）把 AI 回合的各种状态（思考中、输入未完成、冷却倒计时、积分不足、模型不支持工具、需核对进度、进度锁定和执行失败）整理成一条固定放在内容区最上方的状态条。待命（`ready`）时完全隐藏；出现时只用一句话告诉玩家现在发生了什么，并自动附上对应操作按钮（状态不明时显示“核对进度”、可重试失败显示“重试”，有换模型入口时一并显示“换模型”）。
+这个组件（`community/game-turn-ux`）把 AI 回合的各种状态（思考中、输入未完成、冷却倒计时、积分不足、模型不支持工具、需核对进度、进度锁定和执行失败）整理成一条固定放在内容区最上方的状态条。待命（`ready`）时完全隐藏；出现时只用一句话告诉玩家现在发生了什么，并自动附上对应操作按钮（状态不明时显示“核对进度”、可重试失败显示“重试”、有换模型入口时显示“换模型”，传入 `onSkip` 时一并显示“跳过”）。
 
 状态条不显示金额或试算，实际花费以画面上方的“记录”为准。五种语言（繁、简、英、日、韩）皆已内置，配色自动跟随对话页主题。
 
@@ -31,6 +31,8 @@ const turnUx = createTurnUx({
   onStatusChange: (state) => {
     playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
   },
+  onSwitchModel: () => roster.pickModel(currentSeatId), // 选填：只换失败那一席的模型
+  onSkip: () => playRulebookFallback(currentSeatId),    // 选填：不传就不显示“跳过”键
 });
 
 const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
@@ -54,6 +56,9 @@ playButton.onclick = async () => {
 | `sdk` | 否 | `null` | 用来自动检测玩家语系 |
 | `barrier` | 否 | `false` | 与 `community/game-barrier` 并用时设为 `true`，开页锁定和核对交给 `game-barrier` |
 | `onStatusChange(state)` | 否 | — | 状态切换时调用，用来同步禁用或启用卡片主按钮 |
+| `onSwitchModel(state)` | 否 | — | 玩家按下“换模型”时调用（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
+| `onSkip(state)` | 否 | — | 失败状态的“跳过”键回调；未提供时不显示“跳过”。返回 `false` 可保留失败提示 |
+| `dismissible` | 否 | `true` | 自动推进的牌桌卡可设为 `false` 隐藏关闭按钮 |
 | `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |
 
 ### 返回对象与其他导出
@@ -62,6 +67,9 @@ playButton.onclick = async () => {
 |---|---|
 | `renderBanner(container)` | 把状态条插入 `container` 最上方并返回移除函数 |
 | `execute(steps)` | 执行一轮 AI 步骤，按进度和结果自动切换状态条；若 `game.turn.run` 抛错，会先更新状态条再把错误往外抛 |
+| `retry()` | 调用 `game.turn.retry()` 在同一回合安全重试失败步骤 |
+| `switchModel()` | 执行 `onSwitchModel(state)` 或打开平台模型菜单 |
+| `skip()` | 在失败状态调用 `onSkip(state)`；除非返回 `false`，执行后自动收起失败条 |
 | `reconcile()` | 联网核对上一轮尚未确认的进度（仅在玩家按下“核对进度”时调用） |
 | `refresh()` | 按本地游戏状态重算当前状态条，不主动发网络请求 |
 | `setInvalid(message?)`、`clearInvalid()` | 显示或清除卡片自定义的输入未完成提示 |
@@ -80,6 +88,9 @@ playButton.onclick = async () => {
 
 **失败提示会自动消失吗？**
 不会。失败消息会留在状态条上，直到玩家按右侧关闭按钮，或开始下一次操作才回到 `ready`。
+
+**玩家按下“跳过”时，状态条会自己帮 AI 代打吗？**
+不会。组件不会自己决定怎么代打；没传 `onSkip` 时不会显示“跳过”键，传入 `onSkip` 后由卡片自己执行规则代打或跳过这一步。
 
 **为什么状态条里不显示花了多少积分？**
 实际花费统一由画面上方的“记录”呈现，状态条只在确定没有扣积分时说明未扣积分，已扣或未确认时则引导玩家查看上方“记录”。

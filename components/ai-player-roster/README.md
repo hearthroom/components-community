@@ -1,6 +1,6 @@
 # AI player lobby
 
-This component (`community/ai-player-roster`) renders the pre-game lobby for multi-AI games: players can add or remove AI bots, toggle Watch only (AI vs AI) mode, and pick a model and play style for each AI seat. Seats without a custom model follow the card's top-bar model; changing the top-bar model updates only the following seats and leaves custom seat picks intact.
+This component (`community/ai-player-roster`) renders the pre-game lobby for multi-AI games and also exposes `pickModel(seatId)` to open a single AI seat's series-grouped model picker at any point during play (such as from `community/game-turn-ux`'s `onSwitchModel`). Players can add or remove AI bots, toggle Watch only (AI vs AI) mode, and pick a model and play style for each AI seat. Seats without a custom model follow the card's top-bar model; changing the top-bar model updates only the following seats and leaves custom seat picks intact.
 
 The component owns only the lobby seat list and pickers. In-game badges, health bars, and the Start match button belong to your card. All labels ship in five languages and follow the chat page theme automatically.
 
@@ -44,6 +44,8 @@ const roster = createRoster({
 });
 
 await roster.mount(document.querySelector('#lobby'));
+// Pair with community/game-turn-ux onSwitchModel to switch only the failed seat:
+// const picked = await roster.pickModel(failedSeatId, { title: 'Switch model' });
 // When starting a match, read persona vars: const vars = roster.seatVars('s2');
 // Clean up on leave: roster.unmount();
 ```
@@ -60,6 +62,9 @@ Creates the lobby controller and returns a frozen object.
 | `personas` | Yes | — | Play styles `[{ id, label, hint?, promptVars? }]`; only `label` and `hint` appear in UI, while `promptVars` never enter DOM or aria text |
 | `minPlayers`, `maxPlayers` | Yes | — | Minimum and maximum players required to start |
 | `sdk` | No | `null` | Used to read locale and fetch available models from the environment |
+| `container` | No | `null` | Optional anchor element for `pickModel()` when the full lobby is not mounted |
+| `requiresTools` | No | `false` | Disables models marked `supportsTools: false` in the picker |
+| `defaultActiveBots` | No | `1` | Number of AI seats activated initially |
 | `allowSpectate` | No | `true` | Shows the "Watch only (AI vs AI)" switch |
 | `onChange(state)` | No | — | Called whenever seats, spectating, models, or styles change |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `ROSTER_TEXT` |
@@ -77,6 +82,7 @@ Creates the lobby controller and returns a frozen object.
 | `markSeatError(seatId, code \| null)` | Flags or clears a seat model error (such as `'MODEL_UNSUPPORTED'`) |
 | `syncFromHost()` | Refreshes displayed model names for following seats after a top-bar change |
 | `seatVars(seatId)` | Returns the seat's `promptVars` for your card's AI calls |
+| `pickModel(seatId, options?)` | Opens the full series-grouped model menu for one AI seat (works with or without `mount()`); sets only that seat's context and resolves with `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, error }`. Supports `{ container?, title?, opener? }` |
 | `listModels(seatId)` | Lists available models for that seat |
 | `createRosterCore`, `groupModels`, `rosterView`, `modelMenuView`, `ROSTER_TEXT`, `rosterLocale`, `rosterCopy` | Headless core and helpers |
 
@@ -87,6 +93,9 @@ No. Only seats set to "Follow" update to the new top-bar model; custom seat pick
 
 **Can players see `promptVars` from `personas`?**
 No. Only `label` and `hint` are rendered or placed in accessibility labels. `promptVars` stay private and are read by your code through `seatVars(seatId)`.
+
+**Can I open the model picker for one failed AI seat mid-game without mounting the full lobby?**
+Yes. Create the roster with your AI seat `slots` (plus `container: root` and `defaultActiveBots`), then call `await roster.pickModel(seatId, { title })` from `game-turn-ux`'s `onSwitchModel`. It queries `sdk.context.models` for that seat, groups models by series, and calls `sdk.context.setModel` only for that seat.
 
 **How do I show that a seat's chosen model was rejected during a step?**
 Call `roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')`. That seat's model chip highlights with an error border and prompt, and clears automatically once the player picks a valid model.

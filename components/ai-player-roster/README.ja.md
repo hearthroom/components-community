@@ -1,6 +1,6 @@
 # AI プレイヤー席ロビー
 
-このコンポーネント（`community/ai-player-roster`）は、複数 AI と対戦・協力するゲームカード向けの開始前ロビーを描画します。AI プレイヤーの増減、「観戦のみ（AI 同士）」の切替、各 AI 席ごとのモデルとスタイル選択をまとめて扱えます。個別指定していない席は画面上部のモデルに連動し、上部モデルを変えても個別指定した席はそのまま残ります。
+このコンポーネント（`community/ai-player-roster`）は、複数 AI と対戦・協力するゲームカード向けの開始前ロビーを描画し、対局中いつでも 1 席だけのモデル選択メニューを開ける `pickModel(seatId)` も公開します（`community/game-turn-ux` の `onSwitchModel` とそのまま接続可能）。AI プレイヤーの増減、「観戦のみ（AI 同士）」の切替、各 AI 席ごとのモデルとスタイル選択をまとめて扱えます。個別指定していない席は画面上部のモデルに連動し、上部モデルを変えても個別指定した席はそのまま残ります。
 
 ロビーの席一覧と選択メニューだけを担当します。対局中の体力表示や「開始」ボタンはカード側で描画してください。5 言語を内蔵し、配色は会話ページのテーマに自動で合わせます。
 
@@ -44,6 +44,8 @@ const roster = createRoster({
 });
 
 await roster.mount(document.querySelector('#lobby'));
+// community/game-turn-ux の onSwitchModel から失敗した席だけ変更：
+// const picked = await roster.pickModel(failedSeatId, { title: 'モデルを変更' });
 // 開始時に各席のプロンプト変数を取得：const vars = roster.seatVars('s2');
 // 終了時に片付け：roster.unmount();
 ```
@@ -60,6 +62,9 @@ await roster.mount(document.querySelector('#lobby'));
 | `personas` | はい | — | スタイル配列 `[{ id, label, hint?, promptVars? }]`。画面に出るのは `label` と `hint` のみで、`promptVars` は DOM や読み上げ文に入りません |
 | `minPlayers`、`maxPlayers` | はい | — | 開始に必要な最小・最大人数 |
 | `sdk` | いいえ | `null` | 言語取得や利用可能モデル一覧の取得に使用 |
+| `container` | いいえ | `null` | ロビーを描画せず `pickModel()` を単体利用するときの基準コンテナ |
+| `requiresTools` | いいえ | `false` | `true` にするとツール非対応モデルを選択不可にします |
+| `defaultActiveBots` | いいえ | `1` | 初期状態で有効にする AI 席数 |
 | `allowSpectate` | いいえ | `true` | 「観戦のみ（AI 同士）」スイッチを表示するか |
 | `onChange(state)` | いいえ | — | 席・観戦・モデル・スタイルが変わるたびに呼び出し |
 | `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `ROSTER_TEXT` の一部上書き |
@@ -77,6 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 席のモデルエラー（`'MODEL_UNSUPPORTED'` など）をマーク・解除 |
 | `syncFromHost()` | 上部モデル変更後に連動席の表示名を同期 |
 | `seatVars(seatId)` | AI 呼び出し用にその席の `promptVars` を取得 |
+| `pickModel(seatId, options?)` | 1 席分のシリーズ別モデル選択メニューを開きます（`mount()` 不要）。選択した席の context にだけ `setModel` を呼び、`{ ok, cancelled, seatId, contextId, modelId, modelName, lane, error }` を返します。`{ container?, title?, opener? }` 対応 |
 | `listModels(seatId)` | その席で選択できるモデル一覧を取得 |
 | `createRosterCore`、`groupModels`、`rosterView`、`modelMenuView`、`ROSTER_TEXT`、`rosterLocale`、`rosterCopy` | UI なしのコアと補助関数 |
 
@@ -87,6 +93,9 @@ await roster.mount(document.querySelector('#lobby'));
 
 **`personas` の `promptVars` がプレイヤーに見えませんか？**
 見えません。画面とアクセシビリティ名に使われるのは `label` と `hint` だけで、`promptVars` は `seatVars(seatId)` 経由でコード内からのみ参照されます。
+
+**ロビー全体を描画せず、失敗した 1 席だけのモデル選択メニューを開けますか？**
+はい。各 AI 席の `slots`（必要なら `container: root` と `defaultActiveBots`）を渡して作成し、`game-turn-ux` の `onSwitchModel` から `await roster.pickModel(seatId, { title })` を呼ぶだけです。`sdk.context.models` の全カタログをシリーズ別に表示し、その席の context だけを切り替えます。
 
 **対局中に特定席のモデルが拒否されたときはどう表示しますか？**
 `roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')` を呼ぶと、その席のモデルチップに赤い枠と案内が表示され、別のモデルを選び直すと自動で消えます。
