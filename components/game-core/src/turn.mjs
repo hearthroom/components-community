@@ -156,6 +156,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   let cancelToken = 0;
   let controller;
   let liveTurn;
+  let persistedInFlightKey = null;
+  let persistedLiveToken = null;
+  let inFlightWasPersisted = false;
   let activeNarration = null;
   let lastNarrationPacket = Promise.resolve();
   let wakeMain;
@@ -463,12 +466,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return null;
   }
 
-  async function persist(task, epoch, options) {
-    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+  function syncTaskState(task) {
     task.commands = runtime.rows.filter((command) => command.g > task.startG);
     task.carry = [...runtime.carry, ...runtime.rows].filter((command) => command.g <= task.startG && command.g > runtime.sentThrough);
     task.sentThrough = runtime.sentThrough;
     task.replayBaseline = runtime.base;
+  }
+
+  async function persist(task, epoch, options) {
+    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    syncTaskState(task);
     await saves.writePending(task, options);
   }
 
@@ -477,9 +484,19 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const reserve = task.compact && !task.spent && !task.rows.length && !task.commands?.length
       ? Math.max(1024, task.steps.length * 256 + 512) + (hasRepair ? 512 : 0)
       : 0;
+    if (task.compact && task.maxCharge == null && task.inFlight?.channel === 'context') {
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      syncTaskState(task);
+      await saves.validatePending(task, { reserve });
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      retryState = null;
+      return;
+    }
     try {
       await persist(task, epoch, { reserve });
       if (epoch === runtime.epoch) {
+        persistedInFlightKey = task.inFlight?.key ?? '__main__';
+        inFlightWasPersisted = true;
         retryState = null;
         return;
       }
@@ -577,6 +594,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (hasLaterAdmission(task, confirmed)) return 'stale';
         if (signal.reason === USER_CANCEL) task.cancelledPending = true;
         await persist(task, epoch);
+        persistedInFlightKey = task.inFlight?.key ?? '__main__';
+        inFlightWasPersisted = true;
         return 'unknown';
       }
       if (!task.compact && response.status === 'admission_denied' && !operation.admissionError && response.error !== 'cancelled') {
@@ -609,6 +628,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (response.status === 'complete' || modelFailures.has(response.status)) {
           task.admitted = true;
           task.position = saves.settlePosition(confirmed.position, operation);
+          saves.discardDirty(epoch, { preserveStreak: true });
         }
       }
       task.inFlight = null;
@@ -844,19 +864,42 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function finish(task, epoch) {
+    syncTaskState(task);
     const retryMeta = buildRetryMeta(task);
     if (retryMeta) task.retryable = compactRetryMeta(retryMeta);
     else delete task.retryable;
+    const hasMain = task.steps.some((item) => getStep(item.step)?.channel === 'main');
+    const needsCompactPersist = runtime.epoch === epoch && task.compact && (
+      task.batch ||
+      task.admitted ||
+      task.commands.length > 0 ||
+      Boolean(retryMeta) ||
+      saves.pending(task.position)?.execution === task.execution
+    );
+    const canCoalesce = needsCompactPersist &&
+      task.maxCharge == null &&
+      !task.batch &&
+      !task.retryCount &&
+      !hasMain &&
+      !inFlightWasPersisted &&
+      !retryMeta &&
+      !task.failedAt &&
+      !task.stopReason &&
+      !task.inFlight &&
+      !task.contextAdmissionError;
     try {
-      if (runtime.epoch === epoch && task.compact &&
-          (task.batch || saves.pending(task.position)?.execution === task.execution)) {
+      if (needsCompactPersist) {
         // The terminal record also serves as the automatic checkpoint.
         task.completed = true;
-        try { await persist(task, epoch); } catch (error) {
-          if (task.contextAdmissionError && epoch === runtime.epoch && !task.commands.length && task.frame.machine.g === 0) {
-            await saves.clearPending();
+        if (canCoalesce) {
+          await saves.schedulePending(task, epoch);
+        } else {
+          try { await persist(task, epoch); } catch (error) {
+            if (task.contextAdmissionError && epoch === runtime.epoch && !task.commands.length && task.frame.machine.g === 0) {
+              await saves.clearPending();
+            }
+            throw error;
           }
-          throw error;
         }
       } else if (runtime.epoch === epoch && !task.compact) {
         // Retain a durable snapshot after a turn before removing its journal.
@@ -891,6 +934,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   function lockProgress(reason, task) {
     if (runtime.progressLock) return reportProgressLock();
+    saves.discardDirty();
+    saves.abortEpochWaits();
     runtime.routeReady = false;
     runtime.missingSave = null;
     runtime.epoch++;
@@ -920,10 +965,24 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function keepUnresolved(task, epoch) {
     if (controller.signal.reason === USER_CANCEL && !task.cancelledPending) {
       const now = await captureAgainIfUnavailable(epoch, taskScopes(task));
-      if (epoch !== runtime.epoch || !saves.positionMatches(task.position, now)) return unresolvedResult(task);
-      if (hasLaterAdmission(task, now)) return newerProgress(task);
-      task.cancelledPending = true;
+      if (epoch !== runtime.epoch) return unresolvedResult(task);
+      if (now) {
+        if (!saves.positionMatches(task.position, now)) return unresolvedResult(task);
+        if (hasLaterAdmission(task, now)) return newerProgress(task);
+        task.cancelledPending = true;
+        await persist(task, epoch);
+        persistedInFlightKey = task.inFlight?.key ?? '__main__';
+        inFlightWasPersisted = true;
+        return unresolvedResult(task);
+      }
+      // Transiently offline (now === null): cannot mark cancelledPending safely,
+      // but fall through so an unpersisted unbatched inFlight is still saved.
+    }
+    const flightKey = task.inFlight ? (task.inFlight.key ?? '__main__') : null;
+    if (flightKey && persistedInFlightKey !== flightKey) {
       await persist(task, epoch);
+      persistedInFlightKey = flightKey;
+      inFlightWasPersisted = true;
     }
     return unresolvedResult(task);
   }
@@ -1019,10 +1078,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
     runtime.busy = true;
+    persistedInFlightKey = null;
+    persistedLiveToken = null;
+    inFlightWasPersisted = false;
+    saves.pauseCoalesce();
     controller = new AbortController();
     abortActiveNarration('turn');
     try {
       await lastNarrationPacket;
+      await saves.awaitCoalescedFlush();
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw new Error('Conversation changed');
       return await operation(epoch);
@@ -1036,7 +1100,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     } finally {
       controller = undefined;
       liveTurn = undefined;
+      persistedInFlightKey = null;
+      persistedLiveToken = null;
+      inFlightWasPersisted = false;
       runtime.busy = false;
+      saves.resumeCoalesce();
       runtime.afterTurn?.();
     }
   }
@@ -1299,6 +1367,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   async function reconcile(task, now, epoch) {
     liveTurn = { task, epoch };
+    inFlightWasPersisted = true;
+    persistedInFlightKey = task.inFlight ? (task.inFlight.key ?? '__main__') : null;
     const operation = task.inFlight;
     const offset = task.offset;
     if (!operation && offset < task.steps.length && task.batch) {
@@ -1423,6 +1493,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (!saved) return;
       const task = clone(saved);
       liveTurn = { task, epoch };
+      inFlightWasPersisted = true;
+      persistedInFlightKey = task.inFlight ? (task.inFlight.key ?? '__main__') : null;
       if (hasLaterAdmission(task, now)) {
         newerProgress(task);
         return;
@@ -1589,6 +1661,33 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return { step, channel, state };
   }
 
+  runtime.flushLiveTurn = ({ sync = true } = {}) => {
+    const active = liveTurn;
+    if (!active || active.epoch !== runtime.epoch || !active.task) return false;
+    const task = active.task;
+    if (task.inFlight) {
+      const flightKey = task.inFlight.key ?? '__main__';
+      if (persistedInFlightKey !== flightKey) {
+        syncTaskState(task);
+        persistedInFlightKey = flightKey;
+        inFlightWasPersisted = true;
+        void saves.flushTaskNow(task, active.epoch, { sync });
+      }
+      return true;
+    }
+    const hasProgress = Boolean(task.admitted || runtime.rows.some((c) => c.g > task.startG));
+    if (hasProgress) {
+      const token = `${task.offset}:${runtime.machine.g}:${task.rows.length}`;
+      if (persistedLiveToken !== token) {
+        syncTaskState(task);
+        persistedLiveToken = token;
+        inFlightWasPersisted = true;
+        void saves.flushTaskNow(task, active.epoch, { sync });
+      }
+      return true;
+    }
+    return false;
+  };
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
   return { turn: { plan, run, retry, retryable, resume, pending, cancel, retryQuote }, ai: { call, narrate } };
 }

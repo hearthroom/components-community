@@ -97,6 +97,9 @@ export function createGame(def, sdk, options = {}) {
         runtime.clearRetryable?.();
         for (const event of result.events) emit(event.type, event);
         emit('state:change', { reason: 'command', source, events: result.events });
+        if (source === 'player' && !runtime.busy && !runtime.restoring) {
+          runtime.onPlayerDispatch?.();
+        }
         return { ok: true, events: result.events };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : 'Command failed' };
@@ -107,8 +110,36 @@ export function createGame(def, sdk, options = {}) {
   const saves = saveSystem(runtime);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
+  runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
+
+  function flushBeforeHideOrClose() {
+    if (runtime.disposed || runtime.progressLock) return;
+    if (!runtime.flushLiveTurn?.({ sync: true })) {
+      void saves.flushForLifecycle({ detach: true, sync: true });
+    }
+  }
+  const onVisibilityChange = () => {
+    if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose();
+  };
+  const cleanupLifecycle = [];
+  if (typeof globalThis.addEventListener === 'function' && typeof globalThis.removeEventListener === 'function') {
+    globalThis.addEventListener('pagehide', flushBeforeHideOrClose);
+    globalThis.addEventListener('beforeunload', flushBeforeHideOrClose);
+    cleanupLifecycle.push(() => {
+      globalThis.removeEventListener('pagehide', flushBeforeHideOrClose);
+      globalThis.removeEventListener('beforeunload', flushBeforeHideOrClose);
+    });
+  }
+  if (typeof globalThis.document?.addEventListener === 'function' && typeof globalThis.document?.removeEventListener === 'function') {
+    globalThis.document.addEventListener('visibilitychange', onVisibilityChange);
+    cleanupLifecycle.push(() => {
+      globalThis.document?.removeEventListener?.('visibilitychange', onVisibilityChange);
+    });
+  }
 
   function restoreAfterNavigation() {
+    flushBeforeHideOrClose();
+    saves.abortEpochWaits();
     runtime.routeReady = false;
     runtime.missingSave = null;
     runtime.epoch++;
@@ -128,12 +159,18 @@ export function createGame(def, sdk, options = {}) {
     void saves.api.restore();
   };
   sdk.on?.('conversation:switch', (payload) => {
+    flushBeforeHideOrClose();
     saves.conversation(payload?.conversationId);
     restoreAfterNavigation();
   });
   sdk.on?.('back', restoreAfterNavigation);
   sdk.on?.('dispose', () => {
     if (runtime.disposed) return;
+    flushBeforeHideOrClose();
+    for (const off of cleanupLifecycle.splice(0)) {
+      try { off(); } catch { /* ignore listener teardown errors */ }
+    }
+    saves.abortEpochWaits();
     runtime.disposed = true;
     runtime.routeReady = false;
     runtime.epoch++;
