@@ -154,13 +154,16 @@ test('invalid input is the card\'s own check and clears back to ready', () => {
   assert.equal(core.getState().status, 'ready');
 });
 
-test('a player cancel returns to ready; a thrown run is a failure of unknown charge', async () => {
+// A run that throws with no turn left pending never sent anything (the core records a pending
+// turn before it sends), so it charged nothing and Retry sends the same steps again.
+test('a player cancel returns to ready; a thrown run with nothing pending was not sent', async () => {
   const cancelled = make({ result: stopped('cancelled') });
   await cancelled.core.execute([{ step: 'think' }]);
   assert.equal(cancelled.core.getState().status, 'ready');
   const thrown = make({ throws: Error('Conversation changed') });
   await assert.rejects(thrown.core.execute([{ step: 'think' }]), /Conversation changed/);
-  assert.deepEqual([thrown.core.getState().status, thrown.core.getState().charge], ['failed_charged', 'unknown']);
+  assert.deepEqual([thrown.core.getState().status, thrown.core.getState().charge, thrown.core.getState().code], ['failed_uncharged', 'none', 'not_sent']);
+  assert.equal(thrown.core.getState().canRetry, true);
   thrown.core.dismiss();
   assert.equal(thrown.core.getState().status, 'ready');
 });

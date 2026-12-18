@@ -35,6 +35,11 @@ and run every AI turn through it:
   game.turn.resume(), once per send and without using up an attempt, so a turn that runs
   out of attempts ends on Retry, not on the check-progress button. Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
+- When game.turn.run() or retry() throws with no turn left pending, nothing was sent (the core
+  records a pending turn before sending): the bar shows failed_uncharged with code 'not_sent'
+  ("not sent, nothing charged; retry, or reload the page if it keeps happening") and Retry
+  sends the same steps again. execute() still rejects with the error. A missing capability is
+  also shown by game-barrier's own panel.
 - With autoRetry on, execute() may also resolve null (a timed-out step was checked and is
   still unconfirmed: the bar shows the check button) or reject when an automatic retry
   throws; branch on getState(), not on the result alone. A retry after a rate-limit

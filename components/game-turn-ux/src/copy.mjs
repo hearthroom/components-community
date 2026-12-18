@@ -19,6 +19,7 @@ export const TURN_TEXT = Object.freeze({
     newer_progress: '已有較新的遊戲進度，請重新整理網頁，或離開後再進入這張卡片。',
     progress_unverified: '暫時無法確認遊戲進度，請重新整理網頁，或回到對話後再進入這張卡片。',
     failed_uncharged: '這一步沒有完成，沒有扣積分。',
+    not_sent: '這一步沒有送出，沒有扣積分。可以重試；一直不行請重新整理頁面。',
     failed_charged: '這一步沒有完成，可在上方「紀錄」查看。',
     failed_unknown: '這一步沒有完成，結果可在上方「紀錄」確認。',
     retry: '重試',
@@ -42,6 +43,7 @@ export const TURN_TEXT = Object.freeze({
     newer_progress: '已有较新的游戏进度，请刷新网页，或离开后再进入这张卡片。',
     progress_unverified: '暂时无法确认游戏进度，请刷新网页，或回到对话后再进入这张卡片。',
     failed_uncharged: '这一步没有完成，没有扣积分。',
+    not_sent: '这一步没有送出，没有扣积分。可以重试；一直不行请刷新页面。',
     failed_charged: '这一步没有完成，可在上方“记录”查看。',
     failed_unknown: '这一步没有完成，结果可在上方“记录”确认。',
     retry: '重试',
@@ -65,6 +67,7 @@ export const TURN_TEXT = Object.freeze({
     newer_progress: "There's newer game progress. Reload the page, or leave and reopen this card.",
     progress_unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card.",
     failed_uncharged: "This step didn't finish. Nothing was charged.",
+    not_sent: "This step wasn't sent. Nothing was charged. Try again, or reload the page if it keeps happening.",
     failed_charged: "This step didn't finish. See Records above.",
     failed_unknown: "This step didn't finish. Check Records above for the outcome.",
     retry: 'Retry',
@@ -88,6 +91,7 @@ export const TURN_TEXT = Object.freeze({
     newer_progress: 'より新しいゲームの進行があります。ページを再読み込みするか、いったん離れてからこのカードを開き直してください。',
     progress_unverified: '現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。',
     failed_uncharged: 'このステップは完了しませんでした。ポイントは減っていません。',
+    not_sent: 'このステップは送信されませんでした。ポイントは減っていません。再試行し、続く場合はページを再読み込みしてください。',
     failed_charged: 'このステップは完了しませんでした。上の「履歴」で確認できます。',
     failed_unknown: 'このステップは完了しませんでした。結果は上の「履歴」で確認できます。',
     retry: '再試行',
@@ -111,6 +115,7 @@ export const TURN_TEXT = Object.freeze({
     newer_progress: '더 새로운 게임 진행이 있어요. 페이지를 새로고침하거나 나갔다가 이 카드를 다시 여세요.',
     progress_unverified: '지금은 게임 진행 상황을 확인할 수 없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요.',
     failed_uncharged: '이 단계를 끝내지 못했어요. 포인트는 차감되지 않았어요.',
+    not_sent: '이 단계는 보내지 않았어요. 포인트는 차감되지 않았어요. 다시 시도하고, 계속되면 페이지를 새로고침하세요.',
     failed_charged: '이 단계를 끝내지 못했어요. 위의 ‘기록’에서 확인하세요.',
     failed_unknown: '이 단계를 끝내지 못했어요. 결과는 위의 ‘기록’에서 확인하세요.',
     retry: '다시 시도',
@@ -143,6 +148,7 @@ export function sentence(state, text) {
   if (s === 'invalid_input') return state.message || text.invalid_input;
   if (s === 'rate_limited') return state.retryAfterSec > 0 ? text.rate_limited_n.replace('{n}', String(state.retryAfterSec)) : text.rate_limited;
   if (s === 'locked') return state.code === 'progress_unverified' ? text.progress_unverified : text.newer_progress;
+  if (s === 'failed_uncharged' && state.code === 'not_sent') return text.not_sent;
   if (s === 'failed_charged' && state.charge === 'unknown') return text.failed_unknown;
   if (s === 'insufficient' && state.charge && state.charge !== 'none') return text.insufficient_charged;
   if (s === 'ready') return '';

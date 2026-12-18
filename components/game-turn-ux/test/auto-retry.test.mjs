@@ -375,3 +375,27 @@ for (const [bad, sends, status] of [[1, 2, 'ready'], [2, 3, 'ready'], [9, 3, 'fa
     ux.dispose();
   });
 }
+
+test('a turn the core refuses before sending says nothing went out, and Retry sends it again', async () => {
+  const f = fixture();
+  let contexts = false;
+  f.sdk.capabilities = () => ({ contexts });
+  const game = await newGame('not-sent', f);
+  const t = manualTimers();
+  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer });
+  await assert.rejects(ux.execute([{ step: 'resolve', actorLabel: 'Seat 2' }]));
+  const st = ux.getState();
+  assert.deepEqual([st.status, st.charge, st.code, st.canRetry], ['failed_uncharged', 'none', 'not_sent', true]);
+  assert.equal(t.q.length, 0, 'not retried on its own');
+  for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko']) {
+    assert.equal(sentence(st, TURN_TEXT[lang]), TURN_TEXT[lang].not_sent, lang);
+    for (const word of FORBIDDEN) assert.ok(!TURN_TEXT[lang].not_sent.includes(word), `${lang}: ${word}`);
+  }
+  contexts = true;
+  const r = await ux.retry();
+  assert.equal(r.rows.at(-1).status, 'applied');
+  assert.ok(game.state.value > 0, 'the move landed');
+  assert.equal(ux.getState().status, 'ready');
+  ux.dispose();
+});
+

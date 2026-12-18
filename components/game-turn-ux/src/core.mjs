@@ -269,7 +269,16 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (lockStatus()) { settle(null); return; }
     if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code: 'error' }); return; }
     if (pendingInfo() && barrier) { set({ status: 'ready' }); return; }
-    set({ status: 'failed_charged', charge: 'unknown', code: 'error', ...retryFlags() });
+    settleNotSent();
+  }
+  // game.turn.run()/retry() threw with no turn left pending: the core records a pending turn
+  // before it sends anything, so this attempt never went out and charged nothing (a missing
+  // capability, a closed stage, a conversation that changed). Earlier attempts keep their charge.
+  // Retry runs the same steps again; the barrier's own panel covers a capability that is gone.
+  function settleNotSent() {
+    const charge = autoCharge;
+    const canRetry = canRetryNow() || Boolean(lastSteps?.length);
+    set({ status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
 
   function stopAutoWait() {
@@ -388,8 +397,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (lockStatus()) { settle(null); throw error; }
       if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile' }); throw error; }
       if (pendingInfo() && barrier) { set({ status: 'ready' }); throw error; }
-      // Thrown before or around sending: nothing proves a charge either way.
-      set({ status: 'failed_charged', charge: 'unknown', code: 'error', ...retryFlags() });
+      settleNotSent();
       throw error;
     }
     // Rows follow the steps in order (repairs reuse the same step), so the label comes from the same position.
@@ -439,6 +447,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live || running || skipping || lockStatus()) return null;
     if (state.status === 'rate_limited' && timer !== null) return null;
     if (ownsPending(pendingInfo())) return reconcile();
+    // Nothing went out last time and the core kept no failed turn: send the same steps again.
+    if (state.code === 'not_sent' && !canRetryNow() && lastSteps?.length) return execute(lastSteps);
     if (typeof game.turn.retry !== 'function' || !canRetryNow()) return null;
     stopTimer();
     const retrySteps = retryStepsOf(retryableInfo());
