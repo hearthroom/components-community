@@ -175,6 +175,7 @@ test('model menu mounts inside [data-chat="author-stage"] above stage overlays a
         if (sel === '[lang]') return attrs.has('lang');
         if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
         if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel === 'p') return node.tagName === 'P';
         if (sel.startsWith('.')) return classes.has(sel.slice(1));
         return false;
       },
@@ -321,6 +322,7 @@ test('pickModel opens full series-grouped catalog for one seat without mounting 
         if (sel === '[lang]') return attrs.has('lang');
         if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
         if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel === 'p') return node.tagName === 'P';
         if (sel.startsWith('.')) return classes.has(sel.slice(1));
         return false;
       },
@@ -506,6 +508,7 @@ test('pickModel cancels a previous open picker when called again and surfaces se
         if (sel === '[lang]') return attrs.has('lang');
         if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
         if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel === 'p') return node.tagName === 'P';
         if (sel.startsWith('.')) return classes.has(sel.slice(1));
         return false;
       },
@@ -555,5 +558,130 @@ test('pickModel cancels a previous open picker when called again and surfaces se
   badRow.dispatchClick();
   assert.deepEqual(await second, { ok: false, cancelled: false, seatId: 'seat_3', contextId: 'bot_3', error: 'MODEL_UNSUPPORTED' });
   assert.equal(roster.getState().seats[2].error, 'MODEL_UNSUPPORTED');
+  roster.unmount();
+});
+
+test('pickModel distinguishes GET context/models failures (shows error + retry, never empty list) from a truly empty model list', async () => {
+  function fakeNode(tag, doc) {
+    const attrs = new Map(), listeners = new Map(), classes = new Set(), children = [];
+    const node = {
+      tagName: tag.toUpperCase(), ownerDocument: doc, parentNode: null, children, isConnected: true, textContent: '',
+      get id() { return attrs.get('id') || ''; }, set id(v) { attrs.set('id', String(v)); },
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); for (const c of String(v || '').split(/\s+/).filter(Boolean)) classes.add(c); },
+      classList: { add: (...cs) => cs.forEach((c) => classes.add(c)), remove: (...cs) => cs.forEach((c) => classes.delete(c)), contains: (c) => classes.has(c) },
+      set innerHTML(_v) {}, insertAdjacentHTML() {},
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      dispatchClick(target = node) { for (const fn of listeners.get('click') || []) fn({ target }); },
+      focus() {},
+      append(...nodes) { for (const n of nodes) { if (typeof n === 'string') continue; n.parentNode = node; children.push(n); } },
+      appendChild(n) { node.append(n); return n; },
+      replaceChildren(...nodes) { children.length = 0; node.append(...nodes); },
+      remove() { if (!node.parentNode) return; const idx = node.parentNode.children.indexOf(node); if (idx >= 0) node.parentNode.children.splice(idx, 1); node.parentNode = null; },
+      matches(sel) {
+        if (sel === '[data-chat="author-stage"]') return attrs.get('data-chat') === 'author-stage';
+        if (sel === '[data-chat="root"]') return attrs.get('data-chat') === 'root';
+        if (sel === '[lang]') return attrs.has('lang');
+        if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
+        if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel === 'p') return node.tagName === 'P';
+        if (sel.startsWith('.')) return classes.has(sel.slice(1));
+        return false;
+      },
+      closest(sel) { let cur = node; while (cur) { if (cur.matches?.(sel)) return cur; cur = cur.parentNode; } return null; },
+      querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children || []) { if (c.matches?.(sel)) out.push(c); walk(c); } }; walk(node); return out; },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    };
+    return node;
+  }
+  const byId = new Map();
+  const doc = {
+    activeElement: null, head: null, body: null,
+    createElement(tag) { return fakeNode(tag, doc); },
+    getElementById(id) { return byId.get(id) || null; },
+    querySelector(sel) { return doc.body.querySelector(sel); },
+  };
+  doc.head = fakeNode('head', doc);
+  doc.body = fakeNode('body', doc);
+  const origAppend = doc.head.appendChild.bind(doc.head);
+  doc.head.appendChild = (n) => { if (n.id) byId.set(n.id, n); return origAppend(n); };
+  const stage = fakeNode('div', doc);
+  stage.setAttribute('data-chat', 'author-stage');
+  doc.body.append(stage);
+
+  // 1. GET context/models fails (network / guard / server error) -> shows loadFailed + Retry, never empty list; Retry recovers.
+  let mode = 'network';
+  const setCalls = [];
+  const roster = createRoster({
+    sdk: {
+      model: { get: () => ({ name: 'Card Default' }) },
+      context: {
+        models: async () => {
+          if (mode === 'network') throw Object.assign(new Error('Network down'), { code: 'NETWORK' });
+          if (mode === 'guard') throw Object.assign(new Error('Blocked'), { code: 'FORBIDDEN' });
+          if (mode === 'server') return { error: 'SERVER_ERROR' };
+          if (mode === 'empty') return { models: [], selected: null };
+          return { models: [{ id: 'm-ok', name: 'Steady Model', series: 'Alpha' }], selected: null };
+        },
+        setModel: async (ctx, modelId) => { setCalls.push([ctx, modelId]); return { selected: modelId || null }; },
+      },
+    },
+    container: stage,
+    defaultActiveBots: 2,
+    slots: slots(),
+    minPlayers: 2,
+    maxPlayers: 4,
+    personas: [],
+    locale: 'zh-Hant',
+  });
+
+  const pickFail = roster.pickModel('seat_2');
+  await new Promise((r) => setTimeout(r, 0));
+  let failBox = stage.querySelector('.hr-ro-menu__fail');
+  assert.ok(failBox, 'network error must show failure panel');
+  assert.equal(failBox.querySelector('p')?.textContent, '模型清單載入失敗');
+  assert.equal(failBox.querySelector('.hr-ro-menu__btn')?.textContent, '重試');
+  assert.equal(stage.querySelector('.hr-ro-menu__empty'), null, 'load failure must not display empty-list message');
+
+  // Guard failure on retry still shows error + retry, never empty list.
+  mode = 'guard';
+  failBox.querySelector('.hr-ro-menu__btn').dispatchClick();
+  await new Promise((r) => setTimeout(r, 0));
+  failBox = stage.querySelector('.hr-ro-menu__fail');
+  assert.ok(failBox, 'guard error must show failure panel');
+  assert.equal(stage.querySelector('.hr-ro-menu__empty'), null);
+
+  // Server malformed/error response on retry still shows error + retry, never empty list.
+  mode = 'server';
+  failBox.querySelector('.hr-ro-menu__btn').dispatchClick();
+  await new Promise((r) => setTimeout(r, 0));
+  failBox = stage.querySelector('.hr-ro-menu__fail');
+  assert.ok(failBox, 'server error payload must show failure panel');
+  assert.equal(stage.querySelector('.hr-ro-menu__empty'), null);
+
+  // Succeed on next retry and select Steady Model.
+  mode = 'ok';
+  failBox.querySelector('.hr-ro-menu__btn').dispatchClick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(stage.querySelector('.hr-ro-menu__fail'), null);
+  const okRow = stage.querySelectorAll('.hr-ro-menu__row').find((r) => r.querySelector('.hr-ro-menu__name')?.textContent === 'Steady Model');
+  assert.ok(okRow);
+  okRow.dispatchClick();
+  const resOk = await pickFail;
+  assert.equal(resOk.ok, true);
+  assert.equal(resOk.modelId, 'm-ok');
+  assert.deepEqual(setCalls, [['bot_2', 'm-ok']]);
+
+  // 2. Truly zero models -> shows empty-list message, no failure panel or retry button.
+  mode = 'empty';
+  const pickEmpty = roster.pickModel('seat_3');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(stage.querySelector('.hr-ro-menu__fail'), null, 'zero models must not show load failure panel');
+  const emptyMsg = stage.querySelector('.hr-ro-menu__empty');
+  assert.ok(emptyMsg, 'zero models must show explicit empty-list message');
+  assert.equal(emptyMsg.textContent, '目前沒有可選的模型');
+  stage.querySelector('.hr-ro-menu__close').dispatchClick();
+  assert.deepEqual(await pickEmpty, { ok: false, cancelled: true, seatId: 'seat_3', contextId: 'bot_3' });
   roster.unmount();
 });

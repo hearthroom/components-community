@@ -147,6 +147,32 @@ test('without the context api the seat model calls report NOT_SUPPORTED', async 
   assert.equal((await core.listModels('seat_2')).error, 'NOT_SUPPORTED');
 });
 
+test('listModels distinguishes load failures and invalid payloads from a truly empty catalog', async () => {
+  const failing = make({
+    sdk: {
+      model: { get: () => ({ name: 'Default' }) },
+      context: { models: async () => { throw err('NETWORK'); }, setModel: async () => ({ selected: null }) },
+    },
+  });
+  assert.deepEqual(await failing.core.listModels('seat_2'), { ok: false, error: 'NETWORK', groups: [] });
+
+  const malformed = make({
+    sdk: {
+      model: { get: () => ({ name: 'Default' }) },
+      context: { models: async () => ({ error: 'SERVER_ERROR' }), setModel: async () => ({ selected: null }) },
+    },
+  });
+  assert.deepEqual(await malformed.core.listModels('seat_2'), { ok: false, error: 'SERVER_ERROR', groups: [] });
+
+  const empty = make({
+    sdk: {
+      model: { get: () => ({ name: 'Default' }) },
+      context: { models: async () => ({ models: [], selected: null }), setModel: async () => ({ selected: null }) },
+    },
+  });
+  assert.deepEqual(await empty.core.listModels('seat_2'), { ok: true, selected: null, groups: [] });
+});
+
 test('bad configs are refused', () => {
   assert.throws(() => createRosterCore({ slots: [], minPlayers: 1, maxPlayers: 1, personas }), /slots/);
   assert.throws(() => createRosterCore({ slots: slots(), minPlayers: 3, maxPlayers: 2, personas }), /minPlayers/);

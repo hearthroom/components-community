@@ -32,5 +32,7 @@ Load the bundle from the card's asset manifest and mount the lobby before the ma
   mounted, and pass an anonymous title during secret phases so the seat name stays hidden).
   Resolves to { ok: true, cancelled: false, seatId, contextId, modelId, modelName, lane }
   on selection, { ok: false, cancelled: true, seatId, contextId } on cancel/Esc/close, or
-  { ok: false, error } on invalid seat or setModel error.
+  { ok: false, error } on invalid seat or setModel error. When sdk.context.models fails
+  (network, guard, server, or invalid payload), the menu shows an explicit load-failure
+  notice with a Retry button; only a successful zero-model list shows the empty-list note.
 - Call roster.unmount() when leaving the lobby or card.
