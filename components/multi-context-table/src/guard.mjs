@@ -199,7 +199,13 @@ export function sanitizeExtraVars(extra) {
  */
 export function assertContextConfig(contextDecl, stepDef) {
   if (!isPlainObject(contextDecl)) fail('context declaration must be an object');
-  if (contextDecl.history !== 'append') {
+  // A snapshot step sends the seat's whole chronicle each call, so the context keeps no
+  // history of its own; a delta step sends only what is new and relies on that history.
+  const snapshot = isPlainObject(stepDef) && stepDef.tableInput === 'snapshot';
+  if (snapshot && contextDecl.history !== 'none') {
+    throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: "none" for snapshot input`);
+  }
+  if (!snapshot && contextDecl.history !== 'append') {
     throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: "append" for independent seat memory`);
   }
   if (stepDef !== undefined) {

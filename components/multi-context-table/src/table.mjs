@@ -31,6 +31,18 @@ export const DEFAULT_LIMITS = Object.freeze({
 });
 
 const MAX_PHASE_CHARS = 48;
+// The chronicle's first entry only moves in steps of this many evicted events, so the prompt
+// prefix a provider caches survives eviction instead of changing on every new event.
+export const DEFAULT_CHRONICLE_STEP = 24;
+
+/** A visible event as one chronicle line: who said or did what, never seq or audience. */
+export function defaultChronicleRow(e) {
+  const target = e.target ?? e.action?.target ?? null;
+  return {
+    round: e.round, phase: e.phase, channel: e.channel, from: e.speaker, kind: e.kind,
+    ...(e.text ? { text: e.text } : {}), ...(target ? { target } : {}),
+  };
+}
 const MAX_KIND_CHARS = 48;
 const MAX_LABEL_CHARS = 64;
 
@@ -556,6 +568,47 @@ export function attachTable(state) {
     };
   }
 
+  /**
+   * The whole input of a snapshot seat (context history "none"), laid out for prompt caching.
+   * The platform encodes input as JSON with sorted keys, so the top level is exactly
+   * brief < chronicle < now (game-core adds hg / hgRepair, which sort between chronicle and now):
+   * - brief: what stays the same for this seat all match (role, persona, rules); seatId added.
+   * - chronicle: every event the seat could see, oldest first, only ever appended to.
+   * - now: what changes every turn (task, living seats), plus unseen = how many of the last
+   *   chronicle lines are new to the seat and olderOmitted when eviction dropped the oldest.
+   * Prefix caches then reuse the brief and the chronicle up to the seat's previous request.
+   */
+  function buildSeatInput(seatId, { brief, now, row = defaultChronicleRow, chronicleStep = DEFAULT_CHRONICLE_STEP } = {}) {
+    const seat = findSeat(seatId);
+    if (typeof row !== 'function') fail('row must be a function');
+    if (!Number.isInteger(chronicleStep) || chronicleStep < 1) fail('chronicleStep must be a positive integer');
+    const stableBrief = sanitizeExtraVars(brief);
+    const turnNow = sanitizeExtraVars(now);
+    delete stableBrief.seatId;
+    for (const key of ['alive', 'aliveSeats', 'unseen', 'olderOmitted']) delete turnNow[key];
+    const from = Math.ceil(state.evictedThroughSeq / chronicleStep) * chronicleStep;
+    const cutoff = seat.alive ? Infinity : (seat.eliminatedAtSeq ?? 0);
+    const cursor = getCursor(seatId);
+    const chronicle = [];
+    let unseen = 0;
+    for (const e of state.events) {
+      if (e.seq <= from || e.seq > cutoff || !e.audience.includes(seatId)) continue;
+      chronicle.push(sanitizeExtraVars(row(publicEventView(e))));
+      if (e.seq > cursor) unseen += 1;
+    }
+    return {
+      brief: { ...stableBrief, seatId: seat.seatId },
+      chronicle,
+      now: {
+        ...turnNow,
+        alive: seat.alive,
+        aliveSeats: state.seats.filter((s) => s.alive).map((s) => s.seatId),
+        unseen,
+        ...(from > 0 ? { olderOmitted: true } : {}),
+      },
+    };
+  }
+
   function buildTurnStep(seatId, { step, input, actorLabel } = {}) {
     const seat = findSeat(seatId);
     if (seat.isHuman) throw new Error(`multi-context-table: human seat "${seatId}" does not run an AI context step`);
@@ -719,6 +772,7 @@ export function attachTable(state) {
     requireActiveSeat,
     endSeatTurn,
     buildVars,
+    buildSeatInput,
     buildTurnStep,
     getPrivateTranscript,
     publicView,
@@ -804,7 +858,18 @@ export function defineTableStep(options) {
     selectTable = (s) => s?.table,
     extraVars,
     fallback,
+    input: inputMode = 'delta',
+    brief,
+    now,
+    row,
+    chronicleStep,
   } = options;
+  if (inputMode !== 'delta' && inputMode !== 'snapshot') fail('defineTableStep input must be "delta" or "snapshot"');
+  if (inputMode === 'snapshot' && extraVars !== undefined) fail('snapshot steps take brief and now, not extraVars');
+  if (inputMode === 'delta' && (brief !== undefined || now !== undefined)) fail('brief and now need input: "snapshot"');
+  for (const [name, fn] of [['brief', brief], ['now', now], ['row', row]]) {
+    if (fn !== undefined && typeof fn !== 'function') fail(`defineTableStep ${name} must be a function`);
+  }
   if (seatId !== undefined && typeof seatId !== 'string' && typeof seatId !== 'function') {
     fail('defineTableStep seatId must be a string, (state, input) => seatId, or omitted to use activeSeat');
   }
@@ -831,10 +896,20 @@ export function defineTableStep(options) {
     ...(tool ? { tool } : {}),
     purpose: purpose.trim(),
     replay: 'none',
+    tableInput: inputMode,
     ...(repair !== undefined ? { repair } : {}),
     vars(state, input) {
       const table = tableOf(state);
       const id = resolveSeatForVars(state, input, table);
+      if (inputMode === 'snapshot') {
+        const ctx = { table, seatId: id };
+        return table.buildSeatInput(id, {
+          brief: brief ? brief(state, input, ctx) : undefined,
+          now: now ? now(state, input, ctx) : undefined,
+          ...(row ? { row } : {}),
+          ...(chronicleStep !== undefined ? { chronicleStep } : {}),
+        });
+      }
       const extra = typeof extraVars === 'function' ? extraVars(state, input, { table, seatId: id }) : undefined;
       return table.buildVars(id, extra);
     },

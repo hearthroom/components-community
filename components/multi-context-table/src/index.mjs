@@ -5,6 +5,8 @@
 export {
   TABLE_STATE_VERSION,
   DEFAULT_LIMITS,
+  DEFAULT_CHRONICLE_STEP,
+  defaultChronicleRow,
   createTableState,
   createMultiContextTable,
   attachTable,
