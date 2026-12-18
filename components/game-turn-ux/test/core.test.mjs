@@ -125,7 +125,7 @@ test('reconcile asks the platform only when called, with manual: true', async ()
 
 test('an unresolved step after a run asks for a reconcile', async () => {
   let pending = null;
-  const { core } = make({ pending: () => pending, result: () => { pending = { step: 'think', channel: 'context', state: 'in-flight' }; return { rows: [{ step: 'think', status: 'unknown', charged: null, settled: null, error: 'confirmation_unavailable' }], charged: null }; } });
+  const { core } = make({ pending: () => pending, result: () => { pending = { step: 'think', channel: 'context', state: 'in-flight' }; return { rows: [{ step: 'think', status: 'unknown', charged: null, settled: null, error: 'confirmation_unavailable' }], charged: null }; }  }, { autoRetry: 0 });
   await core.execute([{ step: 'think' }]);
   assert.equal(core.getState().status, 'needs_reconcile');
 });

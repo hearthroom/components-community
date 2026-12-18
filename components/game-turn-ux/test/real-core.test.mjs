@@ -97,7 +97,7 @@ async function run(failure) {
   await game.save.restore();
   assert.equal(game.save.startNew(), true);
   const timers = [];
-  const ux = createTurnUxCore({ game, setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {} });
+  const ux = createTurnUxCore({ autoRetry: 0, game, setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {} });
   const result = await ux.execute(planSteps);
   return { state: ux.getState(), result, f, timers };
 }
@@ -150,7 +150,7 @@ test('upstream 5xx settled failure shows canRetry and ux.retry recovers with zer
   assert.equal(game.save.startNew('ux-5xx'), true);
 
   const { container } = fakeDom();
-  const ux = createTurnUx({ game, locale: 'zh-Hant' });
+  const ux = createTurnUx({ autoRetry: 0, game, locale: 'zh-Hant' });
   const unmount = ux.renderBanner(container);
   await ux.execute([{ step: 'resolve', actorLabel: '2 號' }]);
 
@@ -185,7 +185,7 @@ test('mid-flight disconnect with barrier: true still shows reconcile for context
   await game.save.restore();
   assert.equal(game.save.startNew('ux-net'), true);
 
-  const ux = createTurnUxCore({ game, barrier: true });
+  const ux = createTurnUxCore({ autoRetry: 0, game, barrier: true });
   await ux.execute(planSteps);
   assert.equal(ux.getState().status, 'needs_reconcile', 'barrier: true must still reconcile context steps');
 
@@ -252,7 +252,7 @@ test('rate_limited countdown transitions to retryable failure when turn is still
   assert.equal(game.save.startNew('ux-rl'), true);
 
   const queue = [];
-  const ux = createTurnUxCore({ game, setTimer: (fn) => { queue.push(fn); return queue.length; }, clearTimer: () => { queue.length = 0; } });
+  const ux = createTurnUxCore({ autoRetry: 0, game, setTimer: (fn) => { queue.push(fn); return queue.length; }, clearTimer: () => { queue.length = 0; } });
   await ux.execute(planSteps);
   assert.equal(ux.getState().status, 'rate_limited');
   assert.equal(ux.getState().retryAfterSec, 2);
@@ -371,7 +371,7 @@ test('repair success, repair-pending, and rate-limited cooldown preserve charge 
     const game = createGame(defNoFallback(), f.sdk, { seed: `ux-${mode}` });
     await game.save.restore();
     assert.equal(game.save.startNew(`ux-${mode}`), true);
-    const ux = createTurnUxCore({ game, setTimer: (fn) => { tick = fn; return 1; }, clearTimer: () => {} });
+    const ux = createTurnUxCore({ autoRetry: 0, game, setTimer: (fn) => { tick = fn; return 1; }, clearTimer: () => {} });
     await ux.execute(mode === 'limit' ? [...planSteps, ...planSteps] : planSteps);
     if (mode === 'unsettled') await ux.reconcile();
     if (tick) tick();
@@ -392,7 +392,7 @@ test('renderBanner omits Skip when onSkip is absent and wires Skip button when o
   assert.equal(g1.save.startNew('ux-no-skip'), true);
 
   const dom1 = fakeDom();
-  const ux1 = createTurnUx({ game: g1, sdk: f1.sdk, locale: 'zh-Hant', dismissible: false, onSwitchModel: () => {} });
+  const ux1 = createTurnUx({ autoRetry: 0, game: g1, sdk: f1.sdk, locale: 'zh-Hant', dismissible: false, onSwitchModel: () => {} });
   const rm1 = ux1.renderBanner(dom1.container);
   await ux1.execute(planSteps);
   assert.equal(ux1.getState().canSkip, undefined);
@@ -415,7 +415,7 @@ test('renderBanner omits Skip when onSkip is absent and wires Skip button when o
   let skipped = 0;
   let seenState = null;
   const dom2 = fakeDom();
-  const ux2 = createTurnUx({
+  const ux2 = createTurnUx({ autoRetry: 0,
     game: g2,
     sdk: f2.sdk,
     locale: 'zh-Hant',

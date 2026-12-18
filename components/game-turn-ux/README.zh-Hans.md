@@ -58,6 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | 否 | — | 状态切换时调用，用来同步禁用或启用卡片主按钮 |
 | `onSwitchModel(state)` | 否 | — | 玩家按下“换模型”时调用（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
 | `onSkip(state)` | 否 | — | 失败状态的“跳过”键回调；未提供时不显示“跳过”。返回 `false` 可保留失败提示 |
+| `autoRetry` | 否 | `2` | AI 步骤失败时先自动重试的次数（间隔 1 秒、3 秒）；也可传 `{ attempts, delaysMs }`，`0` 关闭。积分不足、模型不支持工具、被拒绝的步骤不会自动重试 |
 | `dismissible` | 否 | `true` | 自动推进的牌桌卡可设为 `false` 隐藏关闭按钮 |
 | `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |
 
@@ -94,3 +95,6 @@ playButton.onclick = async () => {
 
 **为什么状态条里不显示花了多少积分？**
 实际花费统一由画面上方的“记录”呈现，状态条只在确定没有扣积分时说明未扣积分，已扣或未确认时则引导玩家查看上方“记录”。
+
+**AI 失败时会自动重试吗？**
+会。上游错误、超时、网络中断或模型修正后仍没调对工具时，状态条先显示“第 1 次重试中…”并自动重试，默认最多 2 次，都失败才显示“重试”“换模型”“跳过”。重试沿用 `game.turn.retry()`，已套用的结果不会重复套用，每次重试按实际用量计费。`autoRetry: 0` 可关闭。

@@ -23,10 +23,19 @@ and run every AI turn through it:
 - With community/game-barrier on the card pass barrier: true, so locks and main-chat
   failures show once, in the barrier. Put the banner container inside the barrier
   root so it moves below the barrier strip.
-- The bar reads only local state on load. reconcile() goes to the network and runs only
-  when the player presses "Check progress" (the needs_reconcile button).
-- On retryable failures (upstream 5xx, exhausted repair, admission refusal, offline before
-  send, or post-reconcile unsubmitted turn), the banner automatically shows a Retry button
+- The bar reads only local state on load. reconcile() goes to the network only when the
+  player presses "Check progress" (the needs_reconcile button), or as one of the automatic
+  attempts right after a turn this bar ran.
+- A failed AI step is first retried on its own: autoRetry (default 2 attempts, after 1 s
+  then 3 s; a number, { attempts, delaysMs }, or 0 to turn it off). execute() resolves only
+  after those attempts, with the last TurnResult; meanwhile getState() is 'running' with
+  retryAttempt: n and the bar says which attempt runs. Retries go through
+  game.turn.retry(), so nothing applies twice; an answer whose arrival is unknown (a
+  timeout after sending) is first checked with game.turn.resume(). Low credits, models without tools, refused
+  or changed steps are not retried on their own; a rate limit retries after its countdown.
+- When those attempts run out on retryable failures (upstream 5xx, exhausted repair,
+  admission refusal, offline before send, or post-reconcile unsubmitted turn), the banner
+  automatically shows a Retry button
   wired to retry() -> game.turn.retry() with zero extra card code. Pass onSwitchModel to
   also show a Switch model button (for example calling roster.pickModel(seatId) from
   community/ai-player-roster; or it appears automatically when sdk.model.openPicker is
