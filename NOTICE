@@ -1,3 +1,37 @@
-綺夢社社群組件來源
+Hearthroom community components
+Copyright (c) 2026 Hearthroom contributors
 
-本倉庫根目錄的 LICENSE 提供 MIT 授權範本。各組件的授權與著作權聲明以組件目錄中的 LICENSE 和 NOTICE 為準（若有提供）。本來源接受的授權與投稿規則見 CONTRIBUTING.md。
+The original contracts and code in this repository are licensed under MIT.
+
+Development checks use Ajv (MIT) and TypeScript (Apache-2.0) under their own
+licenses. They are fetched by npm and are not distributed with the contracts.
+
+The game core incorporates authorized generic turn-engine logic from
+Starcandy Soft under MIT, including deterministic replay and checkpoint
+retention. The distributable includes Ajv and the JavaScript dependencies
+bundled with its validator. Their MIT notices appear in the bundle.
+
+The seed components collection, changelog, adaptive-music, map-render and
+adv-kit, and the tools release-tools and map-build, are adapted from generic
+components written by Starcandy Soft and licensed by them under MIT
+(Copyright (c) 2026 Starcandy Soft). No card content, characters, artwork,
+music, story text or map data from their games is included.
+
+Third-party software distributed in this repository:
+
+- engine-phaser/dist/phaser.esm.min.js: Phaser 4.3.0, MIT,
+  Copyright (c) 2026 Richard Davey, Phaser Studio Inc. Licence text in
+  components/engine-phaser/dist/PHASER-LICENSE.md.
+- engine-three/dist/index.mjs: three.js r187, MIT,
+  Copyright (c) 2010-2026 three.js authors. Licence text in
+  components/engine-three/dist/THREE-LICENSE.
+
+Used but not distributed (callers or build machines supply them):
+
+- map-render coordinates: mproj (MIT) as the injected projection engine.
+- tools/map-build: mapshaper (MPL-2.0), d3-geo (ISC) and topojson-client
+  (ISC). Map data built with these tools carries its own source licence,
+  which the card author must state in the card's asset manifest.
+
+The tag IDs and localized names in contracts/game-tags.json come from the
+Steam Store public tag catalog maintained by Valve.

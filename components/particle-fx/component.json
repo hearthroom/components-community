@@ -1,0 +1,74 @@
+{
+  "id": "community/particle-fx",
+  "version": "1.0.1",
+  "kind": "library",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Zero-texture 2D particles",
+    "ja": "素材不要 2D パーティクル",
+    "ko": "무에셋 2D 파티클 효과",
+    "zh-Hans": "零素材 2D 粒子特效",
+    "zh-Hant": "零素材 2D 粒子特效"
+  },
+  "summary": {
+    "en": "Zero-texture Canvas 2D overlay particles with sparks, explosions, confetti, coin showers, hit rings, slashes, heal glows, and ambient weather for DOM, Canvas, Phaser, and Three.js games.",
+    "ja": "画像素材なしで火花、爆発、紙吹雪、コインシャワー、衝撃波リング、斬撃、回復光、環境パーティクルを DOM・Canvas・Phaser・Three.js の画面上に 60fps で重ねます。",
+    "ko": "이미지 없이 불꽃, 폭발, 색종이, 코인 샤워, 충격파 링, 참격, 회복 빛, 환경 파티클을 DOM·Canvas·Phaser·Three.js 화면 위에 60fps로 겹쳐 그려 줍니다.",
+    "zh-Hans": "零贴图 2D 覆盖层粒子画布，内置火花、爆炸、彩带、金币雨、冲击波环、刀光、治疗光点与环境雪花余烬，支持 DOM、Canvas、Phaser 与 Three.js 稳跑 60fps。",
+    "zh-Hant": "免貼圖 2D 覆蓋層粒子畫布，內建火花、爆炸、彩帶、金幣雨、衝擊波環、刀光、治療光點與環境雪花餘燼，支援 DOM、Canvas、Phaser 與 Three.js 穩跑 60fps。"
+  },
+  "keywords": [
+    "粒子",
+    "特效",
+    "爆炸",
+    "火花",
+    "彩帶",
+    "煙火",
+    "金幣雨",
+    "衝擊波",
+    "衝擊環",
+    "刀光",
+    "治療",
+    "尾跡",
+    "殘影",
+    "雪花",
+    "餘燼",
+    "particles",
+    "explosion",
+    "confetti",
+    "spark",
+    "trail"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 15559,
+      "sha256": "8ac7990ae53c71a2faf020dd4569eaa08ea047aee5efa18368d059b1e9238f59",
+      "license": "MIT"
+    }
+  ]
+}

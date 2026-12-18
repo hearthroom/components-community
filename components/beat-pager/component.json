@@ -1,0 +1,66 @@
+{
+  "id": "community/beat-pager",
+  "version": "1.0.0",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Beat-by-beat dialogue reader",
+    "ja": "セリフ送りリーダー",
+    "ko": "대사 컷별 리더",
+    "zh-Hans": "对话分拍阅读器",
+    "zh-Hant": "對話分拍閱讀器"
+  },
+  "summary": {
+    "en": "Splits streaming AI replies into dialogue beats with speaker and expression parsing so players tap to advance or finish each beat, in five languages.",
+    "ja": "ストリーミング中の AI 返信を話者や表情つきの 1 コマずつに自動分割し、タップで送りや全文表示ができます。5 言語対応。",
+    "ko": "스트리밍 중인 AI 답변을 화자와 표정이 담긴 한 컷씩으로 자동 분할해, 탭으로 넘기거나 현재 컷을 바로 완성해요. 5개 언어 지원.",
+    "zh-Hans": "把 AI 流式回复自动拆成一拍一拍的对话框和说话人表情，玩家点一下推进或补完当拍，内置五种语言。",
+    "zh-Hant": "把 AI 串流回覆自動拆成一拍一拍的對話框與說話者表情，玩家點一下推進或補完當拍，五語內建。"
+  },
+  "keywords": [
+    "adv",
+    "visual-novel",
+    "dialogue-box",
+    "typewriter",
+    "streaming",
+    "beat-pager",
+    "speaker-parser",
+    "分拍",
+    "對話框",
+    "視覺小說",
+    "串流閱讀",
+    "打字機"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 24473,
+      "sha256": "502b48ae39ae92e5129b003c29339442c4359b9a8d9268b638c203d87637d7f2",
+      "license": "MIT"
+    }
+  ]
+}

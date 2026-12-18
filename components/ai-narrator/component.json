@@ -1,0 +1,56 @@
+{
+  "id": "community/ai-narrator",
+  "version": "1.0.0",
+  "kind": "core",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "AI Live Narrator & Caster",
+    "ja": "AI ライブ実況・ナレーター",
+    "ko": "AI 실시간 해설·내레이터",
+    "zh-Hans": "AI 实时旁白与解说",
+    "zh-Hant": "AI 即時旁白與賽評"
+  },
+  "summary": {
+    "en": "AI live narrator for shoutcasting, snarky commentary on big moments, and end-of-match recaps. Built-in cooldowns and per-match call limits keep chatter crisp, runs without card tools on light models, and never mutates game state.",
+    "ja": "毒舌実況、名場面へのツッコミ、決着後の戦報づくりに使える AI ライブ実況です。クールダウンと 1 局ごとの回数制限で連発を防ぎ、ツール不要の軽量モデルで動いてゲーム状態を変えません。",
+    "ko": "독설 중계, 명장면 리액션, 결산 전보 작성에 쓰는 AI 실시간 해설이에요. 쿨다운과 판당 횟수 제한으로 연발을 막고, 카드 도구 없이 가벼운 모델로 동작하며 게임 상태를 바꾸지 않아요.",
+    "zh-Hans": "AI 实时旁白：当毒舌解说、精彩瞬间吐槽或写结算战报。内置冷却与每局次数节流，不绑工具就能跑轻量模型，绝不改动游戏状态。",
+    "zh-Hant": "AI 即時旁白：當毒舌賽評、精彩瞬間吐槽或寫結算戰報。內建冷卻與每局次數節流，不綁工具就能跑輕量模型，絕不改動遊戲狀態。"
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/live-commentary.webp"
+  ],
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "contexts"
+    ],
+    "components": {
+      "official/game-core": "^1.0.6"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 16231,
+      "sha256": "20340d6a279a895f2a143d3ec7aeb0bc62444a6f91243bffdf3659bdc176131e",
+      "license": "MIT"
+    }
+  ]
+}

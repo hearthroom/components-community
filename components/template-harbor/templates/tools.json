@@ -1,0 +1,15 @@
+[
+  {
+    "name": "weather",
+    "description": "Set the weather for the next leg: calm doubles sale prices, fog limits cargo to two crates, storm doubles fuel use. Put one short in-character line in line.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["calm", "fog", "storm"] },
+        "line": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    }
+  }
+]

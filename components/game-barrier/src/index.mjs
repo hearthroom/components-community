@@ -1,0 +1,663 @@
+// official/game-barrier: the two player barriers and the "back to game" entry that
+// every game card shows the same way.
+//   A  - the site cannot run this card (a required capability is missing): a full
+//        stage panel with no buttons; the host's back button is the way out.
+//   B1 - a main-chat step was refused and confirmed unsent: a dialog with "try again"
+//        (the card re-quotes and confirms the cost itself) and "back to game".
+//   B2 - a main-chat step whose outcome cannot be confirmed: same dialog, no retry,
+//        and it never says nothing was charged.
+// Context steps never raise a barrier; the card keeps its own status line for them.
+// Colours come from the sandbox shell's --chat-* variables so a card's own palette
+// overrides reach the barrier too. The copy is the signed five-language wording.
+//   R  - this chat has no game save after a rewind, fork or chat switch: a dialog that
+//        rebuilds progress from the chat history only when pressed, or starts a new game.
+//   Strip - a forked chat with earlier progress in its history but no save here: the game
+//        starts as new, and a quiet strip above the composer offers the same restore.
+
+const TEXT = {
+  "zh-Hant": { close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。" },
+  "zh-Hans": { close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。" },
+  "en": { close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card." },
+  "ja": { close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。" },
+  "ko": { close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요." },
+};
+
+// Same mapping as the sandbox shell: zh with hans/cn/sg is Simplified, other zh is
+// Traditional, then the base language, then English.
+export function barrierLocale(locale) {
+  const key = String(locale || '');
+  if (TEXT[key]) return key;
+  const base = key.split(/[-_]/)[0].toLowerCase();
+  if (base === 'zh') return /hans|cn|sg/i.test(key) ? 'zh-Hans' : 'zh-Hant';
+  return TEXT[base] ? base : 'en';
+}
+
+export const BARRIER_TEXT = TEXT;
+
+const CSS = `
+.hr-game-barrier{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--chat-modal-text)}
+.hr-game-barrier--site{background:var(--chat-modal-bg);outline:none}
+.hr-game-barrier--step{background:color-mix(in srgb,var(--chat-modal-bg) 72%,transparent)}
+.hr-game-barrier .hr-game-barrier__box{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;width:min(360px,100%);max-height:100%;overflow:auto}
+.hr-game-barrier--site .hr-game-barrier__box{align-items:center;padding:4px;text-align:center}
+.hr-game-barrier--step .hr-game-barrier__box{padding:20px;border:1px solid var(--chat-border);border-radius:16px;background:var(--chat-modal-bg,var(--chat-modal-surface));box-shadow:0 12px 32px rgba(0,0,0,.28)}
+.hr-game-barrier__icon{display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:color-mix(in srgb,var(--chat-modal-muted) 18%,transparent);color:var(--chat-modal-muted)}
+.hr-game-barrier__icon svg{width:28px;height:28px}
+.hr-game-barrier .hr-game-barrier__box .hr-game-barrier__title{margin:0;font-family:inherit;font-size:18px;font-weight:600;line-height:1.35;letter-spacing:normal}
+.hr-game-barrier .hr-game-barrier__box .hr-game-barrier__text{margin:0;font-family:inherit;letter-spacing:normal;color:var(--chat-modal-text);text-wrap:balance}
+.hr-game-barrier__hint{margin:0;font-size:14px;font-weight:600;text-wrap:balance}
+.hr-game-barrier__steps{margin:-4px 0 0;padding:0 0 0 1.4em;font-size:14px}
+.hr-game-barrier__steps li{padding:2px 0}
+.hr-game-barrier__actions{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.hr-game-barrier .hr-game-barrier__btn{box-sizing:border-box;width:100%;min-height:44px;padding:0 16px;border-radius:999px;font:inherit;font-weight:600;cursor:pointer}
+/* The shell has no on-accent variable and white on the light accent is under 3:1, so the
+   primary label is the one fixed colour here (6.7-7.0:1 on both default accents). */
+.hr-game-barrier .hr-game-barrier__btn--primary{border:0;background:var(--chat-modal-accent);color:#17171c}
+.hr-game-barrier .hr-game-barrier__btn--secondary{border:1px solid var(--chat-modal-btn-border,var(--chat-border));background:var(--chat-modal-btn-bg,transparent);color:var(--chat-modal-text)}
+.hr-game-barrier .hr-game-barrier__btn--secondary:disabled{color:var(--chat-modal-muted);opacity:.6;cursor:default}
+.hr-game-barrier .hr-game-barrier__btn:focus-visible{outline:2px solid var(--chat-modal-accent);outline-offset:2px}
+.hr-game-barrier:lang(ja){line-break:strict;word-break:auto-phrase}
+.hr-game-barrier:lang(ko){word-break:keep-all}
+.hr-game-resume{flex:none;padding:8px 12px;border-top:1px solid var(--chat-border);background:var(--chat-bg);color:var(--chat-text)}
+.hr-game-resume__fail{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:13px;color:var(--chat-text)}
+/* The shell has no warning colour; the dot only marks the line, the text and
+   role=alert carry the meaning. Replace it once the shell adds a variable. */
+.hr-game-resume__fail::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--chat-danger,#e5484d)}
+.hr-game-resume__btn{display:flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;width:100%;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--chat-accent) 55%,transparent);background:color-mix(in srgb,var(--chat-accent) 14%,var(--chat-bg));color:var(--chat-text);font:inherit;cursor:pointer}
+.hr-game-resume__btn:disabled{cursor:default}
+.hr-game-resume__btn:focus-visible{outline:2px solid var(--chat-accent);outline-offset:2px}
+.hr-game-resume__btn svg{flex:none;width:20px;height:20px}
+.hr-game-resume__btn[aria-busy="true"] svg{animation:hr-game-resume-spin .9s linear infinite}
+.hr-game-resume:lang(ja){line-break:strict;word-break:auto-phrase}
+.hr-game-resume:lang(ko){word-break:keep-all}
+@media (min-width:700px){.hr-game-resume__btn{width:auto}}
+@media (prefers-reduced-motion:reduce){.hr-game-resume__btn[aria-busy="true"] svg{animation:none}}
+@keyframes hr-game-resume-spin{to{transform:rotate(360deg)}}
+/* Close button: the card's own class sets its shape (size, border, background), so these stay at zero specificity,
+   in the shared component layer: a component that styles the button (the game HUD) or any unlayered card rule wins. */
+@layer hr-comp{
+:where(.hr-game-close){position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;min-width:36px;min-height:36px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+:where(.hr-game-close) svg{flex:none;width:20px;height:20px}
+:where(.hr-game-close)::before{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+:where(.hr-game-close):focus-visible{outline:2px solid var(--chat-accent,currentColor);outline-offset:2px}
+}
+/* Two classes: card-wide button rules (.card button) must not reshape the panel's button. */
+:has(> .hr-game-barrier) .hr-game-close:not(.hr-game-barrier__close){visibility:hidden}
+.hr-game-barrier .hr-game-barrier__close{position:absolute;top:12px;left:12px;width:36px;height:36px;min-width:0;min-height:0;margin:0;padding:0;border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:10px;background:none;color:inherit;box-shadow:none}
+.hr-game-resume--hint{position:absolute;z-index:15;left:0;right:0;top:var(--hr-game-strip-top,0px);display:flex;flex-wrap:nowrap;align-items:center;gap:10px;border-top:0;border-bottom:1px solid var(--chat-border)}
+.hr-game-resume__hint{flex:1 1 0;min-width:0;margin:0;color:var(--chat-text);text-wrap:balance;overflow-wrap:anywhere}
+.hr-game-resume--hint .hr-game-resume__btn{flex:none;width:auto;padding:0 14px;white-space:nowrap}
+.hr-game-resume__note{flex:1 1 100%;margin:0;font-size:13px;color:var(--chat-modal-muted,var(--chat-text))}`;
+
+const PAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4.5l-.6 3.2a2.4 2.4 0 0 1-4.2 1.1L14.6 15H9.4l-1.6 1.8a2.4 2.4 0 0 1-4.2-1.1L3 12.5A4 4 0 0 1 7 8z"/><path d="M8 10.5v3M6.5 12h3"/><path d="M15.5 11.5h.01M17.5 13h.01"/></svg>';
+const SPIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>';
+const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>';
+const SITE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
+
+let seq = 0;
+
+function node(tag, className, text) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function injectCss() {
+  if (document.getElementById('hr-game-barrier-css')) return;
+  const style = document.createElement('style');
+  style.id = 'hr-game-barrier-css';
+  style.textContent = CSS;
+  document.head.append(style);
+}
+
+/**
+ * @param {object} o
+ * @param {object} o.sdk       the sandbox sdk
+ * @param {object} o.game      the game-core instance
+ * @param {HTMLElement} o.root the card's stage root; panels are drawn inside it and it is
+ *                             put back into the stage when the player returns
+ * @param {() => Promise<void>|void} o.mount   mounts the engine again after a return
+ * @param {() => void} o.unmount               unmounts the engine
+ * @param {() => Promise<void>} [o.onRetry]    re-quotes the unsent step, confirms the cost
+ *                                             with the player and runs it
+ * @param {() => boolean|void} [o.onNewGame] starts a new game (return false when the
+ *                                     core refuses, i.e. game.save.startNew() is false); with it the barrier answers
+ *                                     save:missing after the first mount with case R
+ * @param {() => boolean} [o.canRestore] the card's own guard: false keeps R away (R also
+ *                                       stays away while game.locked is set)
+ * @param {(height: number) => void} [o.onStripChange] the fork strip appeared (its height)
+ *                                     or went away (0); resize your engine after
+ *                                     moving content by --hr-game-strip-h
+ * @param {string[]} [o.needs] capabilities without which the card cannot be played
+ * @param {object} [o.text]    overrides for the barrier copy
+ * @param {number} [o.historyWaitMs] the longest whenPlayable() waits for the first load's
+ *                                    history answer before it counts as unknown
+ * @param {number} [o.pollMs]  how often the needed capabilities are read again: the host
+ *                             can switch contexts on or off while the page is open
+ */
+export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewGame, canRestore, onStripChange, needs = ['contexts'], text, pollMs = 2000, historyWaitMs = 3000 } = {}) {
+  const lang = barrierLocale(sdk?.user?.get?.()?.locale);
+  const t = { ...TEXT[lang], ...(text || {}) };
+  const offs = [];
+  let disposed = false;
+  let blocked = false;
+  let ready = false;
+  let notSent = false;
+  let panel = null;
+  let resume = null;
+  let playable = null;
+  let release = () => {};
+
+  injectCss();
+  if (!root.hasAttribute('tabindex')) root.tabIndex = -1;
+
+  function clearPanel() {
+    if (panel) { panel.remove(); panel = null; }
+  }
+
+  function block() {
+    if (blocked || disposed) return;
+    blocked = true;
+    poll();
+    playable = new Promise((resolve) => { release = resolve; });
+    clearPanel();
+    hideResume();
+    hideHint();
+    // Lost while playing: put the engine and its sound away under the panel.
+    if (ready) { try { unmount(); } catch { /* nothing mounted */ } }
+    panel = node('div', 'hr-game-barrier hr-game-barrier--site');
+    panel.lang = lang;
+    panel.setAttribute('role', 'alert');
+    panel.tabIndex = -1;
+    const box = node('div', 'hr-game-barrier__box');
+    const icon = node('div', 'hr-game-barrier__icon');
+    icon.innerHTML = SITE_ICON;
+    const back = backButton();
+    box.append(icon, node('h2', 'hr-game-barrier__title', t.siteTitle), node('p', 'hr-game-barrier__text', t.siteBody), back);
+    panel.append(box);
+    root.append(withClose(panel));
+    back.focus({ preventScroll: true });
+  }
+
+  // The capability came back (the host switched it on): drop the panel, let a waiting
+  // card continue, and bring a game that was already running back on screen.
+  function unblock() {
+    if (!blocked || disposed) return;
+    blocked = false;
+    clearPanel();
+    release();
+    if (ready) {
+      if (sdk.stage.visible()) Promise.resolve().then(mount).then(() => { if (wantRestore && !blocked && !disposed) showRestore(); }).catch((error) => { console.warn('[game-barrier] remount failed', error); showResume(true); });
+      else showResume(false);
+    }
+  }
+
+  const missing = () => { const caps = game.capabilities || {}; return needs.some((name) => !caps[name]); };
+
+  function closeStep() {
+    if (panel && !blocked) clearPanel();
+    if (!blocked) root.focus?.({ preventScroll: true });
+  }
+
+  // notCharged: the step was confirmed unsent. canRetry also needs the card's onRetry.
+  function showStep(notCharged) {
+    const canRetry = notCharged && typeof onRetry === 'function';
+    if (blocked || disposed) return;
+    clearPanel();
+    const id = 'hr-game-barrier-' + (++seq);
+    panel = node('div', 'hr-game-barrier hr-game-barrier--step');
+    panel.lang = lang;
+    panel.dataset.barrier = notCharged ? 'b1' : 'b2';
+    const box = node('div', 'hr-game-barrier__box');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', id + '-title');
+    box.setAttribute('aria-describedby', id + '-body');
+    const title = node('h2', 'hr-game-barrier__title', t.title);
+    title.id = id + '-title';
+    const body = node('p', 'hr-game-barrier__text', notCharged ? t.notCharged : t.unsure);
+    body.id = id + '-body';
+    const steps = node('ol', 'hr-game-barrier__steps');
+    steps.append(node('li', '', t.step1), node('li', '', t.step2));
+    const actions = node('div', 'hr-game-barrier__actions');
+    const back = node('button', 'hr-game-barrier__btn ' + (canRetry ? 'hr-game-barrier__btn--secondary' : 'hr-game-barrier__btn--primary'), t.resume);
+    back.type = 'button';
+    back.addEventListener('click', closeStep);
+    if (canRetry) {
+      const again = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--primary', t.retry);
+      again.type = 'button';
+      again.addEventListener('click', retry);
+      actions.append(again);
+    }
+    actions.append(back);
+    box.append(title, body, node('p', 'hr-game-barrier__hint', t.hint), steps, actions);
+    panel.append(box);
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeStep(); } });
+    root.append(panel);
+    actions.firstElementChild.focus({ preventScroll: true });
+  }
+
+  // R: reading the chat history happens only on the press (it is the player's choice,
+  // never automatic). A failed restore emits save:missing again; restoring ignores it.
+  // wantRestore keeps R across the site panel (A); chat ties a running restore to the
+  // chat it started in, so its result never lands on the next chat's screen.
+  let restoring = false;
+  let wantRestore = false;
+  let restoreFailed = false;
+  let chat = 0;
+  function showRestore() {
+    if (disposed || typeof onNewGame !== 'function' || game.locked) return;
+    if (typeof canRestore === 'function' && !canRestore()) return;
+    wantRestore = true;
+    // R wins over the strip: one restore entry at a time.
+    firstAnswer = undefined;
+    hideHint();
+    if (blocked) return;
+    clearPanel();
+    const id = 'hr-game-barrier-' + (++seq);
+    panel = node('div', 'hr-game-barrier hr-game-barrier--step');
+    panel.lang = lang;
+    panel.dataset.barrier = 'restore';
+    const box = node('div', 'hr-game-barrier__box');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', id + '-title');
+    box.setAttribute('aria-describedby', id + '-body');
+    const title = node('h2', 'hr-game-barrier__title', t.missingTitle);
+    title.id = id + '-title';
+    const body = node('p', 'hr-game-barrier__text', t.missingBody);
+    body.id = id + '-body';
+    const actions = node('div', 'hr-game-barrier__actions');
+    const again = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--primary', t.restore);
+    again.type = 'button';
+    const fresh = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--secondary', t.newGame);
+    fresh.type = 'button';
+    fresh.addEventListener('click', () => {
+      wantRestore = false;
+      clearPanel();
+      root.focus?.({ preventScroll: true });
+      if (onNewGame() === false) refused();
+    });
+    again.addEventListener('click', async () => {
+      const mine = chat;
+      restoring = true;
+      again.disabled = fresh.disabled = true;
+      again.setAttribute('aria-busy', 'true');
+      again.textContent = t.restoring;
+      let ok = false;
+      try { ok = await game.save.restore(undefined, { manual: true }); } catch { ok = false; } finally { if (mine === chat) restoring = false; }
+      if (disposed || mine !== chat || !panel || !box.isConnected) return;
+      if (game.locked) { dropRestore(); return; }
+      if (ok) { wantRestore = false; clearPanel(); root.focus?.({ preventScroll: true }); return; }
+      restoreFailed = true;
+      body.textContent = t.restoreFailed;
+      again.remove();
+      fresh.disabled = false;
+      fresh.className = 'hr-game-barrier__btn hr-game-barrier__btn--primary';
+      fresh.focus({ preventScroll: true });
+    });
+    actions.append(again, fresh);
+    box.append(title, body, actions);
+    panel.append(box);
+    root.append(withClose(panel));
+    again.focus({ preventScroll: true });
+  }
+
+  async function retry() {
+    closeStep();
+    try {
+      await onRetry();
+    } catch (error) {
+      // The retry may have reached the chat before it failed, so nothing is promised.
+      console.warn('[game-barrier] retry failed', error);
+      notSent = false;
+      showStep(false);
+    }
+  }
+
+  function hideResume() {
+    if (resume) { resume.remove(); resume = null; }
+  }
+
+  // The strip shares the return entry's place above the composer; the return entry wins.
+  let hint = null;
+  let hintTimer = null;
+  let moves = 0;
+  // The core refused a new game. Before any failed restore, R lets the player try the
+  // chat history; after one, a fresh page is the only way on: say so, no buttons (a
+  // sandbox frame cannot reload the page around it), no loop back to R (PM).
+  // R and the reload line belong to the chat; switches, landed restores and locks clear them.
+  const ownPanel = () => panel?.dataset.barrier === 'restore' || panel?.dataset.barrier === 'stuck';
+  function refused() {
+    if (!restoreFailed) { showRestore(); return; }
+    wantRestore = false;
+    hideHint();
+    clearPanel();
+    panel = node('div', 'hr-game-barrier hr-game-barrier--step');
+    panel.lang = lang;
+    panel.dataset.barrier = 'stuck';
+    panel.setAttribute('role', 'alert');
+    panel.tabIndex = -1;
+    const box = node('div', 'hr-game-barrier__box');
+    const back = backButton();
+    box.append(node('p', 'hr-game-barrier__text', t.unverified), back);
+    panel.append(box);
+    root.append(withClose(panel));
+    back.focus({ preventScroll: true });
+  }
+  // A progress lock means only a fresh page can continue: no restore, no new game.
+  function dropRestore() {
+    wantRestore = false;
+    hideHint();
+    if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
+  }
+  // The strip lies over the top of the card; a card that would rather move its content
+  // reads --hr-game-strip-h (or onStripChange) and makes room.
+  function stripHeight(h) {
+    if (h) { root.style.setProperty('--hr-game-strip-h', h + 'px'); root.dataset.gameStrip = 'shown'; }
+    else { root.style.removeProperty('--hr-game-strip-h'); delete root.dataset.gameStrip; }
+    try { onStripChange?.(h); } catch (error) { console.warn('[game-barrier] onStripChange failed', error); }
+  }
+  function hideHint() {
+    clearTimeout(hintTimer);
+    if (hint) { hint.remove(); hint = null; stripHeight(0); }
+  }
+  function showHint() {
+    if (blocked || disposed || resume || game.locked || wantRestore) return;
+    if (typeof canRestore === 'function' && !canRestore()) return;
+    hideHint();
+    const strip = node('div', 'hr-game-resume hr-game-resume--hint');
+    strip.lang = lang;
+    strip.dataset.barrier = 'restore-hint';
+    const text = node('p', 'hr-game-resume__hint', t.restoreHint);
+    const button = node('button', 'hr-game-resume__btn', t.restore);
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const mine = chat;
+      restoring = true;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = t.restoring;
+      let ok = false;
+      try { ok = await game.save.restore(undefined, { manual: true }); } catch { ok = false; } finally { if (mine === chat) restoring = false; }
+      if (hint !== strip || mine !== chat) return;
+      if (ok || game.locked) { hideHint(); return; }
+      restoreFailed = true;
+      const fail = node('p', 'hr-game-resume__note', t.restoreFailed);
+      fail.setAttribute('aria-live', 'polite');
+      strip.replaceChildren(fail);
+      hintTimer = setTimeout(() => { if (hint === strip) hideHint(); }, 4000);
+    });
+    strip.append(text, button);
+    hint = strip;
+    // Inside the card: the open stage covers the composer. The card's own header keeps
+    // its place through --hr-game-strip-top.
+    root.append(strip);
+    // The busy label must not change the button's width, or the hint re-wraps and the
+    // strip jumps; take the wider of the two labels up front.
+    const idle = button.getBoundingClientRect().width;
+    button.textContent = t.restoring;
+    const busy = button.getBoundingClientRect().width;
+    button.textContent = t.restore;
+    if (idle && busy) button.style.minWidth = Math.ceil(Math.max(idle, busy)) + 'px';
+    stripHeight(Math.ceil(strip.getBoundingClientRect().height));
+  }
+
+  function showResume(failed) {
+    if (blocked || disposed) return;
+    hideResume();
+    hideHint();
+    resume = node('div', 'hr-game-resume');
+    resume.lang = lang;
+    if (failed) {
+      const fail = node('p', 'hr-game-resume__fail', t.resumeFailed);
+      fail.setAttribute('role', 'alert');
+      resume.append(fail);
+    }
+    const button = node('button', 'hr-game-resume__btn');
+    button.type = 'button';
+    button.innerHTML = PAD_ICON;
+    button.append(t.resume);
+    button.addEventListener('click', reopen);
+    resume.append(button);
+    const composer = document.querySelector('[data-chat="composer"]');
+    if (composer && composer.parentNode) composer.before(resume);
+    else (document.querySelector('[data-chat="root"]') || document.body).append(resume);
+    button.focus({ preventScroll: true });
+  }
+
+  // Back can land at any await below, so every mount checks the stage is still open.
+  async function reopen() {
+    const button = resume && resume.querySelector('button');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.firstElementChild.outerHTML = SPIN_ICON;
+    try {
+      sdk.stage.open('full');
+      const box = sdk.stage.el();
+      if (!box) throw new Error('stage unavailable');
+      if (root.parentNode !== box) { box.textContent = ''; box.append(root); }
+      await mount();
+      if (!sdk.stage.visible()) { unmount(); showResume(false); return; }
+    } catch (error) {
+      console.warn('[game-barrier] resume failed', error);
+      try { unmount(); } catch { /* nothing mounted */ }
+      sdk.stage.close();
+      showResume(true);
+      return;
+    }
+    hideResume();
+    // A panel that stayed up while the stage was closed keeps the focus on its way out.
+    const target = panel?.querySelector('.hr-game-barrier__back, .hr-game-barrier__btn--primary') || root;
+    target.focus?.({ preventScroll: true });
+  }
+
+  const listen = (type, fn) => { const off = game.on(type, (e) => { if (!disposed) fn(e); }); if (typeof off === 'function') offs.push(off); };
+  listen('capability:missing', (e) => { if (needs.includes(e.capability)) block(); });
+  listen('turn:step', (row) => { if (row.channel === 'main' && row.delivery === 'not_sent') notSent = true; });
+  // The unsent row arrives while the turn is still closing; retrying is only safe after it.
+  listen('turn:done', () => { if (notSent) { notSent = false; showStep(true); } });
+  // newer_progress means another page went further; each card tells the player to reload.
+  listen('turn:needs-attention', (row) => {
+    if (row.error === 'newer_progress' || row.error === 'progress_unverified') { notSent = false; dropRestore(); return; }
+    if (row.channel === 'main') { notSent = false; showStep(false); }
+  });
+  // save:missing, as the core reports it:
+  //   localSlotMismatch - a save is here but no longer matches this place in the chat
+  //                       (a rewind, or a reopen after one): R, also on the first load.
+  //   no save here      - ask the core, read-only, whether the chat history has earlier
+  //                       progress (a fork). Yes: start new and offer the strip. No:
+  //                       just start new. Unknown: R lets the player choose. On the
+  //                       first load the card starts its own game; only the strip is added.
+  listen('save:missing', (e) => {
+    if (restoring) return;
+    if (e?.localSlotMismatch) { showRestore(); return; }
+    const probe = game.save?.historyAvailable;
+    if (typeof probe !== 'function' || typeof onNewGame !== 'function') { if (ready) showRestore(); return; }
+    probeHistory(!ready);
+  });
+  // On the first load the card starts its own game, and startNew() voids an answer
+  // still on its way; whenPlayable() waits for the answer so the card starts after it.
+  // The strip itself waits for mounted(): the start reads as a restore and would close it.
+  let probing = null;
+  let firstAnswer;
+  function probeHistory(first) {
+    const mine = chat;
+    const before = moves;
+    let asked;
+    try { asked = game.save.historyAvailable(); } catch { asked = null; }
+    // The first load waits at most historyWaitMs: then the answer counts as unknown (the
+    // strip, and the card starts); a later answer only updates the strip (PM).
+    let decided = false;
+    let timer = null;
+    const apply = (found) => {
+      if (disposed || mine !== chat || restoring || game.locked) return;
+      if (typeof canRestore === 'function' && !canRestore()) return;
+      // Under the site panel nothing starts by itself; the player chooses once playable.
+      if (blocked) { if (!first) wantRestore = true; return; }
+      if (first) {
+        // Unknown also gets the strip (PM); never once the player has started playing.
+        if (found === false || moves !== before) return;
+        if (ready) showHint(); else firstAnswer = { found, before };
+        return;
+      }
+      // onNewGame() returning false means the core refused the start (it keeps older
+      // progress); a game that cannot be played turns into R.
+      if (found === true) { if (onNewGame() === false) refused(); else showHint(); }
+      else if (found === false) { if (onNewGame() === false) refused(); }
+      else showRestore();
+    };
+    const answer = Promise.resolve(asked).catch(() => null).then((found) => {
+      clearTimeout(timer);
+      if (!decided) { decided = true; apply(found); return; }
+      // Late, after the wait ran out: no history after all takes the strip back. The
+      // card's own start voids a read still on its way (unknown), so ask once more.
+      if (mine !== chat || disposed) return;
+      if (found === false) { firstAnswer = undefined; hideHint(); return; }
+      // Once the player has moved, the strip is gone and stays gone: nothing to ask.
+      if (found === null && first && moves === before) {
+        let again;
+        try { again = game.save.historyAvailable(); } catch { again = null; }
+        Promise.resolve(again).catch(() => null).then((next) => {
+          if (next === false && mine === chat && !disposed && moves === before) { firstAnswer = undefined; hideHint(); }
+        });
+      }
+    });
+    if (!first) return;
+    const waited = new Promise((resolve) => {
+      timer = setTimeout(() => { if (!decided) { decided = true; apply(null); } resolve(); }, historyWaitMs);
+    });
+    const settled = Promise.race([answer, waited]).then(() => { if (probing === settled) probing = null; });
+    probing = settled;
+  }
+  // Any restore that lands (the player went back to a chat that has a save) makes R
+  // stale; its "new game" would overwrite that progress.
+  listen('state:change', (e) => {
+    if (e?.reason === 'restore' && !restoring) {
+      wantRestore = false;
+      if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
+    }
+    if (e?.reason === 'command' && e?.source === 'player') moves++;
+    // The strip is for the start of a game: the player's first command or any restore ends it.
+    if (hint && !restoring && (e?.reason === 'restore' || (e?.reason === 'command' && e?.source === 'player'))) hideHint();
+  });
+  // R and the strip belong to the chat they were shown in. The core reads the next
+  // chat's save after this and says save:missing again if that chat has none.
+  sdk.on?.('conversation:switch', () => {
+    if (disposed) return;
+    chat++;
+    restoring = false;
+    wantRestore = false;
+    restoreFailed = false;
+    probing = null;
+    firstAnswer = undefined;
+    hideHint();
+    if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
+  });
+  sdk.on?.('stage:close', () => { if (ready && !disposed) showResume(false); });
+
+  // A card closing its own stage gets no stage:close from the shell (that event means the
+  // platform closed it), so the close button does what that event would have done: the
+  // card's cleanup, then the engine put away and the return entry shown.
+  function closeStage(onClose) {
+    if (disposed || !sdk.stage.visible()) return;
+    try { onClose?.(); } catch (error) { console.warn('[game-barrier] onClose failed', error); }
+    sdk.stage.close();
+    // Before the first mount, mounted() sees the closed stage and does the rest. Under A
+    // the engine is already put away, and unblock() shows the entry when A lifts.
+    if (!ready || blocked) return;
+    try { unmount(); } catch { /* nothing mounted */ }
+    showResume(false);
+  }
+  // The card's cleanup, kept from its own close button so a panel's button runs it too.
+  let cardClose;
+  function makeClose(className, onClose) {
+    const button = node('button', 'hr-game-close' + (className ? ' ' + className : ''));
+    button.type = 'button';
+    button.lang = lang;
+    button.setAttribute('aria-label', t.close);
+    button.title = t.close;
+    button.innerHTML = BACK_ICON;
+    button.addEventListener('click', () => closeStage(onClose ?? cardClose));
+    return button;
+  }
+  function closeButton({ className, onClose } = {}) {
+    if (onClose) cardClose = onClose;
+    return makeClose(className, onClose);
+  }
+  // A, R and the stuck notice cover the card's header and are not closed by a button of
+  // their own, so each carries the way back to the chat. B has its own back button.
+  // A and the stuck notice have nothing else to press: the way back is also a button
+  // under the text, where focus lands. As the only button it is the primary one.
+  function backButton() {
+    const button = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--primary hr-game-barrier__back', t.close);
+    button.type = 'button';
+    button.addEventListener('click', () => closeStage(cardClose));
+    return button;
+  }
+  function withClose(el) {
+    el.prepend(makeClose('hr-game-barrier__close'));
+    return el;
+  }
+  sdk.on?.('dispose', () => dispose());
+
+  // Re-reading starts once there is something to act on: a running engine to put away,
+  // or a panel to lift. Not during boot, so an engine's preload has no extra timer.
+  let timer = null;
+  function poll() {
+    if (timer || disposed || !needs.length) return;
+    timer = setInterval(() => { if (missing()) block(); else unblock(); }, pollMs);
+  }
+
+  if (missing()) block();
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    clearInterval(timer);
+    for (const off of offs) off();
+    hideResume();
+    hideHint();
+    clearPanel();
+  }
+
+  return {
+    get blocked() { return blocked; },
+    // Resolves once the card can be played: at once, or when the host turns the
+    // needed capability on. Load the engine after it.
+    // Also waits for the first load's history answer, so a game started after it does
+    // not void the answer.
+    async whenPlayable() {
+      if (blocked) await playable;
+      while (probing) await probing;
+    },
+    // Call once the engine is mounted the first time; back during boot closes the
+    // stage before that, so the engine is put away and the return entry shown.
+    mounted() {
+      if (disposed || blocked) return;
+      ready = true;
+      poll();
+      if (firstAnswer) {
+        const { before } = firstAnswer;
+        firstAnswer = undefined;
+        if (moves === before && !game.locked) showHint();
+      }
+      if (!sdk.stage.visible()) { unmount(); showResume(false); }
+    },
+    // Shows R now, for a card that knows a save should exist before its first mount.
+    offerRestore() { showRestore(); },
+    // True while R is up or waiting under the site panel: on the first load, do not
+    // start your own game then; R lets the player choose.
+    get restoreOffered() { return wantRestore; },
+    // Shows the quiet strip, for a forked chat whose history has earlier progress.
+    offerHistoryRestore() { showHint(); },
+    // A button that takes the player from the full stage back to the chat. Put it in the
+    // card's own header; className gives it the shape of the header's other buttons.
+    // onClose runs first: do what your stage:close handler does (save, stop timers).
+    closeButton,
+    dispose,
+  };
+}

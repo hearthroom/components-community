@@ -1,0 +1,116 @@
+# Game rules and save core
+
+This component (`community/game-core`) manages your game card's rules and saves. You define the starting state and each allowed action (such as picking up a token or ending a turn). The core validates every move, updates the JSON state, and notifies your UI to redraw. When the AI makes a move, it goes through the same rules and cannot alter scores directly.
+
+Progress is saved automatically to the current chat, so reloading, switching chats, or rewinding keeps the game state in sync. Paid AI turns support cost quotes and confirmation before running, and won't double-charge if the connection drops.
+
+**When to use it**: Add this component whenever your game card has programmatic rules, scores, saves, or needs buttons, keyboard controls, and AI moves to share the same validation. The other four official components install it automatically. Skip it for pure text adventures with no coded rules.
+
+![Rule validation, chat save sync, and deterministic replay managed by community/game-core.](media/cover.webp)
+
+*Rule validation, chat save sync, and deterministic replay managed by `community/game-core`.*
+
+## Install
+
+Sign in with an account that can access the component catalog, then run these commands from the parent folder of your card (replace `my-game` with your folder name):
+
+```sh
+hearthroom component add community/game-core --dir my-game
+hearthroom component verify my-game
+```
+
+The CLI records the installed version and path in `hearthroom.lock.json`. Keep this file with your card so everyone gets the exact same version.
+
+## Minimal example
+
+Requires Node.js 24 or later. Save the script below as `my-game/demo-counter.mjs` to test a simple counter rule locally using an empty object in place of the SDK:
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
+const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
+const core = components.find(({ id }) => id === 'community/game-core');
+if (!core) throw new Error('Install community/game-core first.');
+
+const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
+const game = createGame({
+  id: 'demo-counter',
+  saveVersion: 1,
+  initial: () => ({ tokens: 0 }),
+  commands: {
+    collect: {
+      description: 'Collect one token',
+      schema: { type: 'object', additionalProperties: false },
+      apply(state) {
+        state.tokens += 1;
+        return [{ type: 'token:collected' }];
+      },
+    },
+  },
+}, {}, { seed: 'counter-demo' });
+
+const move = game.dispatch('collect', {});
+if (!move.ok) throw new Error(move.error);
+console.log(game.state.tokens); // 1
+```
+
+Run it and you will see `1` in your terminal:
+
+```sh
+node my-game/demo-counter.mjs
+```
+
+### Wiring it to your UI
+
+When your card launches in the app, pass the provided `sdk` and your generated `assetManifest` into `createGame(definition, sdk, { assetManifest })` (see the [Harbor launch example](../../cards/harbor/launch.mjs)).
+
+Subscribe to `game.on('state:change', () => render(game.state))` to keep your screen up to date. If your game uses saves, wait until `await game.save.restore()` returns `true` before enabling input. When the player chooses to start a new run, call `game.save.startNew()` and enable input once it returns `true`.
+
+## API
+
+### `createGame(definition, sdk, options)`
+
+Creates a game instance bound to your rule definition, environment SDK, and asset manifest.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `definition` | Yes | Your game spec containing `id`, `saveVersion`, `initial()`, and `commands` |
+| `sdk` | Yes | The SDK provided by the game environment; pass `{}` for local rule tests |
+| `options` | No | Extra settings such as `{ seed }` for local replay or `{ assetManifest }` at runtime |
+
+### Common methods and properties
+
+| Member | Description |
+|---|---|
+| `game.dispatch(name, args)` | Validates and applies a command, returning `{ ok, error }` |
+| `game.state` | Current game state as a JSON object |
+| `game.on('state:change', fn)` | Runs your callback after a move or restore so you can re-render |
+| `game.log()`, `game.replay(log)`, `hashState(state)` | Export action logs, replay from the same start, and compare state hashes to debug issues |
+| `game.turn.run(steps)` | Runs AI steps directly when the player acts; do not display pre-turn estimates or caps—actual charges are shown in the platform card operation records |
+| `game.turn.resume({ manual: true })` | Rechecks a paid turn whose delivery outcome was uncertain after the player clicks to verify |
+| `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | Load the current chat's save, start a fresh run, or write a checkpoint |
+| `game.assets.url(key)`, `game.assets.preload(group)` | Look up an asset URL from the manifest or preload a group of assets |
+| `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
+
+For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
+
+## FAQ
+
+**Why does replaying the same log produce a different result?**
+All state and command arguments must be JSON-serializable. Whenever a rule needs randomness, use `ctx.rng` instead of `Math.random()` so replays stay deterministic.
+
+**What does a paid AI turn require, and what if the result is uncertain?**
+Paid turns require writable saves, verified progress for the current chat, and the SDK features used by that step. If delivery is uncertain, keep the unconfirmed state and call `game.turn.resume({ manual: true })` when the player asks to recheck.
+
+**How do I keep hidden game information out of the AI's context?**
+Leave secrets out of model inputs. For steps involving hidden data, set `replay: 'none'` and pass only the fields the AI is supposed to know.
+
+**What should the UI do when `game.locked` is set?**
+This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card.
+
+**Does this component render any visuals?**
+No. Build your UI with plain HTML/DOM, or pair it with `official/engine-phaser` (2D) or `official/engine-three` (3D).
+
+**What happens to old saves if I replace my card's game?**
+Saves belong to the game `id` in your definition. If you give the card a game with a different `id`, saves from the old game are ignored and the new game's first save overwrites them. Keep the same `id` (and raise `saveVersion` with `migrate`) when you want players to keep their progress.

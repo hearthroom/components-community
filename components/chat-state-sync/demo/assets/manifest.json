@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "assets": {
+    "chat-state-sync": {
+      "path": "chat-state-sync.mjs",
+      "bytes": 41299,
+      "sha256": "9959ffc5236b979368cc7ee944b82553c520b796b067ad8f4421caf8a7981457",
+      "group": "boot",
+      "kind": "script",
+      "aiGenerated": false
+    },
+    "demo": {
+      "path": "demo.mjs",
+      "bytes": 26554,
+      "sha256": "16a4b647092ae3e965fe0e92fb36758082227730c1777ca5f0649311dabef289",
+      "group": "boot",
+      "kind": "script",
+      "aiGenerated": false
+    }
+  }
+}

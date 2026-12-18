@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>official/sfx-synth 音效試聽頁</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #13111a;
+      --surface: #1d1a27;
+      --surface-hover: #272335;
+      --border: #322c45;
+      --fg: #f3f0fa;
+      --muted: #a49cb8;
+      --accent: #ff5c8a;
+      --accent-soft: rgba(255, 92, 138, 0.16);
+      --ok: #4ad4a3;
+      --radius: 12px;
+      --font: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #f6f4fa;
+        --surface: #ffffff;
+        --surface-hover: #f0ecf8;
+        --border: #dfd8ec;
+        --fg: #1c1828;
+        --muted: #5d5572;
+        --accent: #d93b6b;
+        --accent-soft: rgba(217, 59, 107, 0.12);
+        --ok: #138a62;
+      }
+    }
+    :root[data-theme="light"] {
+      --bg: #f6f4fa;
+      --surface: #ffffff;
+      --surface-hover: #f0ecf8;
+      --border: #dfd8ec;
+      --fg: #1c1828;
+      --muted: #5d5572;
+      --accent: #d93b6b;
+      --accent-soft: rgba(217, 59, 107, 0.12);
+      --ok: #138a62;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: color-mix(in srgb, var(--bg) 90%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+    }
+    .bar {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+    }
+    .title-group { margin-right: auto; }
+    h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.01em; }
+    .subtitle { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 13px; }
+    label.slider { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+    input[type="range"] { width: 92px; accent-color: var(--accent); }
+    .val { min-width: 34px; text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+    button {
+      font: inherit;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+    }
+    button:hover { background: var(--surface-hover); border-color: var(--accent); }
+    button:active { transform: scale(0.97); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.primary:hover { filter: brightness(1.08); }
+    button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    main { max-width: 1180px; margin: 0 auto; padding: 20px; display: grid; gap: 28px; }
+    .meter-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    canvas#scope {
+      width: 240px;
+      height: 44px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .stat { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .stat strong { color: var(--fg); }
+    section h2 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    section h2 span { font-size: 12px; font-weight: 500; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease, transform 80ms ease;
+    }
+    .card:hover { background: var(--surface-hover); border-color: var(--accent); }
+    .card.playing { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .preset-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 700; }
+    .badge { font-size: 11px; color: var(--muted); background: var(--bg); padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); }
+    .usecase { font-size: 13px; color: var(--muted); margin: 0; flex: 1; }
+    .card-actions { display: flex; gap: 6px; }
+    .card-actions button { padding: 4px 9px; font-size: 12px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    input[type="text"] {
+      flex: 1 1 260px;
+      font: inherit;
+      font-size: 14px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+    }
+    input.seed-input { flex: 0 1 160px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+    pre.patch-view {
+      margin: 0;
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      max-height: 220px;
+      color: var(--muted);
+    }
+    .coexist-status { font-size: 13px; color: var(--ok); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <div class="title-group">
+        <h1>official/sfx-synth 音效試聽頁</h1>
+        <p class="subtitle">32 組內建預設與中英文文字描述合成器，點擊卡片即可試聽。</p>
+      </div>
+      <div class="controls">
+        <label class="slider">音量 <input id="vol" type="range" min="0" max="1" step="0.05" value="0.85" /><span class="val" id="volVal">85%</span></label>
+        <label class="slider">vary <input id="vary" type="range" min="0" max="0.3" step="0.02" value="0.08" /><span class="val" id="varyVal">0.08</span></label>
+        <label class="slider">音高 <input id="pitch" type="range" min="0.5" max="2" step="0.05" value="1" /><span class="val" id="pitchVal">1.00×</span></label>
+        <button id="muteBtn" type="button">靜音</button>
+        <button id="walkBtn" class="primary" type="button">依序試聽全部</button>
+        <button id="themeBtn" type="button">切換深淺色</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="meter-row">
+      <canvas id="scope" width="240" height="44" aria-label="即時波形顯示"></canvas>
+      <div class="stat">目前預設數：<strong id="presetCount">32</strong></div>
+      <div class="stat">並發聲部：<strong id="voiceCount">0 / 8</strong></div>
+      <div class="stat">最近播放：<strong id="lastPlayed">尚未播放</strong></div>
+    </div>
+
+    <div id="groups"></div>
+
+    <section>
+      <h2>文字描述合成 <span>describe(prompt, seed) 與 mutate()</span></h2>
+      <div class="panel">
+        <div class="row">
+          <input id="promptInput" type="text" value="沉重木槌敲擊聲" placeholder="輸入中英文音效形容，例如：濕潤史萊姆被木棒打到" />
+          <input id="seedInput" class="seed-input" type="text" value="demo-1" placeholder="seed（可選）" />
+          <button id="describePlayBtn" class="primary" type="button">生成並試聽</button>
+          <button id="mutatePlayBtn" type="button">微調突變</button>
+          <button id="copyDefineBtn" type="button">複製定義碼</button>
+        </div>
+        <div class="chips" id="sampleChips"></div>
+        <pre class="patch-view" id="patchView">點擊任一預設的 JSON 鍵，或使用上方文字描述生成，就會在這裡顯示參數。</pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>與 official/adaptive-music 共用 AudioContext 驗證</h2>
+      <div class="panel">
+        <div class="row">
+          <button id="bgmToggleBtn" type="button">啟動動態配樂並共用音訊環境</button>
+          <button id="bgmOverlaySfxBtn" type="button">在配樂上疊播金幣與暴擊</button>
+          <span class="coexist-status" id="bgmStatus">待測試：點擊按鈕會在同一個 AudioContext 上把 sfx-synth 接到 adaptive-music 的 sfx 匯流排。</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { createSfxSynth, PRESET_NAMES, preset, describe, mutate } from '../dist/index.mjs';
+    import { SoundEngine } from '../../adaptive-music/src/runtime.mjs';
+
+    const CATALOG = [
+      {
+        group: '介面與回饋',
+        items: [
+          ['click', '按鈕點擊與一般選項操作。'],
+          ['hover', '游標滑過選項或卡片懸停時的輕柔提示。'],
+          ['confirm', '送出決定、購買道具或開局的肯定雙音。'],
+          ['cancel', '關閉彈層、取消動作或返回上一頁。'],
+          ['error', '點數不足、操作無效或無法放置時的低沉拒絕音。'],
+          ['alert', '低血量、危機事件或違禁品查獲的雙段警示。'],
+          ['typewriter', '對話逐字輸出或劇本打字機敲擊聲。'],
+        ],
+      },
+      {
+        group: '戰鬥與動作',
+        items: [
+          ['hit', '普攻砍中敵人或近身碰撞的扎實打擊聲。'],
+          ['crit', '要害命中、破防或高倍傷害的爆發重擊聲。'],
+          ['hurt', '玩家扣血、受創或踩中陷阱的受擊聲。'],
+          ['slash', '刀劍揮斬或拔刀破空的俐落斬擊聲。'],
+          ['laser', '能量光束、雷射射擊或科幻子彈發射聲。'],
+          ['explosion', '炸彈引爆、敵人擊破或場景炸裂的震波爆炸聲。'],
+          ['shield', '格擋成功、招架彈開或護盾抵擋的金屬迴響。'],
+          ['whoosh', '閃避翻滾、衝刺移動或畫面切換的破風聲。'],
+        ],
+      },
+      {
+        group: '獎勵與進度',
+        items: [
+          ['coin', '撿到金幣、加分或收租時的清脆雙音。'],
+          ['pickup', '拾取藥水、材料或收下戰利品的輕快上揚音。'],
+          ['powerup', '吃到增益、技能充能或獲得強化的能量上升音。'],
+          ['heal', '回血、淨化狀態或恢復體力的溫暖和聲。'],
+          ['unlock', '解鎖新線索、開啟圖鑑或打開新關卡的叮聲。'],
+          ['levelUp', '角色升級、技能突破或達成里程碑的號角樂句。'],
+          ['victory', '通關獲勝或達成好結局的飽滿勝利號角。'],
+          ['gameover', '戰敗、時間到或失敗結局的下降終止音。'],
+        ],
+      },
+      {
+        group: '移動、世界與魔法',
+        items: [
+          ['jump', '角色起跳或棋子彈跳的彈性上升音。'],
+          ['step', '走路踏步或棋子落格，搭 vary 連播不重複。'],
+          ['splash', '落水、潑灑液體或史萊姆彈跳的氣泡水花聲。'],
+          ['magic', '詠唱施法、啟動咒語或傳送的閃耀魔法聲。'],
+          ['door', '門鎖喀嗒接厚重木門開闔或開寶箱聲。'],
+        ],
+      },
+      {
+        group: '桌遊、卡牌與裁判',
+        items: [
+          ['cardFlip', '抽牌、翻牌或左右滑卡的紙牌翻動聲。'],
+          ['diceRoll', 'TRPG 檢定或桌遊擲骰的連串滾落碰撞聲。'],
+          ['stamp', '海關放行、駁回蓋印或簽到蓋章的紮實落印聲。'],
+          ['gavel', '拍賣成交或法庭宣判的厚實木槌落槌聲。'],
+        ],
+      },
+    ];
+
+    const SAMPLES = [
+      '清脆高音金幣聲',
+      '沉重木槌敲擊聲',
+      '濕潤史萊姆被木棒打到',
+      '復古 8-bit 爆炸',
+      '詭異柔和魔法',
+      '短促金屬格擋',
+      'crisp glass unlock',
+      'heavy retro laser',
+    ];
+
+    let sharedCtx = null;
+    let analyser = null;
+    let sfx = null;
+    let isMuted = false;
+    let currentPatch = null;
+    let walkTimer = null;
+    let bgmEngine = null;
+    let bgmSfx = null;
+
+    function ensureAudio() {
+      if (!sharedCtx) {
+        sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = sharedCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.connect(sharedCtx.destination);
+        sfx = createSfxSynth({
+          audioContext: sharedCtx,
+          destination: analyser,
+          volume: Number(volEl.value),
+          muted: isMuted,
+          maxVoices: 8,
+        });
+        startScope();
+      }
+      return sfx.unlock();
+    }
+
+    const volEl = document.getElementById('vol');
+    const varyEl = document.getElementById('vary');
+    const pitchEl = document.getElementById('pitch');
+    const volVal = document.getElementById('volVal');
+    const varyVal = document.getElementById('varyVal');
+    const pitchVal = document.getElementById('pitchVal');
+    const muteBtn = document.getElementById('muteBtn');
+    const walkBtn = document.getElementById('walkBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const voiceCountEl = document.getElementById('voiceCount');
+    const lastPlayedEl = document.getElementById('lastPlayed');
+    const patchView = document.getElementById('patchView');
+    const promptInput = document.getElementById('promptInput');
+    const seedInput = document.getElementById('seedInput');
+    const groupsEl = document.getElementById('groups');
+    const chipsEl = document.getElementById('sampleChips');
+
+    document.getElementById('presetCount').textContent = String(PRESET_NAMES.length);
+
+    function playOpts(extra = {}) {
+      return {
+        vary: Number(varyEl.value),
+        pitch: Number(pitchEl.value),
+        ...extra,
+      };
+    }
+
+    function flashCard(name) {
+      const card = document.querySelector(`[data-preset="${name}"]`);
+      if (!card) return;
+      card.classList.add('playing');
+      setTimeout(() => card.classList.remove('playing'), 240);
+    }
+
+    async function triggerPreset(name, burst = false) {
+      await ensureAudio();
+      const target = bgmSfx || sfx;
+      if (burst) {
+        for (let i = 0; i < 5; i++) {
+          setTimeout(() => {
+            target.play(name, playOpts({ cooldownMs: 0 }));
+            flashCard(name);
+            lastPlayedEl.textContent = `${name}（連播 ${i + 1}/5）`;
+          }, i * 85);
+        }
+      } else {
+        target.play(name, playOpts({ cooldownMs: 0 }));
+        flashCard(name);
+        lastPlayedEl.textContent = name;
+      }
+    }
+
+    // Build preset cards
+    for (const group of CATALOG) {
+      const sec = document.createElement('section');
+      const h2 = document.createElement('h2');
+      h2.textContent = group.group + ' ';
+      const count = document.createElement('span');
+      count.textContent = `${group.items.length} 個預設`;
+      h2.append(count);
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+
+      for (const [name, desc] of group.items) {
+        const p = preset(name);
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.dataset.preset = name;
+        card.tabIndex = 0;
+
+        const head = document.createElement('div');
+        head.className = 'card-head';
+        const idSpan = document.createElement('span');
+        idSpan.className = 'preset-id';
+        idSpan.textContent = name;
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = `${p.layers.length} 層`;
+        head.append(idSpan, badge);
+
+        const use = document.createElement('p');
+        use.className = 'usecase';
+        use.textContent = desc;
+
+        const actions = document.createElement('div');
+        actions.className = 'card-actions';
+        const burstBtn = document.createElement('button');
+        burstBtn.type = 'button';
+        burstBtn.textContent = '連播 ×5';
+        burstBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerPreset(name, true); });
+
+        const jsonBtn = document.createElement('button');
+        jsonBtn.type = 'button';
+        jsonBtn.textContent = '看參數';
+        jsonBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          currentPatch = preset(name);
+          patchView.textContent = `// preset('${name}')\n` + JSON.stringify(currentPatch, null, 2);
+        });
+
+        actions.append(burstBtn, jsonBtn);
+        card.append(head, use, actions);
+        card.addEventListener('click', () => triggerPreset(name, false));
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); triggerPreset(name, false); }
+        });
+        grid.append(card);
+      }
+
+      sec.append(h2, grid);
+      groupsEl.append(sec);
+    }
+
+    // Build describe sample chips
+    for (const sample of SAMPLES) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = sample;
+      chip.addEventListener('click', async () => {
+        promptInput.value = sample;
+        await runDescribe();
+      });
+      chipsEl.append(chip);
+    }
+
+    async function runDescribe() {
+      await ensureAudio();
+      const prompt = promptInput.value;
+      const seed = seedInput.value.trim() || undefined;
+      currentPatch = describe(prompt, seed);
+      (bgmSfx || sfx).play(currentPatch, playOpts({ cooldownMs: 0 }));
+      lastPlayedEl.textContent = `describe("${prompt}")`;
+      patchView.textContent = `// describe(${JSON.stringify(prompt)}${seed ? `, ${JSON.stringify(seed)}` : ''})\n` + JSON.stringify(currentPatch, null, 2);
+    }
+
+    document.getElementById('describePlayBtn').addEventListener('click', runDescribe);
+    document.getElementById('mutatePlayBtn').addEventListener('click', async () => {
+      await ensureAudio();
+      const base = currentPatch || describe(promptInput.value, seedInput.value.trim() || undefined);
+      currentPatch = mutate(base, 0.22);
+      (bgmSfx || sfx).play(currentPatch, playOpts({ cooldownMs: 0 }));
+      lastPlayedEl.textContent = 'mutate(patch, 0.22)';
+      patchView.textContent = '// mutate(currentPatch, 0.22)\n' + JSON.stringify(currentPatch, null, 2);
+    });
+    document.getElementById('copyDefineBtn').addEventListener('click', async () => {
+      const prompt = promptInput.value;
+      const seed = seedInput.value.trim() || 'v1';
+      const snippet = `sfx.define('custom', sfx.describe(${JSON.stringify(prompt)}, ${JSON.stringify(seed)}));`;
+      try {
+        await navigator.clipboard.writeText(snippet);
+        lastPlayedEl.textContent = '已複製定義碼';
+      } catch {
+        patchView.textContent = snippet;
+      }
+    });
+
+    // Global controls
+    volEl.addEventListener('input', () => {
+      const v = Number(volEl.value);
+      volVal.textContent = `${Math.round(v * 100)}%`;
+      sfx?.setVolume(v);
+      bgmSfx?.setVolume(v);
+    });
+    varyEl.addEventListener('input', () => { varyVal.textContent = Number(varyEl.value).toFixed(2); });
+    pitchEl.addEventListener('input', () => { pitchVal.textContent = `${Number(pitchEl.value).toFixed(2)}×`; });
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      sfx?.setMuted(isMuted);
+      bgmSfx?.setMuted(isMuted);
+      muteBtn.classList.toggle('active', isMuted);
+      muteBtn.textContent = isMuted ? '取消靜音' : '靜音';
+    });
+
+    walkBtn.addEventListener('click', async () => {
+      if (walkTimer) {
+        clearInterval(walkTimer);
+        walkTimer = null;
+        walkBtn.textContent = '依序試聽全部';
+        return;
+      }
+      await ensureAudio();
+      let idx = 0;
+      walkBtn.textContent = '停止依序試聽';
+      const step = () => {
+        if (idx >= PRESET_NAMES.length) {
+          clearInterval(walkTimer);
+          walkTimer = null;
+          walkBtn.textContent = '依序試聽全部';
+          return;
+        }
+        const name = PRESET_NAMES[idx++];
+        triggerPreset(name, false);
+        const card = document.querySelector(`[data-preset="${name}"]`);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+      step();
+      walkTimer = setInterval(step, 580);
+    });
+
+    themeBtn.addEventListener('click', () => {
+      const root = document.documentElement;
+      const isLight = root.dataset.theme === 'light' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches);
+      root.dataset.theme = isLight ? 'dark' : 'light';
+    });
+
+    // Coexistence check with official/adaptive-music on the same AudioContext
+    const bgmToggleBtn = document.getElementById('bgmToggleBtn');
+    const bgmOverlaySfxBtn = document.getElementById('bgmOverlaySfxBtn');
+    const bgmStatus = document.getElementById('bgmStatus');
+
+    bgmToggleBtn.addEventListener('click', async () => {
+      await ensureAudio();
+      if (bgmEngine) {
+        bgmSfx?.destroy();
+        bgmSfx = null;
+        await bgmEngine.dispose();
+        bgmEngine = null;
+        bgmToggleBtn.textContent = '啟動動態配樂並共用音訊環境';
+        bgmStatus.textContent = '已停止 adaptive-music，共用 AudioContext 仍保持開啟，預設點播可繼續播放。';
+        return;
+      }
+      const demoScore = {
+        scene: { layer: 'calm' },
+        idioms: { common: { tonic: 0, mode: 'ionian', lead: 'piano' } },
+        layers: { calm: { bpm: 92, pad: 'strings', voices: 3, drums: false } },
+        motifs: { common: [[0, 1], [2, 1], [4, 1], [2, 1]] },
+        effects: {},
+      };
+      bgmEngine = new SoundEngine(sharedCtx, demoScore, { forceFallback: true, settings: { master: 0.75, music: 0.38, sfx: 0.85 } });
+      await bgmEngine.init();
+      bgmEngine.g.compressor.disconnect();
+      bgmEngine.g.compressor.connect(analyser);
+      await bgmEngine.start();
+      bgmSfx = createSfxSynth({
+        audioContext: sharedCtx,
+        destination: bgmEngine.g.sfx,
+        volume: Number(volEl.value),
+        muted: isMuted,
+      });
+      bgmToggleBtn.textContent = '停止動態配樂';
+      bgmStatus.textContent = '運行中：adaptive-music 與 sfx-synth 共用同一個 AudioContext，音效走 music.g.sfx 匯流排。';
+    });
+
+    bgmOverlaySfxBtn.addEventListener('click', async () => {
+      await ensureAudio();
+      const target = bgmSfx || sfx;
+      target.play('coin', playOpts({ cooldownMs: 0 }));
+      setTimeout(() => target.play('crit', playOpts({ cooldownMs: 0 })), 190);
+      lastPlayedEl.textContent = bgmSfx ? '共用匯流排疊播：coin + crit' : '疊播：coin + crit';
+    });
+
+    // Oscilloscope & voice count ticker
+    function startScope() {
+      const canvas = document.getElementById('scope');
+      const g = canvas.getContext('2d');
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const draw = () => {
+        analyser.getByteTimeDomainData(buf);
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#13111a';
+        const fg = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5c8a';
+        g.fillStyle = bg;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.strokeStyle = fg;
+        g.lineWidth = 2;
+        g.beginPath();
+        for (let i = 0; i < buf.length; i++) {
+          const x = (i / (buf.length - 1)) * canvas.width;
+          const y = (buf[i] / 255) * canvas.height;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.stroke();
+        const active = (bgmSfx || sfx)?.activeVoices ?? 0;
+        voiceCountEl.textContent = `${active} / 8`;
+        requestAnimationFrame(draw);
+      };
+      requestAnimationFrame(draw);
+    }
+  </script>
+</body>
+</html>

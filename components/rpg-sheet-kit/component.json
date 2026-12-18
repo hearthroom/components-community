@@ -1,0 +1,52 @@
+{
+  "id": "community/rpg-sheet-kit",
+  "version": "1.0.1",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "RPG inventory, relations and quest sheet",
+    "ja": "RPG持ち物・関係・任務シート",
+    "ko": "RPG 가방·관계·임무 시트",
+    "zh-Hans": "RPG 背包、关系与任务账本",
+    "zh-Hant": "RPG 背包、關係與任務帳本"
+  },
+  "summary": {
+    "en": "Adds an item bag with equipment bonuses, multi-axis relationship meters with non-spoiler fuzzy bands, and a quest and countdown ledger that fills chat drafts on tap.",
+    "ja": "テキスト冒険カードに装備補正付きの持ち物、ネタバレを防ぐ曖昧帯対応の人物関係メーター、手順と期限つきの任務帳を追加します。押すだけで入力欄に下書きが入ります。",
+    "ko": "텍스트 어드벤처 카드에 장비 보정이 붙는 가방, 스포일러를 가리는 모호 구간 관계 게이지, 단계와 카운트다운이 있는 임무 장부를 더해요. 항목을 누르면 입력창에 행동 초안이 채워져요.",
+    "zh-Hans": "给文字冒险卡加上背包与装备加成、支持模糊区间的多维关系仪表，以及任务步骤与倒数账本；点道具就能把行动草稿填入输入框，内置五种语言。",
+    "zh-Hant": "幫文字冒險卡加上背包與裝備加成、支援模糊區間的多維關係儀表，以及任務步驟與倒數帳本；點道具就能把行動草稿填入輸入框，五語內建。"
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 78115,
+      "sha256": "409789fe9e57e471a077c2735932565962c645200537671fd16e17c29b1e2d8e",
+      "license": "MIT"
+    }
+  ]
+}

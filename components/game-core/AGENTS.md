@@ -1,0 +1,135 @@
+# Hearthroom game core
+
+Import createGame and hashState from dist/index.mjs. TypeScript consumers can
+use the shared game interface at ../../contracts/game.d.ts. Pass the existing
+sandbox sdk and the asset manifest supplied by the card bootstrap.
+
+- Make initial(seed) and command handlers deterministic. Use ctx.rng for random
+  choices. Each apply receives a mutable draft of the JSON state. Keep
+  recalculated values in derive(state). Read them via game.derived.
+- Route moves through game.dispatch. Core validates the same schema for every
+  source and emits each command event after it commits. The state:change event
+  carries the command events or reason=restore when the adapter should rebuild.
+- Await turn.plan and show the player's expected charge and limit. On explicit
+  confirmation call turn.run with maxCharge. Keep result rows visible and allow
+  turn.resume on page load when the previous run was interrupted. A paid turn
+  needs a working save store and a verified conversation position.
+  The quoted limit already includes configured repairs. Expected charge counts
+  the initial calls. If a repair quote exceeds the remaining confirmed budget,
+  use the step's free fallback with a budget_exceeded result when available.
+  When a model reply fails adoption, `row.error` reports `tool_missing`,
+  `wrong_tool`, `invalid_tool_args`, or the command validation reason, and the
+  repair retry injects an actionable `hgRepair` string naming the required tool
+  (context input schemas using `additionalProperties: false` must declare
+  optional `hgRepair: { type: "string" }`).
+- Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
+  network, or exhausted repair) do not silently substitute deterministic rules.
+  Inspect `game.turn.retryable()` and call `game.turn.retry()` on a player click
+  to safely re-run only the unapplied tail of the same turn with a fresh
+  idempotency key (never double-applying or double-charging earlier steps). When
+  `turn.pending()` is non-null, call `turn.resume({ manual: true })` first; if
+  reconcile proves the call was not admitted or settled as failed, `turn.retry()`
+  becomes available. Route invalidation, dispatch, cancel, or a new turn clears
+  the retryable tail synchronously.
+- Use turn.pending() to read the local step and its not-sent, in-flight or
+  finished state after game.save.restore identifies the current conversation.
+  On page load, turn.resume() also reads the local journal and makes no Context
+  requests. Connect turn.resume({ manual: true }) to the player's check-result
+  action. It checks admission before it can fetch the same operation once.
+  When evidence conflicts or the settlement remains unclear, keep the turn
+  unresolved.
+  Recovery can adopt the submitted result or use a free fallback. Ask for a
+  fresh quote and confirmation before any later paid step or repair.
+  When an operation is paused or rate limited, show retryAfter seconds from
+  the quote step or result row if the SDK supplied a delay. Let the player
+  confirm again when ready. A rejected batch open emits a stopped turn:step
+  with the same hint and rejects with the original SDK error.
+  When turn:needs-attention reports newer_progress, ask the player to reload
+  to read newer saved progress. When it reports progress_unverified, ask the
+  player to reload because the saved progress cannot be verified. Both reasons
+  remain visible in game.locked after in-page navigation. Offer reload or
+  leaving and re-entering the game. A fresh game instance clears the lock.
+  During a live main-chat step, message:done triggers a history check for one
+  new player message with the sent text and its one complete AI reply. Set
+  mainReplyTimeoutMs on createGame to control the time spent waiting while
+  generation is idle. Recovery uses the stored player message ID when known.
+  When confirmation is unavailable, tell the player to check chat history.
+  Require a fresh quote and confirmation before any paid step after a
+  main-chat step.
+- Use game.save.restore to identify the current conversation and load the local
+  checkpoint. The core reuses the identity recorded with the checkpoint or turn
+  when the archive list is temporarily unavailable. If the identity cannot be
+  verified, keep existing saves and wait for a verified restore before writing.
+  This restore does not query Context history. When save:missing has
+  localSlotMismatch, offer player-initiated restoration from Context history via
+  game.save.restore(undefined, { manual: true }). New listeners receive the
+  latest missing-save event for that conversation. For an empty local slot,
+  call game.save.historyAvailable() separately and offer the action when it
+  returns true. This probe only reads author Context entries. Null means the
+  result is unknown or the probe did not apply. Ask before starting a new game. Bind archive and shared
+  capabilities to a real SDK read. For shared, pass sharedProbeKey with an
+  already declared key.
+- The save writer checks the complete shared journal and snapshot index against
+  the highest paid position it knows in every conversation. A settled receipt
+  outranks its pending admission. When any conversation cannot be preserved,
+  keep the original data. Save storage has no cross-device compare-and-set.
+- The automatic turn journal shares one 64 KiB key across conversations. If a
+  new journal will not fit, the core leaves existing data in place and emits
+  save:over-budget before model submission. A named checkpoint can move a
+  completed journal into the separately indexed snapshot storage.
+- The replay envelope in context vars is model-visible and counts toward input
+  cost. Keep secrets, author-only information and private data out of command
+  arguments. Only adopted commands are stored in this envelope. Replay stops
+  at the last recoverable context record when no matching snapshot is present.
+  Steps that need private game state can set replay to 'none' and supply public
+  facts with vars. The journal keeps the private checkpoint in save storage.
+  The envelope carries the route, checkpoint reference and operation identity.
+- Use game.assets.url for URL-based loaders and game.assets.preload for required
+  groups. An adapter that decodes audio should pass await game.assets.audioBytes(key)
+  to decodeAudioData. This shares the preload download and works before audio
+  playback is unlocked. Report decode failures through the adapter and call
+  game.assets.releaseAudio(key) once the adapter is done with the compressed
+  download. Resume the audio context from the player’s gesture.
+  The browser bundle is self-contained. It does not load code from external
+  package CDNs.
+
+## Feedback events
+
+The adapter can subscribe to capability:missing and read capability. For main
+chat, turn:step with delivery=not_sent has charged=0. Call turn.retryQuote to prepare a fresh quote with that unsent step's
+original input and instance. Ask for confirmation before calling turn.run
+again. The turn:needs-attention event with channel=main and delivery=unknown
+has charged=null. Its error distinguishes send_failed from confirmation_timeout.
+Show the history-based charge explanation for an unresolved main-chat step. Context uncertainty
+uses channel=context and does not imply anything about Agent mode.
+
+## Runtime conformance
+
+Run the shared checks on the files from a pinned `community/game-core` bundle
+with `node conformance/run.mjs`. The command loads the sibling
+`dist/index.mjs`. The SDK fixtures use synthetic records and make no network
+or paid calls. The component's `npm test` registers the same runtime cases
+against source through `registerRuntimeConformance(test, { createGame, hashState })`.
+
+For a demo's browser check, import `capturePlayableCanvas` from
+`conformance/canvas.mjs`. Sample the attached canvas and its intended
+viewport container with the renderer's effective `pixelRatio` or its configured
+`fixedBuffer: { width, height }`. Capture
+`before` on the old turn, resize the viewport, then capture `first` at the
+point the new turn first accepts input. Do the measurement there, without
+waiting for another animation frame. Pass `{ before, first }` as JSON via
+`node conformance/run.mjs --canvas <measurements.json>`.
+
+The command reports JSON with `protocol: 1`, stable check `id` strings and
+`passed`, `failed` or `skipped` status. A failed check exits 1. Without
+browser measurements the canvas check is skipped and `complete` is false.
+A static CLI check can reference the runner or read a local report. Run the
+official pinned runner explicitly, without loading executable checks from an
+arbitrary card or component source into a static inspection.
+
+## Local preview
+
+Run `hearthroom game preview <card-dir>` to render a full-page game card locally
+with a synthetic SDK (zero credits, offline), save phone (`390x844`) and desktop
+(`1440x900`) screenshots under `preview/game-shots/`, and list console, exception
+and asset-request errors. Pass `--serve` to keep a local preview URL open.

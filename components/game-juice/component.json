@@ -1,0 +1,74 @@
+{
+  "id": "community/game-juice",
+  "version": "1.0.1",
+  "kind": "library",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Game juice and feel",
+    "ja": "ゲーム手触り・演出キット",
+    "ko": "게임 타격감·연출 키트",
+    "zh-Hans": "游戏手感与反馈核心",
+    "zh-Hant": "遊戲手感與回饋核心"
+  },
+  "summary": {
+    "en": "Game juice adds screen shake, deadlock-safe hitstop, hit flash, pooled floating text, elastic punch, tweens, and same-frame sfx-synth cues to DOM, Canvas, Phaser, and Three.js games.",
+    "ja": "画面揺れ、デッドロック防止ヒットストップ、被弾フラッシュ、フローティング数値、バウンス補間、sfx-synth 同フレーム連携を DOM・Canvas・Phaser・Three.js に追加します。",
+    "ko": "화면 흔들림, 데드락 방지 히트스톱, 피격 플래시, 플로팅 데미지 텍스트, 탄성 보간, sfx-synth 동시 프레임 연동을 DOM·Canvas·Phaser·Three.js 게임에 더해 줍니다.",
+    "zh-Hans": "为 DOM、Canvas、Phaser 与 Three.js 游戏提供画面震动、防死锁顿帧、受击闪白、飘字池、弹性缩放补间与同帧音效联动，零素材即可做出扎实打击感。",
+    "zh-Hant": "為 DOM、Canvas、Phaser 與 Three.js 遊戲提供畫面震動、防死鎖頓幀、受擊閃白、飄字池、彈性縮放補間與同幀音效聯動，免素材即可做出扎實打擊感。"
+  },
+  "keywords": [
+    "震動",
+    "螢幕震動",
+    "頓幀",
+    "打擊感",
+    "手感",
+    "打到怪",
+    "受擊",
+    "閃白",
+    "飄字",
+    "傷害數字",
+    "連擊",
+    "暴擊",
+    "彈跳",
+    "金幣",
+    "爆炸",
+    "補間",
+    "shake",
+    "hitstop",
+    "juice",
+    "floating-text"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 16638,
+      "sha256": "3088febeae5413885bd02c6a21286e0c4a05fd6710edfa4e8a642d1ed98c8c89",
+      "license": "MIT"
+    }
+  ]
+}

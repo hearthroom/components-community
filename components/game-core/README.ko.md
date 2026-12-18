@@ -1,0 +1,116 @@
+# 게임 규칙과 저장 코어
+
+이 컴포넌트(`community/game-core`)는 게임 카드의 규칙과 저장을 관리해요. 시작 상태와 각 행동의 규칙(예: 토큰 줍기, 턴 끝내기)을 적어 두면, 코어가 매 조작이 유효한지 검사하고 JSON 상태를 업데이트한 뒤 화면에 다시 그리라고 알려 줘요. AI가 한 수를 둘 때도 똑같은 규칙을 거치기 때문에 점수를 마음대로 바꿀 수 없어요.
+
+진행 상황은 현재 대화에 자동으로 저장돼요. 새로고침하거나 다른 대화에 다녀오거나 대화를 되감아도 게임 상태가 어긋나지 않아요. AI 단계는 플레이어가 버튼을 누르면 바로 실행되며, 사전 예상이나 상한을 표시하지 않아도 돼요. 연결이 끊겨도 중복 차감되지 않으며 실제 차감은 플랫폼 기록에 표시돼요.
+
+**언제 쓰나요**: 코드로 규칙, 점수, 저장을 다루는 모든 게임 카드에 사용하세요. 다른 공식 컴포넌트 네 가지도 자동으로 이걸 함께 설치해요. 코드 규칙 없이 AI 텍스트만으로 진행하는 순수 텍스트 어드벤처라면 필요 없어요.
+
+![community/game-core가 관리하는 규칙 검증, 대화 저장 동기화, 리플레이 구조](media/cover.webp)
+
+*`community/game-core`가 관리하는 규칙 검증, 대화 저장 동기화, 리플레이 구조*
+
+## 설치
+
+컴포넌트 카탈로그에 접근할 수 있는 계정으로 로그인한 뒤, 카드 폴더의 상위 디렉터리에서 실행하세요(`my-game`은 내 폴더 이름으로 바꿔 주세요).
+
+```sh
+hearthroom component add community/game-core --dir my-game
+hearthroom component verify my-game
+```
+
+CLI가 설치한 버전과 경로를 `hearthroom.lock.json`에 기록해요. 이 파일을 카드와 함께 보관하면 다른 사람도 같은 버전을 쓸 수 있어요.
+
+## 최소 예제
+
+Node.js 24 이상이 필요해요. 아래 코드를 `my-game/demo-counter.mjs`로 저장하면, 로컬에서 SDK 대신 빈 객체를 넘겨 카운터 규칙을 바로 실행해 볼 수 있어요.
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
+const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
+const core = components.find(({ id }) => id === 'community/game-core');
+if (!core) throw new Error('Install community/game-core first.');
+
+const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
+const game = createGame({
+  id: 'demo-counter',
+  saveVersion: 1,
+  initial: () => ({ tokens: 0 }),
+  commands: {
+    collect: {
+      description: 'Collect one token',
+      schema: { type: 'object', additionalProperties: false },
+      apply(state) {
+        state.tokens += 1;
+        return [{ type: 'token:collected' }];
+      },
+    },
+  },
+}, {}, { seed: 'counter-demo' });
+
+const move = game.dispatch('collect', {});
+if (!move.ok) throw new Error(move.error);
+console.log(game.state.tokens); // 1
+```
+
+실행하면 터미널에 `1`이 출력돼요.
+
+```sh
+node my-game/demo-counter.mjs
+```
+
+### 카드 화면에 연결하기
+
+카드가 실제로 실행될 때는 환경이 넘겨주는 `sdk`와 빌드 과정에서 만든 에셋 매니페스트 `assetManifest`를 `createGame(definition, sdk, { assetManifest })`에 함께 전달하세요([항구 카드 실행 예제](../../cards/harbor/launch.mjs) 참고).
+
+`game.on('state:change', () => render(game.state))`로 상태가 바뀌거나 복원될 때마다 화면을 갱신해요. 저장 기능을 쓴다면 `await game.save.restore()`가 `true`를 반환한 뒤에 조작을 열어 주세요. 플레이어가 새 게임을 시작하기로 하면 `game.save.startNew()`를 호출하고 역시 `true`를 확인한 뒤 조작을 허용하세요.
+
+## API
+
+### `createGame(definition, sdk, options)`
+
+규칙 정의, 환경 SDK, 에셋 매니페스트를 연결해 게임 인스턴스를 만들어요.
+
+| 매개변수 | 필수 | 설명 |
+|---|---|---|
+| `definition` | 예 | `id`, `saveVersion`, `initial()`, `commands`를 담은 게임 정의 객체 |
+| `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체. 로컬 규칙 테스트 시 `{}` 전달 가능 |
+| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정 |
+
+### 주요 메서드와 속성
+
+| 멤버 | 설명 |
+|---|---|
+| `game.dispatch(name, args)` | 조작을 검증하고 실행해 `{ ok, error }` 결과를 반환해요 |
+| `game.state` | 현재 게임 상태(JSON 객체)를 읽어요 |
+| `game.on('state:change', fn)` | 상태 변경이나 복원 후 콜백을 실행해 화면을 갱신해요 |
+| `game.log()`, `game.replay(log)`, `hashState(state)` | 조작 로그를 내보내고 같은 시작점에서 리플레이해 상태 해시를 비교해요 |
+| `game.turn.run(steps)` | 플레이어가 누르면 AI 턴을 바로 실행해요. 사전 예상이나 상한은 표시하지 않고, 실제 차감은 플랫폼 기록에 표시돼요 |
+| `game.turn.resume({ manual: true })` | 유료 턴 전송 결과가 불명확할 때 플레이어가 확인을 누르면 상태를 다시 조회해요 |
+| `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | 현재 대화의 저장을 불러오거나 새 게임을 시작하고 체크포인트를 남겨요 |
+| `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
+| `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
+
+자세한 연동 방법은 [통합 가이드](./AGENTS.md)와 [TypeScript 타입 정의](../../contracts/game.d.ts)를 참고하세요.
+
+## 자주 묻는 질문
+
+**같은 로그를 리플레이했는데 결과가 다르게 나와요.**
+상태와 명령 인자는 모두 JSON으로 직렬화할 수 있어야 해요. 규칙 안에서 난수가 필요하면 `Math.random()` 대신 `ctx.rng`를 써야 리플레이 결과가 일치해요.
+
+**유료 AI 턴의 조건은 무엇이고, 전송 결과가 불확실할 땐 어떻게 하나요?**
+쓰기 가능한 저장, 검증된 현재 대화 진행, 그리고 해당 단계에 필요한 SDK 기능이 갖춰져 있어야 해요. 결과가 불확실할 때는 미확정 상태를 유지하다가, 플레이어가 확인 버튼을 누르면 `game.turn.resume({ manual: true })`를 호출하세요.
+
+**AI에게 숨겨야 하는 비공개 정보는 어떻게 다루나요?**
+비밀 정보는 모델 입력에 넣지 마세요. 숨겨진 정보가 포함된 단계는 `replay: 'none'`으로 설정하고, AI가 알아도 되는 필드만 전달하세요.
+
+**`game.locked`가 잠겼을 때 화면은 어떻게 보여 주나요?**
+더 최신 저장이 있거나 현재 진행을 검증할 수 없다는 뜻이에요. 페이지를 새로고침하거나 나갔다가 다시 들어오도록 안내 문구를 표시해 주세요.
+
+**이 컴포넌트 안에 화면 렌더링 기능도 들어 있나요?**
+아니요. 화면은 일반 HTML/DOM으로 만들거나 `official/engine-phaser`(2D), `official/engine-three`(3D)와 함께 구성하세요.
+
+**카드의 게임을 다른 게임으로 바꾸면 이전 저장은 어떻게 되나요?**
+저장은 정의의 게임 `id`에 묶여 있어요. `id`가 다른 게임으로 바꾸면 이전 게임의 저장은 무시되고, 새 게임의 첫 저장이 그 자리를 덮어써요. 플레이어 진행을 이어가려면 같은 `id`를 유지하고 `saveVersion`을 올린 뒤 `migrate`를 제공하세요.

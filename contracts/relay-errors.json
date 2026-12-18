@@ -1,0 +1,11 @@
+{
+  "bad_request": 400,
+  "not_registered": 403,
+  "blocked": 451,
+  "type_not_allowed": 415,
+  "hash_mismatch": 409,
+  "source_missing": 404,
+  "source_rate_limited": 503,
+  "too_large": 413,
+  "source_unavailable": 502
+}

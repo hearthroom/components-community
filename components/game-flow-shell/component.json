@@ -1,0 +1,67 @@
+{
+  "id": "community/game-flow-shell",
+  "version": "1.0.0",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Title, Pause, Result & Loading Screens",
+    "ja": "タイトル・一時停止・結果・読込画面",
+    "ko": "타이틀·일시정지·결과·로딩 화면",
+    "zh-Hans": "标题、暂停、结算与加载画面",
+    "zh-Hant": "標題、暫停、結算與載入畫面"
+  },
+  "summary": {
+    "en": "Drop-in title screen (start, continue save, difficulty, rules), pause menu (resume, restart, save code), result screen with score copy, and asset loading bar—dark/light and five languages built in.",
+    "ja": "タイトル（開始・つづき・難易度・遊び方）、一時停止（再開・やり直し・セーブコード）、結果（スコア共有）、素材ローディングの 4 画面を一括提供。明暗テーマ・5 言語対応。",
+    "ko": "타이틀(시작·이어하기·난이도·규칙), 일시정지(재개·다시 시작·저장 코드), 결과(전적 복사), 리소스 로딩 4개 화면을 한 번에 제공해요. 다크·라이트와 5개 언어 내장.",
+    "zh-Hans": "小游戏必备四张标准画面一次备齐：标题开局页（开始／继续存档／难度／玩法）、暂停菜单（存档码导入导出）、胜负结算战报与资源加载进度条，自带深浅色与五种语言。",
+    "zh-Hant": "小遊戲必備四張標準畫面一次備齊：標題開局頁（開始／繼續存檔／難度／玩法）、暫停選單（存檔碼匯入匯出）、勝負結算戰報與資源載入進度條，內建深淺色與五種語言。"
+  },
+  "keywords": [
+    "title-screen",
+    "pause-menu",
+    "result-screen",
+    "loading-screen",
+    "game-over",
+    "save-code",
+    "遊戲骨架",
+    "開始畫面",
+    "暫停選單",
+    "結算畫面",
+    "开始画面",
+    "暂停菜单",
+    "结算画面"
+  ],
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/flow-shell-preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 35061,
+      "sha256": "21a89d93809012c68c9a0ed4b5f313711bca2f8aaeae0fcede1517292ba34281",
+      "license": "MIT"
+    }
+  ]
+}

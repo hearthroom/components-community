@@ -1,0 +1,1383 @@
+import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
+
+const META = 'hg-meta';
+const PENDING = 'hg-pending';
+const KEYS = Array.from({ length: 6 }, (_, index) => 'hg-' + index);
+const MAX_VALUE = 64 * 1024;
+const MAX_HG = 8 * 1024;
+const PAGE_LIMIT = 100;
+
+// The play page runs at most two history reads at a time per card and refuses
+// the next with HISTORY_LIMIT; a revision change during paging gives HISTORY_STALE.
+// Other components read history while the card loads, so both are retried briefly.
+const HISTORY_RETRY_MS = [150, 300, 600];
+
+export async function readHistory(sdk, content = false) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await readHistoryOnce(sdk, content);
+    } catch (error) {
+      const busy = error?.code === 'HISTORY_LIMIT' || error?.code === 'HISTORY_STALE';
+      if (!busy || attempt >= HISTORY_RETRY_MS.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, HISTORY_RETRY_MS[attempt]));
+    }
+  }
+}
+
+async function readHistoryOnce(sdk, content) {
+  if (!sdk.history?.capabilities().available) return null;
+  const items = [];
+  let revision;
+  let conversationKey;
+  let cursor;
+  do {
+    const page = await sdk.history.list({ limit: PAGE_LIMIT, content, ...(cursor ? { cursor, revision } : {}) });
+    if (!Array.isArray(page?.items)) {
+      throw Object.assign(new Error('Invalid history page'), { code: 'INVALID_RESPONSE' });
+    }
+    if (revision !== undefined && (page.revision !== revision || page.conversationKey !== conversationKey)) return null;
+    ({ revision, conversationKey } = page);
+    items.push(...page.items);
+    cursor = page.cursor;
+    if (page.complete) return { conversationKey, revision, items };
+  } while (cursor);
+  return null;
+}
+
+function normalizeScope(scope) {
+  if (!scope || typeof scope.context !== 'string' || !scope.context) return null;
+  return {
+    context: scope.context,
+    instance: typeof scope.instance === 'string' ? scope.instance : '',
+    source: typeof scope.source === 'string' && scope.source ? scope.source : 'card',
+  };
+}
+
+function parseScopeKey(key) {
+  if (typeof key !== 'string') return null;
+  try {
+    const parsed = JSON.parse(key);
+    if (Array.isArray(parsed) && parsed.length === 3 &&
+        typeof parsed[0] === 'string' && parsed[0] &&
+        typeof parsed[1] === 'string' &&
+        typeof parsed[2] === 'string' && parsed[2]) {
+      return { context: parsed[0], instance: parsed[1], source: parsed[2] };
+    }
+  } catch { /* ignore malformed scope key */ }
+  return null;
+}
+
+async function readContextEntries(sdk, { context, instance, source }, optional) {
+  const entries = [];
+  let afterSeq = 0;
+  for (;;) {
+    let page;
+    try {
+      page = await sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT });
+    } catch (error) {
+      // Hidden (visible:false) contexts are omitted from sdk.context.instances(), so
+      // candidate scopes are probed directly via sdk.context.list (which sends
+      // includeHidden=1 on the play page). A CONTEXT_UNAVAILABLE error on the first
+      // page means that scope has no records in this conversation yet; any other
+      // error (e.g. NETWORK) must still fail closed.
+      if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') return null;
+      throw error;
+    }
+    if (!Array.isArray(page?.entries)) {
+      throw Object.assign(new Error('Invalid context history page'), { code: 'INVALID_RESPONSE' });
+    }
+    entries.push(...page.entries);
+    if (page.entries.length < PAGE_LIMIT) break;
+    if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) {
+      throw Object.assign(new Error('Context history pagination stalled'), { code: 'PAGINATION_STALLED' });
+    }
+    afterSeq = page.nextAfterSeq;
+  }
+  if (optional && !entries.length) return null;
+  return { context, instance, source, entries };
+}
+
+async function readContexts(sdk, extraScopes = []) {
+  if (!sdk.capabilities?.().contexts) return [];
+  if (!sdk.context?.instances || !sdk.context.list) return null;
+  const visible = await sdk.context.instances();
+  if (!Array.isArray(visible)) {
+    throw Object.assign(new Error('Invalid context instances response'), { code: 'INVALID_RESPONSE' });
+  }
+  const seen = new Set();
+  const targets = [];
+  for (const scope of visible) {
+    const normalized = normalizeScope(scope);
+    if (!normalized) continue;
+    const key = contextKey(normalized);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ scope: normalized, optional: false });
+  }
+  for (const scope of extraScopes) {
+    const normalized = normalizeScope(scope);
+    if (!normalized) continue;
+    const key = contextKey(normalized);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ scope: normalized, optional: true });
+  }
+  const results = await Promise.all(targets.map(({ scope, optional }) => readContextEntries(sdk, scope, optional)));
+  return results.filter(Boolean);
+}
+
+export function contextKey(scope) {
+  return canonical([scope.context, scope.instance ?? '', scope.source ?? 'card']);
+}
+
+function splitSnapshot(text) {
+  if (byteLength(text) > 3 * MAX_VALUE) return null;
+  const chunks = [];
+  let chunk = '';
+  let size = 2; // JSON string delimiters used by sdk.save.
+  for (const character of text) {
+    const sizeOfCharacter = byteLength(JSON.stringify(character)) - 2;
+    if (size + sizeOfCharacter > MAX_VALUE) {
+      chunks.push(chunk);
+      chunk = '';
+      size = 2;
+    }
+    chunk += character;
+    size += sizeOfCharacter;
+  }
+  if (chunk) chunks.push(chunk);
+  return chunks.length <= 3 ? chunks : null;
+}
+
+function validIndex(value, gameId) {
+  if (!value || value.version !== 1 || value.game !== gameId || !Array.isArray(value.entries) ||
+      value.entries.length > KEYS.length) throw new Error('Invalid save index');
+  const keys = new Set();
+  const slots = new Set();
+  for (const row of value.entries) {
+    if (typeof row.slot !== 'string' || slots.has(row.slot) || !Array.isArray(row.keys) ||
+        !row.keys.length || row.keys.length > 3 || row.keys.some((key) => !KEYS.includes(key) || keys.has(key)) ||
+        new Set(row.keys).size !== row.keys.length) throw new Error('Invalid snapshot index entry');
+    slots.add(row.slot);
+    for (const key of row.keys) keys.add(key);
+  }
+  return value;
+}
+
+// The play page switches a conversation in steps: a history reset without a revision,
+// then conversation:switch, then (about a second later, measured 2026-12-17) a reset
+// that carries the new conversation's revision. On a fresh load history starts
+// unavailable ('no_conversation') until a subscriber receives that reset. Until then
+// history and the archive list still describe the old conversation, or nothing, so a
+// restore that reads earlier reports save:missing for a conversation that has a save,
+// or pairs the new archive id with the old history. Restores wait, bounded, until a
+// final history event carries a revision (any kind, normally that reset), and then
+// read as before. Hosts without history.onChange never wait.
+const HOST_SETTLE_MS = 3000;
+
+function hostSettle(sdk) {
+  const history = sdk.history;
+  const none = { wait: async () => {}, switched() {} };
+  if (typeof history?.onChange !== 'function') return none;
+  let settled = true;
+  try {
+    const caps = history.capabilities?.();
+    settled = caps?.available === true || caps?.reason !== 'no_conversation';
+  } catch { /* unknown capabilities: do not wait */ }
+  let switching = false;
+  let waiters = [];
+  const release = () => {
+    settled = true;
+    const list = waiters;
+    waiters = [];
+    for (const resolve of list) resolve();
+  };
+  let stop;
+  try {
+    stop = history.onChange((event) => {
+      // Before a conversation exists the play page reports unavailable first and the
+      // resets follow once it does, so unavailable never ends a wait; the bounded wait
+      // covers history that stays unavailable.
+      if (event?.kind === 'unavailable') return;
+      if (event?.final !== true) return;
+      if (event.revision === null) { settled = false; switching = true; return; }
+      if (typeof event.revision === 'string') { switching = false; release(); }
+    });
+  } catch {
+    return none;
+  }
+  sdk.on?.('dispose', () => { release(); if (typeof stop === 'function') stop(); });
+  return {
+    wait() {
+      if (settled) return Promise.resolve();
+      return new Promise((resolve) => {
+        const done = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => { waiters = waiters.filter((fn) => fn !== done); resolve(); }, HOST_SETTLE_MS);
+        waiters.push(done);
+      });
+    },
+    // A switch normally follows the revision-less reset. Without one the next reset is
+    // still expected; the bounded wait covers a host that sends none.
+    switched() { if (!switching) settled = false; },
+  };
+}
+
+export function saveSystem(runtime) {
+  const { def, sdk, emit } = runtime;
+  let writer = Promise.resolve();
+  let positionConversation;
+  let previousPosition;
+  let currentPosition;
+  let identityBlocked = false;
+  const settle = hostSettle(sdk);
+  const identities = new Map();
+  const writes = [];
+  let writeQueue = Promise.resolve();
+
+  // One monotonic paid position per context scope and conversation. A settled
+  // receipt outranks its earlier admission even when the request seq is equal.
+  const paidByConversation = new Map();
+  const mainByConversation = new Map();
+  const observedScopesByConversation = new Map();
+  let statePosition;
+  let lastChecked;
+
+  function rememberScope(conversation, scope) {
+    if (!conversation) return;
+    const normalized = normalizeScope(scope);
+    if (!normalized) return;
+    let map = observedScopesByConversation.get(conversation);
+    if (!map) observedScopesByConversation.set(conversation, map = new Map());
+    const key = contextKey(normalized);
+    if (!map.has(key) && map.size >= 128) {
+      map.delete(map.keys().next().value);
+    }
+    map.set(key, normalized);
+  }
+
+  function rememberPositionScopes(position) {
+    if (!position?.conversation) return;
+    for (const row of position.contexts ?? []) rememberScope(position.conversation, parseScopeKey(row?.key));
+    for (const row of position.paid ?? []) rememberScope(position.conversation, parseScopeKey(row?.key));
+  }
+
+  function stepsScopes(steps) {
+    const scopes = [];
+    for (const item of steps ?? []) {
+      const step = def.steps && Object.hasOwn(def.steps, item?.step) ? def.steps[item.step] : undefined;
+      if (step?.channel === 'context') {
+        const normalized = normalizeScope({ context: step.context, instance: item?.instance ?? '', source: 'card' });
+        if (normalized) scopes.push(normalized);
+      }
+    }
+    return scopes;
+  }
+
+  function retryableStepScopes(retryable) {
+    const raw = stepsScopes(retryable?.steps);
+    if (!raw.length) return [];
+    const seen = new Set();
+    const unique = [];
+    for (const scope of raw) {
+      const key = contextKey(scope);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(scope);
+    }
+    return unique;
+  }
+
+  function restoreRetryableMeta(conversation, meta) {
+    if (!meta) return;
+    runtime.restoreRetryable?.(meta);
+    for (const scope of stepsScopes(meta.steps)) rememberScope(conversation, scope);
+  }
+
+  async function collectKnownScopes(conversation, extraScopes = []) {
+    const scopes = [...(observedScopesByConversation.get(conversation)?.values() ?? [])];
+    for (const scope of extraScopes) {
+      const normalized = normalizeScope(scope);
+      if (normalized) scopes.push(normalized);
+    }
+    for (const pos of [currentPosition, statePosition]) {
+      if (pos?.conversation !== conversation) continue;
+      for (const row of pos.contexts ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+      for (const row of pos.paid ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+    }
+    if (currentPosition?.conversation === conversation || statePosition?.conversation === conversation) {
+      scopes.push(...stepsScopes(runtime.exportRetryable?.()?.steps));
+    }
+    for (const cursor of paidByConversation.get(conversation)?.values() ?? []) {
+      const s = parseScopeKey(cursor?.key);
+      if (s) scopes.push(s);
+    }
+    if (runtime.capabilities().saves) {
+      try {
+        for (const task of journals()) {
+          if (task?.game !== def.id || task.position?.conversation !== conversation) continue;
+          if (task.inFlight?.channel === 'context') {
+            scopes.push({ context: task.inFlight.context, instance: task.inFlight.instance ?? '', source: 'card' });
+          }
+          scopes.push(...stepsScopes(task.steps));
+          scopes.push(...stepsScopes(task.retryable?.steps));
+          for (const pos of [task.position, task.frame?.position]) {
+            if (pos?.conversation !== conversation) continue;
+            for (const row of pos.contexts ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+            for (const row of pos.paid ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+          }
+        }
+      } catch { /* ignore unreadable pending storage while probing */ }
+      try {
+        for (const entry of index().entries) {
+          if (entry?.conversation !== conversation) continue;
+          if (Array.isArray(entry.retryScopes)) {
+            for (const scope of entry.retryScopes) {
+              const normalized = normalizeScope(scope);
+              if (normalized) scopes.push(normalized);
+            }
+          }
+          if (entry.position) {
+            for (const row of entry.position.paid ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+          } else {
+            const snap = await readSnapshot(entry);
+            const pos = snap?.record?.position;
+            if (pos?.conversation === conversation) {
+              for (const row of pos.contexts ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+              for (const row of pos.paid ?? []) { const s = parseScopeKey(row?.key); if (s) scopes.push(s); }
+              scopes.push(...stepsScopes(snap?.record?.retryable?.steps));
+            }
+          }
+        }
+      } catch { /* ignore unreadable index while probing */ }
+    }
+    for (const step of Object.values(def.steps ?? {})) {
+      if (step?.channel === 'context' && typeof step.context === 'string' && step.context) {
+        scopes.push({ context: step.context, instance: '', source: 'card' });
+      }
+    }
+    return scopes;
+  }
+
+  function sameRoute(a, b) {
+    return a?.conversation === b?.conversation &&
+      (!a?.historyKey || !b?.historyKey || a.historyKey === b.historyKey);
+  }
+
+  function observePaid(position) {
+    if (!position?.conversation || !position.paid?.length) return;
+    let known = paidByConversation.get(position.conversation);
+    if (!known) paidByConversation.set(position.conversation, known = new Map());
+    for (const cursor of position.paid) {
+      const identity = canonical([cursor.key, cursor.seq, cursor.callId]);
+      const before = known.get(identity);
+      if (!before || (cursor.settled && !before.settled)) known.set(identity, cursor);
+    }
+  }
+
+  function observeMainReceipt(position) {
+    if (!position?.conversation || !position.mainReceipt) return;
+    const main = mainByConversation.get(position.conversation) ?? { ranks: new Map() };
+    if (!main.receipt || includesMain(position, main)) {
+      main.receipt = position.mainReceipt;
+      main.revision = position.mainReceiptRevision ?? main.revision;
+    }
+    mainByConversation.set(position.conversation, main);
+  }
+
+  function observePosition(position) {
+    rememberPositionScopes(position);
+    observePaid(position);
+    observeMainReceipt(position);
+  }
+
+  function rememberMain(position, history) {
+    if (!history) return;
+    const known = mainByConversation.get(position.conversation);
+    const operation = runtime.capabilities().saves ? currentJournal(position)?.inFlight : null;
+    if (!known && operation?.channel !== 'main') return;
+    const main = known ?? { ranks: new Map() };
+    for (const [rank, item] of history.items.entries()) main.ranks.set(item.id, rank);
+    if (operation?.channel === 'main' && operation.conversationKey === position.historyKey) {
+      const after = operation.historyTail === null ? -1 : history.items.findIndex(item => item.id === operation.historyTail);
+      if (after !== -1 || operation.historyTail === null) {
+        const next = history.items.slice(after + 1);
+        const users = new Set(next.filter(item => item.role === 'user' && item.complete).map(item => item.id));
+        const reply = next.findLast(item => item.role === 'ai' && item.complete && users.has(item.replyTo));
+        if (reply) {
+          mainByConversation.set(position.conversation, main);
+          observeMainReceipt({ ...position, mainReceipt: reply.id, mainReceiptRevision: history.revision });
+        }
+      }
+    }
+    mainByConversation.set(position.conversation, main);
+  }
+
+  function includesMain(position, main) {
+    if (!main?.receipt) return true;
+    const receipt = Object.hasOwn(position, 'mainReceipt') ? position.mainReceipt : position.message;
+    if (receipt === main.receipt) return true;
+    if (receipt && /^\d+$/.test(position.mainReceiptRevision ?? '') && /^\d+$/.test(main.revision ?? '') &&
+        BigInt(position.mainReceiptRevision) > BigInt(main.revision)) return true;
+    const floor = main.ranks.get(main.receipt);
+    return floor !== undefined && (main.ranks.get(receipt) ?? -1) > floor;
+  }
+
+  function latestPaid(cursors) {
+    const latest = new Map();
+    for (const cursor of cursors) {
+      const previous = latest.get(cursor.key);
+      if (!previous || cursor.seq > previous.seq) latest.set(cursor.key, cursor);
+    }
+    return [...latest.values()];
+  }
+
+  function paidCursors(contexts) {
+    const cursors = [];
+    const prefix = `hg:${def.id}:`;
+    for (const scope of contexts) {
+      if ((scope.source ?? 'card') !== 'card') continue;
+      const key = contextKey(scope);
+      const terminals = new Map(scope.entries.filter(entry => entry.role === 'assistant' && entry.settled === true)
+        .map(entry => [entry.callId, entry.seq]));
+      for (const request of scope.entries) {
+        const operation = request.vars?.hg?.operation;
+        if (request.role !== 'user' || !request.callId || typeof operation !== 'string' || !operation.startsWith(prefix)) continue;
+        const terminalSeq = terminals.get(request.callId);
+        cursors.push({ key, seq: request.seq, callId: request.callId, operation,
+          settled: terminalSeq > request.seq,
+          ...(terminalSeq > request.seq ? { terminalSeq } : {}) });
+      }
+    }
+    return cursors;
+  }
+
+  function includesPaid(position, cursor) {
+    const represented = position?.paid?.find(row => row.key === cursor.key);
+    if (represented) {
+      return represented.seq > cursor.seq || (represented.seq === cursor.seq &&
+        represented.callId === cursor.callId && (!cursor.settled || represented.settled));
+    }
+    if (position?.paid) return false;
+    // Older checkpoints recorded the history tail but no explicit paid cursor.
+    const tail = position?.contexts?.find(row => row.key === cursor.key);
+    return Boolean(tail && tail.seq >= (cursor.terminalSeq ?? cursor.seq) &&
+      (tail.seq > (cursor.terminalSeq ?? cursor.seq) || tail.callId === cursor.callId));
+  }
+
+  function paidConflict(position, operation, allowSettledReceipt = false) {
+    if (!position) return null;
+    if (runtime.capabilities().saves) {
+      observePosition(currentJournal(position)?.position);
+      for (const entry of index().entries) {
+        if (entry.position && sameRoute(entry.position, position)) observePosition(entry.position);
+      }
+    }
+    let ownSettled = false;
+    for (const cursor of paidByConversation.get(position.conversation)?.values() ?? []) {
+      if (includesPaid(position, cursor)) continue;
+      if (operation?.channel === 'context' && operation.key === cursor.operation &&
+          cursor.key === contextKey({ context: operation.context, instance: operation.instance })) {
+        ownSettled ||= cursor.settled && !allowSettledReceipt;
+      } else {
+        return 'newer_progress';
+      }
+    }
+    return ownSettled ? 'settled_pending' : null;
+  }
+
+  function ambiguousOperation(position, operation) {
+    const scope = contextKey({ context: operation.context, instance: operation.instance });
+    const cursors = paidByConversation.get(position.conversation)?.values() ?? [];
+    let seen = false;
+    for (const cursor of cursors) {
+      if (cursor.key !== scope || cursor.operation !== operation.key) continue;
+      if (seen) return true;
+      seen = true;
+    }
+    return false;
+  }
+
+  function hasVerifiedAnchors(position) {
+    return !position || !lastChecked || !sameRoute(position, lastChecked.position) ||
+      contextAnchorsMatch(position, lastChecked);
+  }
+
+  function guardPaid(position, operation, source = position) {
+    const conflict = paidConflict(position, operation) ?? (!hasVerifiedAnchors(source) ? 'progress_unverified' : null);
+    if (conflict) throw Object.assign(new Error('Paid progress could not be preserved by the write'), { code: conflict });
+  }
+
+  function newerBundle() {
+    return Object.assign(new Error('The complete save would replace known paid progress'), { code: 'newer_progress' });
+  }
+
+  function knownConversations() {
+    return new Set([
+      ...paidByConversation.keys(),
+      ...[...mainByConversation].filter(([, main]) => main.receipt).map(([id]) => id),
+    ]);
+  }
+
+  function coversKnownProgress(position, conversation) {
+    return position && includesMain(position, mainByConversation.get(conversation)) &&
+      [...(paidByConversation.get(conversation)?.values() ?? [])].every(cursor => includesPaid(position, cursor));
+  }
+
+  async function savedProgress(entries, conversation) {
+    for (const entry of entries.toReversed()) {
+      if (entry.conversation !== conversation) continue;
+      if (coversKnownProgress(entry.position, conversation) ||
+          coversKnownProgress((await readSnapshot(entry))?.record.position, conversation)) return entry;
+    }
+    return null;
+  }
+
+  function observeStoredProgress(records, entries) {
+    for (const task of records) if (task.game === def.id) observePosition(task.position);
+    for (const entry of entries) observePosition(entry.position);
+  }
+
+  async function guardBundle(records, entries, position, checkpoint = false) {
+    const previousEntries = index().entries;
+    observeStoredProgress(journals(), previousEntries);
+
+    const retainedRoutes = new Set();
+    for (const task of records) {
+      if (task.game !== def.id) continue;
+      const conflict = paidConflict(task.position, task.inFlight);
+      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle();
+      if (conflict) {
+        if (sameRoute(task.position, position) && conflict === 'settled_pending') {
+          guardPaid(task.position, task.inFlight);
+        }
+        throw newerBundle();
+      }
+      retainedRoutes.add(task.position.conversation);
+    }
+
+    for (const conversation of knownConversations()) {
+      if (retainedRoutes.has(conversation) || await savedProgress(entries, conversation)) continue;
+      if (checkpoint && await savedProgress(previousEntries, conversation)) {
+        throw Object.assign(new Error('The checkpoint index cannot retain all paid saves'), { code: 'save_over_budget' });
+      }
+      throw newerBundle();
+    }
+  }
+
+  async function guardStateWrite(task) {
+    guardPaid(task.position, task.inFlight, statePosition ?? task.position);
+    await guardBundle(journalsWith(task), index().entries, task.position);
+  }
+
+  function representedPosition(position, source = statePosition) {
+    const paid = [...(paidByConversation.get(position?.conversation)?.values() ?? [])];
+    const current = sameRoute(source, position) ? source : undefined;
+    return { ...position, mainReceipt: current && Object.hasOwn(current, 'mainReceipt') ? current.mainReceipt : current?.message ?? null,
+      mainReceiptRevision: current?.mainReceiptRevision ?? null,
+      paid: latestPaid(paid.filter(cursor => current && includesPaid(current, cursor))) };
+  }
+
+  function adoptPosition(position) {
+    statePosition = position;
+    identityBlocked = false;
+    observePosition(position);
+  }
+
+  function stateBehind() {
+    return currentPosition && (!hasVerifiedAnchors(statePosition) ||
+      Boolean(paidConflict(representedPosition(currentPosition))));
+  }
+
+  function settlePosition(position, operation) {
+    const paid = (position.paid ?? []).map(cursor => {
+      const alreadySettled = sameRoute(statePosition, position) &&
+        includesPaid(statePosition, { ...cursor, settled: true });
+      return cursor.operation === operation.key || alreadySettled ? { ...cursor, settled: true } : cursor;
+    });
+    const settled = { ...position, paid };
+    adoptPosition(settled);
+    return settled;
+  }
+
+  function set(key, value, position, operation, { remove = false, source = position, entries, signal } = {}) {
+    const epoch = runtime.epoch;
+    const next = writeQueue.then(async () => {
+      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+      while (writes.length && writes[0] <= Date.now() - 60000) writes.shift();
+      if (writes.length === 20) {
+        const delay = Math.max(0, writes[0] + 60000 - Date.now());
+        await new Promise((resolve, reject) => {
+          if (signal?.aborted) return reject(Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' }));
+          const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, delay);
+          function onAbort() {
+            clearTimeout(timer);
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' }));
+          }
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+        while (writes.length && writes[0] <= Date.now() - 60000) writes.shift();
+      }
+      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      try {
+        guardPaid(position, operation, source);
+        await guardBundle(key === PENDING ? unpackJournals(value) : journals(),
+          entries ?? (key === META ? value.entries : index().entries), position, key !== PENDING);
+      } catch (error) {
+        if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+        if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
+          error.progressResult = runtime.lockProgress(error.code);
+        }
+        throw error;
+      }
+      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (remove) {
+        await sdk.save.remove(key);
+      } else {
+        writes.push(Date.now());
+        await sdk.save.set(key, value);
+      }
+    });
+    writeQueue = next.catch(() => {});
+    return next;
+  }
+
+  function get(key) {
+    return sdk.save?.get(key);
+  }
+
+  function unpackJournals(saved) {
+    if (saved?.journals) return saved.journals;
+    return saved?.position ? [saved] : [];
+  }
+
+  function journals() {
+    return unpackJournals(get(PENDING));
+  }
+
+  function hasLocalJournal(position) {
+    const saved = get(PENDING);
+    if (saved == null) return false;
+    const records = Array.isArray(saved.journals) ? saved.journals : [saved];
+    if (records.some(task => typeof task?.position?.conversation !== 'string')) return null;
+    return records.some(task => task.game === def.id && task.position.conversation === position.conversation);
+  }
+
+  function journalsWith(task) {
+    return [...journals().filter(old => !sameConversation(old, task.position)), clone(task)];
+  }
+
+  const sameConversation = (task, position) => task.game === def.id &&
+    task.position?.conversation === position?.conversation &&
+    (!task.position?.historyKey || !position?.historyKey || task.position.historyKey === position.historyKey);
+
+  function currentJournal(position = currentPosition) {
+    return position ? journals().find((task) => sameConversation(task, position)) : undefined;
+  }
+
+  function index() {
+    const value = get(META);
+    // A card can replace its game in place; the old game's index then names another game.
+    // Those saves can never be restored here, so this game starts as if storage were empty
+    // and its first checkpoint takes the slots over. A damaged index of this game still throws.
+    if (value == null || (value.version === 1 && typeof value.game === 'string' && value.game !== def.id)) {
+      return { version: 1, game: def.id, entries: [] };
+    }
+    return validIndex(clone(value), def.id);
+  }
+
+  async function readArchive() {
+    if (!sdk.archive?.list) return { unavailable: true, networkError: false };
+    try {
+      const result = await sdk.archive.list();
+      const current = result?.items?.filter(item => item.isCurrent) ?? [];
+      return { current: current.length === 1 ? current[0] : null, ambiguous: current.length > 1, networkError: false };
+    } catch (error) {
+      const unavailable = error?.code === 'HOST_DENIED' || error?.code === 'NOT_SUPPORTED';
+      return { unavailable, networkError: !unavailable && (error?.code ?? 'NETWORK') === 'NETWORK' };
+    }
+  }
+
+  async function storedPositions({ requireReadable = false } = {}) {
+    if (!runtime.capabilities().saves) {
+      if (requireReadable && sdk.save?.get) throw new Error('Save storage is unavailable');
+      return [];
+    }
+    const pending = get(PENDING);
+    if (requireReadable) {
+      const meta = get(META);
+      if (sdk.save.keys().some(key => (key === PENDING && pending == null) ||
+          ((key === META || KEYS.includes(key)) && meta == null))) {
+        throw new Error('Save storage is incomplete');
+      }
+    }
+    const records = unpackJournals(pending);
+    if (requireReadable && pending != null &&
+        ((!pending.position && !Array.isArray(pending.journals)) || records.some(task => !task?.position))) {
+      throw new Error('Cannot identify saved journals');
+    }
+    const positions = records.filter(task => task.game === def.id).map(task => task.position);
+    for (const entry of index().entries) {
+      const snapshot = requireReadable || !entry.position ? await readSnapshot(entry) : null;
+      const position = requireReadable ? snapshot?.record.position : entry.position ?? snapshot?.record.position;
+      if (requireReadable && (!position || entry.position && (
+          entry.position.conversation !== position.conversation ||
+          entry.position.historyKey !== position.historyKey ||
+          entry.position.archiveId !== position.archiveId))) {
+        throw new Error('Cannot identify a saved checkpoint');
+      }
+      if (position) positions.push(position);
+    }
+    if (requireReadable && positions.some(position => typeof position?.conversation !== 'string' ||
+        !position.conversation || (position.historyKey !== null &&
+          (typeof position.historyKey !== 'string' || !position.historyKey)) ||
+        (Object.hasOwn(position, 'archiveId') && (typeof position.archiveId !== 'string' || !position.archiveId)))) {
+      throw new Error('Cannot identify a saved conversation');
+    }
+    return positions;
+  }
+
+  function archiveIdentity(position) {
+    return position.archiveId ?? (position.conversation === position.historyKey ? null : position.conversation);
+  }
+
+  async function storedIdentity(historyKey) {
+    const positions = (await storedPositions()).filter(position => position?.historyKey === historyKey);
+    const pinned = identities.get(historyKey);
+    if (pinned) positions.push(pinned);
+    const conversation = new Set(positions.map(position => position.conversation));
+    const archive = new Set(positions.map(archiveIdentity).filter(Boolean));
+    return { conversation: [...conversation][0], archiveId: [...archive][0],
+      ambiguous: conversation.size > 1 || archive.size > 1 };
+  }
+
+  async function conversationIdentity(history, archive) {
+    const id = archive.current?.id;
+    const archiveId = typeof id === 'string' && id ? id : null;
+    if (archive.ambiguous || (positionConversation && archiveId && positionConversation !== archiveId)) {
+      return { identity: null, conflict: true };
+    }
+    const previousArchive = previousPosition ? archiveIdentity(previousPosition) : null;
+    if (!positionConversation && archiveId && archiveId === previousArchive) {
+      return { identity: null, conflict: true };
+    }
+    const historyKey = typeof history?.conversationKey === 'string' && history.conversationKey ? history.conversationKey : null;
+    if (!historyKey) {
+      if (!archiveId || archive.current?.messageCount !== 0 || history) return { identity: null, conflict: false };
+      // An archive without messages can still have a local game. A history-only
+      // save might belong to this archive until both identities can be verified.
+      const known = [...identities.values(), ...await storedPositions({ requireReadable: true })];
+      if (known.some(position => {
+        const knownArchive = archiveIdentity(position);
+        return position.historyKey && (!knownArchive || knownArchive === archiveId);
+      })) {
+        return { identity: null, conflict: true };
+      }
+      return { identity: { conversation: archiveId, historyKey: null }, conflict: false };
+    }
+
+    const fixed = await storedIdentity(historyKey);
+    if (fixed.ambiguous || (archiveId && fixed.archiveId && archiveId !== fixed.archiveId)) {
+      return { identity: null, conflict: true };
+    }
+    // A known history-only save does not prove the UUID of a target entered during a switch.
+    if (previousPosition && archiveId && fixed.conversation === historyKey && !fixed.archiveId) {
+      return { identity: null, conflict: true };
+    }
+    const boundArchive = archiveId ?? fixed.archiveId;
+    if (positionConversation && boundArchive && positionConversation !== boundArchive) {
+      return { identity: null, conflict: true };
+    }
+    if (previousPosition?.historyKey === historyKey &&
+        (!archiveId || positionConversation !== archiveId || archiveId !== previousArchive)) {
+      return { identity: null, conflict: true };
+    }
+    // The history key is the stable identity only on hosts that do not offer archives.
+    // A transient archive error must never create a second identity for the same conversation.
+    const conversation = fixed.conversation ?? archiveId ?? (archive.unavailable ? historyKey : null);
+    if (!conversation) return { identity: null, conflict: false };
+    return {
+      identity: { conversation, historyKey, ...(boundArchive && boundArchive !== conversation ? { archiveId: boundArchive } : {}) },
+      conflict: false,
+    };
+  }
+
+  async function captureOutcome({ context = true, scopes = [] } = {}) {
+    const epoch = runtime.epoch;
+    let historyNetworkError = false;
+    let contextNetworkError = false;
+    const [history, archive] = await Promise.all([
+      readHistory(sdk).catch((err) => {
+        if ((err?.code ?? 'NETWORK') === 'NETWORK') historyNetworkError = true;
+        return null;
+      }),
+      readArchive(),
+    ]);
+    if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
+    const { identity, conflict } = await conversationIdentity(history, archive).catch(() => ({ identity: null, conflict: true }));
+    if (!identity || epoch !== runtime.epoch) {
+      const transientNetwork = epoch === runtime.epoch && Boolean(currentPosition) && !identityBlocked &&
+        !conflict && (archive.networkError || historyNetworkError);
+      return { observed: null, transientNetwork };
+    }
+    const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
+    if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
+    const contexts = context ? await readContexts(sdk, extraScopes).catch((err) => {
+      if ((err?.code ?? 'NETWORK') === 'NETWORK') contextNetworkError = true;
+      return null;
+    }) : [];
+    if (!contexts || epoch !== runtime.epoch) {
+      const transientNetwork = epoch === runtime.epoch && !contexts && contextNetworkError &&
+        Boolean(currentPosition) && !identityBlocked;
+      return { observed: null, transientNetwork };
+    }
+    if (context) {
+      for (const scope of scopes) rememberScope(identity.conversation, scope);
+      for (const scope of contexts) rememberScope(identity.conversation, scope);
+    }
+    if (identity.historyKey) {
+      identities.set(identity.historyKey, identity);
+      previousPosition = undefined;
+    }
+    const position = {
+      ...identity,
+      message: history?.items.at(-1)?.id ?? null,
+      contexts: contexts.map((scope) => {
+        const last = scope.entries.at(-1);
+        return { key: contextKey(scope), seq: last?.seq ?? 0, callId: last?.callId ?? null };
+      }),
+    };
+    const observed = { position, history, contexts, contextRead: context };
+    if (epoch === runtime.epoch) {
+      if (context) {
+        const paid = paidCursors(contexts);
+        position.paid = latestPaid(paid);
+        observePaid({ ...position, paid });
+        lastChecked = observed;
+      }
+      currentPosition = position;
+      rememberMain(position, history);
+    }
+    return { observed, transientNetwork: false };
+  }
+
+  async function capture(options) {
+    return (await captureOutcome(options)).observed;
+  }
+
+  function contextAnchorsMatch(old, now) {
+    return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
+      contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
+    )));
+  }
+
+  function positionMatches(old, now) {
+    if (!old || !now || old.conversation !== now.position.conversation) return false;
+    if (old.historyKey && old.historyKey !== now.history?.conversationKey) return false;
+    if (old.message && !now.history?.items.some((item) => item.id === old.message)) return false;
+    return contextAnchorsMatch(old, now);
+  }
+
+  function snapshot() {
+    return {
+      game: def.id,
+      saveVersion: def.saveVersion,
+      componentVersions: runtime.componentSaveVersions,
+      execution: runtime.execution,
+      machine: clone(runtime.machine),
+    };
+  }
+
+  async function turnFrame(position) {
+    const frame = snapshot();
+    return { ...frame, position, stateHash: await hashState(frame.machine.state) };
+  }
+
+  async function readTurnFrame(frame, now) {
+    if (!frame || !positionMatches(frame.position, now) || await hashState(frame.machine.state) !== frame.stateHash) return null;
+    return { record: frame, machine: parseSnapshot(frame) };
+  }
+
+  function parseSnapshot(data) {
+    if (data.game !== def.id || !Number.isSafeInteger(data.saveVersion) || data.saveVersion < 1 ||
+        data.saveVersion > def.saveVersion || typeof data.execution !== 'string') throw new Error('Unsupported save');
+    const machine = data.machine;
+    if (!machine || typeof machine.seed !== 'string' || !Number.isSafeInteger(machine.rng) ||
+        machine.rng < 0 || machine.rng > 0xffffffff || !Number.isSafeInteger(machine.g) ||
+        machine.g < 0 || !Number.isSafeInteger(machine.turn) || machine.turn < 0) throw new Error('Invalid snapshot');
+    if (data.saveVersion < def.saveVersion) {
+      if (!def.migrate) throw new Error('No migration for this save');
+      return { ...machine, state: clone(def.migrate(data.saveVersion, clone(machine.state))) };
+    }
+    return clone(machine);
+  }
+
+  async function readSnapshot(entry) {
+    const chunks = entry.keys.map((key) => get(key));
+    if (chunks.some((chunk) => typeof chunk !== 'string')) return null;
+    try {
+      const record = JSON.parse(chunks.join(''));
+      if (await hashState(record) !== entry.integrity || await hashState(record.machine.state) !== record.stateHash) return null;
+      return { record, machine: parseSnapshot(record) };
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null) {
+    if (signal?.aborted || !runtime.routeReady || !runtime.capabilities().saves) return { ok: false, reason: 'denied' };
+    const retryScopes = retryableStepScopes(retryable);
+    const now = await capture({ scopes: retryScopes });
+    if (signal?.aborted || !now || epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
+    const position = representedPosition(now.position, framePosition);
+    if (paidConflict(position)) {
+      if (paidConflict(position, currentJournal(now.position)?.inFlight) === 'newer_progress') {
+        runtime.lockProgress('newer_progress');
+      }
+      return { ok: false, reason: 'denied' };
+    }
+    if (!hasVerifiedAnchors(framePosition)) {
+      runtime.lockProgress('progress_unverified');
+      return { ok: false, reason: 'denied' };
+    }
+    const stateHash = await hashState(frame.machine.state);
+    if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
+    const record = { ...frame, stateHash, position, ...(completion ? { completion } : {}), ...(retryable ? { retryable } : {}) };
+    const text = canonical(record);
+    const chunks = splitSnapshot(text);
+    if (!chunks) {
+      emit('save:over-budget', { bytes: byteLength(text) });
+      return { ok: false, reason: 'over-budget' };
+    }
+    try {
+      const old = index();
+      // Preserve every indexed chunk until the next index commits. Like the
+      // seed's retained store, evict the least recent checkpoints as capacity
+      // fills. Keep a full bank free for the next atomic replacement.
+      const records = journals();
+      observeStoredProgress(records, old.entries);
+      const protectedSlots = new Set(records.filter((task) => !task.completed &&
+        (!completion || !sameConversation(task, now.position))).map((task) => task.slot));
+      for (const conversation of knownConversations()) {
+        if (position.conversation === conversation && coversKnownProgress(position, conversation)) continue;
+        if (records.some(task => task.position.conversation === conversation &&
+            !paidConflict(task.position, task.inFlight) && includesMain(task.position, mainByConversation.get(conversation)))) continue;
+        const entry = await savedProgress(old.entries, conversation);
+        if (entry) protectedSlots.add(entry.slot);
+      }
+      const occupied = new Set(old.entries.flatMap((entry) => entry.keys));
+      const keys = KEYS.filter((key) => !occupied.has(key)).slice(0, chunks.length);
+      const protectedChunks = old.entries.filter((entry) => protectedSlots.has(entry.slot))
+        .reduce((count, entry) => count + entry.keys.length, 0);
+      let retainBudget = 3 - chunks.length - protectedChunks;
+      if (keys.length !== chunks.length || retainBudget < 0) {
+        emit('save:over-budget', { bytes: byteLength(text) });
+        return { ok: false, reason: 'over-budget' };
+      }
+      const entries = [];
+      for (const row of old.entries.toReversed()) {
+        if (protectedSlots.has(row.slot)) entries.unshift(row);
+        else if (row.keys.length <= retainBudget) {
+          entries.unshift(row);
+          retainBudget -= row.keys.length;
+        }
+      }
+      const entry = {
+        slot: executionId(), keys, bytes: byteLength(text), conversation: position.conversation,
+        position: { conversation: position.conversation, historyKey: position.historyKey, paid: position.paid,
+          ...(position.archiveId ? { archiveId: position.archiveId } : {}),
+          mainReceipt: position.mainReceipt, mainReceiptRevision: position.mainReceiptRevision },
+        ...(retryScopes.length ? { retryScopes } : {}),
+        turn: frame.machine.turn, integrity: await hashState(record),
+        ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
+      };
+      entries.push(entry);
+      for (let i = 0; i < keys.length; i++) {
+        if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
+        await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal });
+      }
+      if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
+      await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal });
+      emit('save:written', { slot: entry.slot, bytes: entry.bytes });
+      return { ok: true, bytes: entry.bytes, entry, record };
+    } catch (error) {
+      if (signal?.aborted) return { ok: false, reason: 'denied' };
+      if (error?.code === 'save_over_budget') {
+        emit('save:over-budget', { bytes: byteLength(text) });
+        return { ok: false, reason: 'over-budget' };
+      }
+      if (!error?.progressResult && (error?.code === 'newer_progress' || error?.code === 'progress_unverified')) {
+        runtime.lockProgress(error.code);
+      }
+      return { ok: false, reason: 'denied' };
+    }
+  }
+
+  function checkpoint(label, completion, signal, retryable = runtime.exportRetryable?.() ?? null) {
+    const frame = snapshot();
+    const framePosition = statePosition ?? null;
+    const epoch = runtime.epoch;
+    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable));
+    writer = started.catch(() => {});
+    return started;
+  }
+
+  async function guardedCheckpoint(label) {
+    if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
+    const epoch = runtime.epoch;
+    const result = await checkpoint(label);
+    if (result.ok && epoch === runtime.epoch && currentJournal()?.completed) {
+      try {
+        await clearPending(currentPosition, true);
+      } catch (error) {
+        if (!error?.progressResult) throw error;
+        return { ok: false, reason: 'denied' };
+      }
+    }
+    return result.ok ? { ok: true, bytes: result.bytes } : result;
+  }
+
+  function baseline(record) {
+    return { kind: 'snapshot', g: record.machine.g, hash: record.stateHash };
+  }
+
+  async function coldReplay(now, available) {
+    const segments = now?.contexts.filter((scope) => (scope.source ?? 'card') === 'card').flatMap((scope) => scope.entries
+      .filter((entry) => entry.role === undefined || entry.role === 'user')
+      .map((entry) => entry.vars?.hg).filter(Boolean).map((segment) =>
+        segment.base?.kind === 'snapshot' && segment.commands === undefined && segment.through === undefined
+          ? { ...segment, from: segment.base.g + 1, through: segment.base.g, commands: [] } : segment)) ?? [];
+    if (!segments.length || segments.some((segment) => segment.broken)) return null;
+
+    const latest = segments.reduce((left, right) => left.through >= right.through ? left : right);
+    const base = latest.base;
+    if (!base || !Number.isSafeInteger(base.g) || !Number.isSafeInteger(latest.through) || base.g > latest.through) return null;
+    let machine;
+    let position = { ...now.position, paid: [] };
+    if (base.kind === 'initial' && base.g === 0 && typeof base.seed === 'string') {
+      machine = initialMachine(def, base.seed);
+    } else if (base.kind === 'snapshot') {
+      const match = available.find((item) => item.record.stateHash === base.hash && item.record.machine.g === base.g);
+      if (!match) return null;
+      machine = match.machine;
+      position = match.record.position;
+    } else {
+      return null;
+    }
+
+    const bySequence = new Map();
+    for (const segment of segments) {
+      if (!Array.isArray(segment.commands) || !Number.isSafeInteger(segment.from) ||
+          !Number.isSafeInteger(segment.through) || segment.through - segment.from + 1 !== segment.commands.length) return null;
+      if (canonical(segment.base) !== canonical(base)) {
+        if (segment.through <= base.g) continue;
+        return null;
+      }
+      for (const [offset, row] of segment.commands.entries()) {
+        if (row.g !== segment.from + offset) return null;
+        if (row.g <= machine.g) continue;
+        if (bySequence.has(row.g) && canonical(row) !== canonical(bySequence.get(row.g))) return null;
+        bySequence.set(row.g, row);
+      }
+    }
+    const rows = [...bySequence.values()].sort((a, b) => a.g - b.g);
+    if (rows.length !== latest.through - machine.g) return null;
+    try {
+      return { machine: runtime.engine.replay(machine, rows), replayBase: machine, rows, base, position };
+    } catch {
+      return null;
+    }
+  }
+
+  function mayHaveStoredData() {
+    if (!sdk.save?.get) return false;
+    try {
+      return get(PENDING) != null || get(META) != null ||
+        sdk.save.keys?.().some(key => key === PENDING || key === META || KEYS.includes(key)) === true;
+    } catch {
+      return true;
+    }
+  }
+
+  async function restore(slot, { manual = false } = {}) {
+    if (runtime.busy || runtime.progressLock) return false;
+    runtime.missingSave = null;
+    const epoch = ++runtime.epoch;
+    runtime.restoreEpoch = epoch;
+    const stale = () => epoch !== runtime.epoch || runtime.busy || Boolean(runtime.progressLock);
+    const finishRestore = () => { if (runtime.restoreEpoch === epoch) runtime.restoreEpoch = null; };
+    runtime.clearRetryable?.();
+    runtime.abortNarration?.('conversation_changed');
+    emit('route:invalidate', { reason: 'restore' });
+    let hasLocal = false;
+    let matchesLocal = false;
+    try {
+      await settle.wait();
+      if (stale()) return false;
+      const now = await capture({ context: manual === true });
+      if (stale()) return false;
+      if (!now) {
+        currentPosition = undefined;
+        if (mayHaveStoredData()) {
+          identityBlocked = true;
+          runtime.routeReady = false;
+        }
+      } else {
+        identityBlocked = false;
+      }
+      const entries = runtime.capabilities().saves ? index().entries.toReversed() : [];
+      const available = [];
+      const journal = now && runtime.capabilities().saves ? currentJournal(now.position) : null;
+      const journalMatches = Boolean(journal && positionMatches(journal.position, now));
+      hasLocal = Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
+      matchesLocal = journalMatches;
+      if (!slot && journal?.compact && journalMatches && await pendingBase(journal, now, epoch)) return true;
+      if (stale()) return false;
+      for (const entry of entries) {
+        const found = await readSnapshot(entry);
+        if (stale()) return false;
+        if (!found) continue;
+        if (now && found.record.position.conversation === now.position.conversation) hasLocal = true;
+        if (!positionMatches(found.record.position, now)) continue;
+        matchesLocal = true;
+        available.push(found);
+        if (slot && entry.slot !== slot) continue;
+        if (paidConflict(found.record.position)) continue;
+        finishRestore();
+        adoptPosition(found.record.position);
+        runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
+        if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
+        emit('state:change', { reason: 'restore', events: [] });
+        return true;
+      }
+      if (!slot && manual === true && now) {
+        const result = await coldReplay(now, available);
+        if (stale()) return false;
+        // Without a replay baseline nothing in the observed paid history has been restored.
+        const represented = result?.position ?? { ...now.position, paid: [], mainReceipt: null, mainReceiptRevision: null };
+        if (paidConflict(represented)) {
+          finishRestore();
+          runtime.lockProgress('progress_unverified');
+          return false;
+        }
+        if (result) {
+          finishRestore();
+          adoptPosition(result.position);
+          runtime.adopt(result.machine, result.base, result.rows, result.replayBase);
+          return true;
+        }
+      }
+    } catch { /* invalid or unavailable storage has no authoritative state */ } finally {
+      finishRestore();
+    }
+    if (!stale()) {
+      const localSlotMismatch = hasLocal && !matchesLocal;
+      runtime.missingSave = { type: 'save:missing', localSlotMismatch };
+      emit('save:missing', { localSlotMismatch });
+    }
+    return false;
+  }
+
+  async function historyAvailable() {
+    if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition || !runtime.capabilities().saves ||
+        !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return null;
+    const position = currentPosition;
+    const epoch = runtime.epoch;
+    const current = () => epoch === runtime.epoch && sameRoute(position, currentPosition);
+    const prefix = `hg:${def.id}:`;
+    try {
+      if (hasLocalJournal(position) !== false ||
+          index().entries.some(entry => entry.conversation === position.conversation)) return null;
+      const visible = await sdk.context.instances();
+      if (!current()) return null;
+      const seen = new Set();
+      const targets = [];
+      for (const scope of visible) {
+        const normalized = normalizeScope(scope);
+        if (!normalized || normalized.source !== 'card') continue;
+        const key = contextKey(normalized);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({ scope: normalized, optional: false });
+      }
+      for (const scope of await collectKnownScopes(position.conversation)) {
+        const normalized = normalizeScope(scope);
+        if (!normalized || normalized.source !== 'card') continue;
+        const key = contextKey(normalized);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({ scope: normalized, optional: true });
+      }
+      if (!current()) return null;
+      for (const { scope: { context, instance, source }, optional } of targets) {
+        let afterSeq = 0;
+        for (;;) {
+          let page;
+          try {
+            page = await sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT });
+          } catch (error) {
+            if (!current()) return null;
+            if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') break;
+            throw error;
+          }
+          if (!current()) return null;
+          if (page.entries.some(entry => entry.role === 'user' &&
+              typeof entry.vars?.hg?.operation === 'string' && entry.vars.hg.operation.startsWith(prefix))) return true;
+          if (page.entries.length < PAGE_LIMIT) break;
+          if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) return null;
+          afterSeq = page.nextAfterSeq;
+        }
+      }
+      return current() ? false : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function completed(task, now, epoch) {
+    for (const entry of index().entries.toReversed()) {
+      const found = await readSnapshot(entry);
+      if (found?.record.completion?.execution === task.execution && found.record.completion.turn === task.turn &&
+          positionMatches(found.record.position, now) && epoch === runtime.epoch && !paidConflict(found.record.position)) {
+        adoptPosition(found.record.position);
+        runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
+        if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
+        emit('state:change', { reason: 'restore', events: [] });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function pendingBase(task, now, epoch, { recovery = false } = {}) {
+    const entry = task.frame ? null : index().entries.find((row) => row.slot === task.slot);
+    const found = task.frame ? await readTurnFrame(task.frame, now) : entry ? await readSnapshot(entry) : null;
+    if (epoch !== runtime.epoch || (!recovery && (runtime.busy || runtime.progressLock)) || !found || !positionMatches(task.position, now) ||
+        !positionMatches(found.record.position, now) || paidConflict(task.position, task.inFlight, recovery)) return false;
+    if (!recovery && runtime.restoreEpoch === epoch) runtime.restoreEpoch = null;
+    adoptPosition(task.position);
+    const machine = runtime.engine.replay(found.machine, task.commands);
+    machine.turn = Math.max(machine.turn, task.turn);
+    runtime.adopt(machine, task.replayBaseline, task.commands.slice(), found.machine,
+      task.completed ? executionId() : task.execution, task.sentThrough, false);
+    runtime.carry = task.carry ?? [];
+    if (task.completed && task.retryable && !recovery) {
+      const meta = Array.isArray(task.retryable.steps)
+        ? task.retryable
+        : Number.isSafeInteger(task.retryable.failedOffset) && task.retryable.failedOffset >= 0 &&
+            Array.isArray(task.steps) && task.retryable.failedOffset < task.steps.length
+          ? { ...task.retryable, steps: task.steps.slice(task.retryable.failedOffset) }
+          : null;
+      if (meta) restoreRetryableMeta(task.position.conversation, meta);
+    }
+    emit('state:change', { reason: 'restore', events: [] });
+    return true;
+  }
+
+  async function writePending(task, { reserve = 0 } = {}) {
+    const packed = packJournals(journalsWith(task));
+    const bytes = byteLength(canonical(packed));
+    const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    if (bytes > limit) {
+      emit('save:over-budget', { bytes });
+      throw new Error('Pending turn exceeds the storage budget');
+    }
+    await set(PENDING, packed, task.position, task.inFlight);
+  }
+
+  const packJournals = (records) => records.length === 1 ? records[0] : { journals: records };
+
+  async function clearPending(position = currentPosition, includeCompleted = false) {
+    const records = journals();
+    const remaining = records.filter((task) => !sameConversation(task, position) || task.completed && !includeCompleted);
+    if (remaining.length === records.length) return;
+    const represented = representedPosition(position);
+    if (remaining.length) await set(PENDING, packJournals(remaining), represented);
+    else await set(PENDING, undefined, represented, undefined, { remove: true });
+  }
+
+  async function packet(allowCheckpoint = true, operation, signal, execution = runtime.execution) {
+    const epoch = runtime.epoch;
+    const identity = { execution, ...(operation ? { operation } : {}) };
+    const build = () => ({
+      ...identity,
+      base: runtime.base,
+      from: runtime.sentThrough + 1,
+      through: runtime.machine.g,
+      commands: [...runtime.carry, ...runtime.rows].filter((row) => row.g > runtime.sentThrough),
+    });
+    let hg = build();
+    if (!runtime.broken && byteLength(canonical(hg)) <= MAX_HG) return hg;
+    if (allowCheckpoint && !runtime.broken && !signal?.aborted) {
+      const result = await checkpoint(undefined, undefined, signal);
+      if (result.ok && epoch === runtime.epoch && !signal?.aborted) {
+        runtime.base = baseline(result.record);
+        runtime.sentThrough = result.record.machine.g;
+        hg = build();
+        if (byteLength(canonical(hg)) <= MAX_HG) return hg;
+      }
+    }
+    if (allowCheckpoint && epoch === runtime.epoch && !signal?.aborted) runtime.broken = true;
+    return { broken: true, ...identity };
+  }
+
+  function slots() {
+    try {
+      return index().entries.map(({ slot, turn, label, bytes, conversation }) => ({
+        slot, turn, bytes, conversation, ...(label === undefined ? {} : { label }),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async function importSnapshot(text) {
+    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * MAX_VALUE) return false;
+    try {
+      const data = JSON.parse(text);
+      const machine = parseSnapshot(data);
+      const hash = await hashState(machine.state);
+      if (runtime.busy || runtime.progressLock || identityBlocked) return false;
+      const position = currentPosition && { ...currentPosition, paid: [] };
+      if (paidConflict(position)) return false;
+      runtime.epoch++;
+      runtime.clearRetryable?.();
+      runtime.abortNarration?.('cancelled');
+      emit('route:invalidate', { reason: 'import' });
+      adoptPosition(position);
+      runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function startNew(seed = executionId()) {
+    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
+    runtime.epoch++;
+    runtime.clearRetryable?.();
+    runtime.abortNarration?.('conversation_changed');
+    emit('route:invalidate', { reason: 'startNew' });
+    runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });
+    return true;
+  }
+
+  return {
+    api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
+      export: () => canonical(snapshot()),
+      import: importSnapshot },
+    capture, captureOutcome, positionMatches, pendingBase, completed, writePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
+    pending: (position) => {
+      const task = currentJournal(position);
+      return task?.completed ? null : task;
+    },
+    conversation(id) {
+      positionConversation = typeof id === 'string' && id ? id : undefined;
+      settle.switched();
+      if (currentPosition?.historyKey || !previousPosition) previousPosition = currentPosition;
+      currentPosition = undefined;
+    },
+  };
+}

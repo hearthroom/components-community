@@ -1,0 +1,31 @@
+{
+  "id": "harbormaster",
+  "name": "港務長",
+  "preset": "contexts/harbormaster.preset.json",
+  "history": "none",
+  "assembly": "platform",
+  "playerLore": "deny",
+  "playerPersona": "omit",
+  "stream": false,
+  "visible": true,
+  "thinking": "off",
+  "tools": ["weather"],
+  "input": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "coins": { "type": "integer", "minimum": 0 },
+        "cargo": { "type": "integer", "minimum": 0 },
+        "fuel": { "type": "integer", "minimum": 0 },
+        "weather": { "type": "string", "enum": ["calm", "fog", "storm"] },
+        "hg": { "type": "object" },
+        "hgRepair": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["coins", "cargo", "fuel", "weather", "hg"],
+      "additionalProperties": false
+    },
+    "maxBytes": 16384
+  },
+  "contextBudget": 8000,
+  "maxOutputTokens": 256
+}

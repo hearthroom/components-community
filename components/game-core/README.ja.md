@@ -1,0 +1,116 @@
+# ゲームルールとセーブコア
+
+このコンポーネント（`community/game-core`）は、ゲームカードのルールとセーブをまとめて管理します。初期状態と各アクションのルール（例：トークンを拾う、ターンを終える）を定義すると、コアが操作の妥当性を検証して JSON 状態を更新し、画面へ再描画を通知します。AI が手を打つときも同じルールを通るため、スコアを勝手に書き換えることはできません。
+
+進行状況はその会話に自動で保存されます。ページの再読み込み、会話の切り替え、巻き戻しをしても状態が食い違いません。AI ターンはプレイヤーの操作でそのまま実行でき、事前の見積もりや上限表示は不要です。通信が切れても二重課金を防ぎ、実際の消費はプラットフォームの操作履歴に表示されます。
+
+**使いどころ**：コードでルールやスコア、セーブを管理したいゲームカード全般で使います。他の公式コンポーネント 4 つも自動でこれを同梱します。AI の文章だけで進むテキストアドベンチャーのように、コードのルールが不要なカードには要りません。
+
+![community/game-core が管理するルール検証・会話セーブ同期・リプレイの仕組み](media/cover.webp)
+
+*`community/game-core` が管理するルール検証・会話セーブ同期・リプレイの仕組み*
+
+## インストール
+
+コンポーネントカタログにアクセスできるアカウントでログインし、カードフォルダの 1 つ上の階層で実行します（`my-game` は自分のフォルダ名に置き換えてください）。
+
+```sh
+hearthroom component add community/game-core --dir my-game
+hearthroom component verify my-game
+```
+
+CLI がバージョンと配置先を `hearthroom.lock.json` に記録します。このファイルをカードと一緒に残しておくと、他の人とも同じバージョンで揃えられます。
+
+## 最小サンプル
+
+Node.js 24 以上が必要です。下のコードを `my-game/demo-counter.mjs` として保存すると、SDK の代わりに空オブジェクトを渡して手元でカウントルールを試せます。
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
+const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
+const core = components.find(({ id }) => id === 'community/game-core');
+if (!core) throw new Error('Install community/game-core first.');
+
+const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
+const game = createGame({
+  id: 'demo-counter',
+  saveVersion: 1,
+  initial: () => ({ tokens: 0 }),
+  commands: {
+    collect: {
+      description: 'Collect one token',
+      schema: { type: 'object', additionalProperties: false },
+      apply(state) {
+        state.tokens += 1;
+        return [{ type: 'token:collected' }];
+      },
+    },
+  },
+}, {}, { seed: 'counter-demo' });
+
+const move = game.dispatch('collect', {});
+if (!move.ok) throw new Error(move.error);
+console.log(game.state.tokens); // 1
+```
+
+実行するとターミナルに `1` と表示されます。
+
+```sh
+node my-game/demo-counter.mjs
+```
+
+### カード画面への接続
+
+実際の起動時は、環境から渡される `sdk` と生成済みの素材マニフェスト `assetManifest` を `createGame(definition, sdk, { assetManifest })` に渡します（[港カードの起動サンプル](../../cards/harbor/launch.mjs) を参照）。
+
+`game.on('state:change', () => render(game.state))` で状態変更や復元に合わせて画面を更新します。セーブを使う場合は `await game.save.restore()` が `true` を返してから操作を受け付けてください。プレイヤーが新規開始を選んだら `game.save.startNew()` を呼び、同じく `true` を確認してから操作を解放します。
+
+## API
+
+### `createGame(definition, sdk, options)`
+
+ルール定義、環境 SDK、素材マニフェストを紐づけてゲームインスタンスを作成します。
+
+| パラメータ | 必須 | 説明 |
+|---|---|---|
+| `definition` | はい | `id`、`saveVersion`、`initial()`、`commands` を含むゲーム定義オブジェクト |
+| `sdk` | はい | ゲーム環境が提供する SDK オブジェクト。手元でルールだけ試すときは `{}` を渡せます |
+| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定 |
+
+### 主なメソッドとプロパティ
+
+| メンバー | 説明 |
+|---|---|
+| `game.dispatch(name, args)` | 操作を検証して実行し、結果（`{ ok, error }`）を返します |
+| `game.state` | 現在のゲーム状態（JSON オブジェクト） |
+| `game.on('state:change', fn)` | 状態の変更や復元後にコールバックを呼び、画面を更新します |
+| `game.log()`、`game.replay(log)`、`hashState(state)` | 操作ログの取得、同じ起点からのリプレイ、状態ハッシュの比較でバグを追えます |
+| `game.turn.run(steps)` | プレイヤーの操作で AI ターンを直接実行します。見積もりや上限は表示せず、実際の消費はプラットフォームの操作履歴に表示されます |
+| `game.turn.resume({ manual: true })` | 有料ターンの送信結果が不明なとき、プレイヤーの確認操作を受けて状態を再照合します |
+| `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 現在の会話のセーブ読み込み、新規開始、チェックポイント保存を行います |
+| `game.assets.url(key)`、`game.assets.preload(group)` | 素材マニフェストから URL を取得、またはグループ単位で先読みします |
+| `game.locked` | より新しい進行が見つかった、または照合できないためロックされた状態を示します |
+
+詳しい組み込み方は [統合ガイド](./AGENTS.md) と [TypeScript 型定義](../../contracts/game.d.ts) を参照してください。
+
+## よくある質問
+
+**同じログをリプレイしたのに結果が一致しないときは？**
+状態とコマンド引数は JSON 化できる値にしてください。乱数が必要な処理では `Math.random()` ではなく `ctx.rng` を使うと、リプレイでも同じ結果になります。
+
+**有料 AI ターンの条件は？送信結果が不明なときはどうしますか？**
+書き込み可能なセーブ、照合済みの現在進行、およびそのステップに必要な SDK 機能が揃っている必要があります。結果が不明な場合は未確定状態のまま保持し、プレイヤーが確認操作をしたときに `game.turn.resume({ manual: true })` を呼んでください。
+
+**AI に見られたくない隠し情報を扱うには？**
+秘密情報はモデル入力に入れないでください。隠し情報を含むステップには `replay: 'none'` を指定し、AI に知らせてよい項目だけを渡します。
+
+**`game.locked` がロックされたら画面はどう表示しますか？**
+より新しいセーブが見つかったか、進行を照合できない状態です。ページを再読み込みするか、一度離れてから入り直すようテキストで案内してください。
+
+**このコンポーネント自体に描画機能はありますか？**
+ありません。画面は通常の HTML/DOM で組むか、`official/engine-phaser`（2D）や `official/engine-three`（3D）と組み合わせて作ります。
+
+**カードのゲームを別のものに差し替えたら、古いセーブはどうなりますか？**
+セーブは定義のゲーム `id` に紐づきます。`id` が違うゲームに差し替えると、古いゲームのセーブは無視され、新しいゲームの最初のセーブで上書きされます。進行状況を引き継ぎたい場合は同じ `id` のまま、`saveVersion` を上げて `migrate` を用意してください。
