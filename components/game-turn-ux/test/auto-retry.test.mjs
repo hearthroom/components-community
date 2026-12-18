@@ -323,3 +323,27 @@ test('checking a timed-out attempt does not by itself count as a charge', async 
   assert.equal(ux.getState().status, 'failed_uncharged', JSON.stringify(ux.getState()));
   ux.dispose();
 });
+
+test('a model that finishes without calling the tool is repaired, then retried on its own, and lands once', async () => {
+  const f = fixture();
+  let n = 0;
+  // Complete with no tool call, nothing charged, and no context record on the platform.
+  f.sdk.context.run = async (_id, vars) => {
+    n += 1;
+    if (n <= 2) return { status: 'complete', text: 'I pick seat 3', charged: 0, settled: true, toolCall: null };
+    const callId = f.admit(vars);
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'complete', settled: true, charged: 2 });
+    return { ...model(5), callId };
+  };
+  const game = await newGame('auto-no-tool', f);
+  const t = manualTimers();
+  const seen = [];
+  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (s) => seen.push(s.status) });
+  const { waits } = await drive(ux.execute([{ step: 'resolve' }]), t);
+  assert.equal(n, 3, 'the first call, its repair, then one automatic retry');
+  assert.deepEqual(waits, [1000]);
+  assert.equal(ux.getState().status, 'ready');
+  assert.equal(game.state.value, 5);
+  assert.ok(!seen.includes('needs_reconcile') && !seen.includes('locked'), seen.join(','));
+  ux.dispose();
+});
