@@ -1,39 +1,22 @@
 {
-  "id": "community/game-turn-ux",
-  "version": "1.1.0",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "zh-Hant": "AI 回合狀態條",
-    "en": "AI turn status bar",
-    "zh-Hans": "AI 回合状态条",
-    "ja": "AI ターン状態バー",
-    "ko": "AI 턴 상태 표시줄"
-  },
-  "summary": {
-    "zh-Hant": "自動把 AI 思考中、冷卻倒數、進度核對與失敗結果轉成單行狀態條，五語內建。",
-    "en": "Turns AI thinking, cooldown countdowns, progress checks, and failures into a single status bar, in five languages.",
-    "zh-Hans": "自动把 AI 思考中、冷却倒计时、进度核对和失败结果转成单行状态条，内置五种语言。",
-    "ja": "AI の思考中、待機カウントダウン、進行確認、失敗案内を 1 行の状態バーで自動表示します。5 言語対応。",
-    "ko": "AI 생각 중, 대기 카운트다운, 진행 확인, 실패 안내를 한 줄 상태 표시줄로 자동 표시해요. 5개 언어 지원."
-  },
-  "rating": "G",
   "cover": "media/cover.webp",
-  "screenshots": [
-    "media/preview.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {
-      "official/game-core": "^1.0.7"
-    }
-  },
+  "engine": "none",
   "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 23129,
+      "sha256": "18cb2bd88af440b09dd7e2fa58e6a8c2dac8bcc215c1e795abe7a0f4981728f3",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/game-turn-ux",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -41,14 +24,31 @@
     "tools": [],
     "variables": null
   },
-  "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 22566,
-      "sha256": "6473feb0ad7d017d1288fa62c127ebb51ae6e0d51083d377b3906b5a0b37ac07",
-      "license": "MIT"
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "official/game-core": "^1.0.7"
     }
-  ]
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "zh-Hant": "自動把 AI 思考中、冷卻倒數、進度核對與失敗結果轉成單行狀態條，五語內建。",
+    "en": "Turns AI thinking, cooldown countdowns, progress checks, and failures into a single status bar, in five languages.",
+    "zh-Hans": "自动把 AI 思考中、冷却倒计时、进度核对和失败结果转成单行状态条，内置五种语言。",
+    "ja": "AI の思考中、待機カウントダウン、進行確認、失敗案内を 1 行の状態バーで自動表示します。5 言語対応。",
+    "ko": "AI 생각 중, 대기 카운트다운, 진행 확인, 실패 안내를 한 줄 상태 표시줄로 자동 표시해요. 5개 언어 지원."
+  },
+  "title": {
+    "zh-Hant": "AI 回合狀態條",
+    "en": "AI turn status bar",
+    "zh-Hans": "AI 回合状态条",
+    "ja": "AI ターン状態バー",
+    "ko": "AI 턴 상태 표시줄"
+  },
+  "version": "1.2.0"
 }

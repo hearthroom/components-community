@@ -263,3 +263,297 @@ test('model menu mounts inside [data-chat="author-stage"] above stage overlays a
   assert.equal(stage.querySelector('.hr-ro-menu'), null);
   roster.unmount();
 });
+
+test('pickModel opens full series-grouped catalog for one seat without mounting lobby, sets only that seat context, and supports cancel and custom title', async () => {
+  function fakeNode(tag, doc) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const classes = new Set();
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      ownerDocument: doc,
+      parentNode: null,
+      children,
+      isConnected: true,
+      textContent: '',
+      get id() { return attrs.get('id') || ''; },
+      set id(v) { attrs.set('id', String(v)); },
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); for (const c of String(v || '').split(/\s+/).filter(Boolean)) classes.add(c); },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        contains: (c) => classes.has(c),
+        [Symbol.iterator]: () => classes[Symbol.iterator](),
+      },
+      set innerHTML(_v) {},
+      insertAdjacentHTML() {},
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      dispatchClick(target = node) { for (const fn of listeners.get('click') || []) fn({ target }); },
+      dispatchKey(key) { for (const fn of listeners.get('keydown') || []) fn({ key, stopPropagation() {}, preventDefault() {} }); },
+      focus() {},
+      append(...nodes) {
+        for (const n of nodes) {
+          if (typeof n === 'string') continue;
+          n.parentNode = node;
+          children.push(n);
+        }
+      },
+      appendChild(n) { node.append(n); return n; },
+      replaceChildren(...nodes) { children.length = 0; node.append(...nodes); },
+      remove() {
+        if (!node.parentNode) return;
+        const idx = node.parentNode.children.indexOf(node);
+        if (idx >= 0) node.parentNode.children.splice(idx, 1);
+        node.parentNode = null;
+      },
+      contains(target) {
+        if (target === node) return true;
+        return children.some((c) => c.contains?.(target));
+      },
+      matches(sel) {
+        if (sel === '[data-chat="author-stage"]') return attrs.get('data-chat') === 'author-stage';
+        if (sel === '[data-chat="root"]') return attrs.get('data-chat') === 'root';
+        if (sel === '[lang]') return attrs.has('lang');
+        if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
+        if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel.startsWith('.')) return classes.has(sel.slice(1));
+        return false;
+      },
+      closest(sel) {
+        let cur = node;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children || []) {
+            if (c.matches?.(sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    };
+    return node;
+  }
+
+  const byId = new Map();
+  const doc = {
+    activeElement: null,
+    head: null,
+    body: null,
+    createElement(tag) { return fakeNode(tag, doc); },
+    getElementById(id) { return byId.get(id) || null; },
+    querySelector(sel) { return doc.body.querySelector(sel); },
+  };
+  doc.head = fakeNode('head', doc);
+  doc.body = fakeNode('body', doc);
+  const origAppend = doc.head.appendChild.bind(doc.head);
+  doc.head.appendChild = (n) => { if (n.id) byId.set(n.id, n); return origAppend(n); };
+
+  const stage = fakeNode('div', doc);
+  stage.setAttribute('data-chat', 'author-stage');
+  const cardRoot = fakeNode('div', doc);
+  cardRoot.setAttribute('lang', 'zh-Hant');
+  stage.append(cardRoot);
+  doc.body.append(stage);
+
+  const selectedByCtx = new Map([['bot_2', 'm-alpha'], ['bot_3', 'm-beta']]);
+  const setCalls = [];
+  const listCalls = [];
+  const roster = createRoster({
+    sdk: {
+      model: { get: () => ({ name: 'Card Default' }) },
+      context: {
+        models: async (ctx) => {
+          listCalls.push(ctx);
+          return {
+            models: [
+              { id: 'm-alpha', name: 'Alpha Fast', series: 'Alpha', lane: 'fast' },
+              { id: 'm-notools', name: 'Alpha Chat Only', series: 'Alpha', supportsTools: false },
+              { id: 'm-beta', name: 'Beta Pro', series: 'Beta', lane: 'steady' },
+            ],
+            selected: selectedByCtx.get(ctx) ?? null,
+          };
+        },
+        setModel: async (ctx, modelId) => {
+          setCalls.push([ctx, modelId]);
+          if (modelId) selectedByCtx.set(ctx, modelId); else selectedByCtx.delete(ctx);
+          return { selected: selectedByCtx.get(ctx) ?? null };
+        },
+      },
+    },
+    container: cardRoot,
+    requiresTools: true,
+    defaultActiveBots: 2,
+    slots: slots(),
+    minPlayers: 2,
+    maxPlayers: 4,
+    personas: [],
+    locale: 'zh-Hant',
+  });
+
+  // 1. Open picker for seat_2 (without calling mount), verify series groups & live checkmark, select Beta Pro.
+  const pick1 = roster.pickModel('seat_2', { title: '替 2 號換模型' });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.deepEqual(listCalls, ['bot_2']);
+  const menu1 = stage.querySelector('.hr-ro-menu');
+  assert.ok(menu1, 'pickModel mounts menu inside [data-chat="author-stage"] even without roster.mount()');
+  assert.equal(menu1.querySelector('.hr-ro-menu__title')?.textContent, '替 2 號換模型');
+  assert.deepEqual(menu1.querySelectorAll('.hr-ro-menu__group').map((g) => g.textContent), ['Alpha', 'Beta']);
+  const rows1 = menu1.querySelectorAll('.hr-ro-menu__row');
+  const alphaRow = rows1.find((r) => r.querySelector('.hr-ro-menu__name')?.textContent === 'Alpha Fast');
+  const noToolsRow = rows1.find((r) => r.querySelector('.hr-ro-menu__name')?.textContent === 'Alpha Chat Only');
+  const betaRow = rows1.find((r) => r.querySelector('.hr-ro-menu__name')?.textContent === 'Beta Pro');
+  assert.equal(alphaRow?.getAttribute('aria-checked'), 'true', 'live selected model from sdk.context.models is checked');
+  assert.equal(noToolsRow?.getAttribute('aria-disabled'), 'true', 'requiresTools disables non-tool model');
+
+  betaRow.dispatchClick();
+  const res1 = await pick1;
+  assert.deepEqual(res1, {
+    ok: true,
+    cancelled: false,
+    seatId: 'seat_2',
+    contextId: 'bot_2',
+    modelId: 'm-beta',
+    modelName: 'Beta Pro',
+    lane: 'steady',
+  });
+  assert.deepEqual(setCalls, [['bot_2', 'm-beta']], 'setModel must be called ONLY for the picked seat context');
+  assert.equal(selectedByCtx.get('bot_2'), 'm-beta');
+  assert.equal(selectedByCtx.get('bot_3'), 'm-beta', 'other seats must not be altered');
+  assert.equal(stage.querySelector('.hr-ro-menu'), null);
+
+  // 2. Open picker with anonymous night title and cancel via Escape -> no setModel call.
+  const pick2 = roster.pickModel('seat_3', { title: '換模型' });
+  await new Promise((r) => setTimeout(r, 0));
+  const menu2 = stage.querySelector('.hr-ro-menu');
+  assert.ok(menu2);
+  assert.equal(menu2.querySelector('.hr-ro-menu__title')?.textContent, '換模型');
+  menu2.dispatchKey('Escape');
+  const res2 = await pick2;
+  assert.deepEqual(res2, { ok: false, cancelled: true, seatId: 'seat_3', contextId: 'bot_3' });
+  assert.equal(setCalls.length, 1, 'cancelling pickModel must not call setModel');
+  assert.equal(stage.querySelector('.hr-ro-menu'), null);
+
+  // 3. Cancel via close button and backdrop click.
+  const pick3 = roster.pickModel('seat_3');
+  await new Promise((r) => setTimeout(r, 0));
+  stage.querySelector('.hr-ro-menu__close').dispatchClick();
+  assert.deepEqual(await pick3, { ok: false, cancelled: true, seatId: 'seat_3', contextId: 'bot_3' });
+  assert.equal(setCalls.length, 1);
+
+  const pick4 = roster.pickModel('seat_2');
+  await new Promise((r) => setTimeout(r, 0));
+  const menu4 = stage.querySelector('.hr-ro-menu');
+  menu4.dispatchClick(menu4);
+  assert.deepEqual(await pick4, { ok: false, cancelled: true, seatId: 'seat_2', contextId: 'bot_2' });
+  assert.equal(setCalls.length, 1);
+
+  // 4. Invalid / human seat refuses cleanly without opening menu.
+  assert.deepEqual(await roster.pickModel('seat_1'), { ok: false, error: 'INVALID_ARGS' });
+  assert.deepEqual(await roster.pickModel('unknown'), { ok: false, error: 'INVALID_ARGS' });
+
+  // 5. Pick "Follow the model above" resets only seat_2 to '' (null).
+  const pick5 = roster.pickModel('seat_2');
+  await new Promise((r) => setTimeout(r, 0));
+  const followRow = stage.querySelectorAll('.hr-ro-menu__row')[0];
+  followRow.dispatchClick();
+  const res5 = await pick5;
+  assert.equal(res5.ok, true);
+  assert.equal(res5.cancelled, false);
+  assert.equal(res5.modelId, null);
+  assert.deepEqual(setCalls, [['bot_2', 'm-beta'], ['bot_2', '']]);
+  assert.equal(selectedByCtx.get('bot_3'), 'm-beta', 'other seat remains untouched');
+
+  roster.unmount();
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, error: 'INVALID_ARGS' });
+});
+
+test('pickModel cancels a previous open picker when called again and surfaces setModel errors without throwing', async () => {
+  function fakeNode(tag, doc) {
+    const attrs = new Map(), listeners = new Map(), classes = new Set(), children = [];
+    const node = {
+      tagName: tag.toUpperCase(), ownerDocument: doc, parentNode: null, children, isConnected: true, textContent: '',
+      get id() { return attrs.get('id') || ''; }, set id(v) { attrs.set('id', String(v)); },
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); for (const c of String(v || '').split(/\s+/).filter(Boolean)) classes.add(c); },
+      classList: { add: (...cs) => cs.forEach((c) => classes.add(c)), remove: (...cs) => cs.forEach((c) => classes.delete(c)), contains: (c) => classes.has(c) },
+      set innerHTML(_v) {}, insertAdjacentHTML() {},
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      dispatchClick(target = node) { for (const fn of listeners.get('click') || []) fn({ target }); },
+      focus() {},
+      append(...nodes) { for (const n of nodes) { if (typeof n === 'string') continue; n.parentNode = node; children.push(n); } },
+      appendChild(n) { node.append(n); return n; },
+      replaceChildren(...nodes) { children.length = 0; node.append(...nodes); },
+      remove() { if (!node.parentNode) return; const idx = node.parentNode.children.indexOf(node); if (idx >= 0) node.parentNode.children.splice(idx, 1); node.parentNode = null; },
+      matches(sel) {
+        if (sel === '[data-chat="author-stage"]') return attrs.get('data-chat') === 'author-stage';
+        if (sel === '[data-chat="root"]') return attrs.get('data-chat') === 'root';
+        if (sel === '[lang]') return attrs.has('lang');
+        if (sel === '[aria-checked="true"]') return attrs.get('aria-checked') === 'true';
+        if (sel === 'button') return node.tagName === 'BUTTON';
+        if (sel.startsWith('.')) return classes.has(sel.slice(1));
+        return false;
+      },
+      closest(sel) { let cur = node; while (cur) { if (cur.matches?.(sel)) return cur; cur = cur.parentNode; } return null; },
+      querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children || []) { if (c.matches?.(sel)) out.push(c); walk(c); } }; walk(node); return out; },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    };
+    return node;
+  }
+  const byId = new Map();
+  const doc = {
+    activeElement: null, head: null, body: null,
+    createElement(tag) { return fakeNode(tag, doc); },
+    getElementById(id) { return byId.get(id) || null; },
+    querySelector(sel) { return doc.body.querySelector(sel); },
+  };
+  doc.head = fakeNode('head', doc);
+  doc.body = fakeNode('body', doc);
+  const origAppend = doc.head.appendChild.bind(doc.head);
+  doc.head.appendChild = (n) => { if (n.id) byId.set(n.id, n); return origAppend(n); };
+  const stage = fakeNode('div', doc);
+  stage.setAttribute('data-chat', 'author-stage');
+  doc.body.append(stage);
+
+  const roster = createRoster({
+    sdk: {
+      model: { get: () => ({ name: 'Default' }) },
+      context: {
+        models: async () => ({ models: [{ id: 'bad', name: 'Bad Model', series: 'X' }], selected: null }),
+        setModel: async () => { throw Object.assign(new Error('nope'), { code: 'MODEL_UNSUPPORTED' }); },
+      },
+    },
+    container: stage,
+    defaultActiveBots: 2,
+    slots: slots(),
+    minPlayers: 2,
+    maxPlayers: 4,
+    personas: [],
+  });
+
+  const first = roster.pickModel('seat_2');
+  const second = roster.pickModel('seat_3');
+  assert.deepEqual(await first, { ok: false, cancelled: true, seatId: 'seat_2', contextId: 'bot_2' });
+  await new Promise((r) => setTimeout(r, 0));
+
+  const badRow = stage.querySelectorAll('.hr-ro-menu__row').find((r) => r.querySelector('.hr-ro-menu__name')?.textContent === 'Bad Model');
+  badRow.dispatchClick();
+  assert.deepEqual(await second, { ok: false, cancelled: false, seatId: 'seat_3', contextId: 'bot_3', error: 'MODEL_UNSUPPORTED' });
+  assert.equal(roster.getState().seats[2].error, 'MODEL_UNSUPPORTED');
+  roster.unmount();
+});

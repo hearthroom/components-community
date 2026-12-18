@@ -232,6 +232,69 @@ test('the module loads in Node without a document', async () => {
   assert.equal(typeof ux.renderBanner, 'function');
 });
 
+test('every locale provides a skip label and none mentions forbidden words', () => {
+  for (const [lang, text] of Object.entries(TURN_TEXT)) {
+    assert.equal(typeof text.skip, 'string', `${lang} must define skip`);
+    assert.ok(text.skip.length > 0, `${lang}.skip must be non-empty`);
+    for (const word of FORBIDDEN) assert.ok(!text.skip.toLowerCase().includes(word.toLowerCase()), `${lang}.skip contains ${word}`);
+  }
+});
+
+test('onSkip exposes canSkip on failure statuses only and skip() respects return value and guards', async () => {
+  const withoutSkip = make({ result: stopped('failed') });
+  await withoutSkip.core.execute([{ step: 'think' }]);
+  assert.equal(withoutSkip.core.getState().canSkip, undefined);
+  assert.equal(await withoutSkip.core.skip(), false);
+  assert.equal(withoutSkip.core.getState().status, 'failed_uncharged');
+
+  let calls = 0;
+  let received = null;
+  const withSkip = make({ result: stopped('failed') }, {
+    onSkip: (st) => { calls += 1; received = st; },
+  });
+  assert.equal(await withSkip.core.skip(), false, 'cannot skip while ready');
+  await withSkip.core.execute([{ step: 'think' }]);
+  assert.equal(withSkip.core.getState().status, 'failed_uncharged');
+  assert.equal(withSkip.core.getState().canSkip, true);
+  assert.equal(await withSkip.core.skip(), true);
+  assert.equal(calls, 1);
+  assert.equal(received.status, 'failed_uncharged');
+  assert.equal(withSkip.core.getState().status, 'ready');
+
+  const aborted = make({ result: stopped('INSUFFICIENT') }, { onSkip: () => false });
+  await aborted.core.execute([{ step: 'think' }]);
+  assert.equal(aborted.core.getState().canSkip, true);
+  assert.equal(await aborted.core.skip(), false);
+  assert.equal(aborted.core.getState().status, 'insufficient', 'returning false keeps the failure notice open');
+
+  let release;
+  let asyncCalls = 0;
+  let switchCalls = 0;
+  const concurrent = make({ result: stopped('MODEL_UNSUPPORTED') }, {
+    onSwitchModel: () => { switchCalls += 1; },
+    onSkip: () => new Promise((r) => { asyncCalls += 1; release = r; }),
+  });
+  await concurrent.core.execute([{ step: 'think' }]);
+  const first = concurrent.core.skip();
+  const second = concurrent.core.skip();
+  assert.equal(await second, false, 'second click while skipping is ignored');
+  assert.equal(await concurrent.core.retry(), null, 'retry is blocked while async onSkip is in flight');
+  assert.equal(await concurrent.core.reconcile(), null, 'reconcile is blocked while async onSkip is in flight');
+  assert.equal(await concurrent.core.switchModel(), false, 'switchModel is blocked while async onSkip is in flight');
+  assert.equal(switchCalls, 0);
+  release();
+  assert.equal(await first, true);
+  assert.equal(asyncCalls, 1);
+  assert.equal(concurrent.core.getState().status, 'ready');
+
+  const pending = make({ pending: { step: 'think', channel: 'context', state: 'in-flight' } }, {
+    onSkip: () => { throw new Error('must not skip while needs_reconcile'); },
+  });
+  assert.equal(pending.core.getState().status, 'needs_reconcile');
+  assert.equal(pending.core.getState().canSkip, undefined);
+  assert.equal(await pending.core.skip(), false);
+});
+
 test('a game without the direct turn path is refused', () => {
   assert.throws(() => createTurnUxCore({ game: {} }), /turn\.run/);
 });

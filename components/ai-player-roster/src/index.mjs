@@ -203,12 +203,13 @@ function injectCss(doc) {
  * @param {object} config RosterConfig (components-spec §2.3) plus optional locale and copy.
  */
 export function createRoster(config) {
-  const { sdk = null, locale, copy: overrides, personas, minPlayers, maxPlayers, slots, onChange } = config || {};
-  const copy = rosterCopy(locale ?? sdk?.user?.get?.()?.locale, overrides);
+  const { sdk = null, locale, copy: overrides, personas, minPlayers, maxPlayers, slots, onChange, container: defaultContainer = null } = config || {};
+  const lang = rosterLocale(locale ?? sdk?.user?.get?.()?.locale);
+  const copy = rosterCopy(lang, overrides);
   const slotList = Array.isArray(slots) ? slots : [];
   const slotIds = slotList.filter((s, i) => s?.allowHuman ?? i === 0).map((s) => s.seatId);
   const botSeats = new Set(slotList.filter((s) => s?.contextId).map((s) => s.seatId));
-  let root = null, doc = null, menu = null;
+  let root = null, doc = null, menu = null, disposed = false;
   const core = createRosterCore({
     ...config,
     humanName: copy.you,
@@ -216,13 +217,26 @@ export function createRoster(config) {
     onChange: (state) => { render(); if (typeof onChange === 'function') onChange(state); },
   });
 
-  function el(tag, cls, attrs = {}) {
-    const node = doc.createElement(tag);
+  function el(tag, cls, attrs = {}, targetDoc = doc) {
+    const node = targetDoc.createElement(tag);
     if (cls) node.className = cls;
     for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) node.setAttribute(k, String(v));
     return node;
   }
   const text = (node, value) => { node.textContent = value; return node; };
+
+  function resolveDom(container) {
+    const anchor = container || root || defaultContainer || null;
+    const targetDoc = anchor?.ownerDocument || doc || globalThis.document || null;
+    if (!targetDoc || !targetDoc.head || !targetDoc.body) return null;
+    const host = anchor?.closest?.('[data-chat="author-stage"]')
+      || anchor?.closest?.('[data-chat="root"]')
+      || targetDoc.querySelector?.('[data-chat="author-stage"]')
+      || targetDoc.querySelector?.('[data-chat="root"]')
+      || targetDoc.body;
+    const menuLang = anchor?.closest?.('[lang]')?.getAttribute?.('lang') || lang;
+    return { targetDoc, host, menuLang };
+  }
 
   function render() {
     if (!root) return;
@@ -255,7 +269,7 @@ export function createRoster(config) {
         model.append(text(el('span', 'hr-ro__chip-text'), r.modelName));
         if (r.following) model.append(text(el('span', 'hr-ro__tag', { 'aria-hidden': 'true' }), copy.follow));
         model.insertAdjacentHTML('beforeend', ICONS.caret);
-        model.addEventListener('click', () => openModelMenu(r, model));
+        model.addEventListener('click', () => { pickModel(r.seatId, { opener: model }); });
         const persona = el('button', 'hr-ro__chip hr-ro__chip--persona', { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `${fill(copy.personaOf, { name: r.name })}: ${r.personaLabel}` });
         persona.innerHTML = ICONS.persona;
         persona.append(text(el('span', 'hr-ro__chip-text'), r.personaLabel));
@@ -282,16 +296,21 @@ export function createRoster(config) {
   }
 
   // One menu at a time: bottom sheet under 600px, centred dialog above. Esc and backdrop close.
-  function openMenu(title, opener, fillBody) {
+  function openMenu(title, opener, fillBody, { container, onCancel } = {}) {
+    const dom = resolveDom(container);
+    if (!dom) return false;
     closeMenu();
-    const layer = el('div', 'hr-ro-menu', { lang: root.closest('[lang]')?.getAttribute('lang') || null });
-    const box = el('div', 'hr-ro-menu__box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
-    const head = el('div', 'hr-ro-menu__head');
-    const close = el('button', 'hr-ro-menu__close', { type: 'button', 'aria-label': copy.close });
+    const { targetDoc, host, menuLang } = dom;
+    injectCss(targetDoc);
+    const make = (tag, cls, attrs) => el(tag, cls, attrs, targetDoc);
+    const layer = make('div', 'hr-ro-menu', { lang: menuLang });
+    const box = make('div', 'hr-ro-menu__box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+    const head = make('div', 'hr-ro-menu__head');
+    const close = make('button', 'hr-ro-menu__close', { type: 'button', 'aria-label': copy.close });
     close.innerHTML = ICONS.close;
     close.addEventListener('click', () => closeMenu());
-    head.append(text(el('h3', 'hr-ro-menu__title'), title), close);
-    const body = el('div', 'hr-ro-menu__body');
+    head.append(text(make('h3', 'hr-ro-menu__title'), title), close);
+    const body = make('div', 'hr-ro-menu__body');
     box.append(head, body);
     layer.append(box);
     layer.addEventListener('click', (e) => { if (e.target === layer) closeMenu(); });
@@ -301,74 +320,120 @@ export function createRoster(config) {
       const items = [...box.querySelectorAll('button:not([disabled])')];
       if (!items.length) return;
       const first = items[0], last = items[items.length - 1];
-      if (e.shiftKey && doc.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
+      if (e.shiftKey && targetDoc.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && targetDoc.activeElement === last) { e.preventDefault(); first.focus(); }
     });
-    const host = root.closest?.('[data-chat="author-stage"]') || root.closest?.('[data-chat="root"]') || doc.body;
     host.append(layer);
-    menu = { layer, opener };
-    fillBody(body);
+    menu = { layer, opener, onCancel };
+    fillBody(body, make);
     (body.querySelector('[aria-checked="true"]') || close).focus();
+    return true;
   }
-  function closeMenu() {
+  function closeMenu({ cancelled = true } = {}) {
     if (!menu) return;
-    const { layer, opener } = menu;
+    const { layer, opener, onCancel } = menu;
     menu = null;
     layer.remove();
     if (opener?.isConnected) opener.focus();
+    if (cancelled && typeof onCancel === 'function') onCancel();
   }
 
-  function row(body, { name, sub, lane, selected, disabled, onPick }) {
-    const b = el('button', 'hr-ro-menu__row', { type: 'button', role: 'menuitemradio', 'aria-checked': !!selected, 'aria-disabled': disabled ? 'true' : null });
-    const t = el('span', 'hr-ro-menu__text');
-    t.append(text(el('span', 'hr-ro-menu__name'), name));
-    if (sub) t.append(text(el('span', 'hr-ro-menu__sub'), sub));
+  function row(body, { name, sub, lane, selected, disabled, onPick }, make = el) {
+    const b = make('button', 'hr-ro-menu__row', { type: 'button', role: 'menuitemradio', 'aria-checked': !!selected, 'aria-disabled': disabled ? 'true' : null });
+    const t = make('span', 'hr-ro-menu__text');
+    t.append(text(make('span', 'hr-ro-menu__name'), name));
+    if (sub) t.append(text(make('span', 'hr-ro-menu__sub'), sub));
     b.append(t);
-    if (lane) b.append(text(el('span', 'hr-ro-menu__lane'), lane));
+    if (lane) b.append(text(make('span', 'hr-ro-menu__lane'), lane));
     if (selected) b.insertAdjacentHTML('beforeend', ICONS.check);
     b.addEventListener('click', () => { if (!disabled) onPick(); });
     body.append(b);
   }
 
-  function openModelMenu(seatRow, opener) {
-    const seatState = core.getState().seats.find((s) => s.seatId === seatRow.seatId);
-    openMenu(`${seatRow.name} · ${copy.pickModel}`, opener, (body) => {
-      const load = async () => {
-        body.replaceChildren(...Array.from({ length: 6 }, () => el('div', 'hr-ro-menu__skel', { 'aria-hidden': 'true' })));
-        body.setAttribute('aria-busy', 'true');
-        const list = await core.listModels(seatRow.seatId);
-        if (!menu || !body.isConnected) return;
-        body.removeAttribute('aria-busy');
-        body.replaceChildren();
-        if (!list.ok) {
-          const failBox = el('div', 'hr-ro-menu__fail', { role: 'status' });
-          const retry = text(el('button', 'hr-ro-menu__btn', { type: 'button' }), copy.retry);
-          retry.addEventListener('click', load);
-          failBox.append(text(el('p'), copy.loadFailed), retry);
-          body.append(failBox);
-          retry.focus();
-          return;
-        }
-        const followName = (() => { try { return sdk?.model?.get?.()?.name || null; } catch { return null; } })();
-        const v = modelMenuView(list, { copy, selected: seatState?.modelId ?? null, followName });
-        const pick = (id) => { closeMenu(); core.setSeatModel(seatRow.seatId, id); };
-        row(body, { name: v.follow.label, sub: v.follow.current, selected: v.follow.selected, onPick: () => pick(null) });
-        for (const g of v.groups) {
-          if (g.series) body.append(text(el('p', 'hr-ro-menu__group', { role: 'presentation' }), g.series));
-          for (const m of g.models) row(body, { name: m.name, lane: m.lane, selected: m.selected, disabled: m.disabled, onPick: () => pick(m.id) });
-        }
-        (body.querySelector('[aria-checked="true"]') || body.querySelector('button'))?.focus();
+  /**
+   * Opens the full series-grouped model menu for one AI seat and sets only that seat's context.
+   * Works with or without mount(). Resolves with the outcome once picked or cancelled.
+   */
+  function pickModel(seatId, options = {}) {
+    if (disposed) return Promise.resolve({ ok: false, error: 'INVALID_ARGS' });
+    const seatState = core.getState().seats.find((s) => s.seatId === seatId);
+    if (!seatState || seatState.kind !== 'bot' || !seatState.contextId) {
+      return Promise.resolve({ ok: false, error: 'INVALID_ARGS' });
+    }
+    const dom = resolveDom(options?.container);
+    if (!dom) return Promise.resolve({ ok: false, error: 'NO_DOM' });
+    const title = typeof options?.title === 'string' && options.title ? options.title : `${seatState.name} · ${copy.pickModel}`;
+    const opener = options?.opener ?? dom.targetDoc.activeElement ?? null;
+    const contextId = seatState.contextId;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
       };
-      load();
+      const opened = openMenu(title, opener, (body, make) => {
+        const load = async () => {
+          body.replaceChildren(...Array.from({ length: 6 }, () => make('div', 'hr-ro-menu__skel', { 'aria-hidden': 'true' })));
+          body.setAttribute('aria-busy', 'true');
+          const list = await core.listModels(seatId);
+          if (!menu || !body.isConnected) return;
+          body.removeAttribute('aria-busy');
+          body.replaceChildren();
+          if (!list.ok) {
+            const failBox = make('div', 'hr-ro-menu__fail', { role: 'status' });
+            const retry = text(make('button', 'hr-ro-menu__btn', { type: 'button' }), copy.retry);
+            retry.addEventListener('click', load);
+            failBox.append(text(make('p'), copy.loadFailed), retry);
+            body.append(failBox);
+            retry.focus();
+            return;
+          }
+          const followName = (() => { try { return sdk?.model?.get?.()?.name || null; } catch { return null; } })();
+          const currentSelected = list.selected !== undefined ? list.selected : (seatState.modelId ?? null);
+          const v = modelMenuView(list, { copy, selected: currentSelected, followName });
+          const pick = async (id, meta) => {
+            closeMenu({ cancelled: false });
+            const res = await core.setSeatModel(seatId, id);
+            if (!res.ok) {
+              finish({ ok: false, cancelled: false, seatId, contextId, error: res.error });
+              return;
+            }
+            const updated = core.getState().seats.find((s) => s.seatId === seatId);
+            finish({
+              ok: true,
+              cancelled: false,
+              seatId,
+              contextId,
+              modelId: updated?.modelId ?? id,
+              modelName: updated?.modelName ?? meta?.name ?? null,
+              lane: id ? (meta?.lane || null) : null,
+            });
+          };
+          row(body, { name: v.follow.label, sub: v.follow.current, selected: v.follow.selected, onPick: () => { void pick(null, null); } }, make);
+          for (const g of v.groups) {
+            if (g.series) body.append(text(make('p', 'hr-ro-menu__group', { role: 'presentation' }), g.series));
+            for (const m of g.models) {
+              row(body, { name: m.name, lane: m.lane, selected: m.selected, disabled: m.disabled, onPick: () => { void pick(m.id, m); } }, make);
+            }
+          }
+          (body.querySelector('[aria-checked="true"]') || body.querySelector('button'))?.focus();
+        };
+        load();
+      }, {
+        container: options?.container,
+        onCancel: () => finish({ ok: false, cancelled: true, seatId, contextId }),
+      });
+      if (!opened) finish({ ok: false, error: 'NO_DOM' });
     });
   }
 
   function openPersonaMenu(seatRow, opener) {
     const current = core.getState().seats.find((s) => s.seatId === seatRow.seatId)?.personaId;
-    openMenu(`${seatRow.name} · ${copy.pickPersona}`, opener, (body) => {
+    openMenu(`${seatRow.name} · ${copy.pickPersona}`, opener, (body, make) => {
       for (const p of personas || []) {
         row(body, { name: String(p.label), sub: typeof p.hint === 'string' ? p.hint : '', selected: p.id === current,
-          onPick: () => { closeMenu(); core.setSeatPersona(seatRow.seatId, p.id); } });
+          onPick: () => { closeMenu({ cancelled: false }); core.setSeatPersona(seatRow.seatId, p.id); } }, make);
       }
     });
   }
@@ -383,6 +448,7 @@ export function createRoster(config) {
       render();
     },
     unmount() {
+      disposed = true;
       closeMenu();
       if (root) { root.replaceChildren(); root.classList.remove('hr-ro'); }
       root = null;
@@ -392,5 +458,6 @@ export function createRoster(config) {
     addBot: core.addBot, removeBot: core.removeBot, setSpectating: core.setSpectating,
     setSeatModel: core.setSeatModel, setSeatPersona: core.setSeatPersona, markSeatError: core.markSeatError,
     syncFromHost: core.syncFromHost, seatVars: core.seatVars, listModels: core.listModels,
+    pickModel,
   });
 }

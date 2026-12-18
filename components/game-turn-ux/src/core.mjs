@@ -44,24 +44,25 @@ export function chargeOf(result) {
 
 /**
  * @param {{ game: object, sdk?: object, onStatusChange?: (state: object) => void,
- *   onSwitchModel?: (state: object) => void | Promise<void>, barrier?: boolean,
+ *   onSwitchModel?: (state: object) => void | Promise<void>,
+ *   onSkip?: (state: object) => boolean | void | Promise<boolean | void>, barrier?: boolean,
  *   setTimer?: (fn: Function, ms: number) => unknown, clearTimer?: (id: unknown) => void }} options
  *   barrier: true when official/game-barrier is on the card. Main-chat failures and the
  *   locks are then the barrier's; this core stays 'ready' for them.
  */
-export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, barrier = false, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!game || !game.turn || typeof game.turn.run !== 'function' || typeof game.turn.pending !== 'function') {
     throw new TypeError('game-turn-ux: game with turn.run and turn.pending is required');
   }
   let state = freeze({ status: 'ready' });
-  let timer = null, live = true, turnNo = 0, running = null, lastSteps = null;
+  let timer = null, live = true, turnNo = 0, running = null, lastSteps = null, skipping = false;
   const log = [], offs = [];
 
   function set(next) {
     if (!live) return;
     const same = next.status === state.status && next.actorLabel === state.actorLabel && next.retryAfterSec === state.retryAfterSec &&
       next.message === state.message && next.charge === state.charge && next.code === state.code &&
-      next.canRetry === state.canRetry && next.canSwitchModel === state.canSwitchModel;
+      next.canRetry === state.canRetry && next.canSwitchModel === state.canSwitchModel && next.canSkip === state.canSkip;
     if (same) return;
     state = freeze({ ...next });
     if (typeof onStatusChange === 'function') { try { onStatusChange(state); } catch { /* card bug */ } }
@@ -89,10 +90,18 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
   function canSwitchModelNow() {
     return typeof onSwitchModel === 'function' || typeof sdk?.model?.openPicker === 'function';
   }
+  function canSkipNow() {
+    return typeof onSkip === 'function';
+  }
   function retryFlags() {
     const canRetry = canRetryNow();
     const canSwitchModel = canSwitchModelNow();
-    return { ...(canRetry ? { canRetry: true } : {}), ...(canSwitchModel ? { canSwitchModel: true } : {}) };
+    const canSkip = canSkipNow();
+    return {
+      ...(canRetry ? { canRetry: true } : {}),
+      ...(canSwitchModel ? { canSwitchModel: true } : {}),
+      ...(canSkip ? { canSkip: true } : {}),
+    };
   }
 
   function finishCooldown(code) {
@@ -240,7 +249,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
 
   /** Only from the player's click: asks the platform how the unfinished turn ended. */
   async function reconcile() {
-    if (!live || running || typeof game.turn.resume !== 'function') return null;
+    if (!live || running || skipping || typeof game.turn.resume !== 'function') return null;
     running = { steps: [], index: 0, turn: turnNo };
     set({ status: 'running' });
     let result;
@@ -264,7 +273,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
 
   /** Only from the player's click: safely retries the unapplied failed tail on the same turn. */
   async function retry() {
-    if (!live || running || lockStatus()) return null;
+    if (!live || running || skipping || lockStatus()) return null;
     if (state.status === 'rate_limited' && timer !== null) return null;
     if (ownsPending(pendingInfo())) return reconcile();
     if (typeof game.turn.retry !== 'function' || !canRetryNow()) return null;
@@ -301,7 +310,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
 
   /** Opens the card's model switcher or the platform model picker when available. */
   async function switchModel() {
-    if (!live || running) return false;
+    if (!live || running || skipping) return false;
     if (typeof onSwitchModel === 'function') {
       await onSwitchModel(state);
       return true;
@@ -311,6 +320,23 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
       return true;
     }
     return false;
+  }
+
+  /** Only from the player's click: delegates skipping a failed turn to the card's onSkip hook. */
+  async function skip() {
+    if (!live || running || skipping || lockStatus() || ownsPending(pendingInfo())) return false;
+    if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
+    if (typeof onSkip !== 'function') return false;
+    skipping = true;
+    const snapshot = state;
+    try {
+      const out = await onSkip(snapshot);
+      if (out === false) return false;
+      if (live && !running && state === snapshot) dismiss();
+      return true;
+    } finally {
+      skipping = false;
+    }
   }
 
   function setInvalid(message) {
@@ -354,5 +380,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, bar
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, retry, reconcile, switchModel, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, retry, reconcile, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }
