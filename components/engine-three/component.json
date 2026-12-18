@@ -1,0 +1,60 @@
+{
+  "id": "community/engine-three",
+  "version": "1.0.2",
+  "kind": "engine-adapter",
+  "engine": "three",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "Three.js 3D 場景引擎",
+    "en": "Three.js 3D scene engine",
+    "zh-Hans": "Three.js 3D 场景引擎",
+    "ja": "Three.js 3D シーンエンジン",
+    "ko": "Three.js 3D 씬 엔진"
+  },
+  "summary": {
+    "zh-Hant": "用 Three.js 做全頁 3D 場景，自動處理鏡頭、點擊選取與資源釋放，附港口範例。",
+    "en": "Build full-page 3D scenes with Three.js, with camera, click picking, and GPU cleanup handled for you. Includes a harbor example.",
+    "zh-Hans": "用 Three.js 做全页 3D 场景，自动处理镜头、点击选取和资源释放，附带港口示例。",
+    "ja": "Three.js で全画面の 3D シーンを作れます。カメラ、クリック選択、GPU リソースの解放を自動で処理し、港のサンプルも同梱しています。",
+    "ko": "Three.js로 전체 화면 3D 씬을 만들 수 있어요. 카메라, 클릭 선택, GPU 리소스 정리를 알아서 처리하며 항구 예제가 들어 있어요."
+  },
+  "rating": "G",
+  "cover": "media/harbor-3d.webp",
+  "screenshots": [
+    "media/harbor-3d.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-core": "^1.0.0"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 755829,
+      "sha256": "a59db30198bfd9a50abf8cd08e25b0eb8f9201aff7ed11e9b2d1df5bce938d45",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/templates/harbor.mjs",
+      "bytes": 11471,
+      "sha256": "e5e1cc1dd5720b7022c40eb1700296268e2a5bdf53f3dbb3071e77e6a9a0f5e2",
+      "license": "MIT"
+    }
+  ],
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md"
+}

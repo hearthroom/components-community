@@ -1,0 +1,54 @@
+{
+  "id": "community/game-hud-kit",
+  "version": "1.0.2",
+  "kind": "ui",
+  "engine": "none",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "zh-Hant": "遊戲頂欄與組件抽屜",
+    "zh-Hans": "游戏顶栏与组件抽屉",
+    "en": "Game header and components drawer",
+    "ja": "ゲームヘッダーとコンポーネント一覧",
+    "ko": "게임 상단 바와 컴포넌트 서랍"
+  },
+  "summary": {
+    "zh-Hant": "遊戲頂欄、階段橫幅、輕量引導條與組件抽屜一次備齊，讓玩家與作者隨時查看本卡使用的官方組件，五語內建。",
+    "zh-Hans": "游戏顶栏、阶段横幅、轻量引导条和组件抽屉一次备齐，让玩家和作者随时查看本卡使用的官方组件，内置五种语言。",
+    "en": "Provides a standard game header, phase banners, brief tips, and a components drawer so players and authors can inspect and install what a card uses, in five languages.",
+    "ja": "ゲームのヘッダー、フェーズ表示、短いガイド、使用コンポーネント一覧の引き出しをまとめて用意します。5 言語対応。",
+    "ko": "게임 상단 바, 단계 배너, 짧은 안내 줄, 사용 컴포넌트 서랍을 한 번에 제공해요. 5개 언어 지원."
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-barrier": "^1.1.2"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 21559,
+      "sha256": "7f7e403ea90ea311ea10d6808fdd9b78df028d7e0dbd661cb3202f17dd9f41af",
+      "license": "MIT"
+    }
+  ]
+}

@@ -1,0 +1,184 @@
+# 멀티 AI 독립 기억
+
+이 컴포넌트(`community/multi-context-table`)는 여러 AI 캐릭터를 한 테이블에 앉혀 차례대로 발언하고 행동하게 하면서, 각자 알아야 할 사실만 따로 기억하게 해 줘요. 늑대인간·마피아의 밤 대화, 경매의 숨긴 입찰가, 협상의 이면 조건, 궁중 암투의 속내처럼 비밀이 섞이면 안 되는 카드에서도 다른 좌석의 정보를 엿보지 못하며, 게임이 끝난 뒤에는 각 AI의 속마음과 기억을 좌석별로 복기할 수 있어요.
+
+내부적으로는 각 AI 좌석이 따로 선언한 context(`history: "append"`)와 판마다 분리된 `instanceKey`를 쓰며, 자기 차례가 오면 채널 허용 목록에 맞는 새 이벤트만 받아요. 상태는 순수 JSON으로 유지되므로 `community/game-core` 상태에 그대로 저장하고 커맨드의 `apply(draft)` 안에서 바로 갱신할 수 있어요. 저장 복원과 리플레이를 지원하며, 화면 렌더링이나 외부 네트워크 요청은 하지 않아요.
+
+**언제 쓰나요**: 두 명 이상의 AI 캐릭터가 각자 비밀이나 팀 전용 대화를 가진 채 차례로 판단하거나 종료 후 기억 복기가 필요한 카드에 잘 맞아요. `community/game-core`, `community/game-turn-ux`, `community/ai-player-roster`와 함께 쓸 수 있어요. 모든 정보가 공개된 카드나 공유 AI 컨텍스트 하나만 쓰는 카드에는 필요 없어요.
+
+![community/multi-context-table로 공개 이벤트를 공유하면서 AI 좌석별 비밀 기억을 분리한 구조](media/cover.webp)
+
+*`community/multi-context-table`로 공개 이벤트를 공유하면서 AI 좌석별 비밀 기억을 분리한 구조*
+
+## 설치
+
+```sh
+hearthroom component add community/multi-context-table --dir my-game
+hearthroom media manifest my-game
+```
+
+`community/game-core`도 함께 설치돼요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `table`)을 붙여 두세요.
+
+## 최소 예제
+
+```js
+const {
+  createTableState,
+  attachTable,
+  defineTableStep,
+  deriveRunId,
+  validateSeatTarget,
+  assertAllStepsIsolated,
+} = await import(url('table'));
+
+const def = {
+  id: 'werewolf-demo',
+  saveVersion: 1,
+  requires: ['contexts', 'cardTools', 'saves'],
+  initial(seed) {
+    const table = createTableState({
+      runId: deriveRunId(seed, 1),
+      seats: [
+        { seatId: 'seat_1', isHuman: true, channels: ['public'], label: '나' },
+        { seatId: 'seat_2', isHuman: false, contextId: 'ai_1', channels: ['public', 'private:seat_2'], label: '예언자' },
+        { seatId: 'seat_5', isHuman: false, contextId: 'ai_4', channels: ['public', 'wolves', 'private:seat_5'], label: '늑대인간' },
+      ],
+    });
+    return { round: 1, matchNo: 1, seed, table };
+  },
+  project(state) {
+    return attachTable(state.table).publicView();
+  },
+  commands: {
+    begin_turn: {
+      description: 'Bind the acting AI seat before running its step',
+      schema: { type: 'object', required: ['actor'], additionalProperties: false, properties: { actor: { type: 'string' } } },
+      sources: ['system'],
+      apply(draft, args) {
+        attachTable(draft.table).beginSeatTurn(args.actor);
+        return [{ type: 'turn:bound', actor: args.actor }];
+      },
+    },
+    night_act: {
+      description: 'Record the active AI seat night decision',
+      schema: { type: 'object', required: ['target'], additionalProperties: false, properties: { target: { type: ['string', 'null'] }, privateNote: { type: 'string' } } },
+      sources: ['model'],
+      apply(draft, args, ctx) {
+        const t = attachTable(draft.table);
+        const actor = t.requireActiveSeat();
+        const allowed = t.getAliveSeats().map((s) => s.seatId);
+        const checked = validateSeatTarget(args.target, allowed, {
+          selfSeatId: actor,
+          excludeSelf: true,
+          rng: ctx.rng,
+        });
+        if (args.privateNote) {
+          t.pushThought(actor, { round: draft.round, phase: 'night', text: args.privateNote, target: checked.target });
+        }
+        t.endSeatTurn({ advanceCursor: true });
+        return [{ type: 'night:acted', seatId: actor }];
+      },
+    },
+    night_fallback: {
+      description: 'Fallback on failed AI turn without advancing the cursor',
+      schema: { type: 'object', additionalProperties: false, properties: {} },
+      sources: ['system'],
+      apply(draft, _args, ctx) {
+        const t = attachTable(draft.table);
+        const actor = t.getActiveSeat();
+        if (actor) {
+          validateSeatTarget(null, t.getAliveSeats().map((s) => s.seatId), { selfSeatId: actor, excludeSelf: true, rng: ctx.rng });
+        }
+        t.endSeatTurn({ advanceCursor: false });
+        return [{ type: 'night:fallback', seatId: actor }];
+      },
+    },
+  },
+  steps: {
+    wolf_night: defineTableStep({
+      context: 'ai_4',
+      tool: 'night_act',
+      purpose: 'wolf_night',
+      extraVars: (state) => ({ round: state.round }),
+      fallback: () => ({ name: 'night_fallback', args: {} }),
+    }),
+  },
+};
+
+assertAllStepsIsolated(def.steps);
+
+// community/game-turn-ux로 턴 실행하기:
+game.dispatch('begin_turn', { actor: 'seat_5' }, { source: 'system' });
+const table = attachTable(game.state.table);
+await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
+```
+
+## API
+
+### 상태 생성 및 연결
+
+| 함수 | 설명 |
+|---|---|
+| `createTableState({ runId, seats, limits? })` | `game-core`의 `initial(seed)`에 바로 넣을 수 있는 순수 JSON `TableState`를 만들어요 |
+| `attachTable(tableState)` | 기존 `TableState`나 커맨드 `apply(draft)` 초안에 직접 연결해 조작해요 |
+| `createMultiContextTable(configOrState)` | 설정으로 새 인스턴스를 만들거나 기존 `TableState`에 연결해요 |
+| `restoreMultiContextTable(snapshot)` | 저장된 `TableSnapshot`을 복사·검증(좌석·커서·개인 채널 권한 확인)해 새 테이블 핸들로 복원해요 |
+
+### 테이블 메서드
+
+| 멤버 | 설명 |
+|---|---|
+| `pushEvent(event)` | 이벤트(`round`, `phase`, `channel`, `speaker`, `text`, 선택 `kind`, `target`, `visibleTo`, `action`)를 기록하고 기록 시점에 볼 수 있는 좌석을 고정해요 |
+| `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 본인만 볼 수 있는 밤의 메모를 `private:<seatId>`에 기록하며, 다른 좌석의 새 이벤트나 복기에는 들어가지 않아요 |
+| `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 공개 투표(`voter -> target`, 기권은 `null`, 대상 생존 여부는 먼저 `validateSeatTarget`으로 확인)를 기록하고 투표자 본인만 볼 수 있는 이유도 함께 남길 수 있어요 |
+| `getVotes(round?)` | 지정 라운드(생략 시 전체)의 공개 투표 목록 `[{ seq, round, phase, voter, target, text }]`을 반환해요 |
+| `getVisibleDelta(seatId)` | 마지막 커서 이후 `seatId`에 보이는 새 이벤트만 반환해요(탈락 좌석은 빈 배열을 반환해요) |
+| `recordTurnCursor(seatId, lastSeenSeq, { source })` | `seatId`가 실제로 볼 수 있는 범위 안에서만 읽음 커서를 단조 증가로 갱신해요(`source`는 필수이고 `'model'`일 때만 옮겨요) |
+| `beginSeatTurn(seatId)`, `getActiveSeat()`, `requireActiveSeat()`, `endSeatTurn({ advanceCursor? })`, `advanceCursor(seatId)` | 현재 행동 중인 AI 좌석을 상태에 고정해 다른 좌석 사칭을 막고, 모델이 확정했을 때만 커서를 옮겨요(대체 실행에서는 `advanceCursor: false`를 써요). 차례 중 스스로 탈락했거나 미고정 대체 실행일 때도 `endSeatTurn`은 오류 없이 조용히 마무리해요 |
+| `buildVars(seatId, extra?)` | `seatId`, `runId`, `instanceKey`, `alive`, `aliveSeats`, `cursor`, `lastSeenSeq`, `evictedThroughSeq`, `deltaTruncated`, `delta`와 카드가 넘긴 `extra`로 순수 JSON `vars`를 만들며, 작성자 비밀 키와 위험한 프로토타입 키를 거부해요 |
+| `buildTurnStep(seatId, { step, input?, actorLabel? })` | `community/game-turn-ux`와 `game.turn.run`에 맞는 `{ step, input?, instance, actorLabel }`을 만들어요(인간·탈락 좌석은 오류를 내요) |
+| `getPrivateTranscript(seatId, opts?)` | 게임 종료 후 기억 복기용으로 `seatId`가 본 이벤트를 시간순으로 반환해요(탈락 좌석은 탈락 시점까지이며 `opts`는 `privateOnly`, `kinds`, `round`, `phase`를 지원해요) |
+| `publicView()` | 공개 이벤트, 공개 투표, 좌석 생존 상태만 담은 읽기 전용 뷰를 돌려줘 UI와 `game-core`의 `project(state)`에 안전하게 쓸 수 있어요 |
+| `eliminateSeat(seatId)` | 좌석을 탈락 처리해 이후 이벤트 수신과 턴 실행을 막고, 탈락 전까지의 복기 기록은 남겨 둬요 |
+| `setSeatChannels(seatId, channels)` | 이후 이벤트에 적용할 채널 허용 목록을 갱신해요(이전 이벤트는 소급 공개되지 않아요) |
+| `resetRun(newRunId, newSeats?)` | 새 `runId`로 새 판을 시작하며 이벤트·커서를 비우고 모든 AI 좌석의 `instanceKey`를 새로 바꿔요 |
+| `snapshot()`, `restore(snapshot)` | 순수 JSON 스냅샷을 내보내거나 복원해요 |
+| `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | 읽기 전용 상태를 조회하고 현재 생존 좌석 기준으로 대상을 검증해요 |
+
+### 독립 헬퍼
+
+| 내보내기 | 설명 |
+|---|---|
+| `defineTableStep(options)` | `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
+| `deriveRunId(seed, matchNo?)` | `seed`와 판 번호로 결정론적 `runId`를 만들어 새 판이 겹치지 않게 해요 |
+| `redactTableState(tableState)` | `attachTable(tableState).publicView()`를 바로 호출해요 |
+| `validateSeatTarget(target, allowedSeatIds, options?)` | 생존·자기 제외·허용 목록을 확인하고, 잘못된 대상이나 시간 초과 시 `ctx.rng`(또는 기권·첫 항목)으로 유효한 대상을 골라 줘요 |
+| `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster`의 `getState()`를 `TableSeatConfig[]`로 바꿔요(빈 좌석은 건너뛰고 `promptVars`는 복사하지 않아요) |
+| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history: 'append'`와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
+| `makeInstanceKey(runId, seatId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION` | 충돌 없는 서버 호환 `instanceKey` 생성 함수(`^[A-Za-z0-9_-]{1,64}$`)와 상수예요 |
+
+### 상태 크기 기준
+
+`community/game-core`의 64 KiB 저장 공간 안에 안정적으로 들어가도록 `TableState`는 기본 개수·바이트 제한을 적용해요. `createTableState`의 `limits`로 조정할 수 있어요.
+
+| 항목 | 기본값 | 동작 |
+|---|---|---|
+| `maxEvents` | `120` | 초과하면 가장 오래된 이벤트부터 순서대로 지우고 `evictedThroughSeq`를 갱신해요(`seq`는 계속 증가시켜요) |
+| `maxStateBytes` | `32768` | `TableState`의 UTF-8 JSON 바이트 크기를 제한해 초과하면 오래된 이벤트부터 지우고 `buildVars`에 `deltaTruncated`를 표시해요 |
+| `maxTextChars` | `240` | 이모지 등 서로게이트 페어를 깨지 않고 잘라 끝에 `…`를 붙여요 |
+| `maxThoughtChars` | `160` | 밤의 메모 텍스트를 안전하게 잘라 끝에 `…`를 붙여요 |
+| `maxMetaBytes` | `512` | 바이트 기준을 넘는 `action.meta` 기록을 거부해요(`phase`·`kind`·`action.kind` 48자, `seat.label` 64자 제한, null이 아닌 `target`은 알려진 `seatId`만 허용해요) |
+
+## 자주 묻는 질문
+
+**진행 중에 채널 권한을 넓히면 이전 비밀 메시지도 보이나요?**
+아니요. `pushEvent`를 기록할 때 볼 수 있는 좌석 목록이 고정되므로 `setSeatChannels`는 그 이후 새 이벤트에만 적용돼요.
+
+**종료 후 기억 복기나 리플레이에서 비밀 역할, 밤의 메모, Lorebook, 카드 프롬프트가 노출될 수 있나요?**
+비밀 정보를 테이블 안에만 두면 노출되지 않아요. UI와 `project(state)`에는 `publicView()`만 넘기고, 비밀 대상이나 메모를 공개 커맨드 이벤트나 공개 상태에 넣지 않으며, 모든 스텝을 `replay: 'none'`으로 유지하세요(`assertAllStepsIsolated`로 검사할 수 있어요). `buildVars`도 작성자 비밀 키를 거부해요(전체 목록은 `FORBIDDEN_VAR_KEYS` 참고).
+
+**새 판을 시작하거나 저장을 되돌릴 때 이전 AI 기억이 섞이지 않게 하려면 어떻게 하나요?**
+매 판 `deriveRunId(seed, matchNo)`로 `runId`를 만들고 새 판에서 `resetRun(nextRunId)`를 호출하면 모든 AI 좌석에 겹치지 않는 새 `instanceKey`가 붙어요. `community/game-core`는 저장 되돌리기 시 `history: "append"` 기록을 자르지 않으므로, 되돌리기를 지원하는 카드는 각 AI 좌석에 `sdk.context.truncate`를 호출하거나 `resetRun`으로 새 `runId`를 써야 해요(선언 하나당 최대 64개 인스턴스까지 쓸 수 있어요).
+
+**AI 좌석에 `history: "append"`를 쓰면 가입 포인트만 있는 신규 플레이어도 잔액 확인에서 막히나요?**
+막히지 않아요. 좌석의 첫 호출과 기록이 기억 정리 기준에 도달하기 전 턴에서는 플랫폼이 해당 요청 자체의 비용만 확인하고 기억 정리 여유분을 덧붙이지 않아요. 기록이 정리 기준에 가까워졌을 때만 모델 전체 창이 아니라 해당 좌석이 선언한 `contextBudget`과 현재 기록 길이에 맞춘 정리 비용을 포함하며, 최종 정산은 언제나 실제 사용량 기준으로 처리해요. 짧은 테이블 게임이라면 좌석별 `contextBudget`을 기본값 `64000` 대신 실제 분량에 맞춰(예: `12000`–`16000`) 설정해 두면 정리 턴의 잔액 부담도 가볍게 유지할 수 있어요.

@@ -1,0 +1,60 @@
+{
+  "id": "community/engine-godot",
+  "version": "1.0.0",
+  "kind": "engine-adapter",
+  "engine": "godot",
+  "license": "MIT",
+  "authors": [
+    "hearthroom"
+  ],
+  "title": {
+    "en": "Godot 4 game engine",
+    "ja": "Godot 4 ゲームエンジン",
+    "ko": "Godot 4 게임 엔진",
+    "zh-Hans": "Godot 4 游戏引擎",
+    "zh-Hant": "Godot 4 遊戲引擎"
+  },
+  "summary": {
+    "en": "Runs Godot 4 Web exports inside a card so GDScript scenes can trigger AI turns, sync state, and save progress. Includes a starter project.",
+    "ja": "Godot 4 から Web 出力したゲームをカード内で動かせます。GDScript から直接 AI の手番、状態同期、セーブを扱え、入門プロジェクトも同梱しています。",
+    "ko": "Godot 4에서 웹으로 내보낸 게임을 카드 안에서 실행해요. GDScript에서 바로 AI 차례, 상태 동기화, 저장을 다룰 수 있고 입문 프로젝트도 들어 있어요.",
+    "zh-Hans": "让 Godot 4 导出的网页游戏在卡片里运行，直接从 GDScript 调用 AI、同步状态与存档，附带入门项目。",
+    "zh-Hant": "讓 Godot 4 匯出的網頁遊戲在卡片裡執行，直接從 GDScript 呼叫 AI、同步狀態與存檔，附入門專案。"
+  },
+  "rating": "G",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-core": "^1.0.4"
+    }
+  },
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 15492,
+      "sha256": "13d6beed7077c96f0cfb96f200a10f497d102aa062833119d836bedc4b749d78",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/templates/starter.mjs",
+      "bytes": 18392,
+      "sha256": "1d377b59fe71f9c5eaf7a3455546903e8f29e5dfe2aac404865afbc0cbef5186",
+      "license": "MIT"
+    }
+  ],
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "saveVersion": 1,
+  "agentGuide": "AGENTS.md"
+}
