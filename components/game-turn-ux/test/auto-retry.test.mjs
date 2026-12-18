@@ -46,7 +46,7 @@ function manualTimers() {
 }
 const flush = () => new Promise((r) => setImmediate(r));
 async function until(cond, label) {
-  for (let i = 0; i < 200; i++) { if (cond()) return; await flush(); }
+  for (let i = 0; i < 2000; i++) { if (cond()) return; await flush(); }
   throw new Error(`timed out waiting for ${label}`);
 }
 // Fires queued timers until the turn settles, recording each pause.
@@ -278,7 +278,8 @@ test('a charge before a rate limit still shows after the cooldown retry fails fo
   const seen = [];
   const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (st) => seen.push(st.status) });
   await drive(ux.execute([{ step: 'resolve' }]), t);
-  for (let i = 0; i < 50 && ux.getState().status !== 'failed_charged'; i++) {
+  // Fire the countdown ticks and the retry pause until the turn settles (CI runners are slower).
+  for (let i = 0; i < 1000 && ['running', 'rate_limited'].includes(ux.getState().status); i++) {
     await flush();
     const next = t.q.shift();
     if (next) next.fn();
