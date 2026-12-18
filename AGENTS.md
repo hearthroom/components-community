@@ -11,6 +11,10 @@ Read this file end to end when an author asks you to submit a new game component
   - `BSD-2-Clause`
   - `BSD-3-Clause`
   - Every third-party file in `files` must declare its own `license` in `component.json` and be credited in root `NOTICE`.
+- **Stage as canvas (layering boundary)**:
+  - The play stage and sandbox host act only as a canvas providing foundational SDK capabilities; never assume or request changes to shared stage behaviour that would affect other cards.
+  - Build gameplay UI and higher-level wrappers (such as an in-game model picker, HUD controls, or turn bars) inside `community/*` components on top of existing SDK capabilities, letting each card decide placement and styling.
+  - If a component needs a foundational capability the stage does not yet expose, request that base capability rather than building UI into the stage.
 - **Default core dependency**:
   - **Non-core components should depend on `official/game-core`** (e.g. `"official/game-core": "^1.0.0"`) when the stable game core interface is sufficient. This lets card authors pair the stable official core with community components without installing two copies of `game-core`.
   - Depend on `community/game-core` only when your component genuinely requires an API that has not yet been synced to `official/game-core`.
