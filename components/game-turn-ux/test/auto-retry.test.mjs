@@ -270,3 +270,56 @@ test('with automatic retries off, a timeout still asks the player to check progr
   assert.equal(ux.getState().status, 'needs_reconcile');
   ux.dispose();
 });
+
+test('a charge before a rate limit still shows after the cooldown retry fails for free', async () => {
+  const { f } = scripted(['fail-charged', 'RATE_LIMITED', 'fail']);
+  const game = await newGame('auto-charge-rl', f);
+  const t = manualTimers();
+  const seen = [];
+  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (st) => seen.push(st.status) });
+  await drive(ux.execute([{ step: 'resolve' }]), t);
+  for (let i = 0; i < 50 && ux.getState().status !== 'failed_charged'; i++) {
+    await flush();
+    const next = t.q.shift();
+    if (next) next.fn();
+  }
+  assert.ok(seen.includes('rate_limited'), 'the cooldown ran');
+  assert.equal(ux.getState().status, 'failed_charged');
+  assert.equal(ux.getState().charge, 'some');
+  ux.dispose();
+});
+
+test('running out of credits after a charged attempt does not say the step never started', async () => {
+  const { f } = scripted(['fail-charged', 'INSUFFICIENT']);
+  const game = await newGame('auto-charge-insufficient', f);
+  const t = manualTimers();
+  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer });
+  await drive(ux.execute([{ step: 'resolve' }]), t);
+  assert.equal(ux.getState().status, 'insufficient');
+  assert.equal(ux.getState().charge, 'some');
+  for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko']) {
+    const text = TURN_TEXT[lang];
+    assert.equal(sentence(ux.getState(), text), text.insufficient_charged, lang);
+    assert.notEqual(text.insufficient_charged, text.insufficient, lang);
+  }
+  ux.dispose();
+});
+
+test('checking a timed-out attempt does not by itself count as a charge', async () => {
+  const f = fixture();
+  let n = 0;
+  f.sdk.context.run = async (_id, vars) => {
+    n += 1;
+    const callId = f.admit(vars);
+    if (n === 1) throw Object.assign(new Error('Timeout'), { code: 'TIMEOUT' });
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'failed', settled: true, charged: 0 });
+    return { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null };
+  };
+  const game = await newGame('auto-timeout-free', f);
+  const t = manualTimers();
+  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer });
+  await drive(ux.execute([{ step: 'resolve' }]), t);
+  assert.equal(n, 3, 'one check, then one retry');
+  assert.equal(ux.getState().status, 'failed_uncharged', JSON.stringify(ux.getState()));
+  ux.dispose();
+});

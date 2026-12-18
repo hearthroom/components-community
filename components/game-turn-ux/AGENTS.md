@@ -33,6 +33,11 @@ and run every AI turn through it:
   game.turn.retry(), so nothing applies twice; an answer whose arrival is unknown (a
   timeout after sending) is first checked with game.turn.resume(). Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
+- With autoRetry on, execute() may also resolve null (a timed-out step was checked and is
+  still unconfirmed: the bar shows the check button) or reject when an automatic retry
+  throws; branch on getState(), not on the result alone. A retry after a rate-limit
+  countdown runs after execute() has returned, so a card loop that starts the next AI turn
+  must wait while getState().status is 'running' as well as when the bar shows a failure.
 - When those attempts run out on retryable failures (upstream 5xx, exhausted repair,
   admission refusal, offline before send, or post-reconcile unsubmitted turn), the banner
   automatically shows a Retry button

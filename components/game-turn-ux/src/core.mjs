@@ -87,7 +87,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   let timer = null, live = true, turnNo = 0, running = null, lastSteps = null, skipping = false;
   const policy = autoRetryPolicy(autoRetry);
   // Automatic retries already spent on the current turn; a new turn or a success starts over.
-  let autoUsed = 0, autoWait = null;
+  // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
+  // rate-limit cooldown so a free last attempt never hides a charged one.
+  let autoUsed = 0, autoCharge = 'none', autoWait = null;
   const log = [], offs = [];
 
   function set(next) {
@@ -196,7 +198,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   // Maps a finished (or thrown) turn to the next status. `earlier` is the charge of
   // automatic attempts before this result, so a free last attempt never hides a charged one.
-  function settle(result, earlier = 'none') {
+  function settle(result, earlier = autoCharge) {
     stopTimer();
     const lock = lockStatus();
     const row = failingRow(result);
@@ -211,9 +213,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (barrier && row.channel === 'main') return set({ status: 'ready' }); // the barrier's B1/B2 dialogs own these
     const code = typeof row.error === 'string' ? row.error : undefined;
     if (code === 'cancelled') { lastSteps = null; return set({ status: 'ready' }); }
-    if (code === 'INSUFFICIENT') return set({ status: 'insufficient', code, ...retryFlags() });
+    if (code === 'INSUFFICIENT') return set({ status: 'insufficient', code, ...(earlier !== 'none' ? { charge: earlier } : {}), ...retryFlags() });
     if (TOOL_CODES.has(code)) return set({ status: 'tool_unsupported', code, ...retryFlags() });
     if (WAIT_CODES.has(code)) {
+      autoCharge = heavierCharge(autoCharge, chargeOf(result));
       const s = Number(row.retryAfter);
       return Number.isSafeInteger(s) && s > 0 ? countdown(s, code) : quietWait(code);
     }
@@ -307,7 +310,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // An unknown outcome is first checked with game.turn.resume(), which counts as an attempt.
   // `now` skips the check and the pause for the first attempt (the cooldown already waited).
   async function autoRetryTail(result, { now = false } = {}) {
-    let first = now, earlier = 'none';
+    let first = now;
     for (;;) {
       const mode = first
         ? (live && autoUsed < policy.attempts && canRetryNow() ? 'retry' : null)
@@ -320,10 +323,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       set({ status: 'running', actorLabel: labelOf(steps, 0), retryAttempt: attempt });
       if (!first) {
         const delay = policy.delaysMs[Math.min(attempt - 1, policy.delaysMs.length - 1)];
-        if (!(await pauseBeforeRetry(delay)) || !live) return { result, earlier, cancelled: true };
-        if (mode === 'retry' ? !canRetryNow() : !ownsPending(pendingInfo())) return { result, earlier };
+        if (!(await pauseBeforeRetry(delay)) || !live) return { result, earlier: autoCharge, cancelled: true };
+        if (mode === 'retry' ? !canRetryNow() : !ownsPending(pendingInfo())) return { result, earlier: autoCharge };
       }
-      if (result) earlier = heavierCharge(earlier, chargeOf(result));
+      // A check reports on the same attempt, so its unknown outcome is not a charge of its own.
+      if (result && mode === 'retry') autoCharge = heavierCharge(autoCharge, chargeOf(result));
       first = false;
       try {
         result = mode === 'retry' ? await game.turn.retry() : await game.turn.resume({ manual: true });
@@ -331,10 +335,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
         error.retrySteps = steps;
         throw error;
       }
-      if (result === null) return { result, earlier };
+      if (result === null) return { result, earlier: autoCharge };
       logRows(result, steps, turnNo);
     }
-    return { result, earlier };
+    return { result, earlier: autoCharge };
   }
   // resume() found nothing to report: still waiting on the platform, or a plain failure to show.
   function settleUnreported(earlier) {
@@ -366,6 +370,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     stopTimer();
     turnNo += 1;
     autoUsed = 0;
+    autoCharge = 'none';
     const turn = turnNo;
     lastSteps = steps.map((s) => ({ ...s }));
     running = { steps, index: 0, turn };

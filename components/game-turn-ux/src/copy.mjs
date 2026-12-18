@@ -10,6 +10,7 @@ export const TURN_TEXT = Object.freeze({
     retrying: '{actor} 第 {n} 次重試中…',
     retryingPlain: '第 {n} 次重試中…',
     insufficient: '積分不足，這一步沒有開始',
+    insufficient_charged: '積分不足，沒辦法再試。先前的嘗試可在上方「紀錄」查看。',
     tool_unsupported: '這一步需要支援工具的模型，請從上方的模型鍵換模型',
     rate_limited: '請稍後再試',
     rate_limited_n: '{n} 秒後可再試',
@@ -32,6 +33,7 @@ export const TURN_TEXT = Object.freeze({
     retrying: '{actor} 第 {n} 次重试中…',
     retryingPlain: '第 {n} 次重试中…',
     insufficient: '积分不足，这一步没有开始',
+    insufficient_charged: '积分不足，没办法再试。之前的尝试可在上方“记录”查看。',
     tool_unsupported: '这一步需要支持工具的模型，请从上方的模型按钮换模型',
     rate_limited: '请稍后再试',
     rate_limited_n: '{n} 秒后可再试',
@@ -54,6 +56,7 @@ export const TURN_TEXT = Object.freeze({
     retrying: 'Retrying {actor} (attempt {n})…',
     retryingPlain: 'Retrying (attempt {n})…',
     insufficient: "Not enough credits. This step didn't start.",
+    insufficient_charged: 'Not enough credits to try again. See Records above for the earlier attempts.',
     tool_unsupported: 'This step needs a model that can use tools. Switch models with the model button above.',
     rate_limited: 'Try again in a moment',
     rate_limited_n: 'Try again in {n} s',
@@ -76,6 +79,7 @@ export const TURN_TEXT = Object.freeze({
     retrying: '{actor} を再試行中（{n} 回目）…',
     retryingPlain: '再試行中（{n} 回目）…',
     insufficient: 'ポイントが足りないため、このステップは始まっていません',
+    insufficient_charged: 'ポイントが足りないため、再試行できません。それまでの試行は上の「履歴」で確認できます。',
     tool_unsupported: 'このステップにはツール対応のモデルが必要です。上のモデルボタンから切り替えてください',
     rate_limited: 'しばらくしてからもう一度お試しください',
     rate_limited_n: '{n} 秒後にもう一度お試しください',
@@ -98,6 +102,7 @@ export const TURN_TEXT = Object.freeze({
     retrying: '{actor} 다시 시도 중({n}번째)…',
     retryingPlain: '다시 시도 중({n}번째)…',
     insufficient: '포인트가 부족해서 이 단계를 시작하지 않았어요',
+    insufficient_charged: '포인트가 부족해서 다시 시도할 수 없어요. 앞선 시도는 위의 ‘기록’에서 확인하세요.',
     tool_unsupported: '이 단계는 도구를 쓸 수 있는 모델이 필요해요. 위의 모델 버튼에서 바꿔 주세요',
     rate_limited: '잠시 후 다시 시도해 주세요',
     rate_limited_n: '{n}초 후 다시 시도할 수 있어요',
@@ -139,6 +144,7 @@ export function sentence(state, text) {
   if (s === 'rate_limited') return state.retryAfterSec > 0 ? text.rate_limited_n.replace('{n}', String(state.retryAfterSec)) : text.rate_limited;
   if (s === 'locked') return state.code === 'progress_unverified' ? text.progress_unverified : text.newer_progress;
   if (s === 'failed_charged' && state.charge === 'unknown') return text.failed_unknown;
+  if (s === 'insufficient' && state.charge && state.charge !== 'none') return text.insufficient_charged;
   if (s === 'ready') return '';
   return text[s] || '';
 }
