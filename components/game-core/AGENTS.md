@@ -76,7 +76,12 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
 - The automatic turn journal shares one 64 KiB key across conversations. If a
   new journal will not fit, the core leaves existing data in place and emits
   save:over-budget before model submission. A named checkpoint can move a
-  completed journal into the separately indexed snapshot storage.
+  completed journal into the separately indexed snapshot storage. Clean
+  unbatched context turns (`maxCharge` unset) coalesce `hg-pending` writes to
+  at most one trailing write across consecutive turns, flush automatically on
+  player dispatch, idle/max-wait, `checkpoint()`, `conversation:switch`,
+  `pagehide`, `visibilitychange` (hidden), and `dispose`, and queue behind the
+  stage's 20 writes/min limit without throwing `RATE_LIMITED` or dropping state.
 - The replay envelope in context vars is model-visible and counts toward input
   cost. Keep secrets, author-only information and private data out of command
   arguments. Only adopted commands are stored in this envelope. Replay stops

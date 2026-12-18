@@ -6,6 +6,31 @@ const KEYS = Array.from({ length: 6 }, (_, index) => 'hg-' + index);
 const MAX_VALUE = 64 * 1024;
 const MAX_HG = 8 * 1024;
 const PAGE_LIMIT = 100;
+const SAVE_RATE_LIMIT = 20;
+const SAVE_WINDOW_MS = 60_000;
+const SAVE_WINDOW_BUFFER_MS = 50;
+const COALESCE_DEBOUNCE_MS = 2_000;
+const COALESCE_MAX_WAIT_MS = 10_000;
+const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
+const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
+const COALESCE_MAX_FAILURES = 5;
+
+function abortError() {
+  return Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+}
+
+function waitAbortable(delay, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, Math.max(1, delay));
+    timer?.unref?.();
+    function onAbort() {
+      clearTimeout(timer);
+      reject(abortError());
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 // The play page runs at most two history reads at a time per card and refuses
 // the next with HISTORY_LIMIT; a revision change during paging gives HISTORY_STALE.
@@ -233,6 +258,29 @@ export function saveSystem(runtime) {
   const identities = new Map();
   const writes = [];
   let writeQueue = Promise.resolve();
+  let writeQueueActive = 0;
+  let dirtyPending = null;
+  let dirtySeq = 0;
+  let dirtyStreakSince = null;
+  let dirtyStreakEpoch = null;
+  let dirtyTimer = null;
+  let dirtyPaused = false;
+  let checkpointInFlight = 0;
+  let coalescedFlushInFlight = null;
+  let lastDetachedFlush = Promise.resolve();
+  let epochWaitController = new AbortController();
+
+  function abortEpochWaits() {
+    epochWaitController.abort();
+    epochWaitController = new AbortController();
+  }
+
+  function combinedSignal(callerSignal, allowPostEpoch) {
+    if (allowPostEpoch) return callerSignal;
+    const epochSignal = epochWaitController.signal;
+    if (!callerSignal) return epochSignal;
+    return AbortSignal.any([callerSignal, epochSignal]);
+  }
 
   // One monotonic paid position per context scope and conversation. A settled
   // receipt outranks its earlier admission even when the request seq is equal.
@@ -313,7 +361,9 @@ export function saveSystem(runtime) {
     }
     if (runtime.capabilities().saves) {
       try {
-        for (const task of journals()) {
+        const storedJournals = journals();
+        const allJournals = dirtyPending?.task ? [...storedJournals, dirtyPending.task] : storedJournals;
+        for (const task of allJournals) {
           if (task?.game !== def.id || task.position?.conversation !== conversation) continue;
           if (task.inFlight?.channel === 'context') {
             scopes.push({ context: task.inFlight.context, instance: task.inFlight.instance ?? '', source: 'card' });
@@ -544,6 +594,17 @@ export function saveSystem(runtime) {
     const retainedRoutes = new Set();
     for (const task of records) {
       if (task.game !== def.id) continue;
+      if (checkpoint && task.completed && sameConversation(task, position) &&
+          coversKnownProgress(position, position.conversation)) {
+        // A newer checkpoint for this conversation supersedes an older completed
+        // hg-pending left on disk from an earlier coalesced flush; writeCheckpoint
+        // removes the superseded journal after committing the checkpoint index.
+        continue;
+      }
+      if (task.completed && await savedProgress(entries, task.position.conversation)) {
+        // Already covered by a newer checkpoint in entries (e.g. crash between set(META) and clearPending).
+        continue;
+      }
       const conflict = paidConflict(task.position, task.inFlight);
       if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle();
       if (conflict) {
@@ -599,48 +660,457 @@ export function saveSystem(runtime) {
     return settled;
   }
 
-  function set(key, value, position, operation, { remove = false, source = position, entries, signal } = {}) {
-    const epoch = runtime.epoch;
-    const next = writeQueue.then(async () => {
-      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
-      while (writes.length && writes[0] <= Date.now() - 60000) writes.shift();
-      if (writes.length === 20) {
-        const delay = Math.max(0, writes[0] + 60000 - Date.now());
-        await new Promise((resolve, reject) => {
-          if (signal?.aborted) return reject(Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' }));
-          const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, delay);
-          function onAbort() {
-            clearTimeout(timer);
-            reject(Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' }));
-          }
-          signal?.addEventListener('abort', onAbort, { once: true });
-        });
-        while (writes.length && writes[0] <= Date.now() - 60000) writes.shift();
+  function pruneWrites(now = Date.now()) {
+    while (writes.length && now - writes[0] >= SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS) writes.shift();
+  }
+
+  function canGuardBundleSync(records, entries, position, checkpoint = false) {
+    const previousEntries = index().entries;
+    observeStoredProgress(journals(), previousEntries);
+
+    const retainedRoutes = new Set();
+    for (const task of records) {
+      if (task.game !== def.id) continue;
+      if (checkpoint && task.completed && sameConversation(task, position) &&
+          coversKnownProgress(position, position.conversation)) {
+        continue;
       }
-      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (task.completed && entries.some((entry) => entry.conversation === task.position.conversation &&
+          entry.position && coversKnownProgress(entry.position, task.position.conversation))) {
+        continue;
+      }
+      const conflict = paidConflict(task.position, task.inFlight);
+      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle();
+      if (conflict) {
+        if (sameRoute(task.position, position) && conflict === 'settled_pending') {
+          guardPaid(task.position, task.inFlight);
+        }
+        throw newerBundle();
+      }
+      retainedRoutes.add(task.position.conversation);
+    }
+
+    for (const conversation of knownConversations()) {
+      if (retainedRoutes.has(conversation)) continue;
+      const covered = entries.some((entry) => entry.conversation === conversation &&
+        entry.position && coversKnownProgress(entry.position, conversation));
+      if (covered) continue;
+      const needsAsync = entries.some((entry) => entry.conversation === conversation && !entry.position) ||
+        (checkpoint && previousEntries.some((entry) => entry.conversation === conversation && !entry.position));
+      if (needsAsync) return false;
+      if (checkpoint && previousEntries.some((entry) => entry.conversation === conversation &&
+          entry.position && coversKnownProgress(entry.position, conversation))) {
+        throw Object.assign(new Error('The checkpoint index cannot retain all paid saves'), { code: 'save_over_budget' });
+      }
+      throw newerBundle();
+    }
+    return true;
+  }
+
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, initialRateLimitError = null } = {}) {
+    let retryAttempt = 0;
+    let firstRateLimitAt = null;
+    const waitSignal = combinedSignal(signal, allowPostEpoch);
+
+    async function sleepForRateLimit(error) {
+      if (waitSignal?.aborted) throw abortError();
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (allowPostEpoch && runtime.progressLock) return false;
+      const now = Date.now();
+      firstRateLimitAt ??= now;
+      if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) throw error;
+      const retryAfterSec = Number(error?.data?.retryAfter ?? error?.retryAfter);
+      let delay;
+      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+        delay = Math.max(1, Math.ceil(retryAfterSec * 1000));
+      } else {
+        pruneWrites(now);
+        if (writes.length >= SAVE_RATE_LIMIT) {
+          delay = Math.max(50, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
+        } else {
+          delay = RATE_LIMIT_BACKOFF_MS[Math.min(retryAttempt, RATE_LIMIT_BACKOFF_MS.length - 1)];
+        }
+      }
+      retryAttempt += 1;
+      const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
+      await waitAbortable(Math.min(delay, remaining), waitSignal);
+      return true;
+    }
+
+    if (initialRateLimitError) {
+      if (!await sleepForRateLimit(initialRateLimitError)) return { skipped: true };
+    }
+
+    for (;;) {
+      if (waitSignal?.aborted) throw abortError();
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (allowPostEpoch && runtime.progressLock) return { skipped: true };
+
+      if (!isRemoval) {
+        for (;;) {
+          if (waitSignal?.aborted) throw abortError();
+          if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+          if (allowPostEpoch && runtime.progressLock) return { skipped: true };
+          const now = Date.now();
+          pruneWrites(now);
+          if (writes.length < SAVE_RATE_LIMIT) break;
+          const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
+          await waitAbortable(delay, waitSignal);
+        }
+      }
+
+      if (waitSignal?.aborted) throw abortError();
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (allowPostEpoch && runtime.progressLock) return { skipped: true };
+
+      const materialized = materialize();
+      if (!materialized) return { skipped: true };
+      const { value: payload, position: pos = position, operation: op = operation, source: src = source ?? pos, entries: ent = entries, meta } = materialized;
+
       try {
-        guardPaid(position, operation, source);
-        await guardBundle(key === PENDING ? unpackJournals(value) : journals(),
-          entries ?? (key === META ? value.entries : index().entries), position, key !== PENDING);
+        guardPaid(pos, op, src);
+        await guardBundle(key === PENDING ? unpackJournals(payload) : journals(),
+          ent ?? (key === META ? payload.entries : index().entries), pos, key !== PENDING);
       } catch (error) {
-        if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
+        if (waitSignal?.aborted) throw abortError();
         if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
           error.progressResult = runtime.lockProgress(error.code);
         }
         throw error;
       }
-      if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
-      if (remove) {
+
+      if (waitSignal?.aborted) throw abortError();
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (allowPostEpoch && runtime.progressLock) return { skipped: true };
+
+      if (isRemoval) {
         await sdk.save.remove(key);
-      } else {
-        writes.push(Date.now());
-        await sdk.save.set(key, value);
+        return { skipped: false, meta };
+      }
+
+      const sentAt = Date.now();
+      try {
+        await sdk.save.set(key, payload);
+        writes.push(sentAt);
+        return { skipped: false, meta };
+      } catch (error) {
+        if (error?.code === 'RATE_LIMITED') {
+          if (!await sleepForRateLimit(error)) return { skipped: true };
+          continue;
+        }
+        writes.push(sentAt);
+        throw error;
+      }
+    }
+  }
+
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false } = {}) {
+    const epoch = runtime.epoch;
+    const materialize = typeof valueOrFn === 'function'
+      ? valueOrFn
+      : () => ({ value: valueOrFn, position, operation, source, entries });
+    writeQueueActive += 1;
+    const next = writeQueue.then(async () => {
+      try {
+        await saveSetWithRetry(key, materialize, {
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries,
+        });
+      } finally {
+        writeQueueActive -= 1;
       }
     });
     writeQueue = next.catch(() => {});
     return next;
+  }
+
+  function armDirtyTimer({ afterFailure = false } = {}) {
+    if (!dirtyPending || dirtyPaused || checkpointInFlight > 0 || coalescedFlushInFlight) return;
+    if (runtime.progressLock || runtime.disposed || dirtyPending.epoch !== runtime.epoch) {
+      discardDirty();
+      return;
+    }
+    if ((dirtyPending.failures ?? 0) >= COALESCE_MAX_FAILURES) return;
+    if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
+    let delay;
+    if (afterFailure) {
+      const failures = Math.max(1, dirtyPending.failures ?? 1);
+      delay = Math.min(COALESCE_MAX_WAIT_MS, COALESCE_DEBOUNCE_MS * (2 ** (failures - 1)));
+    } else {
+      const elapsed = Date.now() - dirtyPending.firstDirtyAt;
+      const remainingMax = COALESCE_MAX_WAIT_MS - elapsed;
+      if (remainingMax <= 0) {
+        void flushCoalesced();
+        return;
+      }
+      delay = Math.min(COALESCE_DEBOUNCE_MS, remainingMax);
+    }
+    dirtyTimer = setTimeout(() => {
+      dirtyTimer = null;
+      void flushCoalesced();
+    }, delay);
+    dirtyTimer?.unref?.();
+  }
+
+  function pauseCoalesce() {
+    dirtyPaused = true;
+    if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
+  }
+
+  function resumeCoalesce() {
+    dirtyPaused = false;
+    armDirtyTimer();
+  }
+
+  function discardDirty(expectedEpoch = null, { preserveStreak = false } = {}) {
+    if (expectedEpoch !== null && dirtyPending?.epoch !== expectedEpoch) {
+      if (!preserveStreak && (expectedEpoch === null || dirtyStreakEpoch === expectedEpoch)) {
+        dirtyStreakSince = null;
+        dirtyStreakEpoch = null;
+      }
+      return;
+    }
+    if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
+    dirtyPending = null;
+    if (!preserveStreak) {
+      dirtyStreakSince = null;
+      dirtyStreakEpoch = null;
+    }
+  }
+
+  function refreshCompletedTask(task, epoch) {
+    if (!task?.completed || epoch !== runtime.epoch) return task;
+    const next = {
+      ...task,
+      commands: runtime.rows.filter((command) => command.g > task.startG),
+      carry: [...runtime.carry, ...runtime.rows].filter((command) => command.g <= task.startG && command.g > runtime.sentThrough),
+      sentThrough: runtime.sentThrough,
+      replayBaseline: runtime.base,
+    };
+    const packed = packJournals(journalsWith(next));
+    return byteLength(canonical(packed)) <= MAX_VALUE ? next : task;
+  }
+
+  function isDetachedTaskSupersededLocally(task) {
+    if (!task?.position?.conversation) return false;
+    const conv = task.position.conversation;
+    // Only skip if THIS instance's own local progress already supersedes this detached snapshot
+    // (never mask cross-tab newer_progress where statePosition itself is behind).
+    const conflict = paidConflict(task.position, task.inFlight);
+    if (!conflict) return false;
+    const localCovers = (statePosition?.conversation === conv && coversKnownProgress(statePosition, conv)) ||
+      (dirtyPending?.task?.position?.conversation === conv && coversKnownProgress(dirtyPending.task.position, conv));
+    return Boolean(localCovers);
+  }
+
+  function writeDetachedTask(task, { sync = false } = {}) {
+    if (!task || !runtime.capabilities().saves || runtime.progressLock) return Promise.resolve();
+    const materializeDetached = () => {
+      if (isDetachedTaskSupersededLocally(task)) return null;
+      const packed = packJournals(journalsWith(task));
+      if (byteLength(canonical(packed)) > MAX_VALUE) return null;
+      return {
+        value: packed,
+        position: task.position,
+        operation: task.inFlight,
+        source: task.position,
+      };
+    };
+
+    if (sync && writeQueueActive === 0) {
+      const now = Date.now();
+      pruneWrites(now);
+      if (writes.length < SAVE_RATE_LIMIT) {
+        const mat = materializeDetached();
+        if (!mat) return Promise.resolve();
+        try {
+          guardPaid(mat.position, mat.operation, mat.source);
+          if (canGuardBundleSync(unpackJournals(mat.value), index().entries, mat.position, false)) {
+            const sentAt = Date.now();
+            writeQueueActive += 1;
+            const started = Promise.resolve().then(() => { /* attach after sync kickoff */ });
+            let direct;
+            try {
+              direct = Promise.resolve(sdk.save.set(PENDING, mat.value));
+            } catch (syncError) {
+              direct = Promise.reject(syncError);
+            }
+            const tracked = direct.then(
+              () => { writes.push(sentAt); },
+              async (error) => {
+                if (error?.code === 'RATE_LIMITED') {
+                  await saveSetWithRetry(PENDING, materializeDetached, {
+                    epoch: runtime.epoch, allowPostEpoch: true, initialRateLimitError: error,
+                  });
+                  return;
+                }
+                writes.push(sentAt);
+                throw error;
+              },
+            ).finally(() => {
+              writeQueueActive -= 1;
+            });
+            writeQueue = Promise.all([writeQueue, started, tracked]).then(() => {}, () => {});
+            lastDetachedFlush = tracked.catch(() => {});
+            return lastDetachedFlush;
+          }
+        } catch (error) {
+          if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
+            runtime.lockProgress(error.code);
+          }
+          return Promise.resolve();
+        }
+      }
+    }
+
+    const queued = set(PENDING, materializeDetached, task.position, task.inFlight, { allowPostEpoch: true }).catch(() => {});
+    lastDetachedFlush = queued;
+    return queued;
+  }
+
+  function flushCoalesced({ detach = false, sync = false } = {}) {
+    if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
+    if (!dirtyPending) return coalescedFlushInFlight ?? Promise.resolve();
+    if (dirtyPending.epoch === runtime.epoch) {
+      dirtyPending.task = clone(refreshCompletedTask(dirtyPending.task, dirtyPending.epoch));
+    }
+    if (detach) {
+      const snap = dirtyPending;
+      dirtyPending = null;
+      dirtyStreakSince = null;
+      dirtyStreakEpoch = null;
+      return writeDetachedTask(snap.task, { sync });
+    }
+    if (coalescedFlushInFlight) return coalescedFlushInFlight;
+
+    const initialEpoch = dirtyPending.epoch;
+    let failed = false;
+    writeQueueActive += 1;
+    const job = writeQueue.then(async () => {
+      try {
+        const res = await saveSetWithRetry(PENDING, () => {
+          if (!dirtyPending || dirtyPaused) return null;
+          const current = dirtyPending;
+          const latestTask = current.epoch === runtime.epoch
+            ? refreshCompletedTask(current.task, current.epoch)
+            : current.task;
+          if (isDetachedTaskSupersededLocally(latestTask)) return null;
+          const packed = packJournals(journalsWith(latestTask));
+          if (byteLength(canonical(packed)) > MAX_VALUE) {
+            emit('save:over-budget', { bytes: byteLength(canonical(packed)) });
+            throw Object.assign(new Error('Pending turn exceeds the storage budget'), { code: 'save_over_budget' });
+          }
+          return {
+            value: packed,
+            position: latestTask.position,
+            operation: latestTask.inFlight,
+            source: latestTask.position,
+            meta: { seq: current.seq, epoch: current.epoch },
+          };
+        }, { epoch: initialEpoch, allowPostEpoch: false });
+        if (!res.skipped && res.meta && dirtyPending && dirtyPending.seq === res.meta.seq) {
+          dirtyPending = null;
+          dirtyStreakSince = null;
+          dirtyStreakEpoch = null;
+        } else if (!res.skipped && res.meta) {
+          dirtyStreakSince = Date.now();
+          dirtyStreakEpoch = runtime.epoch;
+        }
+      } catch (error) {
+        failed = true;
+        const terminal = runtime.progressLock || runtime.disposed || initialEpoch !== runtime.epoch ||
+          error?.code === 'save_over_budget' || error?.code === 'ABORTED' ||
+          error?.code === 'newer_progress' || error?.code === 'progress_unverified' ||
+          error?.message === 'Conversation changed';
+        if (terminal) {
+          discardDirty(initialEpoch);
+        } else if (dirtyPending && dirtyPending.epoch === initialEpoch) {
+          dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
+        }
+      } finally {
+        writeQueueActive -= 1;
+        if (coalescedFlushInFlight === job) coalescedFlushInFlight = null;
+        if (dirtyPending) armDirtyTimer({ afterFailure: failed });
+      }
+    });
+    coalescedFlushInFlight = job;
+    writeQueue = job.catch(() => {});
+    return job.catch(() => {});
+  }
+
+  function awaitCoalescedFlush() {
+    return coalescedFlushInFlight ?? Promise.resolve();
+  }
+
+  function flushForLifecycle({ detach = true, sync = true } = {}) {
+    if (!dirtyPending) return Promise.resolve();
+    return flushCoalesced({ detach, sync });
+  }
+
+  function onPlayerDispatch() {
+    if (!dirtyPending || dirtyPending.epoch !== runtime.epoch) return;
+    dirtyPending.task = clone(refreshCompletedTask(dirtyPending.task, dirtyPending.epoch));
+    dirtyPending.revision = runtime.revision;
+    dirtyPending.failures = 0;
+    dirtyPending.seq = ++dirtySeq;
+    void flushCoalesced({ detach: false });
+  }
+
+  function flushTaskNow(task, epoch, { sync = true } = {}) {
+    if (dirtyPending && dirtyPending.epoch === epoch && sameConversation(dirtyPending.task, task.position)) {
+      discardDirty(epoch);
+    }
+    return writeDetachedTask(clone(task), { sync });
+  }
+
+  async function validatePending(task, { reserve = 0 } = {}) {
+    // Check completed-journal storage budget before invoking the model so over-budget
+    // turns fail closed without charging, while large transient inFlight.vars on
+    // multi-seat games do not cause false over-budget errors when inFlight is not persisted.
+    const checkTask = task.compact && task.maxCharge == null && task.inFlight?.channel === 'context'
+      ? { ...task, inFlight: null, completed: true }
+      : task;
+    const packed = packJournals(journalsWith(checkTask));
+    const bytes = byteLength(canonical(packed));
+    const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    if (bytes > limit) {
+      emit('save:over-budget', { bytes });
+      throw new Error('Pending turn exceeds the storage budget');
+    }
+    try {
+      guardPaid(task.position, task.inFlight, statePosition ?? task.position);
+      await guardBundle(journalsWith(task), index().entries, task.position, false);
+    } catch (error) {
+      if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
+        error.progressResult = runtime.lockProgress(error.code);
+      }
+      throw error;
+    }
+  }
+
+  async function schedulePending(task, epoch) {
+    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    const packed = packJournals(journalsWith(task));
+    const bytes = byteLength(canonical(packed));
+    if (bytes > MAX_VALUE) {
+      emit('save:over-budget', { bytes });
+      throw new Error('Pending turn exceeds the storage budget');
+    }
+    const firstDirtyAt = dirtyStreakEpoch === epoch && dirtyStreakSince !== null ? dirtyStreakSince : Date.now();
+    dirtyStreakSince = firstDirtyAt;
+    dirtyStreakEpoch = epoch;
+    dirtyPending = {
+      task: clone(task),
+      epoch,
+      firstDirtyAt,
+      revision: runtime.revision,
+      failures: 0,
+      seq: ++dirtySeq,
+    };
+    if (Date.now() - firstDirtyAt >= COALESCE_MAX_WAIT_MS) {
+      void flushCoalesced();
+    } else if (!dirtyPaused && checkpointInFlight === 0 && !coalescedFlushInFlight) {
+      armDirtyTimer();
+    }
   }
 
   function get(key) {
@@ -665,7 +1135,22 @@ export function saveSystem(runtime) {
   }
 
   function journalsWith(task) {
-    return [...journals().filter(old => !sameConversation(old, task.position)), clone(task)];
+    let indexedEntries = [];
+    try { indexedEntries = index().entries; } catch { /* ignore unreadable index */ }
+    return [
+      ...journals().filter((old) => {
+        if (sameConversation(old, task.position)) return false;
+        // Prune another conversation's stale completed journal if a newer checkpoint
+        // already covers all known paid progress for that conversation.
+        if (old.completed && old.game === def.id && paidConflict(old.position, old.inFlight) &&
+            indexedEntries.some((entry) => entry.conversation === old.position?.conversation &&
+              entry.position && coversKnownProgress(entry.position, old.position.conversation))) {
+          return false;
+        }
+        return true;
+      }),
+      clone(task),
+    ];
   }
 
   const sameConversation = (task, position) => task.game === def.id &&
@@ -925,100 +1410,117 @@ export function saveSystem(runtime) {
     }
   }
 
-  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null) {
+  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision) {
     if (signal?.aborted || !runtime.routeReady || !runtime.capabilities().saves) return { ok: false, reason: 'denied' };
-    const retryScopes = retryableStepScopes(retryable);
-    const now = await capture({ scopes: retryScopes });
-    if (signal?.aborted || !now || epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
-    const position = representedPosition(now.position, framePosition);
-    if (paidConflict(position)) {
-      if (paidConflict(position, currentJournal(now.position)?.inFlight) === 'newer_progress') {
-        runtime.lockProgress('newer_progress');
-      }
-      return { ok: false, reason: 'denied' };
-    }
-    if (!hasVerifiedAnchors(framePosition)) {
-      runtime.lockProgress('progress_unverified');
-      return { ok: false, reason: 'denied' };
-    }
-    const stateHash = await hashState(frame.machine.state);
-    if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-    const record = { ...frame, stateHash, position, ...(completion ? { completion } : {}), ...(retryable ? { retryable } : {}) };
-    const text = canonical(record);
-    const chunks = splitSnapshot(text);
-    if (!chunks) {
-      emit('save:over-budget', { bytes: byteLength(text) });
-      return { ok: false, reason: 'over-budget' };
-    }
+    checkpointInFlight += 1;
+    if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
     try {
-      const old = index();
-      // Preserve every indexed chunk until the next index commits. Like the
-      // seed's retained store, evict the least recent checkpoints as capacity
-      // fills. Keep a full bank free for the next atomic replacement.
-      const records = journals();
-      observeStoredProgress(records, old.entries);
-      const protectedSlots = new Set(records.filter((task) => !task.completed &&
-        (!completion || !sameConversation(task, now.position))).map((task) => task.slot));
-      for (const conversation of knownConversations()) {
-        if (position.conversation === conversation && coversKnownProgress(position, conversation)) continue;
-        if (records.some(task => task.position.conversation === conversation &&
-            !paidConflict(task.position, task.inFlight) && includesMain(task.position, mainByConversation.get(conversation)))) continue;
-        const entry = await savedProgress(old.entries, conversation);
-        if (entry) protectedSlots.add(entry.slot);
-      }
-      const occupied = new Set(old.entries.flatMap((entry) => entry.keys));
-      const keys = KEYS.filter((key) => !occupied.has(key)).slice(0, chunks.length);
-      const protectedChunks = old.entries.filter((entry) => protectedSlots.has(entry.slot))
-        .reduce((count, entry) => count + entry.keys.length, 0);
-      let retainBudget = 3 - chunks.length - protectedChunks;
-      if (keys.length !== chunks.length || retainBudget < 0) {
-        emit('save:over-budget', { bytes: byteLength(text) });
-        return { ok: false, reason: 'over-budget' };
-      }
-      const entries = [];
-      for (const row of old.entries.toReversed()) {
-        if (protectedSlots.has(row.slot)) entries.unshift(row);
-        else if (row.keys.length <= retainBudget) {
-          entries.unshift(row);
-          retainBudget -= row.keys.length;
+      const retryScopes = retryableStepScopes(retryable);
+      const now = await capture({ scopes: retryScopes });
+      if (signal?.aborted || !now || epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
+      const position = representedPosition(now.position, framePosition);
+      if (paidConflict(position)) {
+        if (paidConflict(position, currentJournal(now.position)?.inFlight) === 'newer_progress') {
+          runtime.lockProgress('newer_progress');
         }
+        return { ok: false, reason: 'denied' };
       }
-      const entry = {
-        slot: executionId(), keys, bytes: byteLength(text), conversation: position.conversation,
-        position: { conversation: position.conversation, historyKey: position.historyKey, paid: position.paid,
-          ...(position.archiveId ? { archiveId: position.archiveId } : {}),
-          mainReceipt: position.mainReceipt, mainReceiptRevision: position.mainReceiptRevision },
-        ...(retryScopes.length ? { retryScopes } : {}),
-        turn: frame.machine.turn, integrity: await hashState(record),
-        ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
-      };
-      entries.push(entry);
-      for (let i = 0; i < keys.length; i++) {
-        if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-        await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal });
+      if (!hasVerifiedAnchors(framePosition)) {
+        runtime.lockProgress('progress_unverified');
+        return { ok: false, reason: 'denied' };
       }
+      const stateHash = await hashState(frame.machine.state);
       if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-      await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal });
-      emit('save:written', { slot: entry.slot, bytes: entry.bytes });
-      return { ok: true, bytes: entry.bytes, entry, record };
-    } catch (error) {
-      if (signal?.aborted) return { ok: false, reason: 'denied' };
-      if (error?.code === 'save_over_budget') {
+      const record = { ...frame, stateHash, position, ...(completion ? { completion } : {}), ...(retryable ? { retryable } : {}) };
+      const text = canonical(record);
+      const chunks = splitSnapshot(text);
+      if (!chunks) {
         emit('save:over-budget', { bytes: byteLength(text) });
         return { ok: false, reason: 'over-budget' };
       }
-      if (!error?.progressResult && (error?.code === 'newer_progress' || error?.code === 'progress_unverified')) {
-        runtime.lockProgress(error.code);
+      try {
+        const old = index();
+        // Preserve every indexed chunk until the next index commits. Like the
+        // seed's retained store, evict the least recent checkpoints as capacity
+        // fills. Keep a full bank free for the next atomic replacement.
+        const records = journals();
+        observeStoredProgress(records, old.entries);
+        const protectedSlots = new Set(records.filter((task) => !task.completed &&
+          (!completion || !sameConversation(task, now.position))).map((task) => task.slot));
+        for (const conversation of knownConversations()) {
+          if (position.conversation === conversation && coversKnownProgress(position, conversation)) continue;
+          if (records.some(task => task.position.conversation === conversation &&
+              !paidConflict(task.position, task.inFlight) && includesMain(task.position, mainByConversation.get(conversation)))) continue;
+          const entry = await savedProgress(old.entries, conversation);
+          if (entry) protectedSlots.add(entry.slot);
+        }
+        const occupied = new Set(old.entries.flatMap((entry) => entry.keys));
+        const keys = KEYS.filter((key) => !occupied.has(key)).slice(0, chunks.length);
+        const protectedChunks = old.entries.filter((entry) => protectedSlots.has(entry.slot))
+          .reduce((count, entry) => count + entry.keys.length, 0);
+        let retainBudget = 3 - chunks.length - protectedChunks;
+        if (keys.length !== chunks.length || retainBudget < 0) {
+          emit('save:over-budget', { bytes: byteLength(text) });
+          return { ok: false, reason: 'over-budget' };
+        }
+        const entries = [];
+        for (const row of old.entries.toReversed()) {
+          if (protectedSlots.has(row.slot)) entries.unshift(row);
+          else if (row.keys.length <= retainBudget) {
+            entries.unshift(row);
+            retainBudget -= row.keys.length;
+          }
+        }
+        const entry = {
+          slot: executionId(), keys, bytes: byteLength(text), conversation: position.conversation,
+          position: { conversation: position.conversation, historyKey: position.historyKey, paid: position.paid,
+            ...(position.archiveId ? { archiveId: position.archiveId } : {}),
+            mainReceipt: position.mainReceipt, mainReceiptRevision: position.mainReceiptRevision },
+          ...(retryScopes.length ? { retryScopes } : {}),
+          turn: frame.machine.turn, integrity: await hashState(record),
+          ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
+        };
+        entries.push(entry);
+        for (let i = 0; i < keys.length; i++) {
+          if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
+          await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal });
+        }
+        if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
+        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal });
+        if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
+          discardDirty(epoch);
+        }
+        const diskJournal = currentJournal(position);
+        const diskG = diskJournal?.commands?.at(-1)?.g ?? diskJournal?.frame?.machine?.g ?? 0;
+        if (epoch === runtime.epoch && !signal?.aborted && diskJournal?.completed &&
+            diskG <= frame.machine.g && (diskJournal.turn ?? 0) <= frame.machine.turn) {
+          try { await clearPending(position, true); } catch { /* checkpoint already durable in META */ }
+        }
+        emit('save:written', { slot: entry.slot, bytes: entry.bytes });
+        return { ok: true, bytes: entry.bytes, entry, record };
+      } catch (error) {
+        if (signal?.aborted) return { ok: false, reason: 'denied' };
+        if (error?.code === 'save_over_budget') {
+          emit('save:over-budget', { bytes: byteLength(text) });
+          return { ok: false, reason: 'over-budget' };
+        }
+        if (!error?.progressResult && (error?.code === 'newer_progress' || error?.code === 'progress_unverified')) {
+          runtime.lockProgress(error.code);
+        }
+        return { ok: false, reason: 'denied' };
       }
-      return { ok: false, reason: 'denied' };
+    } finally {
+      checkpointInFlight -= 1;
+      if (dirtyPending) armDirtyTimer();
     }
   }
 
   function checkpoint(label, completion, signal, retryable = runtime.exportRetryable?.() ?? null) {
     const frame = snapshot();
     const framePosition = statePosition ?? null;
+    const frameRevision = runtime.revision;
     const epoch = runtime.epoch;
-    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable));
+    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision));
     writer = started.catch(() => {});
     return started;
   }
@@ -1027,7 +1529,12 @@ export function saveSystem(runtime) {
     if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
     const epoch = runtime.epoch;
     const result = await checkpoint(label);
-    if (result.ok && epoch === runtime.epoch && currentJournal()?.completed) {
+    const diskJournal = currentJournal();
+    const diskG = diskJournal?.commands?.at(-1)?.g ?? diskJournal?.frame?.machine?.g ?? 0;
+    const savedG = result.record?.machine?.g ?? -1;
+    const savedTurn = result.record?.machine?.turn ?? -1;
+    if (result.ok && epoch === runtime.epoch && diskJournal?.completed &&
+        diskG <= savedG && (diskJournal.turn ?? 0) <= savedTurn) {
       try {
         await clearPending(currentPosition, true);
       } catch (error) {
@@ -1102,7 +1609,11 @@ export function saveSystem(runtime) {
 
   async function restore(slot, { manual = false } = {}) {
     if (runtime.busy || runtime.progressLock) return false;
+    const pendingFlush = dirtyPending && dirtyPending.epoch === runtime.epoch
+      ? flushCoalesced({ detach: true, sync: true })
+      : lastDetachedFlush;
     runtime.missingSave = null;
+    abortEpochWaits();
     const epoch = ++runtime.epoch;
     runtime.restoreEpoch = epoch;
     const stale = () => epoch !== runtime.epoch || runtime.busy || Boolean(runtime.progressLock);
@@ -1113,6 +1624,8 @@ export function saveSystem(runtime) {
     let hasLocal = false;
     let matchesLocal = false;
     try {
+      await pendingFlush;
+      if (stale()) return false;
       await settle.wait();
       if (stale()) return false;
       const now = await capture({ context: manual === true });
@@ -1132,7 +1645,25 @@ export function saveSystem(runtime) {
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
       hasLocal = Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
       matchesLocal = journalMatches;
-      if (!slot && journal?.compact && journalMatches && await pendingBase(journal, now, epoch)) return true;
+      if (!slot && journal?.compact && journalMatches) {
+        // When both a completed compact journal and a matching checkpoint exist for this
+        // conversation with equal paid progress, prefer the checkpoint if it is ahead.
+        let checkpointAhead = false;
+        if (journal.completed) {
+          const journalG = journal.commands?.at(-1)?.g ?? journal.frame?.machine?.g ?? 0;
+          for (const entry of entries) {
+            if (entry.conversation !== now.position.conversation) continue;
+            const found = await readSnapshot(entry);
+            if (stale()) return false;
+            if (!found || !positionMatches(found.record.position, now) || paidConflict(found.record.position)) continue;
+            if (found.machine.g > journalG || found.machine.turn > (journal.turn ?? 0)) {
+              checkpointAhead = true;
+              break;
+            }
+          }
+        }
+        if (!checkpointAhead && await pendingBase(journal, now, epoch)) return true;
+      }
       if (stale()) return false;
       for (const entry of entries) {
         const found = await readSnapshot(entry);
@@ -1276,14 +1807,31 @@ export function saveSystem(runtime) {
   }
 
   async function writePending(task, { reserve = 0 } = {}) {
-    const packed = packJournals(journalsWith(task));
-    const bytes = byteLength(canonical(packed));
+    if (dirtyPending && dirtyPending.epoch === runtime.epoch && sameConversation(dirtyPending.task, task.position)) {
+      discardDirty(runtime.epoch);
+    }
+    const snapshotTask = clone(task);
+    const initialPacked = packJournals(journalsWith(snapshotTask));
+    const bytes = byteLength(canonical(initialPacked));
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
       throw new Error('Pending turn exceeds the storage budget');
     }
-    await set(PENDING, packed, task.position, task.inFlight);
+    await set(PENDING, () => {
+      const packed = packJournals(journalsWith(snapshotTask));
+      const nextBytes = byteLength(canonical(packed));
+      if (nextBytes > limit) {
+        emit('save:over-budget', { bytes: nextBytes });
+        throw new Error('Pending turn exceeds the storage budget');
+      }
+      return {
+        value: packed,
+        position: snapshotTask.position,
+        operation: snapshotTask.inFlight,
+        source: snapshotTask.position,
+      };
+    }, snapshotTask.position, snapshotTask.inFlight);
   }
 
   const packJournals = (records) => records.length === 1 ? records[0] : { journals: records };
@@ -1341,6 +1889,8 @@ export function saveSystem(runtime) {
       if (runtime.busy || runtime.progressLock || identityBlocked) return false;
       const position = currentPosition && { ...currentPosition, paid: [] };
       if (paidConflict(position)) return false;
+      discardDirty();
+      abortEpochWaits();
       runtime.epoch++;
       runtime.clearRetryable?.();
       runtime.abortNarration?.('cancelled');
@@ -1355,6 +1905,8 @@ export function saveSystem(runtime) {
 
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
+    discardDirty();
+    abortEpochWaits();
     runtime.epoch++;
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
@@ -1367,8 +1919,9 @@ export function saveSystem(runtime) {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot },
-    capture, captureOutcome, positionMatches, pendingBase, completed, writePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
+    pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {
       const task = currentJournal(position);
       return task?.completed ? null : task;
