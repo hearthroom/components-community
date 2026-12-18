@@ -3,12 +3,13 @@
   "name": "community",
   "title": {
     "zh-Hant": "社群組件",
-    "en": "Community components"
+    "en": "Community components",
+    "zh-Hans": "社区组件",
+    "ja": "コミュニティコンポーネント",
+    "ko": "커뮤니티 컴포넌트"
   },
   "owner": "hearthroom",
   "contact": "https://github.com/hearthroom/components-community/issues",
   "license": "MIT",
-  "components": [
-    "components/ci-label"
-  ]
+  "components": []
 }

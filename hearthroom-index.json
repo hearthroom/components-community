@@ -1,22 +1,4 @@
 {
   "protocol": 1,
-  "components": [
-    {
-      "id": "community/ci-label",
-      "version": "1.0.0",
-      "kind": "ui",
-      "engine": "none",
-      "title": {
-        "en": "Count label",
-        "zh-Hant": "計數標籤"
-      },
-      "summary": {
-        "en": "Formats a numeric game counter",
-        "zh-Hant": "顯示遊戲計數"
-      },
-      "rating": "G",
-      "license": "MIT",
-      "dir": "components/ci-label"
-    }
-  ]
+  "components": []
 }
