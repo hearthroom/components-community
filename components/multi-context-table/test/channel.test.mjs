@@ -32,7 +32,7 @@ test('channel seats keep one instance per declaration, independent of the run', 
   assert.equal(t.getInstanceKey('s2'), channelInstanceKey('ai_1'), 'a load keeps the seat instance on a channel table');
   t.resetRun('run3');
   assert.equal(t.getInstanceKey('s3'), channelInstanceKey('ai_2'), 'a new game keeps it too');
-  assert.deepEqual(state.channel, { flushedSeq: 0 });
+  assert.equal(state.channel, true);
 
   const plain = createTableState({ runId: 'run1', seats: seats() });
   const p = attachTable(plain);
@@ -66,10 +66,10 @@ test('outbox tags public events "public" and private ones with the seeing seats\
   assert.deepEqual(JSON.parse(out.events[0].text), { round: 1, phase: 'day', channel: 'public', from: 'p1', kind: 'speech', text: '我是預言家' });
   assert.equal(out.events[2].kind, 'thought');
 
-  t.markChannelFlushed(out.through);
-  assert.deepEqual(t.channelOutbox().events, [], 'nothing is sent twice');
+  assert.deepEqual(t.channelOutbox(out.through).events, [], 'nothing after what was written');
   t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's3', text: '我不是狼', kind: 'speech' });
-  assert.equal(t.channelOutbox().events.length, 1);
+  assert.deepEqual(t.channelOutbox(out.through).seqs, [5]);
+  assert.deepEqual(t.channelOutbox(2).seqs, [3, 5]);
 });
 
 test('events recorded after a seat dies no longer reach it on private channels', () => {
@@ -95,30 +95,16 @@ test('a brief is sent as is to its seat only and survives eviction and resets', 
   assert.throws(() => t.pushBrief('s3', 'x'.repeat(CHANNEL_TEXT_MAX_BYTES + 1)), /exceeds/);
   const first = t.channelOutbox();
   assert.deepEqual(first.events, [{ kind: 'brief', audience: ['ai_1'], speaker: 'system', text: '{"role":"狼人","persona":"冷靜"}' }]);
-  t.markChannelFlushed(first.through);
   for (let i = 0; i < 6; i += 1) {
     t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's3', text: `發言${i}` });
-    t.markChannelFlushed(t.channelOutbox().through);
   }
   assert.equal(state.events.length, 3);
   assert.equal(state.events[0].kind, 'brief', 'the brief is never evicted');
   assert.equal(t.publicView().events.some((e) => e.kind === 'brief'), false, 'briefs never reach the public view');
 
-  t.resetChannel();
-  const again = t.channelOutbox();
+  const again = t.channelOutbox(0);
   assert.equal(again.events[0].kind, 'brief', 'a fresh stream gets the brief again, first');
   assert.deepEqual(again.events.slice(1).map((e) => JSON.parse(e.text).text), ['發言4', '發言5']);
-});
-
-test('events not yet sent are never evicted; eviction resumes once they are', () => {
-  const state = channelTable({ maxEvents: 2 });
-  const t = attachTable(state);
-  for (let i = 0; i < 5; i += 1) t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's2', text: `x${i}` });
-  assert.equal(state.events.length, 5, 'unsent events stay over the limit');
-  assert.equal(t.channelOutbox().events.length, 5);
-  t.markChannelFlushed(t.channelOutbox().through);
-  assert.equal(state.events.length, 2);
-  assert.equal(state.evictedThroughSeq, 3);
 });
 
 test('long text is cut to fit one stream event, for JSON and string rows', () => {
@@ -128,25 +114,21 @@ test('long text is cut to fit one stream event, for JSON and string rows', () =>
   const [json] = t.channelOutbox().events;
   assert.ok(Buffer.byteLength(json.text) <= CHANNEL_TEXT_MAX_BYTES);
   assert.match(JSON.parse(json.text).text, /^長+…$/);
-  const [line] = t.channelOutbox({ row: (e) => `D${e.round} ${e.speaker}：${e.text}` }).events;
+  const [line] = t.channelOutbox(0, { row: (e) => `D${e.round} ${e.speaker}：${e.text}` }).events;
   assert.ok(Buffer.byteLength(line.text) <= CHANNEL_TEXT_MAX_BYTES);
   assert.match(line.text, /^D1 s2：長+…$/);
 });
 
-test('snapshot and restore keep the channel position; states without one still load', () => {
-  const state = channelTable();
-  const t = attachTable(state);
-  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's2', text: 'a' });
-  t.markChannelFlushed(1);
-  const snap = t.snapshot();
-  assert.deepEqual(snap.channel, { flushedSeq: 1 });
+test('snapshot and restore keep the channel flag; states without one still load', () => {
+  const snap = attachTable(channelTable()).snapshot();
+  assert.equal(snap.channel, true);
   const plain = createTableState({ runId: 'run1', seats: seats() });
   const p = attachTable(plain);
   p.restore(snap);
-  assert.deepEqual(plain.channel, { flushedSeq: 1 });
+  assert.equal(plain.channel, true);
   p.restore(createTableState({ runId: 'run1', seats: seats() }));
   assert.equal(plain.channel, undefined);
-  assert.throws(() => attachTable({ ...snap, channel: { flushedSeq: 9 } }), /flushedSeq/);
+  assert.throws(() => attachTable({ ...snap, channel: { on: 1 } }), /channel must be true/);
 });
 
 test('a channel step sends only now when the stream is there, and the delta when it is not', () => {
@@ -180,12 +162,9 @@ test('tableChannel adapts a channel table for game-core and ignores other tables
   const adapter = tableChannel({ row: (e) => `${e.speaker}：${e.text}` });
   const state = { table: channelTable() };
   attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hi' });
-  const out = adapter.outbox(state);
+  const out = adapter.outbox(state, 0);
   assert.equal(out.events[0].text, 'p1：hi');
-  assert.equal(adapter.flushed(state, out.through), state);
-  assert.equal(state.table.channel.flushedSeq, 1);
-  adapter.reset(state);
-  assert.equal(state.table.channel.flushedSeq, 0);
+  assert.deepEqual(adapter.outbox(state, out.through).events, []);
   assert.equal(adapter.outbox({ table: createTableState({ runId: 'r', seats: seats() }) }), null);
   assert.equal(adapter.outbox({}), null);
 });

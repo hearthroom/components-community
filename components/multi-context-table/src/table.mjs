@@ -169,12 +169,7 @@ function validateTableState(state) {
   }
   if (state.activeSeat === undefined) state.activeSeat = null;
   normalizeLimits(state.limits);
-  if (state.channel !== undefined) {
-    if (!isPlainObject(state.channel) || !Number.isInteger(state.channel.flushedSeq) ||
-        state.channel.flushedSeq < 0 || state.channel.flushedSeq >= state.nextSeq) {
-      fail('state.channel.flushedSeq is out of range');
-    }
-  }
+  if (state.channel !== undefined && state.channel !== true) fail('state.channel must be true when present');
   const seatIds = new Set();
   const instanceKeys = new Set();
   for (const s of state.seats) {
@@ -242,7 +237,7 @@ export function createTableState(config) {
     seats,
     events: [],
     cursors,
-    ...(channel ? { channel: { flushedSeq: 0 } } : {}),
+    ...(channel ? { channel: true } : {}),
   };
 }
 
@@ -351,11 +346,8 @@ export function attachTable(state) {
 
   // On a channel table the events kept here are the game's own record (screen, votes); the
   // seats' memory is the platform stream. Eviction there skips seat briefs, which a fresh
-  // stream needs again, and events not yet sent to the stream, which would otherwise be lost.
-  function evictable(e) {
-    if (!state.channel) return true;
-    return !e.keep && e.seq <= state.channel.flushedSeq;
-  }
+  // stream needs again.
+  const evictable = (e) => !e.keep;
 
   function evictOne() {
     const i = state.events.findIndex(evictable);
@@ -480,17 +472,20 @@ export function attachTable(state) {
   }
 
   /**
-   * Events not yet written to the platform stream, as sdk.channel.append events: audience is
-   * the public tag or the context ids of the AI seats that could see it when it was recorded.
-   * `through` is the last table seq considered; pass it to markChannelFlushed after appending.
+   * The events after table seq `afterSeq` (what the caller already wrote to the platform
+   * stream) as sdk.channel.append events: audience is the public tag or the context ids of
+   * the AI seats that could see the event when it was recorded. `seqs` gives each event's
+   * table seq and `through` the last table seq considered, the caller's next `afterSeq`.
+   * After a fresh stream, pass 0: the kept record goes again, briefs included.
    */
-  function channelOutbox({ row = defaultChronicleRow } = {}) {
+  function channelOutbox(afterSeq = 0, { row = defaultChronicleRow } = {}) {
     if (!state.channel) fail('channelOutbox needs a channel table');
+    if (!Number.isInteger(afterSeq) || afterSeq < 0) fail('afterSeq must be a non-negative integer');
     if (typeof row !== 'function') fail('row must be a function');
     const events = [];
     const seqs = [];
     for (const e of state.events) {
-      if (e.seq <= state.channel.flushedSeq) continue;
+      if (e.seq <= afterSeq) continue;
       const audience = channelTags(e);
       if (!audience.length) continue;
       if (audience.length > CHANNEL_MAX_TAGS) fail(`event ${e.seq} reaches more than ${CHANNEL_MAX_TAGS} seats outside "public"`);
@@ -504,21 +499,6 @@ export function attachTable(state) {
       seqs.push(e.seq);
     }
     return { events, seqs, through: state.nextSeq - 1 };
-  }
-
-  function markChannelFlushed(through) {
-    if (!state.channel) fail('markChannelFlushed needs a channel table');
-    if (!Number.isInteger(through) || through < 0 || through >= state.nextSeq) fail('through is out of range');
-    if (through > state.channel.flushedSeq) state.channel.flushedSeq = through;
-    evictIfOverLimits();
-    return state.channel.flushedSeq;
-  }
-
-  /** The stream was replaced by an empty one: send every kept event, briefs first, again. */
-  function resetChannel() {
-    if (!state.channel) fail('resetChannel needs a channel table');
-    state.channel.flushedSeq = 0;
-    return 0;
   }
 
   function pushThought(seatId, { round, phase, text, target = null, action } = {}) {
@@ -850,7 +830,6 @@ export function attachTable(state) {
     state.seats = fresh.seats;
     state.events = fresh.events;
     state.cursors = fresh.cursors;
-    if (fresh.channel) state.channel = fresh.channel;
     return snapshot();
   }
 
@@ -936,8 +915,6 @@ export function attachTable(state) {
     pushBrief,
     pushThought,
     channelOutbox,
-    markChannelFlushed,
-    resetChannel,
     recordVote,
     getVotes,
     getVisibleDelta,
@@ -1129,29 +1106,19 @@ export function defineTableStep(options) {
 }
 
 /**
- * The game-core `definition.channel` adapter for a channel table: game-core appends the
- * outbox to sdk.channel before each context call and moves the stream with save slots.
- * `row` shapes each event's text (an object becomes one JSON line, a string is sent as is).
+ * The game-core `definition.channel` adapter for a channel table. game-core keeps how far
+ * it wrote (outside the game state), appends `outbox(state, afterSeq)` to sdk.channel
+ * before each context call, and moves the stream with save slots. `row` shapes each event's
+ * text: an object becomes one JSON line, a string is sent as is.
  */
 export function tableChannel({ selectTable = (s) => s?.table, row } = {}) {
   if (typeof selectTable !== 'function') fail('tableChannel selectTable must be a function');
   if (row !== undefined && typeof row !== 'function') fail('tableChannel row must be a function');
-  const tableIn = (state) => {
-    const t = selectTable(state);
-    return isPlainObject(t) && isPlainObject(t.channel) ? attachTable(t) : null;
-  };
   return Object.freeze({
-    outbox(state) {
-      const table = tableIn(state);
-      return table ? table.channelOutbox(row ? { row } : {}) : null;
-    },
-    flushed(state, through) {
-      tableIn(state)?.markChannelFlushed(through);
-      return state;
-    },
-    reset(state) {
-      tableIn(state)?.resetChannel();
-      return state;
+    outbox(state, afterSeq = 0) {
+      const t = selectTable(state);
+      if (!isPlainObject(t) || t.channel !== true) return null;
+      return attachTable(t).channelOutbox(afterSeq, row ? { row } : {});
     },
   });
 }
