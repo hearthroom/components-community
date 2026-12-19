@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.7.2';
+export const VERSION = '1.7.3';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -109,7 +109,16 @@ export function createTurnUx(options = {}) {
     injectCss(container.ownerDocument);
     lowSaid = true;
     for (const cb of listeners) cb(core.getState());
-    return drawSlots(container, { game, text: slotWords, lang, prefix, errorLabel: text.errorCode, label, onClose });
+    return drawSlots(container, { game, text: slotWords, lang, prefix, errorLabel: text.errorCode, label, onClose, report: slotReport });
+  }
+
+  /** What a failed save-panel action reports: the bar's code, report and copy button. */
+  function slotReport(error, key, doc) {
+    let model = '';
+    try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
+    const detail = { key, ...(typeof error?.code === 'string' ? { raw: error.code } : {}),
+      ...(error?.message ? { name: error.name, message: String(error.message) } : {}) };
+    return reportBlock(doc, errorCode(key, prefix), errorReport(detail, { prefix, version: VERSION, locale: lang, model }));
   }
 
   /** The bug-report text for the current failure, or '' when nothing failed. */
@@ -137,6 +146,35 @@ export function createTurnUx(options = {}) {
       }
     } catch { /* leave it selected */ }
     return false;
+  }
+
+  // An error code that opens to its report and a copy button. The bar and the save panel use it.
+  function reportBlock(doc, code, value) {
+    const details = doc.createElement('details');
+    details.className = 'hr-turn-error';
+    const summary = doc.createElement('summary');
+    summary.textContent = text.errorCode.replace('{code}', code);
+    const report = doc.createElement('pre');
+    report.className = 'hr-turn-report';
+    report.textContent = value;
+    const row = doc.createElement('div');
+    row.className = 'hr-turn-copy';
+    const copy = doc.createElement('button');
+    copy.type = 'button';
+    // Not a recovery action: its own class keeps it out of .hr-turn-btn counts.
+    copy.className = 'hr-turn-report-btn';
+    copy.dataset.action = 'copy-report';
+    copy.textContent = text.copyReport;
+    const note = doc.createElement('span');
+    note.className = 'hr-turn-copied';
+    note.setAttribute('role', 'status');
+    copy.addEventListener('click', async () => {
+      const ok = await copyText(doc, report, report.textContent);
+      note.textContent = ok ? text.copied : text.copyFailed;
+    });
+    row.append(copy, note);
+    details.append(summary, report, row);
+    return details;
   }
 
   /** Draws the standard status line as the first child of `container`. Returns a remover. */
@@ -267,28 +305,9 @@ export function createTurnUx(options = {}) {
       if (!code) { details?.remove(); details = null; openFor = ''; return; }
       const keepOpen = details?.open && openFor === code;
       details?.remove();
-      details = doc.createElement('details');
-      details.className = 'hr-turn-error';
+      details = reportBlock(doc, code, reportText(state));
       if (keepOpen) details.open = true;
       openFor = code;
-      const summary = doc.createElement('summary');
-      summary.textContent = text.errorCode.replace('{code}', code);
-      const report = doc.createElement('pre');
-      report.className = 'hr-turn-report';
-      report.textContent = reportText(state);
-      const row = doc.createElement('div');
-      row.className = 'hr-turn-copy';
-      const copy = makeBtn(text.copyReport, 'copy-report', true, async () => {
-        const ok = await copyText(doc, report, report.textContent);
-        note.textContent = ok ? text.copied : text.copyFailed;
-      });
-      // Not a recovery action: its own class keeps it out of .hr-turn-btn counts.
-      copy.className = 'hr-turn-report-btn';
-      const note = doc.createElement('span');
-      note.className = 'hr-turn-copied';
-      note.setAttribute('role', 'status');
-      row.append(copy, note);
-      details.append(summary, report, row);
       bar.append(details);
     }
     listeners.add(paint);
