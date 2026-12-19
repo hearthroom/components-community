@@ -91,7 +91,7 @@ playButton.onclick = async () => {
 | `HR-SAVE-WRITE` | 送信前の保存に失敗（頻度制限・ネットワーク） | あり |
 | `HR-SLOTS-FULL` | セーブ枠がすべて使用中 | なし |
 | `HR-SLOT-BUSY` | この枠に精算待ちのステップがある | なし |
-| `HR-SLOT-UNREADABLE` | このブラウザでは枠を読み込めない | なし |
+| `HR-SLOT-UNREADABLE` | 枠を読み込めない（破損、または新しいバージョンで保存） | なし |
 | `HR-SAVE-OFF` | セーブ機能が使えない | あり |
 | `HR-AI-OFF` | AI 機能（contexts）が使えない | あり |
 | `HR-NOT-READY` | ゲーム未読み込み、または未完了のターンが先 | あり |

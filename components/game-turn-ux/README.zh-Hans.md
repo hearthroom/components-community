@@ -91,7 +91,7 @@ playButton.onclick = async () => {
 | `HR-SAVE-WRITE` | 送出前存档没写进去（限频、网络） | 有 |
 | `HR-SLOTS-FULL` | 存档格都用完了 | 无 |
 | `HR-SLOT-BUSY` | 这一格还有一步在等结算 | 无 |
-| `HR-SLOT-UNREADABLE` | 这个浏览器读不了这一格 | 无 |
+| `HR-SLOT-UNREADABLE` | 这一格读不出来（损坏，或是较新版本存的） | 无 |
 | `HR-SAVE-OFF` | 存档功能没有加载 | 有 |
 | `HR-AI-OFF` | AI 功能（contexts）没有加载 | 有 |
 | `HR-NOT-READY` | 游戏还没加载或要先处理未完成的回合 | 有 |

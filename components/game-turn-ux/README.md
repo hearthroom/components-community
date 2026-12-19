@@ -91,7 +91,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-SAVE-WRITE` | The save before sending failed (rate limit, network) | Yes |
 | `HR-SLOTS-FULL` | Every save slot is in use | No |
 | `HR-SLOT-BUSY` | The slot has a step waiting to settle | No |
-| `HR-SLOT-UNREADABLE` | This browser can't read the slot | No |
+| `HR-SLOT-UNREADABLE` | The slot can't be read (damaged, or saved by a newer version) | No |
 | `HR-SAVE-OFF` | Saving is not available | Yes |
 | `HR-AI-OFF` | The AI capability (contexts) is not available | Yes |
 | `HR-NOT-READY` | No game loaded yet, or an unfinished turn comes first | Yes |
