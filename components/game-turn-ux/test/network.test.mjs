@@ -68,7 +68,16 @@ const later = () => { skew += 61_000; }; // the save has sat for a minute: no ot
 
 // Timers run at once, so the automatic check and retries do not wait 1 s and 3 s.
 const now = { setTimer: (fn) => { queueMicrotask(fn); return 1; }, clearTimer: () => {} };
-const settled = () => new Promise((r) => setTimeout(r, 30));
+// Waits in real time for what a test checks next, not a fixed number of event-loop turns:
+// game-core hashes the state with WebCrypto, which finishes on another thread, so a busy
+// machine (CI runs many test files at once) needs more turns than a quiet one.
+async function until(cond, label = 'the condition', ms = 10_000) {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
 
 test('server down for the whole turn: HR-NETWORK with Retry, and Retry charges once when it is back', async () => {
   const p = platform();
@@ -77,7 +86,7 @@ test('server down for the whole turn: HR-NETWORK with Retry, and Retry charges o
   p.net.dropAtSend = true;
   p.net.lose = true;
   await ux.execute([{ step: 'resolve' }]);
-  await settled();
+  await until(() => ux.getState().status === 'needs_reconcile', 'the automatic check to finish');
   const st = ux.getState();
   assert.equal(st.status, 'needs_reconcile', 'the outcome is still unknown after the automatic check');
   assert.equal(st.error.code, 'HR-NETWORK');
@@ -97,12 +106,12 @@ test('the call never reached the server: Retry confirms it was not sent, then se
   const ux = createTurnUxCore({ game, onSkip: () => true, ...now });
   p.net.dropAtSend = true; // down before the call is admitted
   await ux.execute([{ step: 'resolve' }]);
-  await settled();
+  await until(() => ux.getState().error?.code === 'HR-NETWORK' && ux.getState().status !== 'running', 'HR-NETWORK');
   assert.equal(ux.getState().error?.code, 'HR-NETWORK');
   assert.ok(ux.getState().status === 'needs_reconcile' || ux.getState().canRetry, JSON.stringify(ux.getState()));
   p.net.down = false;
   await ux.retry();
-  await settled();
+  await until(() => ux.getState().status === 'ready', 'the retried turn');
   assert.equal(ux.getState().status, 'ready', JSON.stringify(ux.getState()));
   assert.equal(game.state.value, 2);
   assert.equal(p.charged(), 2);
@@ -123,7 +132,7 @@ for (const [label, lose] of [['the reply was lost', true], ['the call never reac
     p.net.down = false;
     p.net.lose = false;
     await ux.retry();
-    await settled();
+    await until(() => ux.getState().status === 'ready', 'the retried turn');
     assert.equal(ux.getState().status, 'ready', JSON.stringify(ux.getState()));
     assert.equal(game.state.value, 2);
     assert.equal(p.charged(), 2, 'one call charged');
@@ -138,7 +147,7 @@ test('the server comes back before the automatic check: the bar goes on with no 
   p.net.dropAtSend = true;
   p.net.lose = true;
   const run = ux.execute([{ step: 'resolve' }]);
-  for (let i = 0; i < 50 && !wake; i++) await new Promise((r) => setTimeout(r, 5));
+  await until(() => wake, 'the automatic check to be scheduled');
   p.net.down = false;
   p.net.lose = false;
   wake();

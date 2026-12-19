@@ -24,8 +24,23 @@ function createVirtualClock() {
     else timers.delete(handle);
   };
 
+  // The core hashes state with WebCrypto, which finishes on the thread pool in real time, not
+  // within a fixed number of event-loop turns: under load it can take longer than the spins
+  // below. Count the digests under way and wait for them (bounded) before calling the loop idle.
+  const realDigest = crypto.subtle.digest;
+  let digests = 0;
+  crypto.subtle.digest = function (...args) {
+    digests += 1;
+    return realDigest.apply(this, args).finally(() => { digests -= 1; });
+  };
+
   async function flushMicrotasks() {
-    for (let i = 0; i < 6; i++) await new Promise((r) => realSetImmediate(r));
+    const end = performance.now() + 10_000;
+    do {
+      for (let i = 0; i < 6; i++) await new Promise((r) => realSetImmediate(r));
+      if (digests > 0) await new Promise((r) => realSetTimeout(r, 1));
+    } while (digests > 0 && performance.now() < end);
+    if (digests > 0) throw new Error('A state hash did not finish within 10 s');
   }
 
   async function advance(ms) {
@@ -78,6 +93,7 @@ function createVirtualClock() {
   }
 
   function restore() {
+    crypto.subtle.digest = realDigest;
     Date.now = realDateNow;
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;

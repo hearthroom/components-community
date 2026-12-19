@@ -102,6 +102,17 @@ async function run(failure) {
   return { state: ux.getState(), result, f, timers };
 }
 
+// Waits in real time for what a test checks next, not a fixed number of event-loop turns:
+// game-core hashes the state with WebCrypto, which finishes on another thread, so a busy
+// machine (CI runs many test files at once) needs more turns than a quiet one.
+async function until(cond, label = 'the condition', ms = 10_000) {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 test('a successful turn runs once with no quote or batch and returns to ready', async () => {
   const { state, result, f } = await run(null);
   assert.equal(state.status, 'ready');
@@ -230,7 +241,7 @@ test('renderBanner shows Switch model button when sdk.model.openPicker or onSwit
   assert.ok(switchBtn);
   assert.equal(switchBtn.textContent, 'Switch model');
   switchBtn.click();
-  await new Promise((r) => setImmediate(r));
+  await until(() => pickerOpened > 0, 'the model picker');
   assert.equal(pickerOpened, 1);
   ux.dispose();
 });
@@ -441,7 +452,7 @@ test('renderBanner omits Skip when onSkip is absent and wires Skip button when o
   assert.equal(g2.state.value, 0, 'component must not auto-apply fallback before player clicks Skip');
 
   skipBtn.click();
-  await new Promise((r) => setImmediate(r));
+  await until(() => g2.state.value === 1, 'the card to apply its own move');
   assert.equal(skipped, 1);
   assert.equal(seenState.status, 'failed_uncharged');
   assert.equal(g2.state.value, 1, 'card onSkip applied its own fallback move');
