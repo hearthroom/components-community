@@ -161,3 +161,30 @@ test('after a failed save the finished turn is written again once the server is 
   const retried = await again.turn.retry();
   assert.equal(retried.rows.at(-1).status, 'applied');
 });
+
+test('a turn kept in memory after a failed save is written when the page hides, once the server is back', async (t) => {
+  const listeners = new Map();
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  globalThis.addEventListener = (type, fn) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); };
+  globalThis.removeEventListener = (type, fn) => { listeners.get(type)?.delete(fn); };
+  t.after(() => { globalThis.addEventListener = prevAdd; globalThis.removeEventListener = prevRemove; });
+  const p = platform();
+  const game = await ready(p.f);
+  p.net.dropAtSend = true;
+  p.net.lose = true;
+  await game.turn.run([{ step: 'resolve' }]);
+  assert.ok(game.turn.pending());
+  p.net.down = false;
+  p.net.lose = false;
+  const writes = p.f.writes.length;
+  for (const fn of listeners.get('pagehide') ?? []) fn();
+  for (let i = 0; i < 20 && p.f.writes.length === writes; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.ok(p.f.writes.length > writes, 'the pending turn was written');
+  const again = createGame(noFallback(), p.f.sdk, { seed: 'other' });
+  await again.save.restore();
+  assert.ok(again.turn.pending(), 'the reloaded game has the turn to check');
+  const checked = await again.turn.resume({ manual: true });
+  assert.equal(checked.rows.at(-1).status, 'applied');
+  assert.equal(p.charged(), 2, 'charged once');
+});

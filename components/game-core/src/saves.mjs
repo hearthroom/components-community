@@ -270,6 +270,9 @@ export function saveSystem(runtime) {
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
   let restoredExecution = null;
+  // Paid calls of this game line that could not be adopted: the player may choose to go on from
+  // the save without them (game.save.continueFromSave()).
+  let unadoptable = null;
   let dirtySeq = 0;
   let dirtyStreakSince = null;
   let dirtyStreakEpoch = null;
@@ -2053,9 +2056,33 @@ export function saveSystem(runtime) {
   // progress). Each call's request carries the commands before it (vars.hg) and its settled
   // answer carries the move, so the line is replayed call by call and checked at every step:
   // the request must start where the replay stands, and a later request must carry the same
-  // moves. Returns how many calls were adopted (0: nothing to adopt) or null when the calls
-  // cannot be explained that way (another page's line, an unsettled call, a gap, a mismatch).
+  // moves. Returns how many calls were adopted (0: nothing to adopt), 'own' when they are this
+  // game's own calls but cannot be replayed (a gap, a mismatch, inputs without commands), or
+  // null when they are not this game's to adopt (another page's line, an unsettled call).
   function adoptPaidContinuation(observed) {
+    unadoptable = null;
+    const result = adoptPaid(observed);
+    if (result && typeof result === 'object') {
+      unadoptable = { conversation: observed.position.conversation, epoch: runtime.epoch, cursors: result.cursors };
+      return 'own';
+    }
+    return result;
+  }
+
+  /** The player goes on from the save: the paid calls after it that could not be adopted are
+   * left behind (their moves are lost; nothing is charged again). */
+  function continueFromSave() {
+    const pending = unadoptable;
+    if (!pending || pending.epoch !== runtime.epoch || !statePosition ||
+        statePosition.conversation !== pending.conversation) return false;
+    unadoptable = null;
+    const paid = latestPaid([...(statePosition.paid ?? []), ...pending.cursors]);
+    adoptPosition({ ...statePosition, paid });
+    observePaid({ ...statePosition, paid });
+    return true;
+  }
+
+  function adoptPaid(observed) {
     if (!observed?.contexts || !observed.contextRead) return 0;
     const lines = new Set([runtime.execution, restoredExecution].filter((id) => typeof id === 'string' && id));
     const represented = representedPosition(observed.position);
@@ -2079,15 +2106,17 @@ export function saveSystem(runtime) {
       }
     }
     if (!candidates.length) return 0;
+    // Another page's line, or a call still running: not this save's to adopt or leave behind.
+    if (candidates.some((c) => !c.cursor.settled || typeof c.hg.execution !== 'string' || !lines.has(c.hg.execution))) return null;
+    const own = { cursors: candidates.map((c) => c.cursor) };
     for (const c of candidates) {
       const { hg } = c;
-      if (!c.cursor.settled || typeof hg.execution !== 'string' || !lines.has(hg.execution) || hg.broken ||
-          !Array.isArray(hg.commands) || !Number.isSafeInteger(hg.from) || !Number.isSafeInteger(hg.through) ||
-          hg.through - hg.from + 1 !== hg.commands.length) return null;
+      if (hg.broken || !Array.isArray(hg.commands) || !Number.isSafeInteger(hg.from) || !Number.isSafeInteger(hg.through) ||
+          hg.through - hg.from + 1 !== hg.commands.length) return own;
       const rest = c.cursor.operation.slice(prefix.length);
-      if (!rest.startsWith(`${hg.execution}:`)) return null;
+      if (!rest.startsWith(`${hg.execution}:`)) return own;
       c.turn = Number(rest.slice(hg.execution.length + 1).split(':')[0]);
-      if (!Number.isSafeInteger(c.turn) || c.turn < 1) return null;
+      if (!Number.isSafeInteger(c.turn) || c.turn < 1) return own;
     }
     candidates.sort((a, b) => a.hg.through - b.hg.through || a.cursor.seq - b.cursor.seq);
     let machine = clone(runtime.machine);
@@ -2099,19 +2128,19 @@ export function saveSystem(runtime) {
     try {
       for (const c of candidates) {
         const { hg } = c;
-        if (hg.from > machine.g + 1 || hg.through < machine.g) return null;
+        if (hg.from > machine.g + 1 || hg.through < machine.g) return own;
         for (const [offset, row] of hg.commands.entries()) {
-          if (!row || row.g !== hg.from + offset) return null;
+          if (!row || row.g !== hg.from + offset) return own;
           if (row.g <= machine.g) {
             const mine = known.get(row.g);
-            if (mine && canonical(mine) !== canonical(row)) return null;
+            if (mine && canonical(mine) !== canonical(row)) return own;
             continue;
           }
           machine = runtime.engine.apply(machine, row).machine;
           known.set(row.g, row);
           adopted.push(row);
         }
-        if (hg.through !== machine.g) return null;
+        if (hg.through !== machine.g) return own;
         const tool = c.terminal.toolCall;
         // The step's own tool only: a reply that called something else was not applied then either.
         if (c.terminal.status !== 'complete' || !tool?.valid || typeof tool.name !== 'string' ||
@@ -2127,7 +2156,7 @@ export function saveSystem(runtime) {
         adopted.push(row);
       }
     } catch {
-      return null;
+      return own;
     }
     const paid = latestPaid([...(represented.paid ?? []), ...candidates.map((c) => c.cursor)]);
     adoptPosition({ ...represented, paid });
@@ -2156,9 +2185,9 @@ export function saveSystem(runtime) {
   return {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
-      import: importSnapshot },
+      import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, adoptPaidContinuation, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {

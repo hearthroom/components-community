@@ -1354,7 +1354,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // so they are not sent: the card plans again from the state it now sees.
   function adoptUnsavedProgress(start) {
     if (unsaved || saves.pending(start.position)) return false;
-    return Boolean(saves.adoptPaidContinuation(start));
+    const adopted = saves.adoptPaidContinuation(start);
+    if (adopted === 'own') {
+      throw turnError('unsaved_progress', 'Paid turns after the save cannot be restored; continue from the save or reload');
+    }
+    return Boolean(adopted);
   }
   function adoptedResult(steps) {
     const rows = steps.map((item) => ({
@@ -1838,7 +1842,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   runtime.flushLiveTurn = ({ sync = true } = {}) => {
-    const active = liveTurn;
+    // A turn kept in memory because its save failed is written when the page hides or closes.
+    const active = liveTurn ?? (unsaved?.epoch === runtime.epoch ? unsaved : null);
     if (!active || active.epoch !== runtime.epoch || !active.task) return false;
     const task = active.task;
     if (task.inFlight) {

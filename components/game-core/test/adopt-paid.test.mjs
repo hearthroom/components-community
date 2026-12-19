@@ -56,10 +56,10 @@ function platform() {
     if (net.down) throw offline();
     return structuredClone(out);
   };
-  for (const [owner, name] of [[f.sdk.history, 'list'], [f.sdk.save, 'set']]) {
-    const fn = owner[name];
-    owner[name] = async (...args) => { if (net.down || net.saveDown) throw offline(); return fn(...args); };
-  }
+  const history = f.sdk.history.list;
+  f.sdk.history.list = async (...args) => { if (net.down) throw offline(); return history(...args); };
+  const set = f.sdk.save.set;
+  f.sdk.save.set = async (...args) => { if (net.down || net.saveDown) throw offline(); return set(...args); };
   const charged = () => byKey.size * 2;
   return { f, net, charged, byKey };
 }
@@ -136,7 +136,7 @@ test('another page that played ahead of this one still locks as newer progress',
   assert.equal(p.charged(), before, 'nothing sent from the stale page');
 });
 
-test('paid records that do not continue the save are not adopted', async () => {
+test('paid records of this game that do not continue the save are not adopted, and the player can go on from the save', async () => {
   const { p, saved } = await ownerShape({ lose: false, slots: true });
   // A request whose commands do not match what the replay produces (here: another move at that step).
   const original = p.f.sdk.context.list;
@@ -149,10 +149,55 @@ test('paid records that do not continue the save are not adopted', async () => {
     }
     return out;
   };
-  const game = await opened(p, { slots: true });
+  await goOnFromSave(p, saved, { slots: true });
+});
+
+async function goOnFromSave(p, saved, options) {
+  const game = await opened(p, options);
   const before = p.charged();
-  await game.turn.run(plan());
+  const error = await game.turn.run(plan()).then(() => null, (e) => e);
+  assert.ok(error, 'the turn does not go ahead over paid progress it cannot explain');
+  assert.deepEqual([error.code, error.sent, error.charged], ['unsaved_progress', false, 0]);
   assert.equal(game.state.value, saved, 'nothing adopted');
-  assert.notEqual(game.locked, null, 'the turn does not go ahead over paid progress it cannot explain');
+  assert.equal(game.locked, null, 'not locked: the player can choose');
   assert.equal(p.charged(), before);
+  assert.equal(game.save.continueFromSave(), true);
+  const result = await game.turn.run(plan());
+  assert.ok(result.rows.every((r) => r.status === 'applied'), JSON.stringify(result.rows));
+  assert.equal(game.state.value, saved + 10);
+  assert.equal(game.locked, null);
+  await game.save.checkpoint();
+  const again = await opened(p, options);
+  assert.equal(again.state.value, saved + 10, 'the save now holds the game played on from the save');
+  assert.equal((await again.turn.run([{ step: 'vote_a' }])).rows[0].status, 'applied');
+  assert.equal(again.locked, null);
+}
+
+test('snapshot-input seats (inputs without commands, like wolf6) whose save fell behind: the player goes on from the save', async () => {
+  const p = platform();
+  const def = seats();
+  const steps = Object.fromEntries(Object.entries(def.steps).map(([name, step]) => [name, { ...step, replay: 'none' }]));
+  const options = { slots: true };
+  const make = () => createGame({ ...def, steps }, p.f.sdk, { seed: 'seed', ...options });
+  const first = make();
+  await first.save.restore();
+  first.save.startNew();
+  await first.turn.run([{ step: 'vote_a' }]);
+  await first.save.checkpoint();
+  const saved = first.state.value;
+  p.net.saveDown = true;
+  await first.turn.run([{ step: 'vote_b' }]);
+  await first.turn.run(plan()).catch(() => null);
+  p.f.emit('dispose');
+  p.net.saveDown = false;
+  const game = make();
+  await game.save.restore();
+  assert.equal(game.state.value, saved);
+  const error = await game.turn.run(plan()).then(() => null, (e) => e);
+  assert.equal(error?.code, 'unsaved_progress');
+  assert.equal(game.locked, null);
+  assert.equal(game.save.continueFromSave(), true);
+  const result = await game.turn.run(plan());
+  assert.ok(result.rows.every((r) => r.status === 'applied'), JSON.stringify(result.rows));
+  assert.equal(game.locked, null);
 });
