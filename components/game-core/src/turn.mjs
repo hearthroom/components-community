@@ -11,6 +11,10 @@ const RECONCILE_ATTEMPTS = 2;
 const modelFailures = new Set(['interrupted', 'stopped', 'failed', 'moderated', 'discarded']);
 const deniedBeforeSend = new Set(['UNAUTHORIZED', 'INVALID_ARGS', 'NOT_SUPPORTED', 'BUSY',
   'PAUSED', 'RATE_LIMITED', 'tool_mode_unsupported']);
+// The server stopped answering (a 5xx or a dropped connection). Once a turn has sent something,
+// a save that fails this way must not end the turn: the turn is kept so it can be checked
+// or retried on the same idempotency key.
+const TRANSIENT = new Set(['NETWORK', 'RATE_LIMITED']);
 const admissionRefusals = new Set(['INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'PAUSED', 'RATE_LIMITED',
   'BUSY', 'CONFLICT', 'INVALID_ARGS', 'NOT_SUPPORTED', 'CONTEXT_UNAVAILABLE', 'MODEL_UNSUPPORTED', 'BATCH_CLOSED']);
 
@@ -165,6 +169,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   let inFlightWasPersisted = false;
   let activeNarration = null;
   let lastNarrationPacket = Promise.resolve();
+  // A turn whose outcome is unknown and whose journal could not be saved (the server was down
+  // for the call and for the save after it). pending() and resume() use it like a saved journal,
+  // for this conversation and this page only.
+  let unsaved = null;
   let wakeMain;
   let wakeMainPhase;
   const calls = [];
@@ -899,6 +907,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function finish(task, epoch) {
+    if (unsaved?.epoch === epoch) unsaved = null;
     syncTaskState(task);
     const retryMeta = buildRetryMeta(task);
     if (retryMeta) task.retryable = compactRetryMeta(retryMeta);
@@ -930,10 +939,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           await saves.schedulePending(task, epoch);
         } else {
           try { await persist(task, epoch); } catch (error) {
-            if (task.contextAdmissionError && epoch === runtime.epoch && !task.commands.length && task.frame.machine.g === 0) {
-              await saves.clearPending();
+            if (TRANSIENT.has(error?.code) && !error.progressResult && epoch === runtime.epoch) {
+              // The turn itself is over; save it again in the background instead of losing
+              // its retry and its result. The next turn's save carries it too.
+              console.error('[game-core] Saving the finished turn failed; trying again shortly.', error.code);
+              try { await saves.schedulePending(task, epoch); } catch { /* the next save carries it */ }
+            } else {
+              if (task.contextAdmissionError && epoch === runtime.epoch && !task.commands.length && task.frame.machine.g === 0) {
+                await saves.clearPending();
+              }
+              throw error;
             }
-            throw error;
           }
         }
       } else if (runtime.epoch === epoch && !task.compact) {
@@ -1019,7 +1035,37 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       persistedInFlightKey = flightKey;
       inFlightWasPersisted = true;
     }
+    if (unsaved?.epoch === epoch) unsaved = null;
     return unresolvedResult(task);
+  }
+
+  function unsavedTask(epoch = runtime.epoch) {
+    return unsaved && unsaved.epoch === epoch && unsaved.epoch === runtime.epoch ? unsaved.task : null;
+  }
+
+  // A save failed with a transient error after this turn sent something. An unknown outcome
+  // stays pending in memory, to be checked with resume() on the same key; a step that was not
+  // sent stops the turn there, and retry() sends it and the rest. Returns null to rethrow.
+  async function keepAfterSaveFailure(task, epoch, error) {
+    if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) return null;
+    if (task.inFlight && error.sent !== false) {
+      unsaved = { task: clone(task), epoch };
+      console.error('[game-core] Turn outcome unknown and not saved; it can be checked again.', error.code);
+      return unresolvedResult(task);
+    }
+    // Nothing of this turn happened yet: the caller sees the error with sent: false.
+    if (!task.rows.length && !task.admitted) return null;
+    task.inFlight = null;
+    if (task.offset < task.steps.length) {
+      const offset = task.offset;
+      task.failedAt ??= { offset, error: error.code, channel: getStep(task.steps[offset].step)?.channel ?? 'context' };
+      note(task, row(task, offset, 'stopped', 0, true, error.code));
+      task.offset = offset + 1;
+      task.repairError = null;
+      task.attempt = 0;
+      task.stopReason ??= 'previous_step_stopped';
+    }
+    return finishRemaining(task, epoch);
   }
 
   function finishStep(task, status) {
@@ -1037,7 +1083,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       note(task, row(task, offset, 'stopped', 0, true, task.stopReason ?? 'previous_step_stopped'));
     }
     task.offset = task.steps.length;
-    if (!task.compact) await persist(task, epoch);
+    if (!task.compact) {
+      try { await persist(task, epoch); } catch (error) {
+        if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) throw error;
+      }
+    }
     return finish(task, epoch);
   }
 
@@ -1096,6 +1146,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       throw markNotSent(error, chargedSoFar(task));
     }
     runtime.machine.turn = task.turn;
+    try {
+      return await advanceSteps(task, epoch);
+    } catch (error) {
+      const kept = await keepAfterSaveFailure(task, epoch, error);
+      if (kept) return kept;
+      throw error;
+    }
+  }
+
+  async function advanceSteps(task, epoch) {
     while (!task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       const offset = task.offset;
@@ -1265,6 +1325,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         return lockProgress('progress_unverified', { steps, offset: 0, rows: [] });
       }
+      if (unsavedTask(epoch)) throw turnError('not_ready', 'Resume the unfinished turn first');
       const unresolved = saves.pending(start.position);
       if (unresolved) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
@@ -1489,55 +1550,77 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return finishRemaining(task, epoch);
   }
 
+  async function resumeTask(task, now, epoch, fromMemory = false) {
+    if (hasLaterAdmission(task, now)) return newerProgress(task);
+    if (!saves.positionMatches(task.position, now)) {
+      if (!fromMemory) await saves.clearPending();
+      return null;
+    }
+    if (task.batchOpenDenied) {
+      if (!fromMemory) await saves.clearPending();
+      return null;
+    }
+    if (task.version !== 1 || task.game !== def.id ||
+        task.steps.some((item) => getStep(item.step)?.version !== item.version)) {
+      const failed = { step: task.steps[task.offset]?.step ?? 'turn', status: 'failed', charged: null,
+        settled: null, error: 'step_version_changed' };
+      if (task.batch) {
+        try { await sdk.batch.close(task.batch); } catch { /* no new invocation is needed */ }
+      }
+      if (epoch !== runtime.epoch) return null;
+      await saves.clearPending();
+      emit('turn:step', failed);
+      return { rows: [failed], charged: null };
+    }
+    if (epoch !== runtime.epoch) return null;
+    if (task.offset === task.steps.length && await saves.completed(task, now, epoch)) {
+      await saves.clearPending();
+      return resultOf(task);
+    }
+    if (!await saves.pendingBase(task, now, epoch, { recovery: true })) return null;
+    try {
+      return await reconcile(task, now, epoch);
+    } catch (error) {
+      const kept = await keepAfterSaveFailure(task, epoch, error);
+      if (kept) return kept;
+      throw error;
+    }
+  }
+
   async function resume({ manual = false } = {}) {
     if (runtime.progressLock) return reportProgressLock();
     if (!runtime.capabilities().saves) return null;
     if (manual !== true) {
       if (runtime.restoring) return null;
-      const pending = saves.pending();
+      const pending = unsavedTask() ?? saves.pending();
       return pending?.version === 1 && pending.steps[pending.offset] ? unresolvedResult(pending) : null;
     }
     return exclusive(async (epoch) => {
       const now = await saves.capture();
       if (!now || epoch !== runtime.epoch) return null;
-      const saved = saves.pending(now.position);
+      const memory = unsavedTask(epoch);
+      const saved = memory && saves.positionMatches(memory.position, now) ? memory : saves.pending(now.position);
       if (!saved) return null;
       const task = clone(saved);
       liveTurn = { task, epoch };
-      if (hasLaterAdmission(task, now)) return newerProgress(task);
-      if (!saves.positionMatches(task.position, now)) {
-        await saves.clearPending();
-        return null;
+      if (saved === memory) {
+        // Checked from memory: the journal was never saved, so it is marked as not persisted
+        // and the next unknown outcome tries to save it again.
+        persistedInFlightKey = null;
+        inFlightWasPersisted = false;
+        const kept = unsaved;
+        const out = await resumeTask(task, now, epoch, true);
+        if (unsaved === kept) unsaved = null;
+        return out;
       }
-      if (task.batchOpenDenied) {
-        await saves.clearPending();
-        return null;
-      }
-      if (task.version !== 1 || task.game !== def.id ||
-          task.steps.some((item) => getStep(item.step)?.version !== item.version)) {
-        const failed = { step: task.steps[task.offset]?.step ?? 'turn', status: 'failed', charged: null,
-          settled: null, error: 'step_version_changed' };
-        if (task.batch) {
-          try { await sdk.batch.close(task.batch); } catch { /* no new invocation is needed */ }
-        }
-        if (epoch !== runtime.epoch) return null;
-        await saves.clearPending();
-        emit('turn:step', failed);
-        return { rows: [failed], charged: null };
-      }
-      if (epoch !== runtime.epoch) return null;
-      if (task.offset === task.steps.length && await saves.completed(task, now, epoch)) {
-        await saves.clearPending();
-        return resultOf(task);
-      }
-      if (!await saves.pendingBase(task, now, epoch, { recovery: true })) return null;
-      return reconcile(task, now, epoch);
+      return resumeTask(task, now, epoch);
     });
   }
 
   async function cancel({ discardPending = true } = {}) {
     cancelToken += 1;
     retryState = null;
+    if (discardPending && !controller) unsaved = null;
     if (controller) {
       controller.abort(discardPending ? USER_CANCEL : undefined);
       return;
@@ -1717,7 +1800,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   function pending() {
     if (!runtime.routeReady || !runtime.capabilities().saves) return null;
-    const task = liveTurn?.epoch === runtime.epoch ? liveTurn.task : saves.pending();
+    const task = liveTurn?.epoch === runtime.epoch ? liveTurn.task : unsavedTask() ?? saves.pending();
     if (!task || task.version !== 1 || task.game !== def.id || task.batchOpenDenied) return null;
     const step = task.steps[task.offset]?.step ?? task.steps.at(-1)?.step;
     const channel = getStep(step)?.channel;
