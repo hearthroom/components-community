@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createGame, TURN_ERROR_CODES } from '../src/index.mjs';
 import { definition, fixture, model, nextGameEvent, planSteps } from '../conformance/fixture.mjs';
+import { noise } from './stored-noise.mjs';
 
 async function ready(f, def = definition()) {
   const game = createGame(def, f.sdk, { seed: 'seed' });
@@ -84,7 +85,7 @@ test('a run in a conversation with no game loaded yet is not_ready and was not s
 
 test('a step whose journal would pass the save budget is not sent, and says what earlier steps charged', async () => {
   // The projection grows once the first move lands, so only the second step's journal is too big.
-  const def = definition({ project: (state) => ({ before: state.value, extra: state.value > 0 ? 'X'.repeat(70000) : '' }) });
+  const def = definition({ project: (state) => ({ before: state.value, extra: state.value > 0 ? noise(70000, 6) : '' }) });
   const f = fixture();
   const game = await ready(f, def);
   f.sdk.context.run = async (id, vars, opts) => { f.calls.push(['run', id]); return { ...model(), callId: f.admit(vars) }; };
@@ -98,7 +99,7 @@ test('a step whose journal would pass the save budget is not sent, and says what
 test('a first step whose journal would pass the save budget is not sent and charged nothing', async () => {
   const f = fixture();
   const game = await ready(f);
-  const big = { step: 'resolve', input: { extra: 'X'.repeat(70000) } };
+  const big = { step: 'resolve', input: { extra: noise(70000, 6) } };
   const alone = await rejection(game.turn.run([big], { maxCharge: 9 }));
   assert.deepEqual([alone.code, alone.sent, alone.charged], ['save_over_budget', false, 0]);
   assert.equal(f.calls.filter(([kind]) => kind === 'run').length, 0);

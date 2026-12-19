@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture, nextGameEvent, planSteps } from '../conformance/fixture.mjs';
+import { noise, read } from './stored-noise.mjs';
 
 // The shape found on a player's card on 2026-12-19: two earlier conversations each left a
 // completed paid turn that never reached a checkpoint (56 KB and 7 KB), and every new
 // conversation was refused before its first turn was sent.
 test('completed games from other conversations that fill the pending key make room for a new one and both still continue', { timeout: 5000 }, async () => {
   const f = fixture();
-  const big = definition({ initial: seed => ({ seed, value: 0, data: 'a'.repeat(55000) }) });
-  const small = definition({ initial: seed => ({ seed, value: 0, data: 'b'.repeat(5500) }) });
+  const big = definition({ initial: seed => ({ seed, value: 0, data: noise(55000, 1) }) });
+  const small = definition({ initial: seed => ({ seed, value: 0, data: noise(5500, 2) }) });
   const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
   const first = createGame(big, f.sdk);
   await first.turn.run(await first.turn.plan(planSteps), { maxCharge: 3 });
@@ -22,7 +23,7 @@ test('completed games from other conversations that fill the pending key make ro
   await second.save.restore().catch(() => {});
   assert.equal(second.save.startNew(), true);
   await second.turn.run(await second.turn.plan(planSteps), { maxCharge: 3 });
-  assert.deepEqual(f.sdk.save.get('hg-pending').journals.map((j) => [j.position.conversation, j.completed]),
+  assert.deepEqual(read(f.sdk.save.get('hg-pending')).journals.map((j) => [j.position.conversation, j.completed]),
     [['opaque', true], ['other', true]]);
   assert.ok(bytes(f.sdk.save.get('hg-pending')) > 63000);
 
@@ -44,7 +45,7 @@ test('completed games from other conversations that fill the pending key make ro
   }
 
   // Back in the parked game: the next turn plays on from it and the parked copy goes away.
-  assert.equal(f.sdk.save.get('hg-pending-1').position.conversation, 'opaque');
+  assert.equal(read(f.sdk.save.get('hg-pending-1')).position.conversation, 'opaque');
   f.transcript.id = 'opaque';
   const back = createGame(big, f.sdk);
   assert.equal(await back.save.restore(), true);
@@ -53,7 +54,7 @@ test('completed games from other conversations that fill the pending key make ro
   assert.equal(await reread.save.restore(), true);
   assert.equal(reread.state.value, 4);
   const copies = ['hg-pending', 'hg-pending-1', 'hg-pending-2'].flatMap((key) => {
-    const value = f.sdk.save.get(key);
+    const value = read(f.sdk.save.get(key));
     return (value?.journals ?? (value ? [value] : [])).filter((j) => j.position.conversation === 'opaque');
   });
   assert.equal(copies.length, 1);
@@ -67,7 +68,7 @@ test('completed games from other conversations that fill the pending key make ro
 
 test('a full journal never evicts a paid checkpoint from a different conversation', { timeout: 5000 }, async () => {
   const f = fixture();
-  const def = definition({ initial: seed => ({ seed, value: 0, data: 'a'.repeat(36000) }) });
+  const def = definition({ initial: seed => ({ seed, value: 0, data: noise(36000, 3) }) });
   const game = createGame(def, f.sdk);
   await game.turn.run(await game.turn.plan(planSteps), { maxCharge: 3 });
   const missing = nextGameEvent(game, 'save:missing');
@@ -78,7 +79,7 @@ test('a full journal never evicts a paid checkpoint from a different conversatio
   // The earlier paid turn moves to a key of its own; the new game is not refused.
   await game.turn.run(await game.turn.plan(planSteps), { maxCharge: 3 });
   assert.equal(f.calls.filter(([kind]) => kind === 'run').length, 2);
-  assert.equal(f.sdk.save.get('hg-pending-1').position.conversation, 'opaque');
+  assert.equal(read(f.sdk.save.get('hg-pending-1')).position.conversation, 'opaque');
   for (const id of ['opaque', 'other']) {
     f.transcript.id = id;
     const reopened = createGame(def, f.sdk);
@@ -90,7 +91,7 @@ test('a full journal never evicts a paid checkpoint from a different conversatio
 test('with no free key left, a full journal still refuses the new game instead of evicting paid progress', { timeout: 5000 }, async () => {
   const f = fixture();
   for (let i = 0; i < 9; i++) f.stored.set('other-' + i, { filler: true });
-  const def = definition({ initial: seed => ({ seed, value: 0, data: 'a'.repeat(36000) }) });
+  const def = definition({ initial: seed => ({ seed, value: 0, data: noise(36000, 3) }) });
   const game = createGame(def, f.sdk);
   await game.turn.run(await game.turn.plan(planSteps), { maxCharge: 3 });
   const missing = nextGameEvent(game, 'save:missing');
