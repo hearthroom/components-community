@@ -329,23 +329,43 @@ test('a game without definition.channel calls step.vars with state and input onl
 
 // QA 12-19 FAIL-A: a confirmed turn (run(plan, { maxCharge })) quotes again after writing the
 // new lines; that quote refusing must say context_full like the plan and the run do.
-test('a confirmed turn whose own quote is refused after the write says context_full', async () => {
-  const { game, host } = await start({ budget: 300 });
-  for (let i = 0; i < 20; i++) {
-    // New lines are recorded first; the plan is quoted before they go out to the stream.
+test('a confirmed turn whose own quote is refused says context_full', async () => {
+  const { sdk, game } = await start({ budget: 1e6 });
+  for (let n = 0; n < 6; n++) game.dispatch('note', { text: 'x'.repeat(60) });
+  const plan = await game.turn.plan(planSteps);
+  assert.equal(plan.steps[0].ok, true);
+  // The seat's record grew past its model between the plan and the run (another write on the
+  // stream): the run's own quote is refused.
+  const quote = sdk.context.quote;
+  sdk.context.quote = async () => { sdk.context.quote = quote; throw Object.assign(new Error('full'), { code: 'LIMIT_REACHED' }); };
+  const result = await game.turn.run(plan, { maxCharge: plan.maxCharge });
+  assert.deepEqual(result.rows.map((row) => [row.status, row.charged, row.error, row.reason]),
+    [['stopped', 0, 'LIMIT_REACHED', 'context_full']]);
+  assert.equal(game.turn.retryable()?.reason, 'context_full');
+});
+
+// 12-20 (sub-context dev): the plan was quoted before the turn's new lines went out, so a seat's
+// quote missed them: expectedCharge came out low, and a confirmed run whose limit was the plan's
+// maxCharge stopped at its own quote. The plan writes the new lines first, so it quotes what the
+// run will send.
+test('the plan quotes after the turn\'s new lines are on the stream, so a plan that passed is not refused at the run', async () => {
+  const { sdk, game, host } = await start({ budget: 300 });
+  const quoteMany = sdk.context.quoteMany;
+  let heldAtQuote = -1;
+  sdk.context.quoteMany = async (items) => { heldAtQuote = host.stats.events; return quoteMany(items); };
+  let refusedAtPlan = null;
+  for (let i = 0; i < 20 && !refusedAtPlan; i++) {
     for (let n = 0; n < 6; n++) game.dispatch('note', { text: 'x'.repeat(60) });
     const plan = await game.turn.plan(planSteps);
-    if (!plan.steps[0].ok || host.stats.refused) break;
-    const before = host.stats.refusedQuotes;
+    if (!plan.steps[0].ok) { refusedAtPlan = plan.steps[0]; break; }
+    assert.equal(heldAtQuote, host.stats.events, 'the plan was quoted with every new line on the stream');
+    const appends = host.stats.appends;
     const result = await game.turn.run(plan, { maxCharge: plan.maxCharge });
-    if (host.stats.refusedQuotes > before) {
-      assert.deepEqual(result.rows.map((row) => [row.status, row.charged, row.error, row.reason]),
-        [['stopped', 0, 'LIMIT_REACHED', 'context_full']]);
-      assert.equal(game.turn.retryable()?.reason, 'context_full');
-      return;
-    }
+    assert.equal(result.rows[0].status, 'applied', JSON.stringify(result.rows));
+    assert.equal(host.stats.appends, appends, 'the run had nothing left to write');
   }
-  assert.fail('the confirmed turn was never refused at its own quote');
+  assert.deepEqual([refusedAtPlan?.code, refusedAtPlan?.reason], ['LIMIT_REACHED', 'context_full'], 'the seat that no longer fits is refused at the plan');
+  assert.equal(host.stats.refused, 0, 'no run was refused');
 });
 
 // QA 12-19 FAIL-B: the reason stays with the stopped turn across a reload.
@@ -364,4 +384,37 @@ test('a turn stopped for context_full keeps the reason in retryable(), also afte
   assert.equal(await again.save.restore(), true);
   assert.equal(again.turn.retryable()?.error, 'LIMIT_REACHED');
   assert.equal(again.turn.retryable()?.reason, 'context_full');
+});
+
+// The plan writes the turn's new lines before the player confirms. A plan the player drops,
+// then a load or a new game, must leave no trace of those lines in any seat.
+for (const [label, away] of [
+  ['loads an earlier save', (game) => game.slots.load('hg-s3')],
+  ['starts a new game', (game) => game.slots.startNew()],
+]) test(`a plan the player drops before the run, then ${label}: the seat never hears the plan's lines`, async () => {
+  const { game, host } = await start();
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  game.dispatch('note', { text: 'a line from the dropped plan' });
+  const plan = await game.turn.plan(planSteps);
+  assert.equal(plan.steps[0].ok, true);
+  assert.ok(host.stats.events > 0, 'the plan wrote the new line');
+  await away(game);
+  await turn(game);
+  const heard = [...host.lastRun.history.map((h) => h.content), host.lastRun.input].join('\n');
+  assert.ok(!heard.includes('a line from the dropped plan'), heard);
+});
+
+test('a plan whose new lines cannot be written says so on its rows, and the next plan writes them', async () => {
+  const { sdk, game, host } = await start();
+  game.dispatch('note', { text: 'a line' });
+  const append = sdk.channel.append;
+  sdk.channel.append = async () => { sdk.channel.append = append; throw Object.assign(new Error('offline'), { code: 'NETWORK' }); };
+  const failed = await game.turn.plan(planSteps);
+  assert.deepEqual(failed.steps.map((row) => [row.ok, row.code]), [[false, 'NETWORK']]);
+  assert.equal(host.stats.events, 0);
+  const plan = await game.turn.plan(planSteps);
+  assert.equal(plan.steps[0].ok, true);
+  assert.ok(host.stats.events > 0);
+  assert.equal((await game.turn.run(plan, { maxCharge: plan.maxCharge })).rows[0].status, 'applied');
 });

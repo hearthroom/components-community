@@ -171,6 +171,11 @@ contexts declare history from the card stream remember through the platform.
 - Before each context call (turn steps, game.turn.call, narrate) the core appends
   the outbox in batches of 64. A failed append stops the step unsent and
   uncharged; game.turn.retry() writes it once.
+- game.turn.plan() appends first too, so its quote counts the history the run
+  will send (a confirmed run's limit from plan.maxCharge holds). A plan the
+  player drops leaves those lines on the stream, where the next call would
+  have put them; a load or a new game moves the stream back past them. A
+  failed append makes every context row of the plan ok: false with its code.
 - step.vars(state, input, { channels }) (only when the definition has channel;
   other games' vars get state and input as before) and def.branch(state,
   { execution, channels }) say whether this state's seats hear the stream, so a step can send
