@@ -160,8 +160,9 @@ contexts declare history from the card stream remember through the platform.
 - Before each context call (turn steps, game.turn.call, narrate) the core appends
   the outbox in batches of 64. A failed append stops the step unsent and
   uncharged; game.turn.retry() writes it once.
-- step.vars(state, input, { channels }) and def.branch(state, { execution,
-  channels }) say whether this state's seats hear the stream, so a step can send
+- step.vars(state, input, { channels }) (only when the definition has channel;
+  other games' vars get state and input as before) and def.branch(state,
+  { execution, channels }) say whether this state's seats hear the stream, so a step can send
   only what changes each turn and a load keeps the seats' instances.
 - A saveAs whose copy is not written drops the checkpoint it took.
 - How far the stream holds the game is kept in the slot (key hg-channel), not

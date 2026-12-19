@@ -311,3 +311,18 @@ test('a saveAs whose copy is not written drops the checkpoint it took', async ()
   await game.slots.remove('hg-s3');
   assert.equal(host.checkpoints(), 0);
 });
+
+// A card's own vars may take more parameters (salvage: vars(state, input, lang = 'zh-Hant')).
+// Only a game that declares definition.channel is handed the third argument.
+test('a game without definition.channel calls step.vars with state and input only', async () => {
+  const seen = [];
+  const def = channelDefinition({ channel: undefined });
+  def.steps.resolve = { ...def.steps.resolve, vars: (...args) => { seen.push(args.length); return { value: 0 }; } };
+  const f = fixture();
+  const game = createGame(def, f.sdk, { seed: 'seed', slots: true });
+  await game.save.restore();
+  game.save.startNew();
+  await game.turn.run(await game.turn.plan(planSteps));
+  assert.ok(seen.length > 0);
+  assert.deepEqual([...new Set(seen)], [2]);
+});

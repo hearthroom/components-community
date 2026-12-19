@@ -291,7 +291,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   async function vars(step, input, { repair, task, operation, allowCheckpoint = false } = {}) {
     const state = clone(runtime.machine.state);
-    const projected = step.vars?.(state, input, { channels: runtime.channel?.hears(state) ?? false }) ??
+    // Only a game that declares definition.channel gets the third argument: older cards give
+    // their own vars more parameters (vars(state, input, lang)) and must keep their defaults.
+    const env = def.channel ? [{ channels: runtime.channel?.hears(state) ?? false }] : [];
+    const projected = step.vars?.(state, input, ...env) ??
       def.project?.(state, step.purpose) ?? {};
     const exec = task?.execution ?? runtime.execution;
     let hg = step.replay === 'none' ? null : await saves.packet(false, operation, undefined, exec);
