@@ -1,19 +1,21 @@
-// One save slot = one stage save value: { h: header, z: 'z1:<base64 deflate-raw>' }, or
-// { h: header, b: body } where the browser has no CompressionStream. The header stays plain
-// so the slot list reads it without decompressing; the 64 KB limit counts the stored JSON.
+// One save slot = one stage save value: { h: header, z: 'z1:<base64 deflate-raw>' }. The header
+// stays plain so the slot list reads it without decompressing; the 64 KB limit counts the
+// stored JSON. Encoding is synchronous (vendored fflate, not CompressionStream) because the
+// page-hide save must call sdk.save.set before the page freezes, and restore() hands
+// index()/journals() a decoded slot synchronously.
 // Measured 2026-12-19: a 12-seat wolf6 slot at its table cap (49.6 KB of varied Chinese
-// speech and structure) stores as about 19 KB; an opaque-origin sandbox frame has
-// CompressionStream, and 64 KB compresses and decompresses in 10-13 ms at 6x CPU slowdown.
+// speech and structure) stores as about 19 KB.
+import { deflateSync, inflateSync } from './vendor/fflate.mjs';
 import { canonical } from './state.mjs';
 
 export const SLOT_FORMAT = 2;
 const PREFIX = 'z1:';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 function slotError(code, message) {
   return Object.assign(new Error(message), { code });
 }
-
-const hasStream = (name) => typeof globalThis[name] === 'function';
 
 function toBase64(bytes) {
   let binary = '';
@@ -28,10 +30,6 @@ function fromBase64(text) {
   return bytes;
 }
 
-async function pipe(bytes, stream) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-}
-
 /** The plain header of a stored slot, or null for anything that is not a slot of this format. */
 export function readHeader(stored) {
   const header = stored && typeof stored === 'object' ? stored.h : null;
@@ -40,30 +38,20 @@ export function readHeader(stored) {
 
 /** Bytes the stage stores for this value (its JSON text). */
 export function storedBytes(stored) {
-  return new TextEncoder().encode(JSON.stringify(stored)).length;
+  return encoder.encode(JSON.stringify(stored)).length;
 }
 
-export async function encodeSlot(header, body, { compress = hasStream('CompressionStream') } = {}) {
-  const h = { ...header, v: SLOT_FORMAT };
-  if (!compress) return { h, b: body };
-  const packed = await pipe(new TextEncoder().encode(canonical(body)), new CompressionStream('deflate-raw'));
-  return { h, z: PREFIX + toBase64(packed) };
+export function encodeSlot(header, body) {
+  return { h: { ...header, v: SLOT_FORMAT }, z: PREFIX + toBase64(deflateSync(encoder.encode(canonical(body)), { level: 6 })) };
 }
 
-/** { header, body }; throws slot_unreadable (cannot be decoded here) or slot_invalid. */
-export async function decodeSlot(stored, { decompress = hasStream('DecompressionStream') } = {}) {
+/** { header, body }; throws slot_invalid (not a slot) or slot_unreadable (damaged or unknown encoding). */
+export function decodeSlot(stored) {
   const header = readHeader(stored);
   if (!header) throw slotError('slot_invalid', 'Not a save slot');
-  if (typeof stored.z !== 'string') {
-    if (stored.b === undefined) throw slotError('slot_invalid', 'Save slot has no body');
-    return { header, body: stored.b };
-  }
-  if (!stored.z.startsWith(PREFIX)) throw slotError('slot_unreadable', 'Unknown save slot encoding');
-  // A device that cannot decompress must keep the slot, never treat it as empty.
-  if (!decompress) throw slotError('slot_unreadable', 'This browser cannot read compressed saves');
+  if (typeof stored.z !== 'string' || !stored.z.startsWith(PREFIX)) throw slotError('slot_unreadable', 'Unknown save slot encoding');
   try {
-    const text = new TextDecoder().decode(await pipe(fromBase64(stored.z.slice(PREFIX.length)), new DecompressionStream('deflate-raw')));
-    return { header, body: JSON.parse(text) };
+    return { header, body: JSON.parse(decoder.decode(inflateSync(fromBase64(stored.z.slice(PREFIX.length))))) };
   } catch {
     throw slotError('slot_unreadable', 'Save slot is damaged');
   }

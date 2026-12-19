@@ -39,7 +39,7 @@ test('a slot is written, listed from its header and read back', async () => {
   assert.equal(row.label, 'Day 1');
   assert.equal(row.rev, 1);
   assert.ok(row.bytes > 0 && row.percent >= 0 && row.percent <= 100);
-  assert.deepEqual((await store.read('hg-s0')).body, state(1));
+  assert.deepEqual(store.read('hg-s0').body, state(1));
 });
 
 test('the old format is counted, listed as one row and removed in one go', async () => {
@@ -99,6 +99,6 @@ test('a slot this device cannot read stays listed as locked', async () => {
   const save = fakeSave({ 'hg-s0': { h: { v: 2, game: 'wolf', rev: 4, turn: 9 }, z: 'z1:AAAA' } });
   const store = createSlotStore(save, { game: 'wolf' });
   assert.equal(store.list()[0].turn, 9);
-  await assert.rejects(store.read('hg-s0'), (error) => error.code === 'slot_unreadable');
+  assert.throws(() => store.read('hg-s0'), (error) => error.code === 'slot_unreadable');
   await assert.rejects(store.write('hg-s0', { turn: 0 }, state(0)), (error) => error.code === 'slot_conflict', 'an unread slot is never overwritten blind');
 });

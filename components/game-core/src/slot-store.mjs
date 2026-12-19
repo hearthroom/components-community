@@ -10,7 +10,7 @@ export const SLOT_KEYS = Object.freeze(Array.from({ length: MAX_KEYS }, (_, i) =
 export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }, (_, i) => 'hg-' + i),
   'hg-pending', 'hg-pending-1', 'hg-pending-2']);
 
-export function createSlotStore(save, { game, compress } = {}) {
+export function createSlotStore(save, { game } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
@@ -49,8 +49,8 @@ export function createSlotStore(save, { game, compress } = {}) {
     return SLOT_KEYS.find((key) => !present.has(key)) ?? null;
   }
 
-  async function read(key) {
-    const result = await decodeSlot(save.get(key));
+  function read(key) {
+    const result = decodeSlot(save.get(key));
     seen.set(key, result.header.rev);
     return result;
   }
@@ -73,8 +73,7 @@ export function createSlotStore(save, { game, compress } = {}) {
       }
     }
     const next = (current?.rev ?? 0) + 1;
-    const stored = await encodeSlot({ ...fields, game, rev: next, savedAt: Date.now() }, body,
-      compress === undefined ? undefined : { compress });
+    const stored = encodeSlot({ ...fields, game, rev: next, savedAt: Date.now() }, body);
     const bytes = storedBytes(stored);
     if (bytes > MAX_VALUE) throw turnError('save_over_budget', 'Save slot exceeds the storage budget', { key, bytes });
     await save.set(key, stored);
