@@ -312,3 +312,15 @@ test('onSkip exposes canSkip on failure statuses only and skip() respects return
 test('a game without the direct turn path is refused', () => {
   assert.throws(() => createTurnUxCore({ game: {} }), /turn\.run/);
 });
+
+test('a kept failure that names context_full comes back after a reload as CONTEXT-FULL with no Retry', async () => {
+  // game-core keeps the failed tail across a reload; retryable() carries the refusal's reason.
+  const game = fakeGame({ result: ok });
+  game.turn.retryable = () => ({ channel: 'context', charge: 'none', error: 'LIMIT_REACHED', reason: 'context_full', steps: [{ step: 'speak_ai_1' }] });
+  game.turn.retry = async () => ok;
+  const core = createTurnUxCore({ game, onSwitchModel: () => {}, onSkip: () => {} });
+  const st = core.getState();
+  assert.deepEqual([st.status, st.error?.key, st.error?.code, st.canRetry, st.canSwitchModel, st.canSkip],
+    ['failed_uncharged', 'context_full', 'HR-CONTEXT-FULL', undefined, true, true]);
+  core.dispose();
+});
