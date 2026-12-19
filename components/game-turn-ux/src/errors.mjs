@@ -30,6 +30,9 @@ export const TURN_ERRORS = Object.freeze({
   insufficient: Object.freeze({ id: 'NO-CREDITS', kind: 'refused', retry: true }),
   charge_cap: Object.freeze({ id: 'STEP-COST', kind: 'refused', retry: false }),
   conversations_full: Object.freeze({ id: 'CHATS-FULL', kind: 'refused', retry: true }),
+  // A channel-history seat whose record is past what the model reads: the same step is refused
+  // again, so no Retry; another model with a longer input, or the save panel to start over.
+  context_full: Object.freeze({ id: 'CONTEXT-FULL', kind: 'refused', retry: false }),
   rate_limited: Object.freeze({ id: 'RATE', kind: 'refused', retry: true }),
   model_tools: Object.freeze({ id: 'MODEL-TOOLS', kind: 'refused', retry: true }),
   context_unavailable: Object.freeze({ id: 'AI-UNAVAILABLE', kind: 'refused', retry: true }),
@@ -66,7 +69,7 @@ const BY_CODE = Object.freeze({
   slot_unreadable: 'slot_unreadable', slot_invalid: 'slot_unreadable', unsaved_progress: 'unsaved_progress',
   // platform refusals
   INSUFFICIENT: 'insufficient', CHARGE_LIMIT: 'charge_cap', budget_exceeded: 'charge_cap',
-  LIMIT_REACHED: 'conversations_full', RATE_LIMITED: 'rate_limited', PAUSED: 'rate_limited',
+  LIMIT_REACHED: 'conversations_full', context_full: 'context_full', RATE_LIMITED: 'rate_limited', PAUSED: 'rate_limited',
   MODEL_UNSUPPORTED: 'model_tools', tool_mode_unsupported: 'model_tools',
   CONTEXT_UNAVAILABLE: 'context_unavailable', CONFLICT: 'conflict', BATCH_CLOSED: 'batch_closed',
   UNAUTHORIZED: 'signed_out', INVALID_ARGS: 'card_error', NOT_SUPPORTED: 'card_error',
