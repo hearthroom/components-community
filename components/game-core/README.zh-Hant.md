@@ -89,6 +89,7 @@ node my-game/demo-counter.mjs
 | `game.log()`、`game.replay(log)`、`hashState(state)` | 匯出操作紀錄、從相同起點重播並比對狀態雜湊，方便排查 bug |
 | `game.turn.run(steps)` | 玩家按下行動後直接執行 AI 回合；不向玩家顯示預估或上限積分，實際花費由平台卡片操作紀錄顯示 |
 | `game.turn.resume({ manual: true })` | 付費回合送出結果不明時，等玩家點擊核對後繼續確認狀態 |
+| `game.save.continueFromSave()` | 回合丟出 `unsaved_progress`（存檔之後的付費回合無法重播，例如 `replay: 'none'` 的步驟）時，從存檔接著玩；之後再跑一次該回合 |
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 讀取目前對話的存檔、開新局，或主動存下一個檢查點 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 從素材清單查詢網址，或預先載入一整組素材 |
 | `game.locked` | 進度因發現較新存檔或無法核對而鎖定時的狀態 |

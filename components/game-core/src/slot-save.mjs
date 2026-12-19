@@ -151,7 +151,7 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0];
     if (!own) { active = { key: null, keys: new Map(), conversation }; return; }
     const { body: stored } = store.read(own.key);
-    active = { key: own.key, keys: unpack(stored), conversation };
+    active = { key: own.key, keys: unpack(stored), conversation, savedAt: Number.isFinite(own.savedAt) ? own.savedAt : null };
   }
 
   function unsettled(slot) {

@@ -116,12 +116,14 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-AI-FAILED` | Upstream error, timeout or interruption | Yes |
 | `HR-AI-BLOCKED` | The provider's content rules stopped the reply | Yes |
 | `HR-NO-RECORD` | The platform has no record of this step (no proof it went out) | Yes |
+| `HR-NETWORK` | The server did not answer; Retry first checks the step, then sends it again only if it did not go through | Yes |
 | `HR-UNKNOWN` | Sent, outcome unknown | Yes |
 | `HR-CARD-UPDATED` | The card changed this step after it failed | No |
 | `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
 | `HR-NEWER-SAVE` | Another page has newer progress | No |
 | `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
 | `HR-SLOT-CHANGED` | Another page saved this slot since it was read | No |
+| `HR-UNSAVED` | Paid turns after the last save could not be brought back | No; "Continue from save" instead |
 | `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |
 
 ## FAQ

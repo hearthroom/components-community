@@ -49,6 +49,10 @@ export const TURN_TEXT = Object.freeze({
     e_ai_failed: "AI 服務這次沒有回應，可以重試或換模型。",
     e_ai_moderated: "這次的回應受到模型服務商的內容規範限制，重試可能得到同樣的結果，可以換模型。",
     e_no_record: "平台沒有這一步的紀錄，可以重試。",
+    e_network: "伺服器暫時沒有回應，這一步沒有完成。",
+    e_unsaved_progress: "上次存檔之後的進度沒有存起來，沒辦法接回來，可以從存檔接著玩。",
+    reconcile_network: "伺服器暫時沒有回應，這一步的結果還沒確認，可以重試。",
+    continueFromSave: "從存檔接著玩",
     e_card_updated: "卡片剛更新過，這一步沒辦法重試，請繼續遊戲。",
     e_card_error: "這張卡片的這一步設定有誤，沒辦法送出，請把錯誤代碼回報給作者。",
     charge_none: "沒有扣積分。",
@@ -109,6 +113,10 @@ export const TURN_TEXT = Object.freeze({
     e_ai_failed: "AI 服务这次没有响应，可以重试或换模型。",
     e_ai_moderated: "这次的回复受到模型服务商的内容规范限制，重试可能得到同样的结果，可以换模型。",
     e_no_record: "平台没有这一步的记录，可以重试。",
+    e_network: "服务器暂时没有响应，这一步没有完成。",
+    e_unsaved_progress: "上次存档之后的进度没有存下来，没办法接回来，可以从存档接着玩。",
+    reconcile_network: "服务器暂时没有响应，这一步的结果还没确认，可以重试。",
+    continueFromSave: "从存档接着玩",
     e_card_updated: "卡片刚更新过，这一步没法重试，请继续游戏。",
     e_card_error: "这张卡片的这一步设置有误，没法送出，请把错误代码反馈给作者。",
     charge_none: "没有扣积分。",
@@ -169,6 +177,10 @@ export const TURN_TEXT = Object.freeze({
     e_ai_failed: "The AI service didn't respond this time. Retry or switch models.",
     e_ai_moderated: "The model provider's content rules stopped this reply. Retrying may give the same result, so try another model.",
     e_no_record: "The platform has no record of this step. You can retry.",
+    e_network: "The server didn't respond, so this step didn't finish.",
+    e_unsaved_progress: "Progress after your last save wasn't saved and can't be brought back. You can continue from the save.",
+    reconcile_network: "The server didn't respond, and this step's result isn't confirmed yet. You can retry.",
+    continueFromSave: "Continue from save",
     e_card_updated: "The card was just updated, so this step can't be retried. Keep playing.",
     e_card_error: "This card has a setup problem in this step, so it couldn't be sent. Report the error code to the author.",
     charge_none: "Nothing was charged.",
@@ -229,6 +241,10 @@ export const TURN_TEXT = Object.freeze({
     e_ai_failed: "AI サービスから今回は応答がありませんでした。再試行するか、モデルを変更してください。",
     e_ai_moderated: "モデル提供元のコンテンツ規約により、この返答は止められました。再試行しても同じ結果になる場合があるため、モデルの変更をお試しください。",
     e_no_record: "このステップの記録がプラットフォームにありません。再試行できます。",
+    e_network: "サーバーから応答がなく、このステップは完了していません。",
+    e_unsaved_progress: "前回のセーブ以降の進行は保存されておらず、戻せません。セーブから続けられます。",
+    reconcile_network: "サーバーから応答がなく、このステップの結果はまだ確認できていません。再試行できます。",
+    continueFromSave: "セーブから続ける",
     e_card_updated: "カードが更新されたため、このステップは再試行できません。ゲームを続けてください。",
     e_card_error: "このカードのこのステップの設定に問題があり、送信できませんでした。エラーコードを作者に伝えてください。",
     charge_none: "ポイントは減っていません。",
@@ -289,6 +305,10 @@ export const TURN_TEXT = Object.freeze({
     e_ai_failed: "AI 서비스가 이번에는 응답하지 않았어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_moderated: "모델 제공사의 콘텐츠 규정 때문에 이 답변이 멈췄어요. 다시 시도해도 결과가 같을 수 있으니 다른 모델을 써 보세요.",
     e_no_record: "플랫폼에 이 단계의 기록이 없어요. 다시 시도할 수 있어요.",
+    e_network: "서버가 응답하지 않아 이 단계가 끝나지 않았어요.",
+    e_unsaved_progress: "마지막 저장 이후 진행은 저장되지 않아 되돌릴 수 없어요. 저장한 곳부터 이어서 할 수 있어요.",
+    reconcile_network: "서버가 응답하지 않아 이 단계의 결과를 아직 확인하지 못했어요. 다시 시도할 수 있어요.",
+    continueFromSave: "저장한 곳부터 계속",
     e_card_updated: "카드가 방금 업데이트돼서 이 단계는 다시 시도할 수 없어요. 게임을 계속하세요.",
     e_card_error: "이 카드의 이 단계 설정에 문제가 있어서 보내지 못했어요. 오류 코드를 제작자에게 알려 주세요.",
     charge_none: "포인트는 차감되지 않았어요.",
@@ -329,6 +349,9 @@ export function sentence(state, text) {
   if (s === 'rate_limited') return state.retryAfterSec > 0 ? text.rate_limited_n.replace('{n}', String(state.retryAfterSec)) : text.rate_limited;
   if (s === 'locked') return state.code === 'progress_unverified' ? text.progress_unverified : text.newer_progress;
   if (s === 'failed_uncharged' && state.code === 'not_sent' && (!state.error || state.error.key === 'not_sent')) return text.not_sent;
+  if (s === 'needs_reconcile' && state.error?.key === 'network') return text.reconcile_network;
+  // Nothing of this step was sent; the turns lost after the save are in the record above, so no charge line.
+  if (state.error?.key === 'unsaved_progress') return text.e_unsaved_progress;
   // A named failure: its own reason and next step, then what was charged.
   const reason = (s === 'failed_uncharged' || s === 'failed_charged') && state.error ? text['e_' + state.error.key] : undefined;
   if (reason) {

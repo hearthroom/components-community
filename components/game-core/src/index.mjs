@@ -134,6 +134,9 @@ export function createGame(def, sdk, options = {}) {
     },
   };
 
+  // When the save being played was last written (slots only): a save that sat unchanged
+  // for a while is not being played in another tab right now.
+  runtime.savedAt = () => slots?.active()?.savedAt ?? null;
   const saves = saveSystem(runtime);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);

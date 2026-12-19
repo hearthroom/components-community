@@ -177,3 +177,21 @@ Run `hearthroom game preview <card-dir>` to render a full-page game card locally
 with a synthetic SDK (zero credits, offline), save phone (`390x844`) and desktop
 (`1440x900`) screenshots under `preview/game-shots/`, and list console, exception
 and asset-request errors. Pass `--serve` to keep a local preview URL open.
+
+## When the server stops answering (1.2.0)
+
+- A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer
+  throws out of game.turn.run(): the turn stays pending in memory (game.turn.pending())
+  with an unknown row, game.turn.resume({ manual: true }) checks it on the same
+  idempotency key, and the pending turn is written on pagehide or the next good save.
+  A model failure whose save failed stays retryable.
+- With { slots: true }, paid calls past a save that sat unchanged for a minute are this
+  game's own (a tab still playing writes its save within seconds). They are adopted when
+  their requests carry the commands to replay them (rows report error 'progress_adopted';
+  plan again from the new state). A save written moments ago, another page's line, and
+  games without slots still lock as newer_progress; reloading a minute later goes on.
+- When those calls cannot be replayed (replay: 'none' steps, as every
+  multi-context-table seat, or records that do not line up), the next game.turn.run()
+  throws unsaved_progress (sent: false, charged: 0) and the game is not locked.
+  game.save.continueFromSave() goes on from the save; run the turn again. The moves of
+  those calls are lost, and nothing is charged again.

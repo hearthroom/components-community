@@ -16,6 +16,8 @@ const SAVE_RATE_LIMIT = 20;
 const SAVE_WINDOW_MS = 60_000;
 const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
+// A tab still playing writes its save at least every COALESCE_MAX_WAIT_MS while it has news.
+const QUIET_MS = 60_000;
 const COALESCE_MAX_WAIT_MS = 10_000;
 const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
 const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
@@ -266,6 +268,16 @@ export function saveSystem(runtime) {
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
   let dirtyPending = null;
+  // The game line (execution) of the save this page restored. Paid calls of that line made after
+  // the save was written, by a page that closed or failed to save before writing them, can be
+  // adopted from the platform's records; calls of any other line are another page's progress.
+  let restoredExecution = null;
+  // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
+  // the line that wrote it taken as this game's own, and not as another tab still playing.
+  let restoredQuiet = false;
+  // Paid calls of this game line that could not be adopted: the player may choose to go on from
+  // the save without them (game.save.continueFromSave()).
+  let unadoptable = null;
   let dirtySeq = 0;
   let dirtyStreakSince = null;
   let dirtyStreakEpoch = null;
@@ -1723,6 +1735,7 @@ export function saveSystem(runtime) {
         if (paidConflict(found.record.position)) continue;
         finishRestore();
         adoptPosition(found.record.position);
+        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null; restoredQuiet = quietSave();
         runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
         if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
         emit('state:change', { reason: 'restore', events: [] });
@@ -1818,6 +1831,7 @@ export function saveSystem(runtime) {
       if (found?.record.completion?.execution === task.execution && found.record.completion.turn === task.turn &&
           positionMatches(found.record.position, now) && epoch === runtime.epoch && !paidConflict(found.record.position)) {
         adoptPosition(found.record.position);
+        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null; restoredQuiet = quietSave();
         runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
         if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
         emit('state:change', { reason: 'restore', events: [] });
@@ -1834,6 +1848,8 @@ export function saveSystem(runtime) {
         !positionMatches(found.record.position, now) || paidConflict(task.position, task.inFlight, recovery)) return false;
     if (!recovery && runtime.restoreEpoch === epoch) runtime.restoreEpoch = null;
     adoptPosition(task.position);
+    restoredExecution = typeof task.execution === 'string' ? task.execution : null;
+    restoredQuiet = quietSave();
     const machine = runtime.engine.replay(found.machine, task.commands);
     machine.turn = Math.max(machine.turn, task.turn);
     runtime.adopt(machine, task.replayBaseline, task.commands.slice(), found.machine,
@@ -1982,6 +1998,7 @@ export function saveSystem(runtime) {
       runtime.clearRetryable?.();
       runtime.abortNarration?.('cancelled');
       emit('route:invalidate', { reason: 'import' });
+      restoredExecution = null;
       adoptPosition(position);
       runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash });
       return true;
@@ -2035,7 +2052,132 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
+    restoredExecution = null;
     runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine, execution);
+  }
+
+  // Paid AI calls the save does not hold yet, made by this save's own game line: the page that
+  // made them closed, or its saves failed, before writing them (2026-12-19: three votes of one
+  // plan were paid and shown, then lost on reload, and every later turn locked as newer
+  // progress). Each call's request carries the commands before it (vars.hg) and its settled
+  // answer carries the move, so the line is replayed call by call and checked at every step:
+  // the request must start where the replay stands, and a later request must carry the same
+  // moves. Returns how many calls were adopted (0: nothing to adopt), 'own' when they are this
+  // game's own calls but cannot be replayed (a gap, a mismatch, inputs without commands), or
+  // null when they are not this game's to adopt (another page's line, an unsettled call).
+  function adoptPaidContinuation(observed) {
+    unadoptable = null;
+    const result = adoptPaid(observed);
+    if (result && typeof result === 'object') {
+      unadoptable = { conversation: observed.position.conversation, epoch: runtime.epoch, cursors: result.cursors };
+      return 'own';
+    }
+    return result;
+  }
+
+  /** The player goes on from the save: the paid calls after it that could not be adopted are
+   * left behind (their moves are lost; nothing is charged again). */
+  function continueFromSave() {
+    const pending = unadoptable;
+    if (!pending || pending.epoch !== runtime.epoch || !statePosition ||
+        statePosition.conversation !== pending.conversation) return false;
+    unadoptable = null;
+    const paid = latestPaid([...(statePosition.paid ?? []), ...pending.cursors]);
+    adoptPosition({ ...statePosition, paid });
+    observePaid({ ...statePosition, paid });
+    return true;
+  }
+
+  function quietSave() {
+    const at = runtime.savedAt?.();
+    return Number.isFinite(at) && Date.now() - at >= QUIET_MS;
+  }
+
+  function adoptPaid(observed) {
+    if (!observed?.contexts || !observed.contextRead) return 0;
+    const lines = new Set([runtime.execution, restoredQuiet ? restoredExecution : null].filter((id) => typeof id === 'string' && id));
+    const represented = representedPosition(observed.position);
+    const prefix = `hg:${def.id}:`;
+    const candidates = [];
+    for (const scope of observed.contexts) {
+      if ((scope.source ?? 'card') !== 'card') continue;
+      const key = contextKey(scope);
+      const terminals = new Map(scope.entries.filter((entry) => entry.role === 'assistant' && entry.settled === true)
+        .map((entry) => [entry.callId, entry]));
+      for (const request of scope.entries) {
+        const hg = request.vars?.hg;
+        const operation = hg?.operation;
+        if (request.role !== 'user' || !request.callId || typeof operation !== 'string' || !operation.startsWith(prefix)) continue;
+        const terminal = terminals.get(request.callId);
+        const settled = Boolean(terminal && terminal.seq > request.seq);
+        const cursor = { key, seq: request.seq, callId: request.callId, operation, settled,
+          ...(settled ? { terminalSeq: terminal.seq } : {}) };
+        if (includesPaid(represented, cursor)) continue;
+        candidates.push({ cursor, hg, terminal, context: scope.context });
+      }
+    }
+    if (!candidates.length) return 0;
+    // Another page's line, or a call still running: not this save's to adopt or leave behind.
+    if (candidates.some((c) => !c.cursor.settled || typeof c.hg.execution !== 'string' || !lines.has(c.hg.execution))) return null;
+    const own = { cursors: candidates.map((c) => c.cursor) };
+    for (const c of candidates) {
+      const { hg } = c;
+      if (hg.broken || !Array.isArray(hg.commands) || !Number.isSafeInteger(hg.from) || !Number.isSafeInteger(hg.through) ||
+          hg.through - hg.from + 1 !== hg.commands.length) return own;
+      const rest = c.cursor.operation.slice(prefix.length);
+      if (!rest.startsWith(`${hg.execution}:`)) return own;
+      c.turn = Number(rest.slice(hg.execution.length + 1).split(':')[0]);
+      if (!Number.isSafeInteger(c.turn) || c.turn < 1) return own;
+    }
+    candidates.sort((a, b) => a.hg.through - b.hg.through || a.cursor.seq - b.cursor.seq);
+    let machine = clone(runtime.machine);
+    const known = new Map([...runtime.carry, ...runtime.rows].map((row) => [row.g, row]));
+    const adopted = [];
+    const stepTools = (context) => new Set(Object.values(def.steps ?? {})
+      .filter((step) => step.channel === 'context' && step.context === context && typeof step.tool === 'string')
+      .map((step) => step.tool.trim()));
+    try {
+      for (const c of candidates) {
+        const { hg } = c;
+        if (hg.from > machine.g + 1 || hg.through < machine.g) return own;
+        for (const [offset, row] of hg.commands.entries()) {
+          if (!row || row.g !== hg.from + offset) return own;
+          if (row.g <= machine.g) {
+            const mine = known.get(row.g);
+            if (mine && canonical(mine) !== canonical(row)) return own;
+            continue;
+          }
+          machine = runtime.engine.apply(machine, row).machine;
+          known.set(row.g, row);
+          adopted.push(row);
+        }
+        if (hg.through !== machine.g) return own;
+        const tool = c.terminal.toolCall;
+        // The step's own tool only: a reply that called something else was not applied then either.
+        if (c.terminal.status !== 'complete' || !tool?.valid || typeof tool.name !== 'string' ||
+            !stepTools(c.context).has(tool.name)) continue;
+        const row = { name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1,
+          turn: Math.max(machine.turn, c.turn) };
+        try {
+          machine = runtime.engine.apply(machine, row).machine;
+        } catch {
+          continue; // the game refused the move then too, and asked again
+        }
+        known.set(row.g, row);
+        adopted.push(row);
+      }
+    } catch {
+      return own;
+    }
+    const paid = latestPaid([...(represented.paid ?? []), ...candidates.map((c) => c.cursor)]);
+    adoptPosition({ ...represented, paid });
+    observePaid({ ...represented, paid });
+    runtime.machine = machine;
+    runtime.rows.push(...adopted);
+    runtime.revision++;
+    runtime.clearRetryable?.();
+    emit('state:change', { reason: 'restore', events: [] });
+    return candidates.length;
   }
 
   function startNew(seed = executionId()) {
@@ -2046,6 +2188,7 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'startNew' });
+    restoredExecution = null;
     runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });
     return true;
   }
@@ -2053,9 +2196,9 @@ export function saveSystem(runtime) {
   return {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
-      import: importSnapshot },
+      import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {

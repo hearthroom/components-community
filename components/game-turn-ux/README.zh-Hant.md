@@ -116,12 +116,14 @@ playButton.onclick = async () => {
 | `HR-AI-FAILED` | 上游錯誤、逾時或中斷 | 有 |
 | `HR-AI-BLOCKED` | 服務商的內容規範擋下回應 | 有 |
 | `HR-NO-RECORD` | 平台沒有這一步的紀錄（無法證明已送出） | 有 |
+| `HR-NETWORK` | 伺服器沒有回應；重試會先確認這一步，沒有完成才重新送出 | 有 |
 | `HR-UNKNOWN` | 送出了，但結果未知 | 有 |
 | `HR-CARD-UPDATED` | 卡片在失敗後改了這一步 | 無 |
 | `HR-CARD-ERROR` | 卡片送出的計畫或參數不被接受 | 無 |
 | `HR-NEWER-SAVE` | 別的頁面有更新的進度 | 無 |
 | `HR-SAVE-UNCHECKED` | 暫時無法確認進度 | 無 |
 | `HR-SLOT-CHANGED` | 讀取之後，另一個頁面存過這一格 | 無 |
+| `HR-UNSAVED` | 上次存檔之後的付費回合接不回來 | 無，改為「從存檔接著玩」 |
 | `HR-OTHER` | 沒列在表上的代碼（報告裡附原始代碼） | 有 |
 
 ## 常見問題

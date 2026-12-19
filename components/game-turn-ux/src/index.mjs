@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -182,7 +182,9 @@ export function createTurnUx(options = {}) {
       if (state.status === 'needs_reconcile') {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        action.append(makeBtn(text.reconcile, 'reconcile', false, () => { core.reconcile().catch(() => {}); }));
+        // Retry confirms the step first on the same request, then sends it again only if it did
+        // not go through: the player always has a way on, never only a check.
+        action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
@@ -192,16 +194,19 @@ export function createTurnUx(options = {}) {
         const slotsFull = key === 'slots_full';
         const saving = SAVE_KEYS.has(key);
         const noRoom = slotsFull || key === 'save_full';
+        // Paid turns past the save are gone: going on from the save is the only way forward.
+        const fromSave = key === 'unsaved_progress';
+        if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
         if (slotsFull && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
           action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
         }
-        if (state.canSwitchModel && !saving) {
+        if (state.canSwitchModel && !saving && !fromSave) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip && !noRoom) {
+        if (state.canSkip && !noRoom && !fromSave) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {

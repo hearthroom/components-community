@@ -22,7 +22,10 @@ const WAIT_CODES = new Set(['RATE_LIMITED', 'PAUSED']);
 const NO_AUTO_RETRY = new Set(['cancelled', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
   'INVALID_ARGS', 'NOT_SUPPORTED', 'MODEL_UNSUPPORTED', 'tool_mode_unsupported', 'moderated',
   'step_version_changed', 'budget_exceeded', 'confirmation_unavailable',
-  'confirmation_timeout', 'newer_progress', 'progress_unverified']);
+  'confirmation_timeout', 'newer_progress', 'progress_unverified', 'progress_adopted', 'unsaved_progress']);
+// The turn did not run because the game moved on to what the platform already settled: the
+// card plans again from the new state.
+const MOVED_ON = new Set(['cancelled', 'progress_adopted']);
 export const AUTO_RETRY_DEFAULT = Object.freeze({ attempts: 2, delaysMs: Object.freeze([1000, 3000]) });
 const AUTO_RETRY_MAX = 5;
 
@@ -94,7 +97,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // Automatic retries already spent on the current turn; a new turn or a success starts over.
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
-  let autoUsed = 0, autoCharge = 'none', autoWait = null;
+  let autoUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
   // What the last failure was, for state.error: the failing row or the thrown error, and its steps.
   let failure = null;
   const log = [], offs = [];
@@ -262,7 +265,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     }
     if (barrier && row.channel === 'main') return set({ status: 'ready' }); // the barrier's B1/B2 dialogs own these
     const code = typeof row.error === 'string' ? row.error : undefined;
-    if (code === 'cancelled') { lastSteps = null; return set({ status: 'ready' }); }
+    if (MOVED_ON.has(code)) { lastSteps = null; return set({ status: 'ready' }); }
     if (code === 'INSUFFICIENT') return set({ status: 'insufficient', code, ...(earlier !== 'none' ? { charge: earlier } : {}), ...retryFlags() });
     if (TOOL_CODES.has(code)) return set({ status: 'tool_unsupported', code, ...retryFlags() });
     if (WAIT_CODES.has(code)) {
@@ -321,6 +324,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A journal is left to check first; a step refused before sending keeps its own code.
     if (ownsPending(pendingInfo())) {
       set({ status: 'needs_reconcile', code: 'error', ...(error?.sent === false ? { errorKey: failure.key } : {}) });
+      checkAfterThrow();
       return;
     }
     if (pendingInfo() && barrier) { set({ status: 'ready' }); return; }
@@ -420,6 +424,23 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       set({ ...state, status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge });
     }
   }
+  // A thrown turn that left a step to check: check it once on its own (and retry it when the
+  // check finds it failed), the same way as an unknown outcome in a result.
+  function checkAfterThrow() {
+    if (!live || running || thrownChecked || policy.attempts < 1 || typeof game.turn.resume !== 'function') return;
+    thrownChecked = true;
+    const step = failure?.step;
+    running = { steps: [], index: 0, turn: turnNo };
+    autoRetryTail({ rows: [{ status: 'unknown', error: failure?.raw ?? 'NETWORK', ...(step ? { step } : {}) }] }).then(({ result, earlier, cancelled }) => {
+      running = null;
+      if (cancelled) { set({ status: 'ready' }); return; }
+      if (result === null) { settleUnreported(earlier); return; }
+      settle(result, earlier);
+    }, (error) => {
+      running = null;
+      settleThrown(error?.retrySteps ?? [], error);
+    });
+  }
   function retryAfterCooldown() {
     running = { steps: [], index: 0, turn: turnNo };
     autoRetryTail(null, { now: true }).then(({ result, earlier, cancelled }) => {
@@ -441,6 +462,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     turnNo += 1;
     autoUsed = 0;
     autoCharge = 'none';
+    thrownChecked = false;
     const turn = turnNo;
     lastSteps = steps.map((s) => ({ ...s }));
     failure = null;
@@ -501,7 +523,12 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   async function retry() {
     if (!live || running || skipping || lockStatus()) return null;
     if (state.status === 'rate_limited' && timer !== null) return null;
-    if (ownsPending(pendingInfo())) return reconcile();
+    if (ownsPending(pendingInfo())) {
+      // Retry on a step still to confirm: confirm it first on the same request (charged once
+      // at most), then send it again only if it did not go through.
+      const checked = await reconcile();
+      if (!checked || !live || !['failed_uncharged', 'failed_charged'].includes(state.status) || !canRetryNow()) return checked;
+    }
     // Nothing went out last time and the core kept no failed turn: send the same steps again.
     if (state.code === 'not_sent' && !canRetryNow() && lastSteps?.length) return execute(lastSteps);
     if (typeof game.turn.retry !== 'function' || !canRetryNow()) return null;
@@ -521,6 +548,19 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     logRows(result, retrySteps, turnNo);
     settle(result);
     return result;
+  }
+
+  /** Only from the player's click, after paid turns past the save could not be brought back:
+   * the game goes on from the save and the stopped steps run again from there. */
+  async function continueFromSave() {
+    if (!live || running || skipping || state.error?.key !== 'unsaved_progress') return null;
+    if (typeof game.save?.continueFromSave !== 'function' || !game.save.continueFromSave()) return null;
+    // A turn the save kept as retryable goes on with its failed tail; otherwise the steps that
+    // stopped run again; with neither (a reload), the card plans its next turn.
+    if (canRetryNow()) return retry();
+    if (lastSteps?.length) return execute(lastSteps);
+    set({ status: 'ready' });
+    return null;
   }
 
   /** Opens the card's model switcher or the platform model picker when available. */
@@ -597,5 +637,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, retry, reconcile, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, retry, reconcile, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }
