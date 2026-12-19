@@ -83,9 +83,13 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   the highest paid position it knows in every conversation. A settled receipt
   outranks its pending admission. When any conversation cannot be preserved,
   keep the original data. Save storage has no cross-device compare-and-set.
-- The automatic turn journal shares one 64 KiB key across conversations. If a
-  new journal will not fit, the core leaves existing data in place and emits
-  save:over-budget before model submission. A named checkpoint can move a
+- The automatic turn journal shares one 64 KiB key across conversations. The
+  budget counts what is stored: a journal that passes 64 KiB as plain JSON is
+  stored deflated ({ jz }), and one that fits stays plain so an older core still
+  reads it (1.2.4; a 12-seat table's journal holds the whole state plus where
+  each AI context stands, about 65 KB plain and a third of that compressed). If a
+  new journal will not fit even compressed, the core leaves existing data in
+  place and emits save:over-budget before model submission. A named checkpoint can move a
   completed journal into the separately indexed snapshot storage. Clean
   unbatched context turns (`maxCharge` unset) coalesce `hg-pending` writes to
   at most one trailing write across consecutive turns, flush automatically on

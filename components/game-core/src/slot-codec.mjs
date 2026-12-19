@@ -64,3 +64,23 @@ export function decodeSlot(stored) {
     throw slotError('slot_unreadable', 'Save slot is damaged');
   }
 }
+
+// A turn journal that does not fit the value limit as plain JSON is stored deflated, as
+// { jz: 'z1:<base64 deflate-raw>' }. One that fits stays plain, so a page on an older game-core
+// still reads it. A long table game's journal holds the whole state at the turn's start and
+// where each AI context stands: the owner's 12-seat wolf6 journal was 64.7 KB plain
+// (2026-12-19), and deflate stores such text in about a third.
+export function compressValue(value) {
+  return { jz: PREFIX + toBase64(deflateSync(encoder.encode(canonical(value)), { level: 6 })) };
+}
+
+/** The value as written: a compressed journal is expanded; anything else is returned as is.
+ * A damaged one reads as missing. */
+export function expandValue(stored) {
+  if (!stored || typeof stored !== 'object' || typeof stored.jz !== 'string' || !stored.jz.startsWith(PREFIX)) return stored;
+  try {
+    return JSON.parse(decoder.decode(inflateSync(fromBase64(stored.jz.slice(PREFIX.length)))));
+  } catch {
+    return undefined;
+  }
+}

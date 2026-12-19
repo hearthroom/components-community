@@ -1,5 +1,6 @@
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
+import { compressValue, expandValue } from './slot-codec.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
@@ -808,7 +809,7 @@ export function saveSystem(runtime) {
 
       const sentAt = Date.now();
       try {
-        await sdk.save.set(key, payload);
+        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload);
         writes.push(sentAt);
         return { skipped: false, meta };
       } catch (error) {
@@ -905,7 +906,7 @@ export function saveSystem(runtime) {
       replayBaseline: runtime.base,
     };
     const packed = packJournals(journalsWith(next));
-    return byteLength(canonical(packed)) <= MAX_VALUE ? next : task;
+    return journalBytes(packed) <= MAX_VALUE ? next : task;
   }
 
   function isDetachedTaskSupersededLocally(task) {
@@ -925,7 +926,7 @@ export function saveSystem(runtime) {
     const materializeDetached = () => {
       if (isDetachedTaskSupersededLocally(task)) return null;
       const packed = packJournals(journalsWith(task));
-      if (byteLength(canonical(packed)) > MAX_VALUE) return null;
+      if (journalBytes(packed) > MAX_VALUE) return null;
       return {
         value: packed,
         position: task.position,
@@ -948,7 +949,7 @@ export function saveSystem(runtime) {
             const started = Promise.resolve().then(() => { /* attach after sync kickoff */ });
             let direct;
             try {
-              direct = Promise.resolve(sdk.save.set(PENDING, mat.value));
+              direct = Promise.resolve(sdk.save.set(PENDING, storedJournal(mat.value)));
             } catch (syncError) {
               direct = Promise.reject(syncError);
             }
@@ -1013,8 +1014,8 @@ export function saveSystem(runtime) {
             : current.task;
           if (isDetachedTaskSupersededLocally(latestTask)) return null;
           const packed = packJournals(journalsWith(latestTask));
-          if (byteLength(canonical(packed)) > MAX_VALUE) {
-            emit('save:over-budget', { bytes: byteLength(canonical(packed)) });
+          if (journalBytes(packed) > MAX_VALUE) {
+            emit('save:over-budget', { bytes: journalBytes(packed) });
             throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
           }
           return {
@@ -1090,7 +1091,7 @@ export function saveSystem(runtime) {
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
     await parkOthers(checkTask, limit);
     const packed = packJournals(journalsWith(checkTask, limit));
-    const bytes = byteLength(canonical(packed));
+    const bytes = journalBytes(packed, limit);
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
       throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
@@ -1111,7 +1112,7 @@ export function saveSystem(runtime) {
     await parkOthers(task, MAX_VALUE);
     if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     const packed = packJournals(journalsWith(task));
-    const bytes = byteLength(canonical(packed));
+    const bytes = journalBytes(packed);
     if (bytes > MAX_VALUE) {
       emit('save:over-budget', { bytes });
       throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
@@ -1135,7 +1136,8 @@ export function saveSystem(runtime) {
   }
 
   function get(key) {
-    return sdk.save?.get(key);
+    const value = sdk.save?.get(key);
+    return key === PENDING || PARKED.includes(key) ? expandValue(value) : value;
   }
 
   function unpackJournals(saved) {
@@ -1179,7 +1181,7 @@ export function saveSystem(runtime) {
   // checkpoint, so it never gives way here; parkOthers moves it to a key of its own instead.
   function journalsWith(task, limit = MAX_VALUE) {
     const records = mergeJournals(task);
-    while (byteLength(canonical(packJournals(records))) > limit) {
+    while (journalBytes(packJournals(records), limit) > limit) {
       const oldest = records.findIndex((old, i) => i < records.length - 1 && !old.completed);
       if (oldest < 0) break;
       records.splice(oldest, 1);
@@ -1875,17 +1877,17 @@ export function saveSystem(runtime) {
   // first, hg-pending drops it on its next write), and reopening that conversation finds it there.
   async function parkOthers(task, limit) {
     let records = journalsWith(task, limit);
-    while (byteLength(canonical(packJournals(records))) > limit) {
+    while (journalBytes(packJournals(records), limit) > limit) {
       const candidates = records.slice(0, -1).filter((old) => old.completed && old.game === def.id &&
-        byteLength(canonical(old)) <= MAX_VALUE);
+        journalBytes(old) <= MAX_VALUE);
       if (!candidates.length) return false;
-      const size = (record) => byteLength(canonical(record));
+      const size = (record) => journalBytes(record);
       const victim = candidates.reduce((a, b) => size(b) > size(a) ? b : a);
       const key = PARKED.find((name) => get(name)?.position && sameConversation(get(name), victim.position)) ??
         PARKED.find((name) => get(name) == null);
       if (!key) return false;
       if (get(key) == null && (sdk.save.keys?.().length ?? MAX_KEYS) >= MAX_KEYS) return false;
-      await sdk.save.set(key, victim);
+      await sdk.save.set(key, storedJournal(victim));
       writes.push(Date.now());
       records = journalsWith(task, limit);
     }
@@ -1909,14 +1911,14 @@ export function saveSystem(runtime) {
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
     await parkOthers(snapshotTask, limit);
     const initialPacked = packJournals(journalsWith(snapshotTask, limit));
-    const bytes = byteLength(canonical(initialPacked));
+    const bytes = journalBytes(initialPacked, limit);
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
       throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
     }
     await set(PENDING, () => {
       const packed = packJournals(journalsWith(snapshotTask, limit));
-      const nextBytes = byteLength(canonical(packed));
+      const nextBytes = journalBytes(packed, limit);
       if (nextBytes > limit) {
         emit('save:over-budget', { bytes: nextBytes });
         throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
@@ -1932,6 +1934,17 @@ export function saveSystem(runtime) {
   }
 
   const packJournals = (records) => records.length === 1 ? records[0] : { journals: records };
+
+  // What a journal value takes once stored: plain JSON when it fits the limit, compressed when
+  // it does not (storedJournal). The budget counts this, never the plain size alone.
+  function journalBytes(value, limit = MAX_VALUE) {
+    const plain = byteLength(canonical(value));
+    return plain <= limit ? plain : byteLength(canonical(compressValue(value)));
+  }
+
+  function storedJournal(value) {
+    return value === undefined || byteLength(canonical(value)) <= MAX_VALUE ? value : compressValue(value);
+  }
 
   async function clearPending(position = currentPosition, includeCompleted = false) {
     for (const key of PARKED) {
