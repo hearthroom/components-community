@@ -320,6 +320,13 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
           button(text.cancel, 'cancel', true, () => { asking = null; paint(); }));
       }
       ask.append(b, p, choices);
+      // Esc backs out of the question only; the panel stays open.
+      ask.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        asking = null;
+        paint();
+      });
       root.append(ask);
       // Deleting cannot be undone, so the safe choice has the focus.
       (op.danger ? choices.querySelector('[data-action="cancel"]') : choices.querySelector('button'))?.focus?.();
