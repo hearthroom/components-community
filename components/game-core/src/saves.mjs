@@ -1990,7 +1990,27 @@ export function saveSystem(runtime) {
     }
   }
 
-  function startNew(seed = executionId()) {
+  // Play another slot's game in this conversation. Like startNew, the game takes this
+  // conversation's current position: paid steps already made here stay counted, so loading
+  // an earlier save is the player's choice, not newer progress another page would protect.
+  async function adoptSlot(record, beforeAdopt) {
+    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || !currentPosition) return false;
+    let machine;
+    try { machine = parseSnapshot(record); } catch { return false; }
+    const hash = await hashState(machine.state);
+    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) return false;
+    discardDirty();
+    abortEpochWaits();
+    runtime.epoch++;
+    runtime.clearRetryable?.();
+    runtime.abortNarration?.('conversation_changed');
+    emit('route:invalidate', { reason: 'load' });
+    beforeAdopt?.();
+    runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash });
+    return true;
+  }
+
+  function startNew(seed = executionId(), beforeAdopt) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
     abortEpochWaits();
@@ -1998,6 +2018,7 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'startNew' });
+    beforeAdopt?.();
     runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });
     return true;
   }
@@ -2006,6 +2027,7 @@ export function saveSystem(runtime) {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot },
+    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture, planSteps } from '../conformance/fixture.mjs';
-import { decodeSlot } from '../src/slot-codec.mjs';
+import { decodeSlot, encodeSlot } from '../src/slot-codec.mjs';
 
 async function play(f, turns) {
   const game = createGame(definition(), f.sdk, { seed: 'seed', slots: true });
@@ -51,4 +51,91 @@ test('old-format keys are left alone and never read into the game', async () => 
   await game.save.checkpoint();
   assert.deepEqual([...f.stored.keys()].sort(), ['hg-meta', 'hg-pending', 'hg-s0']);
   assert.deepEqual(f.stored.get('hg-pending'), { journals: [] });
+});
+
+async function turn(game) {
+  const result = await game.turn.run(await game.turn.plan(planSteps));
+  assert.deepEqual(result.rows.map((row) => row.status), ['applied']);
+}
+const operations = (f) => f.calls.filter(([kind]) => kind === 'run').map(([, , vars]) => vars?.hg?.operation).filter(Boolean);
+
+test('saveAs copies the playing game into a slot bound to nothing; the list says which one is playing', async () => {
+  const f = fixture();
+  const game = await play(f, 2);
+  await game.slots.saveAs('hg-s3', { label: 'Day 2' });
+  const rows = game.slots.list();
+  const playing = rows.find((row) => row.current);
+  const copy = rows.find((row) => row.key === 'hg-s3');
+  assert.equal(playing.key, 'hg-s0');
+  assert.equal(copy.label, 'Day 2');
+  assert.equal(copy.conversation, null);
+  assert.equal(copy.origin, playing.conversation);
+  await assert.rejects(game.slots.saveAs('hg-s3'), (error) => error.code === 'slot_conflict', 'a slot holding a game needs overwrite');
+  await game.slots.saveAs('hg-s3', { overwrite: true, label: 'Day 2 again' });
+  assert.equal(game.slots.list().find((row) => row.key === 'hg-s3').label, 'Day 2 again');
+});
+
+test('loading an earlier save replays from it in this conversation; the later game is set aside, not locked', async () => {
+  const f = fixture();
+  const game = await play(f, 2);
+  const early = game.state.value;
+  await game.slots.saveAs('hg-s1');
+  await turn(game); await turn(game);
+  const late = game.state.value;
+  assert.notEqual(late, early);
+  const before = new Set(operations(f));
+  await game.slots.load('hg-s1');
+  assert.equal(game.state.value, early);
+  assert.equal(game.locked, null);
+  await turn(game);
+  await game.save.checkpoint();
+  assert.ok(operations(f).slice(-1).every((key) => !before.has(key)), 'the replayed turn is a new call, not the earlier one');
+  const rows = game.slots.list();
+  assert.equal(rows.find((row) => row.current).key, 'hg-s1');
+  assert.equal(rows.find((row) => row.key === 'hg-s0').conversation, null, 'the later game is kept, set aside');
+  const reopened = createGame(definition(), f.sdk, { seed: 'other', slots: true });
+  assert.equal(await reopened.save.restore(), true);
+  assert.equal(reopened.state.value, game.state.value, 'a reload resumes the loaded game');
+  await reopened.slots.load('hg-s0');
+  assert.equal(reopened.state.value, late, 'and the set-aside one can be loaded back');
+});
+
+test('a new game takes a free slot and keeps the playing one; replace restarts in place; full slots say so', async () => {
+  const f = fixture();
+  const game = await play(f, 1);
+  await game.slots.startNew();
+  assert.equal(game.state.value, 0);
+  assert.deepEqual(game.slots.list().map((row) => [row.key, row.current]), [['hg-s0', false], ['hg-s1', true]]);
+  await turn(game);
+  await game.slots.startNew({ replace: true });
+  assert.equal(game.state.value, 0);
+  await turn(game);
+  assert.equal(game.slots.list().length, 2);
+  for (let i = 2; i < 10; i++) f.stored.set('other-' + i, 1);
+  await assert.rejects(game.slots.startNew(), (error) => error.code === 'slots_full');
+});
+
+test('remove deletes a slot and the old format, never the playing game', async () => {
+  const f = fixture({ stored: new Map([['hg-meta', { version: 1, entries: [] }], ['hg-0', 'x']]) });
+  const game = createGame(definition(), f.sdk, { seed: 'seed', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  await turn(game);
+  await game.slots.saveAs('hg-s2');
+  assert.deepEqual(game.slots.list().find((row) => row.legacy), { key: 'legacy', legacy: true, keys: 2 });
+  await assert.rejects(game.slots.remove('hg-s0'), (error) => error.code === 'invalid_plan');
+  await game.slots.remove('hg-s2');
+  await game.slots.remove('legacy');
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
+  assert.deepEqual(game.slots.usage(), { usedKeys: 1, totalKeys: 10, legacyKeys: 0, freeSlots: 9 });
+});
+
+test('a slot waiting to settle a turn in another conversation cannot be loaded here', async () => {
+  const f = fixture();
+  const game = await play(f, 1);
+  await game.save.checkpoint();
+  f.stored.set('hg-s4', encodeSlot({ game: definition().id, rev: 1, conversation: 'elsewhere', turn: 3, unsettled: true }, { keys: {}, records: {} }));
+  await assert.rejects(game.slots.load('hg-s4'), (error) => error.code === 'slot_busy');
+  await assert.rejects(game.slots.remove('hg-s4'), (error) => error.code === 'slot_busy');
+  assert.equal(game.slots.list().find((row) => row.current).key, 'hg-s0');
 });

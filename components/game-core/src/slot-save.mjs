@@ -26,10 +26,14 @@ export function createSlotSaves(save, { game }) {
   function header(slot) {
     const entries = slot.keys.get(META)?.entries ?? [];
     const latest = entries.at(-1);
+    const label = slot.label ?? latest?.label;
     return {
-      conversation: slot.conversation,
+      // Only the slot a conversation is playing is bound to it; a saved copy or a game set
+      // aside keeps where it came from for the list (origin) and is bound to nothing.
+      conversation: slot.conversation ?? null,
+      ...(slot.origin ? { origin: slot.origin } : {}),
       turn: latest?.turn ?? 0,
-      ...(latest?.label === undefined ? {} : { label: latest.label }),
+      ...(label === undefined ? {} : { label }),
       unsettled: rowsOf(slot.keys.get(PENDING)).some((task) => task && task.completed !== true),
     };
   }
@@ -149,5 +153,73 @@ export function createSlotSaves(save, { game }) {
     active = { key: own.key, keys: unpack(stored), conversation };
   }
 
-  return { save: virtual, bind, store, idle: () => queue, active: () => active };
+  function unsettled(slot) {
+    return rowsOf(slot?.keys.get(PENDING)).some((task) => task && task.completed !== true);
+  }
+
+  function slotError(code, message) {
+    return Object.assign(new Error(message), { code });
+  }
+
+  function keysOf(key) {
+    if (active?.key === key) return active.keys;
+    return unpack(store.read(key).body);
+  }
+
+  /** The newest checkpoint record of a slot, or null. */
+  function newestRecord(key) {
+    const keys = keysOf(key);
+    const entry = keys.get(META)?.entries?.at(-1);
+    const chunks = entry?.keys?.map((k) => keys.get(k));
+    if (!chunks?.length || chunks.some((chunk) => typeof chunk !== 'string')) return null;
+    try { return JSON.parse(chunks.join('')); } catch { return null; }
+  }
+
+  async function writeWhole(slot) {
+    await queue;
+    queue = store.write(slot.key, header(slot), body(slot)).then(() => {});
+    return queue;
+  }
+
+  /** Copy the game this conversation plays into another key, as a copy bound to nothing. */
+  async function copyTo(key, { label, overwrite = false } = {}) {
+    if (!active?.key) throw slotError('save_unavailable', 'Nothing is saved yet');
+    if (key === active.key) throw slotError('invalid_plan', 'Choose another slot to save into');
+    if (unsettled(active)) throw slotError('slot_busy', 'This game has a turn that has not settled');
+    const exists = save.get(key) !== undefined;
+    if (exists) {
+      if (!overwrite) throw slotError('slot_conflict', 'This slot already holds a game');
+      store.read(key);
+    }
+    const copy = { key, keys: new Map([...active.keys].filter(([k]) => k !== PENDING && !PARKED.includes(k))),
+      conversation: null, origin: active.conversation, ...(label === undefined ? {} : { label: String(label).slice(0, 100) }) };
+    await queue;
+    await store.write(key, header(copy), body(copy), { overwrite: exists });
+  }
+
+  /** Mark the playing game as set aside (bound to nothing); it stays the active slot, so if
+   * the switch does not happen its next write binds it again. */
+  async function setAside() {
+    if (!active?.key) return;
+    if (unsettled(active)) throw slotError('slot_busy', 'This game has a turn that has not settled');
+    await writeWhole({ ...active, keys: new Map(active.keys), conversation: null, origin: active.conversation });
+  }
+
+  /** Refuse a slot this conversation cannot play: another game's, unreadable, or waiting to
+   * settle a turn in another conversation. */
+  function checkPlayable(key) {
+    if (save.get(key) === undefined) return;
+    const { header: h } = store.read(key);
+    if (h.unsettled && h.conversation && h.conversation !== active?.conversation) {
+      throw slotError('slot_busy', 'That game has a turn waiting to settle in another conversation');
+    }
+  }
+
+  /** From now on the game of this conversation is written to key, starting empty. Synchronous,
+   * so no write of the game just adopted can land in the slot it replaced. */
+  function use(key) {
+    active = { key, keys: new Map(), conversation: active?.conversation };
+  }
+
+  return { save: virtual, bind, store, idle: () => queue, active: () => active, newestRecord, copyTo, setAside, checkPlayable, use, unsettled: () => unsettled(active) };
 }

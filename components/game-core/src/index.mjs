@@ -1,6 +1,7 @@
 import { assetApi } from './assets.mjs';
 import { saveSystem } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
+import { turnError } from './errors.mjs';
 import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
 import { turnSystem } from './turn.mjs';
 
@@ -119,6 +120,78 @@ export function createGame(def, sdk, options = {}) {
   const assets = assetApi(options.assetManifest, emit);
   runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
 
+  // game.slots (slots: true). Every change runs between turns; the playing game is written to
+  // its slot first, so setting it aside never loses a step.
+  let slotOps = Promise.resolve();
+  function slotOp(run) {
+    const next = slotOps.then(run);
+    slotOps = next.catch(() => {});
+    return next.finally(() => emit('slots:change', {}));
+  }
+  function readyToSwitch() {
+    if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
+    if (!saves.canSwitch()) throw turnError('not_ready', 'Restore the game first');
+    if (slots.unsettled()) throw turnError('slot_busy', 'This game has a turn that has not settled');
+  }
+  async function storePlaying() {
+    if (!slots.active()) return;
+    const saved = await saves.api.checkpoint();
+    if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The current game could not be saved first');
+  }
+  const slotApi = slots && {
+    list() {
+      const current = slots.active()?.key;
+      try { return slots.store.list().map((row) => (row.legacy ? row : { ...row, current: row.key === current })); } catch { return []; }
+    },
+    usage() {
+      try { return slots.store.usage(); } catch { return null; }
+    },
+    /** Copy the playing game into key; replace a slot that holds a game only with { overwrite: true }. */
+    saveAs: (key, { label, overwrite = false } = {}) => slotOp(async () => {
+      readyToSwitch();
+      await storePlaying();
+      await slots.copyTo(key, { label, overwrite });
+    }),
+    /** Play the game saved in key, in this conversation; the playing one is set aside in its slot. */
+    load: (key) => slotOp(async () => {
+      if (slots.active()?.key === key) return;
+      readyToSwitch();
+      slots.checkPlayable(key);
+      const record = slots.newestRecord(key);
+      if (!record) throw turnError('slot_unreadable', 'That slot has no game to load');
+      await storePlaying();
+      await slots.setAside();
+      if (!await saves.adoptSlot(record, () => slots.use(key))) throw turnError('not_ready', 'The saved game could not be loaded');
+      await storePlaying();
+    }),
+    /** Start a new game in key (default: the first free slot), setting the playing one aside;
+     * { replace: true } restarts in the playing game's own slot instead. */
+    startNew: ({ key, replace = false, seed } = {}) => slotOp(async () => {
+      readyToSwitch();
+      await storePlaying();
+      const current = slots.active()?.key;
+      if (replace || !current) {
+        if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
+        await storePlaying();
+        return;
+      }
+      const target = key ?? slots.store.freeKey();
+      if (!target) throw turnError('slots_full', 'No free save slot');
+      if (target === current) throw turnError('invalid_plan', 'Use replace to restart the playing game');
+      slots.checkPlayable(target);
+      await storePlaying();
+      await slots.setAside();
+      if (!saves.startNewGame(seed, () => slots.use(target))) throw turnError('not_ready', 'A new game cannot start now');
+      await storePlaying();
+    }),
+    /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
+    remove: (key) => slotOp(async () => {
+      if (key === 'legacy') return slots.store.removeLegacy();
+      if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
+      await slots.store.remove(key);
+    }),
+  };
+
   function flushBeforeHideOrClose() {
     if (runtime.disposed || runtime.progressLock) return;
     if (!runtime.flushLiveTurn?.({ sync: true })) {
@@ -228,5 +301,6 @@ export function createGame(def, sdk, options = {}) {
     log: () => clone(runtime.rows),
     replay: (rows) => clone(engine.replay(runtime.replayBase, clone(rows)).state),
     turn, ai, save: saves.api, assets,
+    ...(slotApi ? { slots: slotApi } : {}),
   };
 }

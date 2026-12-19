@@ -100,3 +100,36 @@ for (const mode of ['compact', 'batch']) test(`a 12-seat game at its table cap s
     ` inside the largest slot, uncompressed: ${JSON.stringify(fields)}`);
   assert.ok(largest.bytes <= GATE, `largest slot ${largest.bytes} B exceeds ${GATE} B`);
 });
+
+// Loading an earlier save is a replay from that point: a seat built from the table state sees
+// the days before the save and nothing of what came after it in the replaced game.
+test('after loading an earlier save, every seat input has the days before it and none after', async () => {
+  const f = fixture();
+  let n = 0;
+  const said = [];
+  const inputs = [];
+  f.sdk.context.run = async (id, vars) => {
+    inputs.push(vars);
+    const text = `第${n}句` + speech();
+    said.push(text);
+    return { status: 'complete', text: 'ok', charged: 2, settled: true,
+      toolCall: { valid: true, name: 'speak', args: { seat: SEATS[n++ % 12], text } } };
+  };
+  const def = definition();
+  def.steps.speak.vars = (state) => ({ chronicle: state.table.events.map((event) => event.text) });
+  const game = createGame(def, f.sdk, { seed: 'amnesia', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  const speakTurn = async () => game.turn.run(await game.turn.plan([{ step: 'speak' }]));
+  for (let i = 0; i < 4; i++) await speakTurn();
+  await game.slots.saveAs('hg-s1');
+  const before = said.slice();
+  for (let i = 0; i < 4; i++) await speakTurn();
+  const replaced = said.slice(before.length);
+  await game.slots.load('hg-s1');
+  const sent = inputs.length;
+  await speakTurn();
+  const input = inputs[sent];
+  for (const line of before) assert.ok(input.chronicle.includes(line), 'remembers what came before the save');
+  for (const line of replaced) assert.ok(!input.chronicle.includes(line), 'knows nothing of the replaced game');
+});
