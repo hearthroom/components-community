@@ -109,6 +109,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 const EXPECTED = {
   save_over_budget: 'SAVE-FULL', save_unavailable: 'SAVE-OFF', not_ready: 'NOT-READY', nothing_to_retry: 'NOT-READY',
   disposed: 'NOT-READY', BUSY: 'BUSY', conversation_changed: 'SWITCHED', invalid_plan: 'CARD-ERROR',
+  slots_full: 'SLOTS-FULL', slot_busy: 'SLOT-BUSY', slot_conflict: 'SLOT-CHANGED', slot_unreadable: 'SLOT-UNREADABLE', slot_invalid: 'SLOT-UNREADABLE',
   quote_stale: 'CARD-ERROR', step_version_changed: 'CARD-UPDATED',
   INSUFFICIENT: 'NO-CREDITS', CHARGE_LIMIT: 'STEP-COST', budget_exceeded: 'STEP-COST', LIMIT_REACHED: 'CHATS-FULL',
   RATE_LIMITED: 'RATE', PAUSED: 'RATE', MODEL_UNSUPPORTED: 'MODEL-TOOLS', tool_mode_unsupported: 'MODEL-TOOLS',
@@ -148,6 +149,7 @@ test('every code game-core throws has a key, and refusals before sending are nam
   for (const code of TURN_ERROR_CODES) {
     const key = keyOfThrown(Object.assign(new Error('x'), { code, sent: false, ...(code === 'capability_missing' ? { data: { capability: 'contexts' } } : {}) }));
     assert.notEqual(key, 'other', code);
+    assert.notEqual(key, 'not_sent', `${code} needs its own key, not the generic one`);
     assert.ok(TURN_ERRORS[key], code);
   }
   assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'capability_missing', sent: false, data: { capability: 'saves' } })), 'saves_missing');
