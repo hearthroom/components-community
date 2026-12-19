@@ -238,7 +238,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   function statusForRetryable(info) {
     const code = typeof info?.error === 'string' ? info.error : undefined;
     const steps = retryStepsOf(info);
-    failure = { key: keyOfRow({ error: code }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
+    // A kept failure names the refusal's reason as the run row did, so a reload shows the same error.
+    const reason = typeof info?.reason === 'string' ? info.reason : undefined;
+    failure = { key: keyOfRow({ error: code, reason }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
     if (TOOL_CODES.has(code)) return { status: 'tool_unsupported', code, ...retryFlags() };
     if (info?.charge === 'none' && code !== 'confirmation_required') {
