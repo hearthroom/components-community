@@ -243,6 +243,18 @@ async function withPage(fn) {
   try { return await fn(page); } finally { delete globalThis.addEventListener; delete globalThis.removeEventListener; }
 }
 
+test('opening a game takes no slot: game.save.startNew in a chat with no slot writes nothing until a turn', async () => {
+  const f = fixture();
+  const game = createGame(definition(), f.sdk, { seed: 'seed', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([...f.stored.keys()], []);
+  await turn(game);
+  await game.save.checkpoint();
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
+});
+
 for (const action of ['load', 'startNew', 'save.startNew']) {
   test(`a reload after ${action} does not bring back the replaced game from its turn journal`, async () => {
     const f = fixture();
@@ -278,9 +290,7 @@ test('loading another conversation\'s autosave brings every turn it played, chec
   page.dispatchEvent(new Event('pagehide'));
   await new Promise((resolve) => setTimeout(resolve, 20));
   const flushed = decodeSlot(a.stored.get('hg-s0')).body;
-  // The slot holds the game's start (written by startNew) and the turns only as a journal.
-  assert.ok(flushed.keys['hg-pending'], 'the turns are in the journal');
-  assert.ok(Object.keys(flushed.records).length <= 1, 'at most the starting checkpoint');
+  assert.ok(flushed.keys['hg-pending'] && !Object.keys(flushed.records).length, 'only the journal is in the slot');
   const b = fixture({ stored: a.stored, transcript: { id: 'second', messages: [], contexts: [], revision: '1' } });
   const second = createGame(definition(), b.sdk, { seed: 'b', slots: true });
   await second.save.restore();

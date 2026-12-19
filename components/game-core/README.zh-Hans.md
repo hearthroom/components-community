@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 是 | 游戏定义对象，包含 `id`、`saveVersion`、`initial()` 和 `commands` |
 | `sdk` | 是 | 游戏环境提供的 SDK 对象；本地单独测试规则时可传 `{}` |
-| `options` | 否 | 额外配置，例如本地回放用的 `{ seed }` 或正式启动用的 `{ assetManifest }`；`{ slots: true }` 改用存档格（见下方）。 |
+| `options` | 否 | 额外配置，例如本地回放用的 `{ seed }` 或正式启动用的 `{ assetManifest }`；`{ slots: true }` 改用存档格（见下方），`{ slots: { label(state) } }` 另外给存档取名。 |
 
 ### 常用方法与属性
 

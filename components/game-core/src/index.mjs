@@ -161,18 +161,27 @@ export function createGame(def, sdk, options = {}) {
     const saved = await saves.api.checkpoint();
     if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
   }
-  // After a load or a new game: the replaced game's turn journals go first. A finished
-  // journal is preferred over a checkpoint that is not further along, and the game just
-  // loaded or started usually is not, so a reload would bring the replaced game back.
+  // After a load or a new game: the new game is written, then the replaced game's turn
+  // journals are dropped. A finished journal is preferred over a checkpoint that is not
+  // further along, and the game just loaded or started usually is not, so a reload would
+  // bring the replaced game back. Written first, so a failed write leaves the replaced game
+  // whole rather than half gone.
   async function replacePlaying() {
-    await saves.clearPending(undefined, true);
     await storePlaying();
+    await saves.clearPending(undefined, true);
   }
-  // game.save.startNew() keeps its 1.x shape (sync, true or false); with slots it also
-  // writes the new game in the background. If that write fails, the next turn writes it.
+  // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
+  // has a slot replaces its game there in the background; a chat only opening the card takes
+  // no slot until its first turn. The write is skipped once a turn has started; if it fails,
+  // the next turn writes the new game.
   function startNewInSlot(seed) {
+    const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
     if (!saves.startNewGame(seed)) return false;
-    void slotOp(replacePlaying).catch(() => {});
+    if (!replacing) return true;
+    const epoch = runtime.epoch;
+    void slotOp(async () => {
+      if (runtime.epoch === epoch && !runtime.busy) await replacePlaying();
+    }).catch(() => {});
     return true;
   }
   const slotApi = slots && {
@@ -212,8 +221,10 @@ export function createGame(def, sdk, options = {}) {
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();
       if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
+      const replacing = Boolean(slots.active()?.key);
       if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
-      await replacePlaying();
+      // A chat with no slot yet takes one at its first turn.
+      if (replacing) await replacePlaying();
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {

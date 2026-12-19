@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | はい | `id`、`saveVersion`、`initial()`、`commands` を含むゲーム定義オブジェクト |
 | `sdk` | はい | ゲーム環境が提供する SDK オブジェクト。手元でルールだけ試すときは `{}` を渡せます |
-| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定。`{ slots: true }` でセーブ枠を使います（下記）。 |
+| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定。`{ slots: true }` でセーブ枠を使います（下記）。`{ slots: { label(state) } }` ならセーブに名前も付けます。 |
 
 ### 主なメソッドとプロパティ
 

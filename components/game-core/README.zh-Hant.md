@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 是 | 遊戲定義物件，包含 `id`、`saveVersion`、`initial()` 與 `commands` |
 | `sdk` | 是 | 遊戲環境提供的 SDK 物件；本機單獨測試規則時可傳 `{}` |
-| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方）。 |
+| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方），`{ slots: { label(state) } }` 另外替存檔取名。 |
 
 ### 常用方法與屬性
 

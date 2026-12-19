@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 예 | `id`, `saveVersion`, `initial()`, `commands`를 담은 게임 정의 객체 |
 | `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체. 로컬 규칙 테스트 시 `{}` 전달 가능 |
-| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정. `{ slots: true }`를 넘기면 저장 칸을 사용합니다(아래 참고). |
+| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정. `{ slots: true }`를 넘기면 저장 칸을 사용합니다(아래 참고). `{ slots: { label(state) } }`는 저장에 이름도 붙입니다. |
 
 ### 주요 메서드와 속성
 
