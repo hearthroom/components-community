@@ -91,7 +91,7 @@ const BY_CODE = Object.freeze({
 export const KNOWN_CODES = Object.freeze(Object.keys(BY_CODE));
 
 // The SDK reports a full save slot as INVALID_ARGS with these messages (no code of its own yet).
-const SAVE_FULL_MESSAGE = /save value is too large|too many save keys/i;
+const SAVE_FULL_MESSAGE = /save value is too large|too many save keys|save quota exceeded/i;
 
 /** Table key for an error thrown by game.turn.run()/retry(). */
 export function keyOfThrown(error) {

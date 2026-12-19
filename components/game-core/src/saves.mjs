@@ -1,6 +1,7 @@
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
+import { LEGACY_LIMITS, evenShare } from './save-limits.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
@@ -10,7 +11,6 @@ const PENDING = 'hg-pending';
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 const MAX_KEYS = 10;
 const KEYS = Array.from({ length: 6 }, (_, index) => 'hg-' + index);
-const MAX_VALUE = 64 * 1024;
 const MAX_HG = 8 * 1024;
 const PAGE_LIMIT = 100;
 const SAVE_RATE_LIMIT = 20;
@@ -164,20 +164,21 @@ export function contextKey(scope) {
   return canonical([scope.context, scope.instance ?? '', scope.source ?? 'card']);
 }
 
-function splitSnapshot(text) {
-  if (byteLength(text) > 3 * MAX_VALUE) return null;
+// A snapshot spans at most three keys of `size` bytes each.
+function splitSnapshot(text, size) {
+  if (byteLength(text) > 3 * size) return null;
   const chunks = [];
   let chunk = '';
-  let size = 2; // JSON string delimiters used by sdk.save.
+  let used = 2; // JSON string delimiters used by sdk.save.
   for (const character of text) {
     const sizeOfCharacter = byteLength(JSON.stringify(character)) - 2;
-    if (size + sizeOfCharacter > MAX_VALUE) {
+    if (used + sizeOfCharacter > size) {
       chunks.push(chunk);
       chunk = '';
-      size = 2;
+      used = 2;
     }
     chunk += character;
-    size += sizeOfCharacter;
+    used += sizeOfCharacter;
   }
   if (chunk) chunks.push(chunk);
   return chunks.length <= 3 ? chunks : null;
@@ -258,6 +259,15 @@ function hostSettle(sdk) {
 
 export function saveSystem(runtime) {
   const { def, sdk, emit } = runtime;
+  // How much the save layer may store. In a save slot every key lives in one stage key, so the
+  // budget is the room that slot has; without slots each key keeps to an even share of the
+  // stage's total. On an older stage both are 64 KB.
+  const limits = runtime.saveLimits ?? LEGACY_LIMITS;
+  const inSlot = typeof sdk.save?.room === 'function';
+  const budget = () => (inSlot ? sdk.save.room() : evenShare(limits));
+  // A snapshot chunk: in a slot the chunks are joined again inside it (the slot's budget is what
+  // limits them); without slots each chunk is its own key.
+  const chunkBytes = inSlot ? limits.maxValueBytes : evenShare(limits);
   let writer = Promise.resolve();
   let positionConversation;
   let previousPosition;
@@ -906,7 +916,7 @@ export function saveSystem(runtime) {
       replayBaseline: runtime.base,
     };
     const packed = packJournals(journalsWith(next));
-    return journalBytes(packed) <= MAX_VALUE ? next : task;
+    return journalBytes(packed) <= budget() ? next : task;
   }
 
   function isDetachedTaskSupersededLocally(task) {
@@ -926,7 +936,7 @@ export function saveSystem(runtime) {
     const materializeDetached = () => {
       if (isDetachedTaskSupersededLocally(task)) return null;
       const packed = packJournals(journalsWith(task));
-      if (journalBytes(packed) > MAX_VALUE) return null;
+      if (journalBytes(packed) > budget()) return null;
       return {
         value: packed,
         position: task.position,
@@ -1014,7 +1024,7 @@ export function saveSystem(runtime) {
             : current.task;
           if (isDetachedTaskSupersededLocally(latestTask)) return null;
           const packed = packJournals(journalsWith(latestTask));
-          if (journalBytes(packed) > MAX_VALUE) {
+          if (journalBytes(packed) > budget()) {
             emit('save:over-budget', { bytes: journalBytes(packed) });
             throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
           }
@@ -1088,7 +1098,7 @@ export function saveSystem(runtime) {
     const checkTask = task.compact && task.maxCharge == null && task.inFlight?.channel === 'context'
       ? { ...task, inFlight: null, completed: true }
       : task;
-    const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    const limit = reserve > 0 ? Math.max(0, budget() - reserve) : budget();
     await parkOthers(checkTask, limit);
     const packed = packJournals(journalsWith(checkTask, limit));
     const bytes = journalBytes(packed, limit);
@@ -1109,11 +1119,11 @@ export function saveSystem(runtime) {
 
   async function schedulePending(task, epoch) {
     if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-    await parkOthers(task, MAX_VALUE);
+    await parkOthers(task, budget());
     if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     const packed = packJournals(journalsWith(task));
     const bytes = journalBytes(packed);
-    if (bytes > MAX_VALUE) {
+    if (bytes > budget()) {
       emit('save:over-budget', { bytes });
       throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
     }
@@ -1179,7 +1189,7 @@ export function saveSystem(runtime) {
   // platform's paid records ahead of its save when it is opened again and locks instead of
   // charging twice. A completed journal is the only copy of paid progress not yet in a
   // checkpoint, so it never gives way here; parkOthers moves it to a key of its own instead.
-  function journalsWith(task, limit = MAX_VALUE) {
+  function journalsWith(task, limit = budget()) {
     const records = mergeJournals(task);
     while (journalBytes(packJournals(records), limit) > limit) {
       const oldest = records.findIndex((old, i) => i < records.length - 1 && !old.completed);
@@ -1490,7 +1500,7 @@ export function saveSystem(runtime) {
       if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
       const record = { ...frame, stateHash, position, ...(completion ? { completion } : {}), ...(retryable ? { retryable } : {}) };
       const text = canonical(record);
-      const chunks = splitSnapshot(text);
+      const chunks = splitSnapshot(text, chunkBytes);
       if (!chunks) {
         emit('save:over-budget', { bytes: byteLength(text) });
         return { ok: false, reason: 'over-budget' };
@@ -1879,7 +1889,7 @@ export function saveSystem(runtime) {
     let records = journalsWith(task, limit);
     while (journalBytes(packJournals(records), limit) > limit) {
       const candidates = records.slice(0, -1).filter((old) => old.completed && old.game === def.id &&
-        recordBytes(old) <= MAX_VALUE);
+        recordBytes(old) <= budget());
       if (!candidates.length) return false;
       const size = (record) => recordBytes(record);
       const victim = candidates.reduce((a, b) => size(b) > size(a) ? b : a);
@@ -1908,7 +1918,7 @@ export function saveSystem(runtime) {
       discardDirty(runtime.epoch);
     }
     const snapshotTask = clone(task);
-    const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    const limit = reserve > 0 ? Math.max(0, budget() - reserve) : budget();
     await parkOthers(snapshotTask, limit);
     const initialPacked = packJournals(journalsWith(snapshotTask, limit));
     const bytes = journalBytes(initialPacked, limit);
@@ -1939,12 +1949,12 @@ export function saveSystem(runtime) {
   // counts (never the plain size alone). In a save slot that is the whole slot, compressed with
   // everything else it holds (its checkpoint above all), measured the way it is written. Without
   // slots it is the journal's own key: plain JSON when it fits, compressed when it does not.
-  function journalBytes(value, limit = MAX_VALUE) {
+  function journalBytes(value, limit = budget()) {
     if (typeof sdk.save?.measure === 'function') return sdk.save.measure(PENDING, value);
     return recordBytes(value, limit);
   }
 
-  function recordBytes(value, limit = MAX_VALUE) {
+  function recordBytes(value, limit = budget()) {
     const plain = byteLength(canonical(value));
     return plain <= limit ? plain : byteLength(canonical(compressValue(value)));
   }
@@ -1952,7 +1962,7 @@ export function saveSystem(runtime) {
   // A slot is compressed as a whole, so a journal goes into it plain.
   function storedJournal(value) {
     if (typeof sdk.save?.measure === 'function') return value;
-    return value === undefined || byteLength(canonical(value)) <= MAX_VALUE ? value : compressValue(value);
+    return value === undefined || byteLength(canonical(value)) <= budget() ? value : compressValue(value);
   }
 
   async function clearPending(position = currentPosition, includeCompleted = false) {
@@ -2006,7 +2016,7 @@ export function saveSystem(runtime) {
   }
 
   async function importSnapshot(text) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * MAX_VALUE) return false;
+    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * chunkBytes) return false;
     try {
       const data = JSON.parse(text);
       const machine = parseSnapshot(data);

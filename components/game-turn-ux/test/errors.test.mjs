@@ -169,6 +169,8 @@ test('every code game-core throws has a key, and refusals before sending are nam
   assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'capability_missing', sent: false, data: { capability: 'saves' } })), 'saves_missing');
   assert.equal(keyOfThrown(Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
   assert.equal(keyOfThrown(Object.assign(new Error('too many save keys'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
+  // A stage with a total across every key (1 MB since 2026-12-20) refuses with this message.
+  assert.equal(keyOfThrown(Object.assign(new Error('save quota exceeded'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
   assert.equal(keyOfThrown(Object.assign(new Error('slow down'), { code: 'RATE_LIMITED', sent: false })), 'save_write');
   assert.equal(keyOfThrown(Object.assign(new Error('x'), { sent: false })), 'not_sent');
   assert.equal(keyOfThrown(new Error('x')), 'result_unknown', 'no sent: false means it may have gone out');

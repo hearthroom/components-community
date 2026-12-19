@@ -81,7 +81,7 @@ const FAILURES = Object.freeze({
   slot_invalid: ['slot_unreadable', 'failUnreadable'], slot_conflict: ['slot_conflict', 'failChanged'],
   save_over_budget: ['save_full', 'failTooLarge'], invalid_plan: ['card_error', 'failCard'],
 });
-const TOO_LARGE = /save value is too large/i;
+const TOO_LARGE = /save value is too large|save quota exceeded/i;
 
 /** { key, sentence } for an error a game.slots call rejected with. */
 export function slotFailure(error) {
