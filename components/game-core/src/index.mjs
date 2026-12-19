@@ -71,11 +71,25 @@ export function createGame(def, sdk, options = {}) {
     }
   }
 
-  // slots: true keeps each game in its own compressed save key (2.0 save slots); the save
-  // layer works unchanged on a virtual save object. Off, saves use the 1.x keys as before.
-  if (options.slots !== undefined && typeof options.slots !== 'boolean') throw new TypeError('slots must be a boolean');
+  // slots: true (or { label }) keeps each game in its own compressed save key (1.1 save
+  // slots); the save layer works unchanged on a virtual save object. Off, saves use the 1.x
+  // keys as before. label(state) names the game at every write, so the autosave and the
+  // copies made from it read "Day 2, night" and not a turn number.
+  const slotOptions = options.slots;
+  if (slotOptions !== undefined && typeof slotOptions !== 'boolean' &&
+    !(slotOptions && typeof slotOptions === 'object' && (slotOptions.label === undefined || typeof slotOptions.label === 'function'))) {
+    throw new TypeError('slots must be a boolean or { label(state) }');
+  }
+  const slotLabel = typeof slotOptions?.label === 'function' ? () => {
+    try {
+      const name = slotOptions.label(clone(runtime.machine.state));
+      return typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : undefined;
+    } catch {
+      return undefined;
+    }
+  } : undefined;
   // save:usage fires when a write leaves the playing game's slot at 80% of its 64 KB or more.
-  const slots = options.slots && sdk.save ? createSlotSaves(sdk.save, { game: def.id, onWrite: ({ key, bytes }) => {
+  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, onWrite: ({ key, bytes }) => {
     const percent = Math.round((bytes / (64 * 1024)) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;

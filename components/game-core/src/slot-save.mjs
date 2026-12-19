@@ -12,7 +12,7 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game, onWrite } = {}) {
+export function createSlotSaves(save, { game, onWrite, name } = {}) {
   const store = createSlotStore(save, { game });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation }
   let active = null;
@@ -26,7 +26,8 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
   function header(slot) {
     const entries = slot.keys.get(META)?.entries ?? [];
     const latest = entries.at(-1);
-    const label = slot.label ?? latest?.label;
+    // A copy keeps the name it was saved with; the game being played is named now.
+    const label = slot.label ?? name?.() ?? latest?.label;
     return {
       // Only the slot a conversation is playing is bound to it; a saved copy keeps where it
       // came from for the list (origin) and is bound to nothing.
@@ -191,7 +192,9 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
       store.read(key);
     }
     const copy = { key, keys: new Map([...active.keys].filter(([k]) => k !== PENDING && !PARKED.includes(k))),
-      conversation: null, origin: active.conversation, ...(label === undefined ? {} : { label: String(label).slice(0, 100) }) };
+      conversation: null, origin: active.conversation };
+    const named = label ?? name?.();
+    if (named !== undefined) copy.label = String(named).slice(0, 100);
     await queue;
     await store.write(key, header(copy), body(copy), { overwrite: exists });
   }

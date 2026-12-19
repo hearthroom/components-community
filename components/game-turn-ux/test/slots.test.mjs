@@ -11,7 +11,7 @@ const time = (ms) => `t${ms}`;
 
 const list = [
   { key: 'hg-s3', conversation: null, origin: 'here', turn: 6, label: '第 2 天晚上', savedAt: 30, unsettled: false },
-  { key: 'hg-s0', conversation: 'here', turn: 12, savedAt: 50, unsettled: false, current: true },
+  { key: 'hg-s0', conversation: 'here', turn: 12, label: '第 3 天白天', savedAt: 50, unsettled: false, current: true },
   { key: 'hg-s1', conversation: 'there', turn: 3, savedAt: 10, unsettled: false },
   { key: 'hg-s2', conversation: 'far', turn: 9, savedAt: 40, unsettled: true },
   { key: 'hg-s4', conversation: null, origin: 'there', turn: 4, savedAt: 35, unsettled: false },
@@ -25,6 +25,7 @@ test('rows: the game being played, saves newest first, other autosaves, then old
     ['hg-s0', 'playing'], ['hg-s4', 'save'], ['hg-s3', 'save'], ['hg-s2', 'auto'], ['hg-s5', 'newer'], ['hg-s1', 'auto'], ['legacy', 'legacy']]);
   const by = Object.fromEntries(rows.map((row) => [row.key, row]));
   assert.equal(by['hg-s0'].title, '自動存檔・正在玩');
+  assert.equal(by['hg-s0'].meta, '第 3 天白天・這段對話・t50', 'an autosave is named by the card\'s label when it has one');
   assert.deepEqual(by['hg-s0'].actions, [], 'the game being played cannot be loaded or deleted');
   assert.equal(by['hg-s3'].title, '第 2 天晚上');
   assert.equal(by['hg-s3'].meta, '第 6 回合・這段對話存的・t30');

@@ -81,6 +81,8 @@ For a game created with { slots: true }, ux.renderSlots(container, { onClose, la
 draws the save panel into a container the card provides and returns a remover.
 label(state) names a save the player makes ("Day 2, night"); without it the
 list names saves by turn.
+The autosave row shows the name from createGame(..., { slots: { label } }); without
+one it shows the turn. Pass the same function to both.
 Give the card its own button that opens it. Pass onOpenSlots to createTurnUx so
 the status bar's one-time "slots running out" line (one free slot or none) can
 open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists

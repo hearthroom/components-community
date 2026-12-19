@@ -112,7 +112,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
 
 createGame(definition, sdk, { slots: true }) keeps each game in one compressed
 save key, hg-s0 to hg-s9; without the option nothing changes. Each conversation
-plays one slot, its autosave, written every turn as before. game.slots:
+plays one slot, its autosave, written every turn as before. { slots: { label } }
+also names the game: label(state) runs at every write, so the autosave and the
+copies made from it read "Day 2, night" instead of a turn number. game.slots:
 - list() rows: { key, label, turn, conversation, origin, savedAt, unsettled,
   bytes, percent, current }; { key: 'legacy', legacy: true, keys } counts 1.x
   keys; { key, newer: true } is a slot a newer game-core wrote (never read or

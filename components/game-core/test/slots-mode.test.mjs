@@ -53,6 +53,31 @@ test('old-format keys are left alone and never read into the game', async () => 
   assert.deepEqual(f.stored.get('hg-pending'), { journals: [] });
 });
 
+test('slots: { label } names the autosave from the game state at every write, and copies keep it', async () => {
+  const f = fixture();
+  const game = createGame(definition(), f.sdk, { seed: 'seed', slots: { label: (state) => `Value ${state.value}` } });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  await turn(game);
+  await game.save.checkpoint();
+  const first = game.state.value;
+  assert.equal(game.slots.list().find((row) => row.current).label, `Value ${first}`);
+  await turn(game);
+  await game.save.checkpoint();
+  assert.notEqual(game.state.value, first);
+  assert.equal(game.slots.list().find((row) => row.current).label, `Value ${game.state.value}`);
+  const atCopy = game.state.value;
+  await game.slots.saveAs('hg-s3');
+  await game.slots.saveAs('hg-s4', { label: 'Mine' });
+  await turn(game);
+  await game.save.checkpoint();
+  const rows = game.slots.list();
+  assert.equal(rows.find((row) => row.key === 'hg-s3').label, `Value ${atCopy}`, 'a copy keeps the name the game had when it was saved');
+  assert.equal(rows.find((row) => row.current).label, `Value ${game.state.value}`);
+  assert.equal(rows.find((row) => row.key === 'hg-s4').label, 'Mine', 'a name given to saveAs wins');
+  assert.throws(() => createGame(definition(), f.sdk, { slots: { label: 'Day' } }), TypeError);
+});
+
 async function turn(game) {
   const result = await game.turn.run(await game.turn.plan(planSteps));
   assert.deepEqual(result.rows.map((row) => row.status), ['applied']);

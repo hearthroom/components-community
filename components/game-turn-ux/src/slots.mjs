@@ -30,7 +30,7 @@ export function slotRows(list, { text, time = (ms) => new Date(ms).toLocaleStrin
   const rows = [];
   if (playing) {
     rows.push({ key: playing.key, kind: 'playing', title: text.autoPlaying,
-      meta: fill(text.metaHere, { turn: playing.turn ?? 0, time: when(playing) }), actions: [] });
+      meta: fill(text.metaHere, { name: slotName(playing, text), time: when(playing) }), actions: [] });
   }
   const others = list.filter((row) => !row.current && !row.legacy);
   const newest = (a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0);
@@ -50,7 +50,7 @@ export function slotRows(list, { text, time = (ms) => new Date(ms).toLocaleStrin
         meta: text.newer, actions: ['remove'] });
       continue;
     }
-    const meta = row.unsettled ? text.waiting : fill(text.metaElsewhere, { turn: row.turn ?? 0, time: when(row) });
+    const meta = row.unsettled ? text.waiting : fill(text.metaElsewhere, { name: slotName(row, text), time: when(row) });
     rows.push({ key: row.key, kind: 'auto', title: text.auto, name: text.auto, meta,
       actions: ['load', 'remove'], disabled: Boolean(row.unsettled) });
   }
