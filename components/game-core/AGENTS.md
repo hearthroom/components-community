@@ -186,7 +186,9 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   idempotency key, and the pending turn is written on pagehide or the next good save.
   A model failure whose save failed stays retryable.
 - With { slots: true }, paid calls past a save that sat unchanged for a minute are this
-  game's own (a tab still playing writes its save within seconds). They are adopted when
+  game's own (a tab still playing writes its save within seconds); calls on this page's
+  line count only when this page sent them (1.2.1: another tab retrying the same turn is not
+  this page). They are adopted when
   their requests carry the commands to replay them (rows report error 'progress_adopted';
   plan again from the new state). A save written moments ago, another page's line, and
   games without slots still lock as newer_progress; reloading a minute later goes on.

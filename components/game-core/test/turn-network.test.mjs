@@ -188,3 +188,23 @@ test('a turn kept in memory after a failed save is written when the page hides, 
   assert.equal(checked.rows.at(-1).status, 'applied');
   assert.equal(p.charged(), 2, 'charged once');
 });
+
+test('another tab that retried this game\'s failed turn is not taken as this page\'s own progress', async () => {
+  let failOnce = true;
+  const p = platform({ result: () => {
+    if (failOnce) { failOnce = false; return { status: 'failed', text: '', charged: 0, settled: true }; }
+    return model(5);
+  } });
+  const stale = await ready(p.f);
+  await stale.turn.run([{ step: 'resolve' }]);
+  assert.ok(stale.turn.retryable());
+  await stale.save.checkpoint();
+  const other = createGame(noFallback(), p.f.sdk, { seed: 'other' });
+  assert.equal(await other.save.restore(), true);
+  assert.equal((await other.turn.retry()).rows[0].status, 'applied'); // same game line, sent by the other tab
+  const runs = p.runs.length;
+  const locked = await stale.turn.retry();
+  assert.equal(locked.rows.at(-1).error, 'newer_progress', JSON.stringify(locked.rows));
+  assert.equal(stale.locked, 'newer_progress');
+  assert.equal(p.runs.length, runs, 'nothing sent from the stale page');
+});
