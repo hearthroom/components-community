@@ -76,8 +76,15 @@ export function createSlotStore(save, { game } = {}) {
     const stored = encodeSlot({ ...fields, game, rev: next, savedAt: Date.now() }, body);
     const bytes = storedBytes(stored);
     if (bytes > MAX_VALUE) throw turnError('save_over_budget', 'Save slot exceeds the storage budget', { key, bytes });
-    await save.set(key, stored);
+    // The next write may start before this one settles; it continues from this rev.
+    const before = seen.get(key);
     seen.set(key, next);
+    try {
+      await save.set(key, stored);
+    } catch (error) {
+      if (seen.get(key) === next) seen.set(key, before);
+      throw error;
+    }
     return { key, rev: next, bytes };
   }
 

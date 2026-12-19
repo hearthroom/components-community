@@ -1,5 +1,6 @@
 import { assetApi } from './assets.mjs';
 import { saveSystem } from './saves.mjs';
+import { createSlotSaves } from './slot-save.mjs';
 import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
 import { turnSystem } from './turn.mjs';
 
@@ -68,8 +69,13 @@ export function createGame(def, sdk, options = {}) {
     }
   }
 
+  // slots: true keeps each game in its own compressed save key (2.0 save slots); the save
+  // layer works unchanged on a virtual save object. Off, saves use the 1.x keys as before.
+  if (options.slots !== undefined && typeof options.slots !== 'boolean') throw new TypeError('slots must be a boolean');
+  const slots = options.slots && sdk.save ? createSlotSaves(sdk.save, { game: def.id }) : null;
+  const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
   const runtime = {
-    def, sdk, engine, machine, emit, capabilities, probe,
+    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,

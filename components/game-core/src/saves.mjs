@@ -1501,7 +1501,9 @@ export function saveSystem(runtime) {
         const keys = KEYS.filter((key) => !occupied.has(key)).slice(0, chunks.length);
         const protectedChunks = old.entries.filter((entry) => protectedSlots.has(entry.slot))
           .reduce((count, entry) => count + entry.keys.length, 0);
-        let retainBudget = 3 - chunks.length - protectedChunks;
+        // A slot holds one game, so it keeps only the newest checkpoint (and any a pending
+        // journal still names); its size is checked when the whole slot is written.
+        let retainBudget = runtime.slots ? 0 : 3 - chunks.length - protectedChunks;
         if (keys.length !== chunks.length || retainBudget < 0) {
           emit('save:over-budget', { bytes: byteLength(text) });
           return { ok: false, reason: 'over-budget' };
@@ -1673,6 +1675,7 @@ export function saveSystem(runtime) {
       if (stale()) return false;
       const now = await capture({ context: manual === true });
       if (stale()) return false;
+      if (now && runtime.slots) runtime.slots.bind(now.position.conversation);
       if (!now) {
         currentPosition = undefined;
         if (mayHaveStoredData()) {
