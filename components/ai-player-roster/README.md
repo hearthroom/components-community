@@ -80,7 +80,7 @@ Creates the lobby controller and returns a frozen object.
 | `setSeatModel(seatId, modelId \| null)` | Sets a seat's model, or `null` to follow the top-bar model |
 | `setSeatPersona(seatId, personaId)` | Sets a seat's play style |
 | `markSeatError(seatId, code \| null)` | Flags or clears a seat model error (such as `'MODEL_UNSUPPORTED'`) |
-| `syncFromHost()` | Refreshes displayed model names for following seats after a top-bar change |
+| `syncFromHost()` | Reads every seat's model, reasoning depth and name back from the stage; a read the stage cannot answer yet (the page has just opened) is tried again on its own. Resolves `{ ok }` |
 | `seatVars(seatId)` | Returns the seat's `promptVars` for your card's AI calls |
 | `pickModel(seatId, options?)` | Lets the player choose one AI seat's model, changing only that seat's context. Opens the stage's own model picker (series, lanes, reasoning depth) when `sdk.capabilities().modelPicker` is true; otherwise the component's menu, grouped by series with each model's lanes folded under it (works with or without `mount()`). Call it from the player's click. Resolves with `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`; `thinkingDepth` comes from the stage's picker. Supports `{ container?, title?, opener? }` |
 | `randomizeSeatModels()` | Gives every AI seat a random model: one per series before any series repeats, a model with several lanes counted once, and no model that cannot call tools when `requiresTools` is set. Resolves with `{ ok, picks, error? }` |
