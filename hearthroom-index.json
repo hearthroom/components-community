@@ -336,7 +336,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.2.3",
+      "version": "1.3.0",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -539,7 +539,7 @@
     },
     {
       "id": "community/game-turn-ux",
-      "version": "1.6.1",
+      "version": "1.7.0",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -585,7 +585,7 @@
     },
     {
       "id": "community/multi-context-table",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "kind": "core",
       "engine": "none",
       "title": {
