@@ -28,8 +28,8 @@
     },
     {
       "path": "conformance/runtime.mjs",
-      "bytes": 73640,
-      "sha256": "a2df033d69ea5d044e4f85c63cfb907a8cd2344fd9d82656d92a72190ea2c65a",
+      "bytes": 73922,
+      "sha256": "7a5bdb5882e1d4299234723ee4b493fdd2e7d670eff2630da4db07cee6867ef9",
       "license": "MIT"
     },
     {
@@ -87,5 +87,5 @@
     "ja": "ゲームルールとセーブコア",
     "ko": "게임 규칙과 저장 코어"
   },
-  "version": "1.2.2"
+  "version": "1.2.3"
 }
