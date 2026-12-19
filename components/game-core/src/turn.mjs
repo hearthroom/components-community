@@ -1353,7 +1353,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // records before anything new is sent; the steps asked for were planned on the older state,
   // so they are not sent: the card plans again from the state it now sees.
   function adoptUnsavedProgress(start) {
-    if (unsaved || saves.pending(start.position)) return false;
+    if (unsavedTask() || saves.pending(start.position)) return false;
     const adopted = saves.adoptPaidContinuation(start);
     if (adopted === 'own') {
       throw turnError('unsaved_progress', 'Paid turns after the save cannot be restored; continue from the save or reload');
@@ -1523,10 +1523,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       Boolean(reply && (reply.role !== 'ai' || reply.replyTo !== user.id));
   }
 
-  async function reconcile(task, now, epoch) {
+  async function reconcile(task, now, epoch, fromMemory = false) {
     liveTurn = { task, epoch };
-    inFlightWasPersisted = true;
-    persistedInFlightKey = task.inFlight ? (task.inFlight.key ?? '__main__') : null;
+    // A turn checked from memory was never saved: an outcome still unknown saves it now.
+    inFlightWasPersisted = !fromMemory;
+    persistedInFlightKey = task.inFlight && !fromMemory ? (task.inFlight.key ?? '__main__') : null;
     const operation = task.inFlight;
     const offset = task.offset;
     if (!operation && offset < task.steps.length && task.batch) {
@@ -1610,7 +1611,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     if (!await saves.pendingBase(task, now, epoch, { recovery: true })) return null;
     try {
-      return await reconcile(task, now, epoch);
+      return await reconcile(task, now, epoch, fromMemory);
     } catch (error) {
       const kept = await keepAfterSaveFailure(task, epoch, error);
       if (kept) return kept;
@@ -1641,7 +1642,20 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         inFlightWasPersisted = false;
         const kept = unsaved;
         const out = await resumeTask(task, now, epoch, true);
-        if (unsaved === kept) unsaved = null;
+        if (unsaved !== kept) return out;
+        unsaved = null;
+        // Still unknown: the check may have ended without writing the turn. Write it now, or keep
+        // it in memory while saves still fail, so it can be checked again.
+        if (out?.rows?.at(-1)?.status === 'unknown' && !runtime.progressLock && epoch === runtime.epoch && task.inFlight) {
+          try {
+            await persist(task, epoch);
+            persistedInFlightKey = task.inFlight.key ?? '__main__';
+            inFlightWasPersisted = true;
+          } catch (error) {
+            if (!TRANSIENT.has(error?.code)) throw error;
+            unsaved = { task: clone(task), epoch };
+          }
+        }
         return out;
       }
       return resumeTask(task, now, epoch);

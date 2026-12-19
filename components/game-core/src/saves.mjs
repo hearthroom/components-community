@@ -16,6 +16,8 @@ const SAVE_RATE_LIMIT = 20;
 const SAVE_WINDOW_MS = 60_000;
 const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
+// A tab still playing writes its save at least every COALESCE_MAX_WAIT_MS while it has news.
+const QUIET_MS = 60_000;
 const COALESCE_MAX_WAIT_MS = 10_000;
 const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
 const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
@@ -270,6 +272,9 @@ export function saveSystem(runtime) {
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
   let restoredExecution = null;
+  // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
+  // the line that wrote it taken as this game's own, and not as another tab still playing.
+  let restoredQuiet = false;
   // Paid calls of this game line that could not be adopted: the player may choose to go on from
   // the save without them (game.save.continueFromSave()).
   let unadoptable = null;
@@ -1730,7 +1735,7 @@ export function saveSystem(runtime) {
         if (paidConflict(found.record.position)) continue;
         finishRestore();
         adoptPosition(found.record.position);
-        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null;
+        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null; restoredQuiet = quietSave();
         runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
         if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
         emit('state:change', { reason: 'restore', events: [] });
@@ -1826,7 +1831,7 @@ export function saveSystem(runtime) {
       if (found?.record.completion?.execution === task.execution && found.record.completion.turn === task.turn &&
           positionMatches(found.record.position, now) && epoch === runtime.epoch && !paidConflict(found.record.position)) {
         adoptPosition(found.record.position);
-        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null;
+        restoredExecution = typeof found.record.execution === 'string' ? found.record.execution : null; restoredQuiet = quietSave();
         runtime.adopt(found.machine, baseline(found.record), [], found.machine, executionId(), found.machine.g, false);
         if (found.record.retryable) restoreRetryableMeta(found.record.position.conversation, found.record.retryable);
         emit('state:change', { reason: 'restore', events: [] });
@@ -1844,6 +1849,7 @@ export function saveSystem(runtime) {
     if (!recovery && runtime.restoreEpoch === epoch) runtime.restoreEpoch = null;
     adoptPosition(task.position);
     restoredExecution = typeof task.execution === 'string' ? task.execution : null;
+    restoredQuiet = quietSave();
     const machine = runtime.engine.replay(found.machine, task.commands);
     machine.turn = Math.max(machine.turn, task.turn);
     runtime.adopt(machine, task.replayBaseline, task.commands.slice(), found.machine,
@@ -2082,9 +2088,14 @@ export function saveSystem(runtime) {
     return true;
   }
 
+  function quietSave() {
+    const at = runtime.savedAt?.();
+    return Number.isFinite(at) && Date.now() - at >= QUIET_MS;
+  }
+
   function adoptPaid(observed) {
     if (!observed?.contexts || !observed.contextRead) return 0;
-    const lines = new Set([runtime.execution, restoredExecution].filter((id) => typeof id === 'string' && id));
+    const lines = new Set([runtime.execution, restoredQuiet ? restoredExecution : null].filter((id) => typeof id === 'string' && id));
     const represented = representedPosition(observed.position);
     const prefix = `hg:${def.id}:`;
     const candidates = [];

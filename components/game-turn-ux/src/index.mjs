@@ -182,9 +182,9 @@ export function createTurnUx(options = {}) {
       if (state.status === 'needs_reconcile') {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        // The server not answering: Retry confirms the step first, then sends it again if needed.
-        if (state.error?.key === 'network') action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
-        else action.append(makeBtn(text.reconcile, 'reconcile', false, () => { core.reconcile().catch(() => {}); }));
+        // Retry confirms the step first on the same request, then sends it again only if it did
+        // not go through: the player always has a way on, never only a check.
+        action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';

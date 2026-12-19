@@ -185,10 +185,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   with an unknown row, game.turn.resume({ manual: true }) checks it on the same
   idempotency key, and the pending turn is written on pagehide or the next good save.
   A model failure whose save failed stays retryable.
-- On restore, paid calls of this game line that its save does not hold yet are adopted
-  when their requests carry the commands to replay them (rows report error
-  'progress_adopted'; plan again from the new state). Another page's line still locks
-  as newer_progress.
+- With { slots: true }, paid calls past a save that sat unchanged for a minute are this
+  game's own (a tab still playing writes its save within seconds). They are adopted when
+  their requests carry the commands to replay them (rows report error 'progress_adopted';
+  plan again from the new state). A save written moments ago, another page's line, and
+  games without slots still lock as newer_progress; reloading a minute later goes on.
 - When those calls cannot be replayed (replay: 'none' steps, as every
   multi-context-table seat, or records that do not line up), the next game.turn.run()
   throws unsaved_progress (sent: false, charged: 0) and the game is not locked.

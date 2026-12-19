@@ -61,6 +61,11 @@ async function ready(f) {
 }
 
 
+const realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+const later = () => { skew += 61_000; }; // the save has sat for a minute: no other tab is playing it
+
 // Timers run at once, so the automatic check and retries do not wait 1 s and 3 s.
 const now = { setTimer: (fn) => { queueMicrotask(fn); return 1; }, clearTimer: () => {} };
 const settled = () => new Promise((r) => setTimeout(r, 30));
@@ -136,7 +141,7 @@ test('paid turns past the save are gone (seat steps carry no commands): the bar 
   const p = platform();
   const def = noFallback();
   const plainDef = { ...def, steps: { ...def.steps, resolve: { ...def.steps.resolve, replay: 'none' } } };
-  const make = () => createGame(plainDef, p.f.sdk, { seed: 'seed' });
+  const make = () => createGame(plainDef, p.f.sdk, { seed: 'seed', slots: true });
   const first = make();
   await first.save.restore();
   first.save.startNew();
@@ -149,6 +154,7 @@ test('paid turns past the save are gone (seat steps carry no commands): the bar 
   p.f.emit('dispose');
   p.net.saveDown = false;
   const before = p.charged();
+  later();
 
   const game = make();
   await game.save.restore();

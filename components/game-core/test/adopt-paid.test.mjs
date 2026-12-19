@@ -64,6 +64,13 @@ function platform() {
   return { f, net, charged, byKey };
 }
 
+// A save another tab is still playing was written moments ago; the reopen tests come back
+// after the save has sat for a minute, as a player does after closing the page.
+const realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+const later = () => { skew += 61_000; };
+
 async function opened(p, options = {}) {
   const game = createGame(seats(), p.f.sdk, { seed: 'seed', ...options });
   await game.save.restore();
@@ -90,9 +97,11 @@ async function ownerShape({ lose, slots }) {
   return { p, saved };
 }
 
-for (const slots of [true, false]) for (const lose of [false, true]) {
-  test(`reopened after the server went down mid-plan (slots ${slots}, last answer ${lose ? 'paid but lost' : 'never sent'}), the paid answers are kept`, async () => {
+for (const lose of [false, true]) {
+  const slots = true;
+  test(`reopened after the server went down mid-plan (last answer ${lose ? 'paid but lost' : 'never sent'}), the paid answers are kept`, async () => {
     const { p, saved } = await ownerShape({ lose, slots });
+    later();
     const game = await opened(p, { slots });
     assert.equal(game.state.value, saved, 'the save holds the game from before the plan');
     const before = p.charged();
@@ -113,6 +122,7 @@ for (const slots of [true, false]) for (const lose of [false, true]) {
     assert.equal(game.locked, null);
     // And a reload after that sees a save that holds everything.
     await game.save.checkpoint();
+    later();
     const again = await opened(p, { slots });
     assert.equal(again.state.value, saved + 10);
     const next = await again.turn.run([{ step: 'vote_a' }]);
@@ -153,6 +163,7 @@ test('paid records of this game that do not continue the save are not adopted, a
 });
 
 async function goOnFromSave(p, saved, options) {
+  later();
   const game = await opened(p, options);
   const before = p.charged();
   const error = await game.turn.run(plan()).then(() => null, (e) => e);
@@ -167,6 +178,7 @@ async function goOnFromSave(p, saved, options) {
   assert.equal(game.state.value, saved + 10);
   assert.equal(game.locked, null);
   await game.save.checkpoint();
+  later();
   const again = await opened(p, options);
   assert.equal(again.state.value, saved + 10, 'the save now holds the game played on from the save');
   assert.equal((await again.turn.run([{ step: 'vote_a' }])).rows[0].status, 'applied');
@@ -190,6 +202,7 @@ test('snapshot-input seats (inputs without commands, like wolf6) whose save fell
   await first.turn.run(plan()).catch(() => null);
   p.f.emit('dispose');
   p.net.saveDown = false;
+  later();
   const game = make();
   await game.save.restore();
   assert.equal(game.state.value, saved);
@@ -232,6 +245,7 @@ test('reported save shape: writes fail for several paid turns, the last call is 
   assert.ok(requests.length > 4 && requests.every((hg) => hg.execution && hg.base && !('commands' in hg) && !('from' in hg)),
     'requests carry only base, execution and operation');
   const before = p.charged();
+  later();
   const game = make();
   await game.save.restore();
   assert.equal(game.state.value, saved, 'the reopened game is the last one written');
@@ -243,4 +257,25 @@ test('reported save shape: writes fail for several paid turns, the last call is 
   const result = await game.turn.run(plan());
   assert.ok(result.rows.every((r) => r.status === 'applied'), JSON.stringify(result.rows));
   assert.equal(p.charged(), before + 8, 'only the new plan is charged');
+});
+
+test('a save written moments ago may belong to a tab still playing: it locks, and a minute later it goes on', async () => {
+  const { p, saved } = await ownerShape({ lose: false, slots: true });
+  const now = await opened(p, { slots: true });
+  const locked = await now.turn.run(plan());
+  assert.equal(locked.rows.at(-1).error, 'newer_progress', JSON.stringify(locked.rows));
+  assert.equal(now.state.value, saved);
+  later();
+  const game = await opened(p, { slots: true });
+  const adopted = await game.turn.run(plan());
+  assert.ok(adopted.rows.every((r) => r.error === 'progress_adopted'), JSON.stringify(adopted.rows));
+  assert.equal(game.locked, null);
+});
+
+test('a game without save slots keeps the newer-progress lock: its save carries no time to tell a closed tab from a live one', async () => {
+  const { p } = await ownerShape({ lose: false, slots: false });
+  later();
+  const game = await opened(p, { slots: false });
+  const result = await game.turn.run(plan());
+  assert.equal(result.rows.at(-1).error, 'newer_progress', JSON.stringify(result.rows));
 });

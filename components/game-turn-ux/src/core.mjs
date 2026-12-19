@@ -553,9 +553,14 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   /** Only from the player's click, after paid turns past the save could not be brought back:
    * the game goes on from the save and the stopped steps run again from there. */
   async function continueFromSave() {
-    if (!live || running || skipping || state.error?.key !== 'unsaved_progress' || !lastSteps?.length) return null;
+    if (!live || running || skipping || state.error?.key !== 'unsaved_progress') return null;
     if (typeof game.save?.continueFromSave !== 'function' || !game.save.continueFromSave()) return null;
-    return execute(lastSteps);
+    // A turn the save kept as retryable goes on with its failed tail; otherwise the steps that
+    // stopped run again; with neither (a reload), the card plans its next turn.
+    if (canRetryNow()) return retry();
+    if (lastSteps?.length) return execute(lastSteps);
+    set({ status: 'ready' });
+    return null;
   }
 
   /** Opens the card's model switcher or the platform model picker when available. */
