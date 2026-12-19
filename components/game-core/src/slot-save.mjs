@@ -12,7 +12,7 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game }) {
+export function createSlotSaves(save, { game, onWrite } = {}) {
   const store = createSlotStore(save, { game });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation }
   let active = null;
@@ -128,7 +128,7 @@ export function createSlotSaves(save, { game }) {
       undo();
       return Promise.reject(error);
     }
-    const done = started.then(() => {}, (error) => { undo(); throw error; });
+    const done = started.then((written) => { onWrite?.(written); }, (error) => { undo(); throw error; });
     queue = done.catch(() => {});
     return done;
   }

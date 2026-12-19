@@ -73,7 +73,11 @@ export function createGame(def, sdk, options = {}) {
   // slots: true keeps each game in its own compressed save key (2.0 save slots); the save
   // layer works unchanged on a virtual save object. Off, saves use the 1.x keys as before.
   if (options.slots !== undefined && typeof options.slots !== 'boolean') throw new TypeError('slots must be a boolean');
-  const slots = options.slots && sdk.save ? createSlotSaves(sdk.save, { game: def.id }) : null;
+  // save:usage fires when a write leaves the playing game's slot at 80% of its 64 KB or more.
+  const slots = options.slots && sdk.save ? createSlotSaves(sdk.save, { game: def.id, onWrite: ({ key, bytes }) => {
+    const percent = Math.round((bytes / (64 * 1024)) * 100);
+    if (percent >= 80) emit('save:usage', { key, bytes, percent });
+  } }) : null;
   const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
   const runtime = {
     def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots,

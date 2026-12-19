@@ -167,3 +167,13 @@ test('a completed journal the newest checkpoint covers is not stored beside it',
   await slots.save.set('hg-pending', open);
   assert.ok(decodeSlot(save.stored.get('hg-s0')).body.keys['hg-pending'], 'an unfinished one is always stored');
 });
+
+test('every slot write reports its key and stored size', async () => {
+  const seen = [];
+  const slots = createSlotSaves(fakeSave(), { game: 'wolf', onWrite: (written) => seen.push(written) });
+  slots.bind('c1');
+  await slots.save.set('hg-pending', { a: 1 });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].key, 'hg-s0');
+  assert.ok(seen[0].bytes > 0);
+});
