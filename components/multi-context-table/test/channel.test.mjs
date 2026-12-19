@@ -1,0 +1,191 @@
+// Channel tables: the seats' memory is the platform card stream; the table only builds what
+// to append and keeps its own bounded record for the screen and the rules.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createTableState,
+  attachTable,
+  defineTableStep,
+  tableChannel,
+  channelInstanceKey,
+  assertContextConfig,
+  makeInstanceKey,
+  CHANNEL_TEXT_MAX_BYTES,
+} from '../src/index.mjs';
+
+const seats = () => [
+  { seatId: 'p1', isHuman: true, channels: ['public'] },
+  { seatId: 's2', isHuman: false, contextId: 'ai_1', channels: ['public', 'wolves', 'private:s2'], label: '二號' },
+  { seatId: 's3', isHuman: false, contextId: 'ai_2', channels: ['public', 'wolves', 'private:s3'] },
+  { seatId: 's4', isHuman: false, contextId: 'ai_3', channels: ['public', 'private:s4'] },
+];
+
+const channelTable = (limits) => createTableState({ runId: 'run1', seats: seats(), channel: true, ...(limits ? { limits } : {}) });
+
+test('channel seats keep one instance per declaration, independent of the run', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  assert.equal(t.getInstanceKey('s2'), channelInstanceKey('ai_1'));
+  assert.equal(t.getInstanceKey('p1'), null);
+  t.branchRun('run2');
+  assert.equal(t.getInstanceKey('s2'), channelInstanceKey('ai_1'), 'a load keeps the seat instance on a channel table');
+  t.resetRun('run3');
+  assert.equal(t.getInstanceKey('s3'), channelInstanceKey('ai_2'), 'a new game keeps it too');
+  assert.deepEqual(state.channel, { flushedSeq: 0 });
+
+  const plain = createTableState({ runId: 'run1', seats: seats() });
+  const p = attachTable(plain);
+  p.branchRun('run2');
+  assert.equal(p.getInstanceKey('s2'), makeInstanceKey('run2', 's2'), 'tables without a channel still rotate');
+  assert.equal(plain.channel, undefined);
+});
+
+test('channel tables need one declaration per AI seat', () => {
+  assert.throws(() => createTableState({ runId: 'r', channel: true, seats: [
+    { seatId: 'a', isHuman: false, contextId: 'ai_1' },
+    { seatId: 'b', isHuman: false, contextId: 'ai_1' },
+  ] }), /used by two seats/);
+  assert.throws(() => createTableState({ runId: 'r', channel: true, seats: [{ seatId: 'a', isHuman: false }] }), /needs a contextId/);
+});
+
+test('outbox tags public events "public" and private ones with the seeing seats\' context ids', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: '我是預言家' });
+  t.pushEvent({ round: 1, phase: 'night', channel: 'wolves', speaker: 's2', text: '殺四號' });
+  t.pushThought('s4', { round: 1, phase: 'night', text: '二號可疑' });
+  t.pushEvent({ round: 1, phase: 'night', channel: 'private:p1', speaker: 'system', text: '你查驗了二號' });
+  const out = t.channelOutbox();
+  assert.deepEqual(out.events.map((e) => e.audience), [['public'], ['ai_1', 'ai_2'], ['ai_3']],
+    'an event only a human can see is not sent');
+  assert.deepEqual(out.seqs, [1, 2, 3]);
+  assert.equal(out.through, 4);
+  assert.equal(out.events[1].speaker, '二號', 'speaker is the seat label');
+  assert.equal(out.events[0].speaker, 'p1');
+  assert.deepEqual(JSON.parse(out.events[0].text), { round: 1, phase: 'day', channel: 'public', from: 'p1', kind: 'speech', text: '我是預言家' });
+  assert.equal(out.events[2].kind, 'thought');
+
+  t.markChannelFlushed(out.through);
+  assert.deepEqual(t.channelOutbox().events, [], 'nothing is sent twice');
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's3', text: '我不是狼', kind: 'speech' });
+  assert.equal(t.channelOutbox().events.length, 1);
+});
+
+test('events recorded after a seat dies no longer reach it on private channels', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  t.eliminateSeat('s3');
+  t.pushEvent({ round: 2, phase: 'night', channel: 'wolves', speaker: 's2', text: '只剩我' });
+  assert.deepEqual(t.channelOutbox().events[0].audience, ['ai_1']);
+});
+
+test('kinds outside the stream alphabet go out as "event"', () => {
+  const t = attachTable(channelTable());
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'system', kind: '天亮', text: '天亮了' });
+  assert.equal(t.channelOutbox().events[0].kind, 'event');
+});
+
+test('a brief is sent as is to its seat only and survives eviction and resets', () => {
+  const state = channelTable({ maxEvents: 3 });
+  const t = attachTable(state);
+  t.pushBrief('s2', { role: '狼人', persona: '冷靜' });
+  assert.throws(() => t.pushBrief('p1', { role: 'x' }), /human seat/);
+  assert.throws(() => t.pushBrief('s3', { systemPrompt: 'x' }), /forbidden/);
+  assert.throws(() => t.pushBrief('s3', 'x'.repeat(CHANNEL_TEXT_MAX_BYTES + 1)), /exceeds/);
+  const first = t.channelOutbox();
+  assert.deepEqual(first.events, [{ kind: 'brief', audience: ['ai_1'], speaker: 'system', text: '{"role":"狼人","persona":"冷靜"}' }]);
+  t.markChannelFlushed(first.through);
+  for (let i = 0; i < 6; i += 1) {
+    t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's3', text: `發言${i}` });
+    t.markChannelFlushed(t.channelOutbox().through);
+  }
+  assert.equal(state.events.length, 3);
+  assert.equal(state.events[0].kind, 'brief', 'the brief is never evicted');
+  assert.equal(t.publicView().events.some((e) => e.kind === 'brief'), false, 'briefs never reach the public view');
+
+  t.resetChannel();
+  const again = t.channelOutbox();
+  assert.equal(again.events[0].kind, 'brief', 'a fresh stream gets the brief again, first');
+  assert.deepEqual(again.events.slice(1).map((e) => JSON.parse(e.text).text), ['發言4', '發言5']);
+});
+
+test('events not yet sent are never evicted; eviction resumes once they are', () => {
+  const state = channelTable({ maxEvents: 2 });
+  const t = attachTable(state);
+  for (let i = 0; i < 5; i += 1) t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's2', text: `x${i}` });
+  assert.equal(state.events.length, 5, 'unsent events stay over the limit');
+  assert.equal(t.channelOutbox().events.length, 5);
+  t.markChannelFlushed(t.channelOutbox().through);
+  assert.equal(state.events.length, 2);
+  assert.equal(state.evictedThroughSeq, 3);
+});
+
+test('long text is cut to fit one stream event, for JSON and string rows', () => {
+  const state = channelTable({ maxTextChars: 4000 });
+  const t = attachTable(state);
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's2', text: '長'.repeat(1500) });
+  const [json] = t.channelOutbox().events;
+  assert.ok(Buffer.byteLength(json.text) <= CHANNEL_TEXT_MAX_BYTES);
+  assert.match(JSON.parse(json.text).text, /^長+…$/);
+  const [line] = t.channelOutbox({ row: (e) => `D${e.round} ${e.speaker}：${e.text}` }).events;
+  assert.ok(Buffer.byteLength(line.text) <= CHANNEL_TEXT_MAX_BYTES);
+  assert.match(line.text, /^D1 s2：長+…$/);
+});
+
+test('snapshot and restore keep the channel position; states without one still load', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's2', text: 'a' });
+  t.markChannelFlushed(1);
+  const snap = t.snapshot();
+  assert.deepEqual(snap.channel, { flushedSeq: 1 });
+  const plain = createTableState({ runId: 'run1', seats: seats() });
+  const p = attachTable(plain);
+  p.restore(snap);
+  assert.deepEqual(plain.channel, { flushedSeq: 1 });
+  p.restore(createTableState({ runId: 'run1', seats: seats() }));
+  assert.equal(plain.channel, undefined);
+  assert.throws(() => attachTable({ ...snap, channel: { flushedSeq: 9 } }), /flushedSeq/);
+});
+
+test('a channel step sends only now when the stream is there, and the delta when it is not', () => {
+  const state = { table: channelTable() };
+  const t = attachTable(state.table);
+  t.pushBrief('s2', { role: '狼人' });
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hi' });
+  const step = defineTableStep({ seatId: 's2', context: 'ai_1', purpose: 'speak', input: 'channel', now: () => ({ task: 'speak', seatId: 'x' }) });
+  assert.equal(step.tableInput, 'channel');
+  assert.deepEqual(step.vars(state, null, { channels: true }), { task: 'speak', seatId: 's2', alive: true, aliveSeats: ['p1', 's2', 's3', 's4'] });
+  const offline = step.vars(state, null, { channels: false });
+  assert.equal(offline.task, 'speak');
+  assert.deepEqual(offline.delta.map((e) => e.kind), ['brief', 'speech'], 'without a stream the seat gets its delta, brief first');
+  const snap = defineTableStep({ seatId: 's2', context: 'ai_1', purpose: 'speak', input: 'channel', withoutChannel: 'snapshot', now: () => ({ task: 'speak' }) });
+  assert.deepEqual(Object.keys(snap.vars(state, null, {})), ['brief', 'chronicle', 'now']);
+  assert.throws(() => defineTableStep({ context: 'ai_1', purpose: 'x', input: 'channel', extraVars: () => ({}) }), /not extraVars/);
+  assert.throws(() => defineTableStep({ context: 'ai_1', purpose: 'x', input: 'channel', withoutChannel: 'none' }), /withoutChannel/);
+});
+
+test('assertContextConfig checks a channel declaration selects public and the seat', () => {
+  const step = defineTableStep({ seatId: 's2', context: 'ai_1', purpose: 'speak', input: 'channel' });
+  const ok = { id: 'ai_1', assembly: 'platform', history: { from: 'channel', select: { audience: ['public', 'ai_1'] }, render: '{{text}}' } };
+  assert.equal(assertContextConfig(ok, step), true);
+  assert.throws(() => assertContextConfig({ ...ok, history: 'append' }, step), /from: "channel"/);
+  assert.throws(() => assertContextConfig({ ...ok, history: { ...ok.history, select: { audience: ['public'] } } }, step), /\["public", "ai_1"\]/);
+  assert.throws(() => assertContextConfig({ ...ok, history: { ...ok.history, render: '{{speaker}}' } }, step), /render/);
+  assert.throws(() => assertContextConfig({ ...ok, history: { ...ok.history, fold: { marker: 'dawn' } } }, step), /fold/);
+});
+
+test('tableChannel adapts a channel table for game-core and ignores other tables', () => {
+  const adapter = tableChannel({ row: (e) => `${e.speaker}：${e.text}` });
+  const state = { table: channelTable() };
+  attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hi' });
+  const out = adapter.outbox(state);
+  assert.equal(out.events[0].text, 'p1：hi');
+  assert.equal(adapter.flushed(state, out.through), state);
+  assert.equal(state.table.channel.flushedSeq, 1);
+  adapter.reset(state);
+  assert.equal(state.table.channel.flushedSeq, 0);
+  assert.equal(adapter.outbox({ table: createTableState({ runId: 'r', seats: seats() }) }), null);
+  assert.equal(adapter.outbox({}), null);
+});

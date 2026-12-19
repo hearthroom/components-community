@@ -200,12 +200,32 @@ export function sanitizeExtraVars(extra) {
 export function assertContextConfig(contextDecl, stepDef) {
   if (!isPlainObject(contextDecl)) fail('context declaration must be an object');
   // A snapshot step sends the seat's whole chronicle each call, so the context keeps no
-  // history of its own; a delta step sends only what is new and relies on that history.
-  const snapshot = isPlainObject(stepDef) && stepDef.tableInput === 'snapshot';
-  if (snapshot && contextDecl.history !== 'none') {
+  // history of its own; a delta step sends only what is new and relies on that history; a
+  // channel step's history is the card stream, filtered to "public" plus the seat's own id.
+  const mode = isPlainObject(stepDef) ? stepDef.tableInput : undefined;
+  if (mode === 'channel') {
+    const h = contextDecl.history;
+    const tags = isPlainObject(h) && isPlainObject(h.select) && Array.isArray(h.select.audience) ? h.select.audience : null;
+    if (!isPlainObject(h) || h.from !== 'channel' || !tags) {
+      throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: { from: "channel", select: { audience } } for channel input`);
+    }
+    if (!tags.includes('public') || !tags.includes(contextDecl.id)) {
+      throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must select audience ["public", "${contextDecl.id ?? ''}"]`);
+    }
+    if (typeof h.render !== 'string' || !h.render.includes('{{text}}')) {
+      throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" history.render must include {{text}}`);
+    }
+    if (h.fold !== undefined) {
+      throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must not fold: the table never replaces what a seat heard`);
+    }
+    if (contextDecl.assembly !== undefined && contextDecl.assembly !== 'platform') {
+      throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" channel history needs assembly: "platform"`);
+    }
+  }
+  if (mode === 'snapshot' && contextDecl.history !== 'none') {
     throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: "none" for snapshot input`);
   }
-  if (!snapshot && contextDecl.history !== 'append') {
+  if (mode !== 'snapshot' && mode !== 'channel' && contextDecl.history !== 'append') {
     throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: "append" for independent seat memory`);
   }
   if (stepDef !== undefined) {
