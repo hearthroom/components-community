@@ -498,12 +498,20 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return total;
   }
 
+  // A turn refused while saving its journal never reaches the platform, so the page console is
+  // the only place its reason shows up (a full save key went unseen for a day on 2026-12-18).
   async function persistBeforeSend(task, epoch) {
-    try { await persistStepBeforeSend(task, epoch); }
-    catch (error) { throw markNotSent(error, chargedSoFar(task)); }
+    try {
+      return await persistJournalBeforeSend(task, epoch);
+    } catch (error) {
+      if (error?.message !== 'Conversation changed' && error?.name !== 'AbortError') {
+        console.error('[game-core] Turn not sent: saving it before sending failed.', error?.code ?? '', error?.message ?? error);
+      }
+      throw markNotSent(error, chargedSoFar(task));
+    }
   }
 
-  async function persistStepBeforeSend(task, epoch) {
+  async function persistJournalBeforeSend(task, epoch) {
     const hasRepair = task.steps.some((item) => repairCount(getStep(item.step) ?? {}) > 0);
     const reserve = task.compact && !task.spent && !task.rows.length && !task.commands?.length
       ? Math.max(1024, task.steps.length * 256 + 512) + (hasRepair ? 512 : 0)
