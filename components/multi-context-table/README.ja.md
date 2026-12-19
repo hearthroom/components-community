@@ -113,6 +113,21 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
+## 2 つの入力方式とプロンプトキャッシュ
+
+- **差分（既定、`input: 'delta'`）**：context は `history: "append"`。毎回、その席がまだ見ていないイベントだけを送り、席ごとの履歴はプラットフォームが保持します。
+- **スナップショット（`input: 'snapshot'`）**：context は `history: "none"`。毎回、その席が今回の対局で見られる記録をすべて送ります。席が複数のツール（夜の行動、発言、投票）を使う場合はこちらを推奨します。プラットフォームは各ステップのツールだけを送るため、差分の履歴はツールが変わるたびにキャッシュが効かなくなります。
+
+スナップショットは `brief`（対局中変わらない：役職、人物設定、ルール）、`chronicle`（見えるイベント、追記のみ）、`now`（毎ターン変わる：タスク、生存席、新しい行数 `unseen`）の順に組み立てられます。プラットフォームは送信前に入力のキーを並べ替えますが、この 3 つの最上位キーはこの順に並び、作者のキーはその内側に入るため前に割り込みません。同じ席の次のリクエストは前回と同じ先頭から始まり、プロンプトキャッシュ対応の回線ではその部分がキャッシュ価格で課金されます。古いイベントが削除されるとき、記録の先頭は 24 件ごとにしか動かず、`now.olderOmitted` で示されます。設定は不要です。
+
+```js
+steps[`speak_${ctx}`] = defineTableStep({
+  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
+  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
+  now: (s) => ({ task: 'speak', day: s.day }),
+});
+```
+
 ## API
 
 ### 状態の作成と接続
@@ -136,6 +151,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 | `recordTurnCursor(seatId, lastSeenSeq, { source })` | `seatId` の既読カーソルを閲覧できる範囲内で単調に前へ進めます（`source` は必須で、`'model'` のときだけ進めます） |
 | `beginSeatTurn(seatId)`、`getActiveSeat()`、`requireActiveSeat()`、`endSeatTurn({ advanceCursor? })`、`advanceCursor(seatId)` | 現在の行動 AI 席を状態に固定して他席のなりすましを防ぎ、モデル確定時だけカーソルを進めます（フォールバック時は `advanceCursor: false` を指定します）。手番中に自席が脱落した場合や未固定フォールバック時も `endSeatTurn` は静かに終了します |
 | `buildVars(seatId, extra?)` | `seatId`・`runId`・`instanceKey`・`alive`・`aliveSeats`・`cursor`・`lastSeenSeq`・`evictedThroughSeq`・`deltaTruncated`・`delta` と任意の `extra` をまとめた純粋 JSON の `vars` を作ります（作者の非公開設定キーや危険なプロトタイプキーを拒否します） |
+| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | スナップショット入力 `{ brief, chronicle, now }` を組み立てます。`chronicle` はその席が見られるイベント（脱落席は脱落まで、`row` で各行の項目を指定可）、`now` には `alive`、`aliveSeats`、`unseen` が付きます。作者の非公開キーはここでも拒否します |
 | `buildTurnStep(seatId, { step, input?, actorLabel? })` | `community/game-turn-ux` と `game.turn.run` 用の `{ step, input?, instance, actorLabel }` を生成します。人間席・脱落席はエラーになります |
 | `getPrivateTranscript(seatId, opts?)` | 終局後の記憶振り返り向けに、`seatId` が閲覧できたイベントを時系列で返します（脱落席は脱落時点までです）。`opts`：`privateOnly`、`kinds`、`round`、`phase` |
 | `publicView()` | 公開イベント・公開投票・席の生存状態だけを返す読み取り専用ビューです。画面表示や `game-core` の `project(state)` に安全に渡せます |
@@ -149,12 +165,12 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 
 | エクスポート | 説明 |
 |---|---|
-| `defineTableStep(options)` | `channel: 'context'` と `replay: 'none'` を固定した `game-core` の `StepDef` を組み立てます（単一ステップで `seatId` 省略時は `activeSeat` を参照し、複数ステップの `game.turn.plan([stepA, stepB])` では各ステップに `seatId` を明示します。`fallback` は未固定でもエラーを出さず降格します） |
+| `defineTableStep(options)` | `input: 'snapshot'` では `brief` と `now` を渡し、`vars` は `buildSeatInput` が作ります。`channel: 'context'` と `replay: 'none'` を固定した `game-core` の `StepDef` を組み立てます（単一ステップで `seatId` 省略時は `activeSeat` を参照し、複数ステップの `game.turn.plan([stepA, stepB])` では各ステップに `seatId` を明示します。`fallback` は未固定でもエラーを出さず降格します） |
 | `deriveRunId(seed, matchNo?)` | `seed` と対局回数から決定論的に `runId` を生成し、新規対局での衝突を防ぎます |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()` を単体で呼び出します |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 生存・自分除外・許可リストを確認し、無効値やタイムアウト時は `ctx.rng`（または棄権／先頭）で結果を補完します |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster` の `getState()` を `TableSeatConfig[]` に変換します（空席を除外し、`promptVars` はコピーしません） |
-| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | テストで `history: 'append'` と、`def.steps` 全ステップの `replay: 'none'` を検証します |
+| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | テストで `history`（差分ステップは `'append'`、スナップショットは `'none'`）と、`def.steps` 全ステップの `replay: 'none'` を検証します |
 | `makeInstanceKey(runId, seatId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION` | 衝突しない `instanceKey` 生成関数（`^[A-Za-z0-9_-]{1,64}$` 準拠）と定数です |
 
 ### 状態サイズの制限

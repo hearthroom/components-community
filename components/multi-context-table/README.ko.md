@@ -113,6 +113,21 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
+## 두 가지 입력 방식과 프롬프트 캐시
+
+- **증분(기본, `input: 'delta'`)**: context는 `history: "append"`. 매번 그 자리가 아직 보지 못한 이벤트만 보내고, 자리별 기록은 플랫폼이 보관해요.
+- **스냅숏(`input: 'snapshot'`)**: context는 `history: "none"`. 매번 그 자리가 이번 판에서 볼 수 있는 기록 전체를 보내요. 한 자리가 여러 도구(밤 행동, 발언, 투표)를 쓴다면 이쪽을 권해요. 플랫폼은 단계마다 그 단계의 도구만 보내기 때문에, 증분 기록은 도구가 바뀔 때마다 캐시가 이어지지 않아요.
+
+스냅숏은 `brief`(판 내내 그대로: 역할, 인물 설정, 규칙), `chronicle`(볼 수 있는 이벤트, 뒤에만 추가), `now`(턴마다 바뀜: 할 일, 살아 있는 자리, 새 줄 수 `unseen`) 순서로 짜여요. 플랫폼은 보내기 전에 입력 키를 정렬하는데, 이 세 최상위 키는 이 순서대로 놓이고 작성자의 키는 그 안에 들어가서 앞으로 끼어들지 않아요. 같은 자리의 다음 요청은 이전 요청과 같은 앞부분으로 시작하고, 프롬프트 캐시를 지원하는 회선에서는 그 부분이 캐시 가격으로 과금돼요. 오래된 이벤트가 밀려날 때 기록의 첫 줄은 24건마다 한 번씩만 움직이고 `now.olderOmitted`로 표시돼요. 따로 설정할 건 없어요.
+
+```js
+steps[`speak_${ctx}`] = defineTableStep({
+  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
+  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
+  now: (s) => ({ task: 'speak', day: s.day }),
+});
+```
+
 ## API
 
 ### 상태 생성 및 연결
@@ -136,6 +151,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 | `recordTurnCursor(seatId, lastSeenSeq, { source })` | `seatId`가 실제로 볼 수 있는 범위 안에서만 읽음 커서를 단조 증가로 갱신해요(`source`는 필수이고 `'model'`일 때만 옮겨요) |
 | `beginSeatTurn(seatId)`, `getActiveSeat()`, `requireActiveSeat()`, `endSeatTurn({ advanceCursor? })`, `advanceCursor(seatId)` | 현재 행동 중인 AI 좌석을 상태에 고정해 다른 좌석 사칭을 막고, 모델이 확정했을 때만 커서를 옮겨요(대체 실행에서는 `advanceCursor: false`를 써요). 차례 중 스스로 탈락했거나 미고정 대체 실행일 때도 `endSeatTurn`은 오류 없이 조용히 마무리해요 |
 | `buildVars(seatId, extra?)` | `seatId`, `runId`, `instanceKey`, `alive`, `aliveSeats`, `cursor`, `lastSeenSeq`, `evictedThroughSeq`, `deltaTruncated`, `delta`와 카드가 넘긴 `extra`로 순수 JSON `vars`를 만들며, 작성자 비밀 키와 위험한 프로토타입 키를 거부해요 |
+| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | 스냅숏 입력 `{ brief, chronicle, now }`을 만들어요. `chronicle`은 그 자리가 볼 수 있는 이벤트(탈락한 자리는 탈락 시점까지, `row`로 줄마다 항목 지정), `now`에는 `alive`, `aliveSeats`, `unseen`이 붙어요. 작성자 비공개 키는 여기서도 거부해요 |
 | `buildTurnStep(seatId, { step, input?, actorLabel? })` | `community/game-turn-ux`와 `game.turn.run`에 맞는 `{ step, input?, instance, actorLabel }`을 만들어요(인간·탈락 좌석은 오류를 내요) |
 | `getPrivateTranscript(seatId, opts?)` | 게임 종료 후 기억 복기용으로 `seatId`가 본 이벤트를 시간순으로 반환해요(탈락 좌석은 탈락 시점까지이며 `opts`는 `privateOnly`, `kinds`, `round`, `phase`를 지원해요) |
 | `publicView()` | 공개 이벤트, 공개 투표, 좌석 생존 상태만 담은 읽기 전용 뷰를 돌려줘 UI와 `game-core`의 `project(state)`에 안전하게 쓸 수 있어요 |
@@ -149,12 +165,12 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 
 | 내보내기 | 설명 |
 |---|---|
-| `defineTableStep(options)` | `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
+| `defineTableStep(options)` | `input: 'snapshot'`이면 `brief`와 `now`를 넘기고 `vars`는 `buildSeatInput`이 만들어요. `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
 | `deriveRunId(seed, matchNo?)` | `seed`와 판 번호로 결정론적 `runId`를 만들어 새 판이 겹치지 않게 해요 |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()`를 바로 호출해요 |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 생존·자기 제외·허용 목록을 확인하고, 잘못된 대상이나 시간 초과 시 `ctx.rng`(또는 기권·첫 항목)으로 유효한 대상을 골라 줘요 |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster`의 `getState()`를 `TableSeatConfig[]`로 바꿔요(빈 좌석은 건너뛰고 `promptVars`는 복사하지 않아요) |
-| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history: 'append'`와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
+| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history`(증분 단계는 `'append'`, 스냅숏 단계는 `'none'`)와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
 | `makeInstanceKey(runId, seatId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION` | 충돌 없는 서버 호환 `instanceKey` 생성 함수(`^[A-Za-z0-9_-]{1,64}$`)와 상수예요 |
 
 ### 상태 크기 기준

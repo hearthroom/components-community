@@ -113,6 +113,21 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
+## 两种输入方式与提示缓存
+
+- **增量（默认，`input: 'delta'`）**：context 设 `history: "append"`，每次只发这席还没看过的事件，平台保留这席自己的历史。
+- **快照（`input: 'snapshot'`）**：context 设 `history: "none"`，每次发这席本局看得到的完整记录。座位要用好几种工具（夜间行动、发言、投票）时建议用这个：平台每次只带当步的工具，增量历史在换工具时就接不上缓存。
+
+快照输入由组件排成 `brief`（整局不变：身份、人设、规则）、`chronicle`（可见事件，只往后加）、`now`（每回合变的：任务、存活席位、`unseen` 新事件数）。平台发送前会把输入的键名排序，这三个顶层键刚好依序排列，作者的键都包在里面，不会挤到前面；同一席下一次请求的开头与上一次相同，支持提示缓存的线路就按缓存价计费。旧事件被淘汰时，记录开头每 24 条才移动一次，`now.olderOmitted` 会标示。作者不需要另外设置。
+
+```js
+steps[`speak_${ctx}`] = defineTableStep({
+  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
+  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
+  now: (s) => ({ task: 'speak', day: s.day }),
+});
+```
+
 ## API
 
 ### 创建与挂载状态
@@ -136,6 +151,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 | `recordTurnCursor(seatId, lastSeenSeq, { source })` | 单调推进 `seatId` 的已读游标并限制在可见范围内；`source` 为必填，仅在 `source === 'model'` 时推进 |
 | `beginSeatTurn(seatId)`、`getActiveSeat()`、`requireActiveSeat()`、`endSeatTurn({ advanceCursor? })`、`advanceCursor(seatId)` | 在状态中绑定当前行动的 AI 席位，避免模型工具冒用其他座位，仅在模型回合提交时推进游标（回退时传 `advanceCursor: false`）；当前席在回合内淘汰自己或未绑定即进入回退时，`endSeatTurn` 平稳收尾不抛错 |
 | `buildVars(seatId, extra?)` | 组装纯 JSON 的 `vars`（含 `seatId`、`runId`、`instanceKey`、`alive`、`aliveSeats`、`cursor`、`lastSeenSeq`、`evictedThroughSeq`、`deltaTruncated`、`delta` 与卡片传入的 `extra`），自动拦截作者私密字段与不安全原型键 |
+| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | 组装快照输入 `{ brief, chronicle, now }`：`chronicle` 是这席可见的事件（出局席到出局为止，`row` 可自定义每条的字段），`now` 附 `alive`、`aliveSeats`、`unseen`；同样拦截作者私密字段 |
 | `buildTurnStep(seatId, { step, input?, actorLabel? })` | 生成符合 `community/game-turn-ux` 与 `game.turn.run` 的 `{ step, input?, instance, actorLabel }`；传入人类席或已出局席会直接报错 |
 | `getPrivateTranscript(seatId, opts?)` | 按时间顺序返回 `seatId` 可见的对局记录（出局席保留至出局为止），供局末记忆复盘（`opts`：`privateOnly`、`kinds`、`round`、`phase`） |
 | `publicView()` | 返回只含公开事件、公开投票与座位存活状态的只读投影，供界面与 `game-core` 的 `project(state)` 使用，不暴露私密频道或每夜盘算 |
@@ -149,12 +165,12 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 
 | 导出 | 说明 |
 |---|---|
-| `defineTableStep(options)` | 创建 `game-core` 的 `StepDef`，强制锁定 `channel: 'context'` 与 `replay: 'none'`，并将 `vars` 与 `fallback` 接到 `TableState`（单步省略 `seatId` 时读取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 请每步显式传 `seatId`；`fallback` 遇未绑定席位时降级不抛错） |
+| `defineTableStep(options)` | 创建 `game-core` 的 `StepDef`（`input: 'snapshot'` 时改传 `brief`、`now`，`vars` 由 `buildSeatInput` 生成），强制锁定 `channel: 'context'` 与 `replay: 'none'`，并将 `vars` 与 `fallback` 接到 `TableState`（单步省略 `seatId` 时读取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 请每步显式传 `seatId`；`fallback` 遇未绑定席位时降级不抛错） |
 | `deriveRunId(seed, matchNo?)` | 按 `seed` 与局数生成固定的 `runId`，避免新局重名 |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()` 的独立快捷方式 |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 校验目标是否合法（存活、非自己、在允许列表内），无效或超时时按 `ctx.rng`（或弃票、第一个合法席位）选出固定结果 |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | 将 `community/ai-player-roster` 的 `getState()` 转为 `TableSeatConfig[]`（跳过空位、不复制 `promptVars`） |
-| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在测试中校验 context 声明已设 `history: 'append'`，且 `def.steps` 每个步骤均设 `replay: 'none'` |
+| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在测试中校验 context 声明的 `history`（增量步骤要 `'append'`、快照步骤要 `'none'`），且 `def.steps` 每个步骤均设 `replay: 'none'` |
 | `makeInstanceKey(runId, seatId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION` | 防碰撞 `instanceKey` 生成器（符合 `^[A-Za-z0-9_-]{1,64}$`）与常量 |
 
 ### 状态大小限制

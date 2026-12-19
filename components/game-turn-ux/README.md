@@ -58,6 +58,7 @@ Creates the turn status controller and returns a frozen object.
 | `onStatusChange(state)` | No | — | Called whenever status changes, useful for enabling or disabling your primary button |
 | `onSwitchModel(state)` | No | — | Called when the player clicks "Switch model" (e.g. `roster.pickModel(seatId)` from `community/ai-player-roster`) |
 | `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
+| `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own |
 | `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
 
@@ -94,3 +95,6 @@ No. The component never invents a fallback move. If you omit `onSkip`, the Skip 
 
 **Why doesn't the status bar show credit amounts?**
 Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise.
+
+**Does the bar retry a failed AI turn by itself?**
+Yes. On an upstream error, a timeout, a dropped connection, or a tool call still missing after repair, the bar shows "Retrying (attempt 1)…" and retries on its own, up to 2 times by default. Only then does it show Retry, Switch model and Skip. Retries go through `game.turn.retry()`, so an applied result is never applied twice; each attempt is billed for what it actually used. Pass `autoRetry: 0` to turn it off.
