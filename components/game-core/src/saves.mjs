@@ -1,7 +1,7 @@
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
-import { LEGACY_LIMITS, evenShare } from './save-limits.mjs';
+import { LEGACY_LIMITS, shareFor } from './save-limits.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
@@ -11,7 +11,11 @@ const PENDING = 'hg-pending';
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 const MAX_KEYS = 10;
 const KEYS = Array.from({ length: 6 }, (_, index) => 'hg-' + index);
+// Every key the save layer writes without save slots.
+const OWN_KEYS = Object.freeze([META, ...KEYS, PENDING, ...PARKED]);
 const MAX_HG = 8 * 1024;
+// The stage's refusals for room (moonstage create-sdk.ts save.set).
+const STAGE_FULL = /save value is too large|save quota exceeded/i;
 const PAGE_LIMIT = 100;
 const SAVE_RATE_LIMIT = 20;
 const SAVE_WINDOW_MS = 60_000;
@@ -260,14 +264,23 @@ function hostSettle(sdk) {
 export function saveSystem(runtime) {
   const { def, sdk, emit } = runtime;
   // How much the save layer may store. In a save slot every key lives in one stage key, so the
-  // budget is the room that slot has; without slots each key keeps to an even share of the
-  // stage's total. On an older stage both are 64 KB.
+  // budget is the room that slot has; without slots each of the save layer's keys keeps to an
+  // even share of what every other key leaves of the stage's total. On an older stage both are
+  // 64 KB. Measuring reads every key of the store, so it is done once per synchronous stretch:
+  // a turn's checks run back to back and see the same store.
   const limits = runtime.saveLimits ?? LEGACY_LIMITS;
   const inSlot = typeof sdk.save?.room === 'function';
-  const budget = () => (inSlot ? sdk.save.room() : evenShare(limits));
+  let measured = null;
+  const budget = () => {
+    if (measured === null) {
+      measured = inSlot ? sdk.save.room() : shareFor(sdk.save, limits, OWN_KEYS);
+      queueMicrotask(() => { measured = null; });
+    }
+    return measured;
+  };
   // A snapshot chunk: in a slot the chunks are joined again inside it (the slot's budget is what
   // limits them); without slots each chunk is its own key.
-  const chunkBytes = inSlot ? limits.maxValueBytes : evenShare(limits);
+  const chunkBytes = () => (inSlot ? limits.maxValueBytes : budget());
   let writer = Promise.resolve();
   let positionConversation;
   let previousPosition;
@@ -1500,7 +1513,7 @@ export function saveSystem(runtime) {
       if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
       const record = { ...frame, stateHash, position, ...(completion ? { completion } : {}), ...(retryable ? { retryable } : {}) };
       const text = canonical(record);
-      const chunks = splitSnapshot(text, chunkBytes);
+      const chunks = splitSnapshot(text, chunkBytes());
       if (!chunks) {
         emit('save:over-budget', { bytes: byteLength(text) });
         return { ok: false, reason: 'over-budget' };
@@ -1569,7 +1582,8 @@ export function saveSystem(runtime) {
         return { ok: true, bytes: entry.bytes, entry, record };
       } catch (error) {
         if (signal?.aborted) return { ok: false, reason: 'denied' };
-        if (error?.code === 'save_over_budget') {
+        // The stage refuses for room too when something else wrote between the check and this.
+        if (error?.code === 'save_over_budget' || (error?.code === 'INVALID_ARGS' && STAGE_FULL.test(String(error?.message ?? '')))) {
           emit('save:over-budget', { bytes: byteLength(text) });
           return { ok: false, reason: 'over-budget' };
         }
@@ -2016,7 +2030,7 @@ export function saveSystem(runtime) {
   }
 
   async function importSnapshot(text) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * chunkBytes) return false;
+    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * chunkBytes()) return false;
     try {
       const data = JSON.parse(text);
       const machine = parseSnapshot(data);

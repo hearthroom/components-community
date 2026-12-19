@@ -142,3 +142,37 @@ test('limits come from the stage when it states them, and fall back to one 64 KB
   assert.deepEqual(readSaveLimits({ limits: () => ({ maxValueBytes: 'lots' }) }), old, 'a shape it cannot use');
   assert.deepEqual(readSaveLimits({ limits: () => ({ maxKeys: 10, maxValueBytes: MB }) }), { maxKeys: 10, maxValueBytes: MB, maxTotalBytes: null });
 });
+
+// Review 12-20: without slots the even share must leave out what the card's own keys (and any
+// key game-core does not write in this mode) already take, or a paid turn's save is refused.
+test('without save slots the card\'s own keys count too: a turn that would pass the total is refused before it is sent', async () => {
+  const { f, sent, total } = platform();
+  f.stored.set('notes', noise(1010 * 1024, 7));
+  const game = createGame(bigDefinition(30 * 1024), f.sdk, { seed: 'own' });
+  await game.save.restore();
+  assert.equal(game.save.startNew('own'), true);
+  const outcome = await game.turn.run([{ step: 'resolve' }]).then((r) => r.rows.at(-1)?.error ?? r.rows.at(-1)?.status, (e) => e?.code);
+  assert.equal(outcome, 'save_over_budget');
+  assert.equal(sent(), 0, 'nothing was sent');
+  assert.ok(total() <= MB);
+  f.stored.delete('notes');
+  assert.equal((await game.turn.run([{ step: 'resolve' }])).rows.at(-1).status, 'applied');
+  assert.equal(sent(), 1);
+});
+
+for (const [label, options] of [['save slots', { slots: true }], ['no save slots', {}]]) test(`a checkpoint the stage refuses for its total reads as over budget, not as denied (${label})`, async () => {
+  const { f } = platform();
+  const game = createGame(bigDefinition(30 * 1024), f.sdk, { seed: 'late', ...options });
+  await game.save.restore();
+  assert.equal(game.save.startNew('late'), true);
+  await game.turn.run([{ step: 'resolve' }]);
+  // Something else fills the store between the check and the write.
+  const set = f.sdk.save.set;
+  f.sdk.save.set = async (key, value) => { f.stored.set('notes', noise(1000 * 1024, 8)); f.sdk.save.set = set; return set(key, value); };
+  let over = null;
+  game.on?.('save:over-budget', (event) => { over = event; });
+  const result = await game.save.checkpoint();
+  assert.equal(result?.ok, false);
+  assert.equal(result?.reason, 'over-budget');
+  assert.ok(over);
+});

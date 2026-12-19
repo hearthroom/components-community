@@ -4,7 +4,7 @@
 // save-limits.mjs (64 KB on an older stage, the room left of the total on a newer one).
 import { decodeSlot, encodeSlot, readHeader, readNewerHeader, storedBytes } from './slot-codec.mjs';
 import { turnError } from './errors.mjs';
-import { LEGACY_LIMITS, roomFor } from './save-limits.mjs';
+import { LEGACY_LIMITS, keySizes, roomFor, roomIn } from './save-limits.mjs';
 
 export const MAX_KEYS = 10;
 export const SLOT_KEYS = Object.freeze(Array.from({ length: MAX_KEYS }, (_, i) => 'hg-s' + i));
@@ -34,6 +34,9 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
 
   function list() {
     const rows = [];
+    // Measured once for every row: each slot's room is what the others leave.
+    const sizes = limits.maxTotalBytes == null ? null : keySizes(save);
+    const roomOf = (key) => (sizes ? roomIn(sizes, limits, key) : limits.maxValueBytes);
     for (const key of SLOT_KEYS) {
       const stored = save.get(key);
       const newer = readNewerHeader(stored);
@@ -45,7 +48,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
       if (!h || h.game !== game) continue;
       const bytes = storedBytes(stored);
       const { v, game: _, ...rest } = h;
-      rows.push({ key, ...rest, bytes, percent: Math.min(100, Math.round((bytes / Math.max(1, room(key))) * 100)) });
+      rows.push({ key, ...rest, bytes, percent: Math.min(100, Math.round((bytes / Math.max(1, roomOf(key))) * 100)) });
     }
     const legacy = legacyKeys();
     if (legacy.length) rows.push({ key: 'legacy', legacy: true, keys: legacy.length });

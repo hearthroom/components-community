@@ -26,23 +26,38 @@ export function readSaveLimits(save) {
 const encoder = new TextEncoder();
 const bytesOf = (value) => (value === undefined ? 0 : encoder.encode(JSON.stringify(value) ?? '').length);
 
-/**
- * The most one key may store now: the value limit, or less when the other keys leave less of
- * the total. Every key counts, the card's own included.
- */
-export function roomFor(save, limits, key) {
-  if (limits.maxTotalBytes == null) return limits.maxValueBytes;
-  let others = 0;
+/** What each key of the store holds now, in bytes. */
+export function keySizes(save) {
+  const sizes = new Map();
   const keys = typeof save?.keys === 'function' ? save.keys() : [];
-  for (const k of keys) if (k !== key) others += bytesOf(save.get(k));
-  return Math.max(0, Math.min(limits.maxValueBytes, limits.maxTotalBytes - others));
+  for (const key of keys) sizes.set(key, bytesOf(save.get(key)));
+  return sizes;
 }
 
+const othersThan = (sizes, keep) => {
+  let n = 0;
+  for (const [key, bytes] of sizes) if (!keep(key)) n += bytes;
+  return n;
+};
+
 /**
- * Without save slots the save layer writes several keys at once, so each keeps to an even share
- * of the total: together they can never pass it.
+ * The most one key may store now: the value limit, or less when every other key (other games,
+ * old-format keys, the card's own) leaves less of the total. `sizes` from keySizes().
  */
-export function evenShare(limits) {
+export function roomIn(sizes, limits, key) {
   if (limits.maxTotalBytes == null) return limits.maxValueBytes;
-  return Math.min(limits.maxValueBytes, Math.floor(limits.maxTotalBytes / limits.maxKeys));
+  return Math.max(0, Math.min(limits.maxValueBytes, limits.maxTotalBytes - othersThan(sizes, (k) => k === key)));
+}
+
+export const roomFor = (save, limits, key) => (limits.maxTotalBytes == null ? limits.maxValueBytes : roomIn(keySizes(save), limits, key));
+
+/**
+ * Without save slots the save layer may write all of `own` at once, so each keeps to an even
+ * share of what the keys outside `own` leave of the total: together they can never pass it.
+ */
+export function shareFor(save, limits, own) {
+  if (limits.maxTotalBytes == null) return limits.maxValueBytes;
+  const mine = new Set(own);
+  const free = limits.maxTotalBytes - othersThan(keySizes(save), (k) => mine.has(k));
+  return Math.max(0, Math.min(limits.maxValueBytes, Math.floor(free / mine.size)));
 }
