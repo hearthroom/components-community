@@ -8,6 +8,8 @@
 import { deflateSync, inflateSync } from './vendor/fflate.mjs';
 import { canonical } from './state.mjs';
 
+// Bump when a slot body changes shape; an older reader lists a newer slot as one it cannot
+// play instead of losing it. (Planned next: game state plus a server checkpoint reference.)
 export const SLOT_FORMAT = 2;
 const PREFIX = 'z1:';
 const encoder = new TextEncoder();
@@ -34,6 +36,12 @@ function fromBase64(text) {
 export function readHeader(stored) {
   const header = stored && typeof stored === 'object' ? stored.h : null;
   return header && typeof header === 'object' && header.v === SLOT_FORMAT ? header : null;
+}
+
+/** The header of a slot written in a newer format than this reader knows, or null. */
+export function readNewerHeader(stored) {
+  const header = stored && typeof stored === 'object' ? stored.h : null;
+  return header && typeof header === 'object' && Number.isSafeInteger(header.v) && header.v > SLOT_FORMAT ? header : null;
 }
 
 /** Bytes the stage stores for this value (its JSON text). */

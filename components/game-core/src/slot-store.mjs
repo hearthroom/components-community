@@ -1,7 +1,7 @@
 // Save slots over the stage's save store: one key per game (hg-s0 is the auto slot), no
 // index key (the list reads each slot's plain header), and the old format's keys counted
 // but never written. The stage allows 10 keys per card and 64 KB per value.
-import { decodeSlot, encodeSlot, readHeader, storedBytes } from './slot-codec.mjs';
+import { decodeSlot, encodeSlot, readHeader, readNewerHeader, storedBytes } from './slot-codec.mjs';
 import { turnError } from './errors.mjs';
 
 export const MAX_KEYS = 10;
@@ -32,6 +32,11 @@ export function createSlotStore(save, { game } = {}) {
     const rows = [];
     for (const key of SLOT_KEYS) {
       const stored = save.get(key);
+      const newer = readNewerHeader(stored);
+      if (newer?.game === game) {
+        rows.push({ key, newer: true, turn: newer.turn, label: newer.label, savedAt: newer.savedAt, bytes: storedBytes(stored) });
+        continue;
+      }
       const h = readHeader(stored);
       if (!h || h.game !== game) continue;
       const bytes = storedBytes(stored);
