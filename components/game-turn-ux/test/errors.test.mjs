@@ -12,7 +12,7 @@ import { TURN_ERRORS, KNOWN_CODES, keyOfRow, keyOfThrown, errorCode, errorReport
 
 const LOCALES = ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'];
 // Keys that reuse a status sentence the bar already had (no e_<key> of their own).
-const STATUS_WORDED = new Set(['not_sent', 'insufficient', 'rate_limited', 'model_tools', 'result_unknown',
+const STATUS_WORDED = new Set(['not_sent', 'result_unknown',
   'newer_progress', 'progress_unverified', 'other']);
 
 function fakeDom({ clipboard, execCommand } = {}) {
