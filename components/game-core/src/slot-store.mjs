@@ -105,5 +105,10 @@ export function createSlotStore(save, { game } = {}) {
     for (const key of legacyKeys()) await save.remove(key);
   }
 
-  return { list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys };
+  /** What a slot with these header fields and body would store, in bytes, as write() encodes it. */
+  function measure(fields, body) {
+    return storedBytes(encodeSlot({ ...fields, game, rev: Number.MAX_SAFE_INTEGER, savedAt: Date.now() }, body));
+  }
+
+  return { list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure };
 }

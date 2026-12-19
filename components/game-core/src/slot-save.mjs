@@ -4,6 +4,7 @@
 // a conversation with no slot starts empty and takes a free key on its first write.
 // Every write sends the whole slot. The stage call starts synchronously (encoding is sync),
 // so the page-hide save is on its way before the page freezes.
+import { expandValue } from './slot-codec.mjs';
 import { createSlotStore } from './slot-store.mjs';
 import { canonical, clone } from './state.mjs';
 
@@ -137,10 +138,23 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
   const virtual = {
     get: (key) => { save.keys(); return active?.keys.get(key); },
     keys: () => { save.keys(); return active ? [...active.keys.keys()] : []; },
-    set: (key, value) => (active ? persist(active, key, value) : Promise.reject(unbound())),
+    // A journal the save layer compressed to fit one plain key is kept plain inside the slot: the
+    // slot is compressed as a whole, and reading its rows (unsettled, covered, shrink) needs them plain.
+    set: (key, value) => (active
+      ? persist(active, key, key === PENDING || PARKED.includes(key) ? expandValue(value) : value)
+      : Promise.reject(unbound())),
     remove: (key) => {
       if (!active?.keys.has(key)) return Promise.resolve();
       return persist(active, key, GONE);
+    },
+    // What the slot would store with key set to value (undefined: removed), encoded as written:
+    // the save layer's budget, so a turn is refused before it is sent rather than after.
+    measure: (key, value) => {
+      const keys = new Map(active?.keys ?? []);
+      const plain = key === PENDING || PARKED.includes(key) ? expandValue(value) : value;
+      if (plain === undefined) keys.delete(key); else keys.set(key, plain);
+      const slot = { ...(active ?? { key: null, conversation: null }), keys };
+      return store.measure(header(slot), body(slot));
     },
   };
 

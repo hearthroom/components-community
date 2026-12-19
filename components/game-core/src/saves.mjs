@@ -1879,9 +1879,9 @@ export function saveSystem(runtime) {
     let records = journalsWith(task, limit);
     while (journalBytes(packJournals(records), limit) > limit) {
       const candidates = records.slice(0, -1).filter((old) => old.completed && old.game === def.id &&
-        journalBytes(old) <= MAX_VALUE);
+        recordBytes(old) <= MAX_VALUE);
       if (!candidates.length) return false;
-      const size = (record) => journalBytes(record);
+      const size = (record) => recordBytes(record);
       const victim = candidates.reduce((a, b) => size(b) > size(a) ? b : a);
       const key = PARKED.find((name) => get(name)?.position && sameConversation(get(name), victim.position)) ??
         PARKED.find((name) => get(name) == null);
@@ -1935,14 +1935,23 @@ export function saveSystem(runtime) {
 
   const packJournals = (records) => records.length === 1 ? records[0] : { journals: records };
 
-  // What a journal value takes once stored: plain JSON when it fits the limit, compressed when
-  // it does not (storedJournal). The budget counts this, never the plain size alone.
+  // What the stage stores once the pending journal is this value, which is what the budget
+  // counts (never the plain size alone). In a save slot that is the whole slot, compressed with
+  // everything else it holds (its checkpoint above all), measured the way it is written. Without
+  // slots it is the journal's own key: plain JSON when it fits, compressed when it does not.
   function journalBytes(value, limit = MAX_VALUE) {
+    if (typeof sdk.save?.measure === 'function') return sdk.save.measure(PENDING, value);
+    return recordBytes(value, limit);
+  }
+
+  function recordBytes(value, limit = MAX_VALUE) {
     const plain = byteLength(canonical(value));
     return plain <= limit ? plain : byteLength(canonical(compressValue(value)));
   }
 
+  // A slot is compressed as a whole, so a journal goes into it plain.
   function storedJournal(value) {
+    if (typeof sdk.save?.measure === 'function') return value;
     return value === undefined || byteLength(canonical(value)) <= MAX_VALUE ? value : compressValue(value);
   }
 
