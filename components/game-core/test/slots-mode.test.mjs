@@ -235,6 +235,37 @@ test('a reload straight after a load resumes the loaded game, not the one it rep
   await turn(reopened);
 });
 
+async function withPage(fn) {
+  // A page: turns are journaled compactly and flushed on pagehide, as in a browser.
+  const page = new EventTarget();
+  globalThis.addEventListener = page.addEventListener.bind(page);
+  globalThis.removeEventListener = page.removeEventListener.bind(page);
+  try { return await fn(page); } finally { delete globalThis.addEventListener; delete globalThis.removeEventListener; }
+}
+
+for (const action of ['load', 'startNew', 'save.startNew']) {
+  test(`a reload after ${action} does not bring back the replaced game from its turn journal`, async () => {
+    const f = fixture();
+    await withPage(async (page) => {
+      const game = await play(f, 1);
+      await game.slots.saveAs('hg-s1');
+      const early = structuredClone(game.state);
+      await turn(game); await turn(game);
+      page.dispatchEvent(new Event('pagehide'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.ok(decodeSlot(f.stored.get('hg-s0')).body.keys['hg-pending'], 'the later turns sit in a journal');
+      if (action === 'load') await game.slots.load('hg-s1');
+      else if (action === 'startNew') await game.slots.startNew();
+      else { assert.equal(game.save.startNew(), true); await game.slots.list(); await new Promise((resolve) => setTimeout(resolve, 20)); }
+      const expected = action === 'load' ? early : structuredClone(game.state);
+      const reopened = createGame(definition(), f.sdk, { seed: 'other', slots: true });
+      await reopened.save.restore();
+      assert.deepEqual(reopened.state, expected);
+      await turn(reopened);
+    });
+  });
+}
+
 test('loading another conversation\'s autosave brings every turn it played, checkpointed or not', async () => {
   const a = fixture();
   const page = new EventTarget();
@@ -247,7 +278,9 @@ test('loading another conversation\'s autosave brings every turn it played, chec
   page.dispatchEvent(new Event('pagehide'));
   await new Promise((resolve) => setTimeout(resolve, 20));
   const flushed = decodeSlot(a.stored.get('hg-s0')).body;
-  assert.ok(flushed.keys['hg-pending'] && !Object.keys(flushed.records).length, 'only the journal is in the slot');
+  // The slot holds the game's start (written by startNew) and the turns only as a journal.
+  assert.ok(flushed.keys['hg-pending'], 'the turns are in the journal');
+  assert.ok(Object.keys(flushed.records).length <= 1, 'at most the starting checkpoint');
   const b = fixture({ stored: a.stored, transcript: { id: 'second', messages: [], contexts: [], revision: '1' } });
   const second = createGame(definition(), b.sdk, { seed: 'b', slots: true });
   await second.save.restore();

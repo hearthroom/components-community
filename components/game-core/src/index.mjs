@@ -161,6 +161,20 @@ export function createGame(def, sdk, options = {}) {
     const saved = await saves.api.checkpoint();
     if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
   }
+  // After a load or a new game: the replaced game's turn journals go first. A finished
+  // journal is preferred over a checkpoint that is not further along, and the game just
+  // loaded or started usually is not, so a reload would bring the replaced game back.
+  async function replacePlaying() {
+    await saves.clearPending(undefined, true);
+    await storePlaying();
+  }
+  // game.save.startNew() keeps its 1.x shape (sync, true or false); with slots it also
+  // writes the new game in the background. If that write fails, the next turn writes it.
+  function startNewInSlot(seed) {
+    if (!saves.startNewGame(seed)) return false;
+    void slotOp(replacePlaying).catch(() => {});
+    return true;
+  }
   const slotApi = slots && {
     list() {
       const current = slots.active()?.key;
@@ -192,14 +206,14 @@ export function createGame(def, sdk, options = {}) {
       await saves.adoptSlot(saved);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
-      await storePlaying();
+      await replacePlaying();
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();
       if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
-      await storePlaying();
+      await replacePlaying();
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
@@ -318,7 +332,7 @@ export function createGame(def, sdk, options = {}) {
     },
     log: () => clone(runtime.rows),
     replay: (rows) => clone(engine.replay(runtime.replayBase, clone(rows)).state),
-    turn, ai, save: saves.api, assets,
+    turn, ai, save: slotApi ? { ...saves.api, startNew: startNewInSlot } : saves.api, assets,
     ...(slotApi ? { slots: slotApi } : {}),
   };
 }
