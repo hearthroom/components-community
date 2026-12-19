@@ -87,9 +87,12 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   budget counts what is stored: a journal that passes 64 KiB as plain JSON is
   stored deflated ({ jz }), and one that fits stays plain so an older core still
   reads it (1.2.4; a 12-seat table's journal holds the whole state plus where
-  each AI context stands, about 65 KB plain and a third of that compressed). If a
-  new journal will not fit even compressed, the core leaves existing data in
-  place and emits save:over-budget before model submission. A named checkpoint can move a
+  each AI context stands, about 65 KB plain and a third of that compressed). In
+  a save slot the budget is the whole slot as written (save.measure: the journal
+  plain inside it, beside the checkpoint), and every turn, a single step too, is
+  measured before it is sent (1.2.5). If a new journal will not fit, the core
+  leaves existing data in place and emits save:over-budget before model
+  submission. A named checkpoint can move a
   completed journal into the separately indexed snapshot storage. Clean
   unbatched context turns (`maxCharge` unset) coalesce `hg-pending` writes to
   at most one trailing write across consecutive turns, flush automatically on
