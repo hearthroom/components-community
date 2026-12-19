@@ -89,6 +89,9 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | このゲームのセーブに次のステップが収まらない | なし |
 | `HR-SAVE-WRITE` | 送信前の保存に失敗（頻度制限・ネットワーク） | あり |
+| `HR-SLOTS-FULL` | セーブ枠がすべて使用中 | なし |
+| `HR-SLOT-BUSY` | この枠に精算待ちのステップがある | なし |
+| `HR-SLOT-UNREADABLE` | このブラウザでは枠を読み込めない | なし |
 | `HR-SAVE-OFF` | セーブ機能が使えない | あり |
 | `HR-AI-OFF` | AI 機能（contexts）が使えない | あり |
 | `HR-NOT-READY` | ゲーム未読み込み、または未完了のターンが先 | あり |
@@ -116,6 +119,7 @@ playButton.onclick = async () => {
 | `HR-CARD-ERROR` | カードの計画や引数が受け付けられない | なし |
 | `HR-NEWER-SAVE` | 別のページにより新しい進行がある | なし |
 | `HR-SAVE-UNCHECKED` | 進行を確認できない | なし |
+| `HR-SLOT-CHANGED` | 読み込んだ後に別のページがこの枠に保存した | なし |
 | `HR-OTHER` | 表にないコード（レポートに元のコード） | あり |
 
 ## よくある質問

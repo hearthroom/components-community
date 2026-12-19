@@ -89,6 +89,9 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | 이 게임의 저장 공간에 다음 단계가 들어가지 않음 | 없음 |
 | `HR-SAVE-WRITE` | 보내기 전 저장 실패(빈도 제한, 네트워크) | 있음 |
+| `HR-SLOTS-FULL` | 저장 칸이 모두 사용 중 | 없음 |
+| `HR-SLOT-BUSY` | 이 칸에 정산을 기다리는 단계가 있음 | 없음 |
+| `HR-SLOT-UNREADABLE` | 이 브라우저에서 칸을 읽을 수 없음 | 없음 |
 | `HR-SAVE-OFF` | 저장 기능을 쓸 수 없음 | 있음 |
 | `HR-AI-OFF` | AI 기능(contexts)을 쓸 수 없음 | 있음 |
 | `HR-NOT-READY` | 게임을 아직 불러오지 않았거나 끝나지 않은 턴이 먼저 | 있음 |
@@ -116,6 +119,7 @@ playButton.onclick = async () => {
 | `HR-CARD-ERROR` | 카드의 계획이나 인수가 거부됨 | 없음 |
 | `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음 |
 | `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음 |
+| `HR-SLOT-CHANGED` | 읽은 뒤 다른 페이지가 이 칸에 저장함 | 없음 |
 | `HR-OTHER` | 표에 없는 코드(보고서에 원래 코드 포함) | 있음 |
 
 ## 자주 묻는 질문

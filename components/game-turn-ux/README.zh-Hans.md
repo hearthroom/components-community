@@ -89,6 +89,9 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | 这局的存档放不下下一步 | 无 |
 | `HR-SAVE-WRITE` | 送出前存档没写进去（限频、网络） | 有 |
+| `HR-SLOTS-FULL` | 存档格都用完了 | 无 |
+| `HR-SLOT-BUSY` | 这一格还有一步在等结算 | 无 |
+| `HR-SLOT-UNREADABLE` | 这个浏览器读不了这一格 | 无 |
 | `HR-SAVE-OFF` | 存档功能没有加载 | 有 |
 | `HR-AI-OFF` | AI 功能（contexts）没有加载 | 有 |
 | `HR-NOT-READY` | 游戏还没加载或要先处理未完成的回合 | 有 |
@@ -116,6 +119,7 @@ playButton.onclick = async () => {
 | `HR-CARD-ERROR` | 卡片送出的计划或参数不被接受 | 无 |
 | `HR-NEWER-SAVE` | 别的页面有更新的进度 | 无 |
 | `HR-SAVE-UNCHECKED` | 暂时无法确认进度 | 无 |
+| `HR-SLOT-CHANGED` | 读取之后，另一个页面存过这一格 | 无 |
 | `HR-OTHER` | 没列在表上的代码（报告里附原始代码） | 有 |
 
 ## 常见问题

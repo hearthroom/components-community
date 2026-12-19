@@ -89,6 +89,9 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 |---|---|---|
 | `HR-SAVE-FULL` | The game's save has no room for the next step | No |
 | `HR-SAVE-WRITE` | The save before sending failed (rate limit, network) | Yes |
+| `HR-SLOTS-FULL` | Every save slot is in use | No |
+| `HR-SLOT-BUSY` | The slot has a step waiting to settle | No |
+| `HR-SLOT-UNREADABLE` | This browser can't read the slot | No |
 | `HR-SAVE-OFF` | Saving is not available | Yes |
 | `HR-AI-OFF` | The AI capability (contexts) is not available | Yes |
 | `HR-NOT-READY` | No game loaded yet, or an unfinished turn comes first | Yes |
@@ -116,6 +119,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
 | `HR-NEWER-SAVE` | Another page has newer progress | No |
 | `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
+| `HR-SLOT-CHANGED` | Another page saved this slot since it was read | No |
 | `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |
 
 ## FAQ
