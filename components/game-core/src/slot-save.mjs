@@ -28,8 +28,8 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     const latest = entries.at(-1);
     const label = slot.label ?? latest?.label;
     return {
-      // Only the slot a conversation is playing is bound to it; a saved copy or a game set
-      // aside keeps where it came from for the list (origin) and is bound to nothing.
+      // Only the slot a conversation is playing is bound to it; a saved copy keeps where it
+      // came from for the list (origin) and is bound to nothing.
       conversation: slot.conversation ?? null,
       ...(slot.origin ? { origin: slot.origin } : {}),
       turn: latest?.turn ?? 0,
@@ -175,12 +175,6 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     try { return JSON.parse(chunks.join('')); } catch { return null; }
   }
 
-  async function writeWhole(slot) {
-    await queue;
-    queue = store.write(slot.key, header(slot), body(slot)).then(() => {});
-    return queue;
-  }
-
   /** Copy the game this conversation plays into another key, as a copy bound to nothing. */
   async function copyTo(key, { label, overwrite = false } = {}) {
     if (!active?.key) throw slotError('save_unavailable', 'Nothing is saved yet');
@@ -197,14 +191,6 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     await store.write(key, header(copy), body(copy), { overwrite: exists });
   }
 
-  /** Mark the playing game as set aside (bound to nothing); it stays the active slot, so if
-   * the switch does not happen its next write binds it again. */
-  async function setAside() {
-    if (!active?.key) return;
-    if (unsettled(active)) throw slotError('slot_busy', 'This game has a turn that has not settled');
-    await writeWhole({ ...active, keys: new Map(active.keys), conversation: null, origin: active.conversation });
-  }
-
   /** Refuse a slot this conversation cannot play: another game's, unreadable, or waiting to
    * settle a turn in another conversation. */
   function checkPlayable(key) {
@@ -215,11 +201,5 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     }
   }
 
-  /** From now on the game of this conversation is written to key, starting empty. Synchronous,
-   * so no write of the game just adopted can land in the slot it replaced. */
-  function use(key) {
-    active = { key, keys: new Map(), conversation: active?.conversation };
-  }
-
-  return { save: virtual, bind, store, idle: () => queue, active: () => active, newestRecord, copyTo, setAside, checkPlayable, use, unsettled: () => unsettled(active) };
+  return { save: virtual, bind, store, idle: () => queue, active: () => active, newestRecord, copyTo, checkPlayable, unsettled: () => unsettled(active) };
 }

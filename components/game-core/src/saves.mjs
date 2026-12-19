@@ -1990,10 +1990,10 @@ export function saveSystem(runtime) {
     }
   }
 
-  // Play another slot's game in this conversation. Like startNew, the game takes this
-  // conversation's current position: paid steps already made here stay counted, so loading
-  // an earlier save is the player's choice, not newer progress another page would protect.
-  async function adoptSlot(record, beforeAdopt) {
+  // Play a saved game in this conversation. Like startNew, the game takes this conversation's
+  // current position: paid steps already made here stay counted, so loading an earlier save
+  // is the player's choice, not newer progress another page would protect.
+  async function adoptSlot(record) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || !currentPosition) return false;
     let machine;
     try { machine = parseSnapshot(record); } catch { return false; }
@@ -2005,12 +2005,11 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
-    beforeAdopt?.();
     runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash });
     return true;
   }
 
-  function startNew(seed = executionId(), beforeAdopt) {
+  function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
     abortEpochWaits();
@@ -2018,7 +2017,6 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'startNew' });
-    beforeAdopt?.();
     runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });
     return true;
   }
