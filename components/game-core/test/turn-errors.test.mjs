@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createGame, TURN_ERROR_CODES } from '../src/index.mjs';
-import { definition, fixture, model, nextGameEvent } from '../conformance/fixture.mjs';
+import { definition, fixture, model, nextGameEvent, planSteps } from '../conformance/fixture.mjs';
 
 async function ready(f, def = definition()) {
   const game = createGame(def, f.sdk, { seed: 'seed' });
@@ -34,6 +34,21 @@ test('a turn refused before it reaches the model carries a code, sent: false and
   assert.deepEqual([stale.code, stale.sent], ['quote_stale', false]);
 
   assert.equal(f.calls.filter(([kind]) => kind === 'run').length, 0, 'nothing reached the model');
+});
+
+test('a batch the platform refuses to open was not sent and charged nothing, for run and retry', async () => {
+  for (const refusal of ['INSUFFICIENT', 'RATE_LIMITED', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'BATCH_CLOSED', 'NETWORK']) {
+    const f = fixture();
+    const game = await ready(f);
+    f.sdk.batch.open = async () => { throw Object.assign(new Error('Refused'), { code: refusal }); };
+    const first = await rejection(game.turn.run(await game.turn.plan(planSteps), { maxCharge: 3 }));
+    assert.deepEqual([first.code, first.sent, first.charged], [refusal, false, 0], `run: ${refusal}`);
+    if (refusal !== 'NETWORK') {
+      const again = await rejection(game.turn.retry());
+      assert.deepEqual([again.code, again.sent, again.charged], [refusal, false, 0], `retry: ${refusal}`);
+    }
+    assert.equal(f.calls.filter(([kind]) => kind === 'run').length, 0, 'nothing reached the model');
+  }
 });
 
 test('a missing capability names it; a busy game says BUSY; neither was sent', async () => {
