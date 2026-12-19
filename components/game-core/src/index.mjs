@@ -1,4 +1,5 @@
 import { assetApi } from './assets.mjs';
+import { CHANNEL_MARK, channelSystem } from './channel.mjs';
 import { saveSystem } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
 import { SLOT_KEYS } from './slot-store.mjs';
@@ -137,6 +138,10 @@ export function createGame(def, sdk, options = {}) {
   // When the save being played was last written (slots only): a save that sat unchanged
   // for a while is not being played in another tab right now.
   runtime.savedAt = () => slots?.active()?.savedAt ?? null;
+  // definition.channel (multi-context-table tableChannel()): seats that remember through the
+  // card stream. Needs save slots; off on hosts without sdk.channel.
+  const channel = channelSystem(def, sdk, slots);
+  runtime.channel = channel;
   const saves = saveSystem(runtime);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
@@ -173,6 +178,11 @@ export function createGame(def, sdk, options = {}) {
     await storePlaying();
     await saves.clearPending(undefined, true);
   }
+  // The stream follows a load or a new game now when it can; if it cannot (a call still
+  // stopping, the network), the next turn does it first.
+  async function moveStream() {
+    try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
+  }
   // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
   // has a slot replaces its game there in the background; a chat only opening the card takes
   // no slot until its first turn. The write is skipped once a turn has started; if it fails,
@@ -180,10 +190,13 @@ export function createGame(def, sdk, options = {}) {
   function startNewInSlot(seed) {
     const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
     if (!saves.startNewGame(seed)) return false;
-    if (!replacing) return true;
+    channel.owe(null);
+    if (!replacing && !channel.enabled()) return true;
     const epoch = runtime.epoch;
     void slotOp(async () => {
-      if (runtime.epoch === epoch && !runtime.busy) await replacePlaying();
+      if (runtime.epoch !== epoch || runtime.busy) return;
+      if (replacing) await replacePlaying();
+      await moveStream();
     }).catch(() => {});
     return true;
   }
@@ -203,7 +216,18 @@ export function createGame(def, sdk, options = {}) {
       const target = key ?? slots.store.freeKey();
       if (!target) throw turnError('slots_full', 'No free save slot');
       checkKey(target);
-      await slots.copyTo(target, { label, overwrite });
+      // The copy carries a stream checkpoint, so loading it brings the seats' memory back to
+      // this moment. A checkpoint the slot replaces is dropped once the copy is written.
+      const replaced = slots.channelMark(target);
+      const mark = await channel.checkpoint();
+      try {
+        await slots.copyTo(target, { label, overwrite, keys: { [CHANNEL_MARK]: mark } });
+      } catch (error) {
+        // No copy holds the checkpoint: drop it so it does not push out a real save's.
+        await channel.unpin(mark);
+        throw error;
+      }
+      await channel.unpin(replaced);
       return target;
     }),
     /** Play the game saved in key: it replaces the game in this conversation's slot, and the
@@ -216,9 +240,11 @@ export function createGame(def, sdk, options = {}) {
       let saved;
       try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
       await saves.adoptSlot(saved);
+      channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
       await replacePlaying();
+      await moveStream();
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
@@ -226,15 +252,19 @@ export function createGame(def, sdk, options = {}) {
       if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       const replacing = Boolean(slots.active()?.key);
       if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
+      channel.owe(null);
       // A chat with no slot yet takes one at its first turn.
       if (replacing) await replacePlaying();
+      await moveStream();
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
       if (key === 'legacy') return slots.store.removeLegacy();
       checkKey(key);
       if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
+      const mark = slots.channelMark(key);
       await slots.store.remove(key);
+      await channel.unpin(mark);
     }),
   };
 

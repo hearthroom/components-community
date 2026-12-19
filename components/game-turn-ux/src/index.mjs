@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.6.1';
+export const VERSION = '1.7.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -195,17 +195,22 @@ export function createTurnUx(options = {}) {
         const key = state.error?.key;
         const slotsFull = key === 'slots_full';
         const saving = SAVE_KEYS.has(key);
-        const savePanel = slotsFull || key === 'save_full';
+        const contextFull = key === 'context_full';
+        const savePanel = slotsFull || key === 'save_full' || contextFull;
         // Paid turns past the save are gone: going on from the save is the only way forward.
         const fromSave = key === 'unsaved_progress';
         if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
+        // Past the model's input: another model is the way on, the save panel the way to start over.
+        if (contextFull && state.canSwitchModel) {
+          action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
+        }
         if (savePanel && typeof options.onOpenSlots === 'function') {
-          action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
+          action.append(makeBtn(slotWords.openSlots, 'open-slots', contextFull, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
           action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
         }
-        if (state.canSwitchModel && !saving && !fromSave) {
+        if (state.canSwitchModel && !saving && !fromSave && !contextFull) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
         if (state.canSkip && !slotsFull && !fromSave) {

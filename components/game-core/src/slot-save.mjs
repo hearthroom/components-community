@@ -7,6 +7,7 @@
 import { expandValue } from './slot-codec.mjs';
 import { createSlotStore } from './slot-store.mjs';
 import { canonical, clone } from './state.mjs';
+import { CHANNEL_MARK } from './channel.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
@@ -192,11 +193,21 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
       try { record = JSON.parse(chunks.join('')); } catch { record = null; }
     }
     const tasks = rowsOf(keys.get(PENDING)).filter((task) => task && task.completed === true && Array.isArray(task.commands));
-    return { record, slot: entry?.slot ?? null, tasks };
+    return { record, slot: entry?.slot ?? null, tasks, channel: clone(keys.get(CHANNEL_MARK) ?? null) };
+  }
+
+  /** The card-stream mark a slot holds (its checkpoint, for a saved copy), or null. */
+  function channelMark(key) {
+    try {
+      if (save.get(key) === undefined) return null;
+      return clone(keysOf(key).get(CHANNEL_MARK) ?? null);
+    } catch {
+      return null;
+    }
   }
 
   /** Copy the game this conversation plays into another key, as a copy bound to nothing. */
-  async function copyTo(key, { label, overwrite = false } = {}) {
+  async function copyTo(key, { label, overwrite = false, keys: replace = {} } = {}) {
     if (!active?.key) throw slotError('save_unavailable', 'Nothing is saved yet');
     if (key === active.key) throw slotError('invalid_plan', 'Choose another slot to save into');
     if (unsettled(active)) throw slotError('slot_busy', 'This game has a turn that has not settled');
@@ -207,6 +218,10 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
     }
     const copy = { key, keys: new Map([...active.keys].filter(([k]) => k !== PENDING && !PARKED.includes(k))),
       conversation: null, origin: active.conversation };
+    // Keys the copy holds differently from the game being played; null leaves one out.
+    for (const [k, value] of Object.entries(replace)) {
+      if (value === null || value === undefined) copy.keys.delete(k); else copy.keys.set(k, clone(value));
+    }
     const named = label ?? name?.();
     if (named !== undefined) copy.label = String(named).slice(0, 100);
     await queue;
@@ -223,5 +238,5 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
     }
   }
 
-  return { save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
+  return { save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

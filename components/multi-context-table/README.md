@@ -113,10 +113,12 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
-## Two input modes and prompt caching
+## Input modes and prompt caching
 
 - **Delta (default, `input: 'delta'`)**: the context sets `history: "append"`. Each call sends only the events this seat has not seen, and the platform keeps the seat's own history.
 - **Snapshot (`input: 'snapshot'`)**: the context sets `history: "none"`. Each call sends everything this seat could see this match. Use it when a seat calls several tools (night action, speech, vote): the platform sends only the step's own tool, so a delta history stops matching the cache whenever the tool changes.
+
+- **Card stream (`input: 'channel'`, 1.4.0, with `community/game-core` 1.3.0)**: the table records into the conversation's card stream and each AI seat's memory lives on the platform: no copy of the match in its save, nothing summarized or dropped by the table, and a loaded save brings every seat back to that moment. See [Card stream](#card-stream).
 
 The component lays a snapshot out as `brief` (fixed all match: role, persona, rules), `chronicle` (visible events, only ever appended to) and `now` (what changes each turn: the task, living seats, `unseen` new lines). The platform sorts input keys before sending; these three top-level keys sort in that order and your keys live inside them, so they cannot jump ahead. A seat's next request starts exactly like its previous one, and routes with prompt caching bill that part at the cached rate. When old events are evicted, the chronicle's first line moves only every 24 events, flagged by `now.olderOmitted`. Nothing to configure.
 
@@ -128,13 +130,41 @@ steps[`speak_${ctx}`] = defineTableStep({
 });
 ```
 
+## Card stream
+
+Create the table with `createTableState({ runId, seats, channel: true })` and give the game definition `channel: tableChannel()`. Before each AI call `game-core` writes the events the stream does not have yet; on save, load, new game and delete it pins, restores, empties or drops the stream. On a host without the stream (`sdk.capabilities().channels` false) the step falls back to `withoutChannel` (default `'delta'`).
+
+- Every AI seat needs its own `contextId` (one declaration per seat, never `public`) and keeps one instance across loads and new games. A channel table seats at most 16 AI seats.
+- An event every AI seat could see when it was recorded goes out with audience `["public"]`; any other goes out with the context ids of the AI seats that could see it. So each seat's declaration is `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }` with `assembly: "platform"`, and no `fold`.
+- Each event's text is one JSON line from `row` (default `defaultChronicleRow`), or the string `row` returns, cut to 2,048 bytes.
+- `table.pushBrief(seatId, brief)` gives a seat its role and persona for the match as one private event; briefs are never evicted, so a fresh stream gets them again.
+- `resetRun` starts the next match, and the stream starts over with it. For loads, give the definition `branch` as in the example: on a host without the stream, `rotate: !channels` still moves the seats to new instances.
+- The table's own `events` stay for the screen and the rules (`publicView`, `getVotes`) and follow `limits` as before; they are no longer the seats' memory. They still pass through the table on the way out: an event evicted before the next AI call never reaches the stream, and text is cut to `maxTextChars` (default 240). Set `limits` so a whole round between two AI calls fits, for example `{ maxTextChars: 600, maxStateBytes: 48000 }` for 500-character player speeches.
+- The platform does not compact a stream history: a seat whose history no longer fits its `contextBudget` is refused before anything is charged (`game-core` marks the row `reason: 'context_full'`). Size `contextBudget` for the longest match.
+
+```js
+const definition = {
+  // ...
+  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
+  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
+  branch: (state, { execution, channels }) => {
+    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
+    return state;
+  },
+  steps: {
+    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
+      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
+  },
+};
+```
+
 ## API
 
 ### State creation and attachment
 
 | Function | Description |
 |---|---|
-| `createTableState({ runId, seats, limits? })` | Creates a plain-JSON `TableState` ready for `game-core` `initial(seed)` |
+| `createTableState({ runId, seats, limits?, channel? })` | Creates a plain-JSON `TableState` ready for `game-core` `initial(seed)`; `channel: true` records into the card stream |
 | `attachTable(tableState)` | Attaches table methods directly to an existing `TableState` or `apply(draft)` mutable draft |
 | `createMultiContextTable(configOrState)` | Creates a standalone table from config or attaches to an existing `TableState` |
 | `restoreMultiContextTable(snapshot)` | Deep-clones and validates a saved `TableSnapshot` (checking seats, cursors, and private-channel audiences) into a new handle |
@@ -144,6 +174,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | Member | Description |
 |---|---|
 | `pushEvent(event)` | Records an event (`round`, `phase`, `channel`, `speaker`, `text`, optional `kind`, `target`, `visibleTo`, `action`) and freezes its visible audience at write time |
+| `pushBrief(seatId, brief)` | Channel tables: a seat's private brief for the match (object or string, at most 2,048 bytes), never evicted |
+| `channelOutbox(afterSeq, { row?, at? })` | Channel tables: the events after table seq `afterSeq` as `sdk.channel.append` events, with `seqs`, `ids`, `through` and `tail`; `stale` says the table no longer holds the line `at` names (another match or a replaced state). `game-core` calls it through `tableChannel()` |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | Records a private reasoning note locked to `[seatId]` on `private:<seatId>`; never enters another seat's delta or transcript |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | Records a public vote (`voter -> target`, or `null` to abstain; validate alive targets first with `validateSeatTarget`) plus an optional private vote reason |
 | `getVotes(round?)` | Returns structured public votes `[{ seq, round, phase, voter, target, text }]` for the given round, or all rounds when omitted |
@@ -157,8 +189,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `publicView()` | Returns a public-only projection (public events, votes, seat status) safe for UI and `game-core` `project(state)` without exposing private channels or notes |
 | `eliminateSeat(seatId)` | Marks a seat eliminated: stops future deltas and turn steps while keeping its transcript up to elimination |
 | `setSeatChannels(seatId, channels)` | Updates `seatId`'s channel whitelist for future events only (never widens past events) |
-| `resetRun(newRunId, newSeats?)` | Starts a fresh match with a new `runId`, clearing events and cursors and rotating every AI `instanceKey` |
-| `branchRun(newRunId)` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch` |
+| `resetRun(newRunId, newSeats?)` | Starts a fresh match with a new `runId`, clearing events and cursors and rotating every AI `instanceKey` (a channel table keeps its instances) |
+| `branchRun(newRunId, { rotate? })` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch`. A channel table only takes the new `runId` (its seats follow the stream) unless `rotate: true`; pass `rotate: !channels` from game-core's `branch` |
 | `snapshot()`, `restore(snapshot)` | Exports or restores a deep-cloned plain-JSON snapshot |
 | `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | Read-only getters and table-bound target validation |
 
@@ -166,13 +198,14 @@ steps[`speak_${ctx}`] = defineTableStep({
 
 | Export | Description |
 |---|---|
-| `defineTableStep(options)` | Creates a `game-core` `StepDef` (with `input: 'snapshot'`, pass `brief` and `now` and `vars` comes from `buildSeatInput`) locked to `channel: 'context'` and `replay: 'none'`, wiring `vars` and `fallback` to `TableState` (uses `activeSeat` for single-step turns, pass explicit `seatId` for multi-step `game.turn.plan([stepA, stepB])`; `fallback` degrades without throwing) |
+| `tableChannel({ selectTable?, row? })` | The `game-core` `definition.channel` for a channel table |
+| `defineTableStep(options)` | Creates a `game-core` `StepDef` (with `input: 'snapshot'`, pass `brief` and `now` and `vars` comes from `buildSeatInput`; with `input: 'channel'`, `vars` is `now` plus `seatId`, `alive` and `aliveSeats`, or `withoutChannel` when the host has no stream) locked to `channel: 'context'` and `replay: 'none'`, wiring `vars` and `fallback` to `TableState` (uses `activeSeat` for single-step turns, pass explicit `seatId` for multi-step `game.turn.plan([stepA, stepB])`; `fallback` degrades without throwing) |
 | `deriveRunId(seed, matchNo?)` | Deterministically derives a server-safe `runId` from `seed` and match number so consecutive matches never collide |
 | `redactTableState(tableState)` | Standalone shortcut for `attachTable(tableState).publicView()` |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | Checks that a target is alive, allowed, and non-self, falling back deterministically via `ctx.rng` (or `'abstain'` / `'first'`) |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | Converts `community/ai-player-roster` `getState()` into `TableSeatConfig[]` (skips empty seats and omits `promptVars`) |
-| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | Asserts in tests that `contextDecl.history` fits the step (`'append'` for delta steps, `'none'` for snapshot steps) and every step in `def.steps` sets `replay: 'none'` |
-| `makeInstanceKey(runId, seatId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION` | Collision-free server-safe `instanceKey` builder (`^[A-Za-z0-9_-]{1,64}$`) and constants |
+| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | Asserts in tests that `contextDecl.history` fits the step (`'append'` for delta steps, `'none'` for snapshot steps, a stream selecting `public` and the seat for channel steps) and every step in `def.steps` sets `replay: 'none'` |
+| `makeInstanceKey(runId, seatId)`, `channelInstanceKey(contextId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION`, `CHANNEL_PUBLIC_TAG`, `CHANNEL_TEXT_MAX_BYTES`, `CHANNEL_APPEND_MAX` | Collision-free server-safe `instanceKey` builder (`^[A-Za-z0-9_-]{1,64}$`) and constants |
 
 ### State size bounds
 

@@ -95,6 +95,7 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
 | `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | With `{ slots: true }`: list the save slots, save a copy of the game being played, load a save into this chat's autosave, start over, delete a slot (`'legacy'` deletes 1.x saves), count the 10 slots |
+| `definition.channel` | With `{ slots: true }` on a host that has the card stream: AI seats remember through the platform, and saves, loads and new games move their memory with the game (see the FAQ) |
 
 For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
 
@@ -117,6 +118,9 @@ No. Build your UI with plain HTML/DOM, or pair it with `official/engine-phaser` 
 
 **What happens to old saves if I replace my card's game?**
 Saves belong to the game `id` in your definition. If you give the card a game with a different `id`, saves from the old game are ignored and the new game's first save overwrites them. Keep the same `id` (and raise `saveVersion` with `migrate`) when you want players to keep their progress.
+
+**How do AI seats remember without the save holding their history? (1.3.0)**
+Give the definition `channel` (for a table game, `tableChannel()` from `community/multi-context-table` 1.4.0) and use `{ slots: true }`. Before each AI call the core writes what the game recorded since into the conversation's card stream, and each seat's context reads its part from there. `saveAs` pins the stream in the copy, `load` brings every seat back to that save (a save from another chat, or one whose pin was pushed out, starts the seats fresh from the game's own record), a new game starts an empty stream, and deleting or overwriting a save drops its pin, so nothing no save points at is kept. A seat whose history no longer fits its model is refused before anything is charged, with `row.reason === 'context_full'`. On a host without the stream nothing changes.
 
 **How do save slots work?**
 Pass `createGame(definition, sdk, { slots: true })`. Each chat plays one slot, its autosave, written every turn. `game.slots.saveAs()` copies that game into another slot that later turns never change; `game.slots.load(key)` copies a save back into this chat's autosave, so the save can be loaded again, from any chat. Saves are compressed, one game per slot, 10 slots per card. Old 1.x saves are listed as one row the player can delete; they cannot be continued. Without the option nothing changes. `game-turn-ux` draws a ready-made panel with `renderSlots`. `{ slots: { label: (state) => 'Day 2, night' } }` names the game from its state at every save, so the autosave and the copies made from it read that and not a turn number.

@@ -291,7 +291,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   async function vars(step, input, { repair, task, operation, allowCheckpoint = false } = {}) {
     const state = clone(runtime.machine.state);
-    const projected = step.vars?.(state, input) ?? def.project?.(state, step.purpose) ?? {};
+    const projected = step.vars?.(state, input, { channels: runtime.channel?.hears(state) ?? false }) ??
+      def.project?.(state, step.purpose) ?? {};
     const exec = task?.execution ?? runtime.execution;
     let hg = step.replay === 'none' ? null : await saves.packet(false, operation, undefined, exec);
     let frame;
@@ -356,7 +357,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       pendingQuotes.forEach(({ index }, offset) => {
         const result = values[offset];
-        if (!result?.ok) Object.assign(rows[index], { ok: false, code: result?.code ?? 'NETWORK', ...waitHint(result) });
+        if (!result?.ok) {
+          const refused = result?.code ?? 'NETWORK';
+          Object.assign(rows[index], { ok: false, code: refused, ...waitHint(result),
+            ...(runtime.channel?.full(refused, runtime.machine.state) ? { reason: 'context_full' } : {}) });
+        }
         else {
           rows[index].expectedCharge = result.quote.expectedCharge;
           maxCharge += result.quote.maxCharge * (1 + repairCount(getStep(rows[index].step)));
@@ -571,6 +576,18 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         operation = { ...pendingOperation, recovery: true };
       } else {
         if (signal.aborted) return 'stopped';
+        // Seats that hear the card stream get what the game recorded since their last call.
+        // Nothing was sent if that write fails: the step stops like a refused call, to retry.
+        try {
+          await runtime.channel?.flush(clone(runtime.machine.state));
+        } catch (error) {
+          if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+          const err = code(error) ?? 'NETWORK';
+          task.failedAt ??= { offset, error: err, channel: 'context' };
+          note(task, { ...row(task, offset, 'stopped', 0, true, err), ...waitHint(error) });
+          return 'blocked';
+        }
+        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
         const idempotencyKey = key(task, offset, attempt);
         const { variables, frame } = await vars(step, item.input, { task, operation: idempotencyKey });
         const activeRepair = repairSpec ?? (task.repairError ? { code: 'command_rejected' } : null);
@@ -689,7 +706,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.contextAdmissionError = response.error;
           task.failedAt ??= { offset, error: response.error, channel: 'context' };
         }
-        note(task, { ...row(task, offset, 'stopped', 0, true, response.error), ...waitHint(response) });
+        // A seat on the card stream is refused once its history no longer fits the model.
+        const full = runtime.channel?.full(response.error, runtime.machine.state) ? { reason: 'context_full' } : {};
+        if (full.reason && task.failedAt?.offset === offset) task.failedAt.reason = full.reason;
+        note(task, { ...row(task, offset, 'stopped', 0, true, response.error), ...waitHint(response), ...full });
         return 'blocked';
       }
       if (Number.isSafeInteger(operation.vars.hg?.through)) {
@@ -1757,6 +1777,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         runtime.base = saves.baseline(saved.record);
         runtime.sentThrough = saved.record.machine.g;
       }
+      await runtime.channel?.flush(clone(runtime.machine.state));
+      if (epoch !== runtime.epoch) return { step: stepName, status: 'unknown', charged: null, settled: null };
       const { variables } = await vars(step, input ?? null, { allowCheckpoint: true });
       const routeSignal = controller.signal;
       const signal = options.signal ? AbortSignal.any([routeSignal, options.signal]) : routeSignal;
@@ -1770,7 +1792,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (epoch !== runtime.epoch || !response) return { step: stepName, status: 'unknown', charged: null, settled: null };
       if (response.status === 'receipt_unavailable' || response.status === 'admission_denied') {
         return { step: stepName, status: response.settled ? 'stopped' : 'unknown', charged: response.charged,
-          settled: response.settled, error: response.error, ...waitHint(response) };
+          settled: response.settled, error: response.error, ...waitHint(response),
+          ...(runtime.channel?.full(response.error, runtime.machine.state) ? { reason: 'context_full' } : {}) };
       }
       if (response.status !== 'admission_denied' && Number.isSafeInteger(variables.hg?.through)) {
         runtime.sentThrough = variables.hg.through;
@@ -1814,6 +1837,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     try {
       let packet;
       try {
+        await runtime.channel?.flush(clone(runtime.machine.state));
         packet = await saves.packet(true, undefined, signal);
       } finally {
         finishPacket();
