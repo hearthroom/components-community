@@ -144,38 +144,6 @@ save_over_budget or invalid_plan. Events: slots:change after each change;
 save:usage { key, bytes, percent } when the autosave passes 80% of 64 KB.
 game-turn-ux renderSlots draws the player-facing panel.
 
-## Card stream (1.3.0, opt in)
-
-definition.channel = { outbox(state, afterSeq) } (multi-context-table tableChannel()
-builds it) with { slots: true } and sdk.capabilities().channels: AI seats whose
-contexts declare history from the card stream remember through the platform.
-- outbox(state, afterSeq, at) returns null (state does not record into the
-  stream, such as an older table) or { events, seqs, through, ids?, tail?,
-  stale? }: the events after the game's own seq afterSeq, as sdk.channel.append
-  events, each one's seq, and the last seq seen. ids and tail name what the
-  state holds at each seq and at through; the core keeps the last one with the
-  mark and hands it back as at. stale: true means the state no longer holds that
-  line (a new match, an import), and the stream starts over from the kept record.
-- Stream moves (restore, append, checkpoint) run one at a time.
-- Before each context call (turn steps, game.turn.call, narrate) the core appends
-  the outbox in batches of 64. A failed append stops the step unsent and
-  uncharged; game.turn.retry() writes it once.
-- step.vars(state, input, { channels }) and def.branch(state, { execution,
-  channels }) say whether this state's seats hear the stream, so a step can send
-  only what changes each turn and a load keeps the seats' instances.
-- A saveAs whose copy is not written drops the checkpoint it took.
-- How far the stream holds the game is kept in the slot (key hg-channel), not
-  in the state. saveAs pins a checkpoint into the copy; load restores it (when
-  it is gone, another chat's save or one pushed past 16 pins, the stream starts
-  empty and the game's kept record is written again); startNew starts an empty
-  stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
-  is kept in the slot and made before the next call.
-- A refused call with LIMIT_REACHED while the state feeds the stream has
-  row.reason 'context_full': the seat's history no longer fits its model.
-- The stream has no idempotency key: if the page closes after an append and
-  before the next save, those events are written again on the next call (a
-  seat reads them twice); none is skipped.
-
 ## Feedback events
 
 The adapter can subscribe to capability:missing and read capability. For main

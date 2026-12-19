@@ -103,7 +103,6 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-NO-CREDITS` | Not enough credits | Yes |
 | `HR-STEP-COST` | The step costs more than the card's per-turn setting | No |
 | `HR-CHATS-FULL` | The platform's saved chats are full | Yes |
-| `HR-CONTEXT-FULL` | An AI seat's record is longer than the chosen model reads (channel history) | No; Switch model, and View saves to start over |
 | `HR-RATE` | Too many calls; retried after the countdown | Yes |
 | `HR-MODEL-TOOLS` | The current model can't use tools | Yes |
 | `HR-AI-UNAVAILABLE` | The platform cannot find or has disabled this AI context | Yes |

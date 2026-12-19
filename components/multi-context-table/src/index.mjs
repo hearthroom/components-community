@@ -14,11 +14,6 @@ export {
   redactTableState,
   seatsFromRoster,
   defineTableStep,
-  tableChannel,
-  channelInstanceKey,
-  CHANNEL_PUBLIC_TAG,
-  CHANNEL_TEXT_MAX_BYTES,
-  CHANNEL_APPEND_MAX,
 } from './table.mjs';
 
 export { validateSeatTarget } from './target.mjs';

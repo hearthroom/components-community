@@ -64,8 +64,6 @@ and run every AI turn through it:
   available on the host).
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
-  HR-CONTEXT-FULL (game-core reason context_full: a channel-history seat is past what the
-  model reads) shows Switch model, View saves (onOpenSlots) and Skip, never Retry.
   HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
   Switch model or Skip, and retries once when a slot is freed. No failure in saving the game (HR-SAVE-FULL,
   HR-SAVE-WRITE, HR-SAVE-OFF, HR-SLOT-BUSY, HR-SLOT-UNREADABLE) shows Switch model.

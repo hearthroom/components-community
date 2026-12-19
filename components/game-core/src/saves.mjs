@@ -2062,10 +2062,7 @@ export function saveSystem(runtime) {
     const execution = executionId();
     let machine = best;
     if (typeof def.branch === 'function') {
-      // channels: whether the AI seats of this state remember through the card stream, which
-      // follows the load by itself (multi-context-table keeps their instances then).
-      const channels = runtime.channel?.hears(machine.state) ?? false;
-      try { machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution, channels })) }; } catch {
+      try { machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution })) }; } catch {
         throw turnError('invalid_plan', 'definition.branch failed');
       }
     }

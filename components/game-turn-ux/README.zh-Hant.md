@@ -103,7 +103,6 @@ playButton.onclick = async () => {
 | `HR-NO-CREDITS` | 積分不足 | 有 |
 | `HR-STEP-COST` | 這一步超過卡片設定的單步積分 | 無 |
 | `HR-CHATS-FULL` | 平台的對話存檔數已滿 | 有 |
-| `HR-CONTEXT-FULL` | AI 席位的紀錄超過所選模型能讀的長度（事件流歷史） | 沒有；有「換模型」，以及「查看存檔」可開新局 |
 | `HR-RATE` | 呼叫太頻繁，倒數後重試 | 有 |
 | `HR-MODEL-TOOLS` | 目前模型不支援工具 | 有 |
 | `HR-AI-UNAVAILABLE` | 平台找不到或停用了這個 AI 角色 | 有 |

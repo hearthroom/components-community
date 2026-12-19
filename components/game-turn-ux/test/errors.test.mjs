@@ -105,6 +105,16 @@ async function newGame(f, def = defNoFallback()) {
   return game;
 }
 const flush = () => new Promise((r) => setImmediate(r));
+// Waits in real time for what a test checks next, not a fixed number of event-loop turns:
+// game-core hashes the state with WebCrypto, which finishes on another thread, so a busy
+// machine (CI runs many test files at once) needs more turns than a quiet one.
+async function until(cond, label = 'the condition', ms = 10_000) {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
 
 // The whole mapping, written out: a change to any code is a visible change to this list.
 const EXPECTED = {
@@ -121,7 +131,7 @@ const EXPECTED = {
   command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
   interrupted: 'AI-FAILED', discarded: 'AI-FAILED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
   confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
-  newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED', context_full: 'CONTEXT-FULL',
+  newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED',
 };
 
 test('every known code maps to its named code, and the list is complete', () => {
@@ -361,7 +371,7 @@ test('slots full: the bar offers the save panel and Retry, not another model or 
   const runs = () => f.calls.filter(([kind]) => kind === 'run').length;
   assert.equal(runs(), 0, 'nothing was sent');
   await game.slots.remove('legacy');
-  for (let i = 0; i < 20 && ux.getState().status !== 'ready'; i++) await flush();
+  await until(() => ux.getState().status === 'ready', 'the freed slot to retry the turn');
   assert.equal(ux.getState().status, 'ready', 'freeing a slot retries the stopped turn once');
   assert.equal(runs(), 1);
   ux.dispose();
@@ -442,34 +452,7 @@ test('paid turns past the save cannot be brought back: HR-UNSAVED, and the only 
   assert.equal(ux.getState().error.code, 'HR-UNSAVED');
   assert.deepEqual(buttons(dom), ['continue-from-save']);
   dom.container.findAll((n) => n.dataset?.action === 'continue-from-save')[0].click();
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => ux.getState().status === 'ready', 'the game to go on from the save');
   assert.equal(ux.getState().status, 'ready');
-  ux.dispose();
-});
-
-test('a seat whose record is past what the model reads: another model, the save panel and Skip, never Retry', async () => {
-  // game-core marks LIMIT_REACHED from a channel-history seat as reason context_full: the
-  // same step is refused again, so retrying cannot help.
-  assert.equal(keyOfRow({ status: 'stopped', error: 'LIMIT_REACHED', reason: 'context_full' }), 'context_full');
-  assert.equal(keyOfRow({ status: 'stopped', error: 'LIMIT_REACHED' }), 'conversations_full', 'without the reason it stays the chat limit');
-  assert.equal(errorCode('context_full'), 'HR-CONTEXT-FULL');
-  const f = fixture();
-  const game = await newGame(f);
-  let opened = 0;
-  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 2,
-    onSkip: () => {}, onSwitchModel: () => {}, onOpenSlots: () => { opened++; } });
-  const dom = fakeDom();
-  ux.renderBanner(dom.container);
-  let runs = 0;
-  game.turn.run = async () => { runs++; return { rows: [{ step: 'resolve', channel: 'context', status: 'stopped', charged: 0, settled: true, error: 'LIMIT_REACHED', reason: 'context_full' }], charged: 0 }; };
-  await ux.execute([{ step: 'resolve' }]).catch(() => {});
-  const st = ux.getState();
-  assert.deepEqual([st.status, st.error?.key, st.error?.code, st.charge], ['failed_uncharged', 'context_full', 'HR-CONTEXT-FULL', 'none']);
-  assert.equal(runs, 1, 'not retried on its own');
-  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
-  assert.deepEqual(actions, ['switch-model', 'open-slots', 'skip', 'dismiss']);
-  dom.container.findAll((n) => n.dataset?.action === 'open-slots')[0].click();
-  assert.equal(opened, 1);
-  assert.match(sentence(st, TURN_TEXT.en), /longer than the current model can read/);
   ux.dispose();
 });

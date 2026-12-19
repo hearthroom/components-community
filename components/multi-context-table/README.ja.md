@@ -113,12 +113,10 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
-## 入力方式とプロンプトキャッシュ
+## 2 つの入力方式とプロンプトキャッシュ
 
 - **差分（既定、`input: 'delta'`）**：context は `history: "append"`。毎回、その席がまだ見ていないイベントだけを送り、席ごとの履歴はプラットフォームが保持します。
 - **スナップショット（`input: 'snapshot'`）**：context は `history: "none"`。毎回、その席が今回の対局で見られる記録をすべて送ります。席が複数のツール（夜の行動、発言、投票）を使う場合はこちらを推奨します。プラットフォームは各ステップのツールだけを送るため、差分の履歴はツールが変わるたびにキャッシュが効かなくなります。
-
-- **カードストリーム（`input: 'channel'`、1.4.0、`community/game-core` 1.3.0 と併用）**：テーブルが会話のカードストリームにイベントを記録し、各 AI 席の記憶はプラットフォーム側に置かれます。セーブにゲームのコピーは入らず、テーブルが要約や削除をすることもなく、セーブをロードすれば全席がその時点に戻ります。[カードストリーム](#カードストリーム)を参照してください。
 
 スナップショットは `brief`（対局中変わらない：役職、人物設定、ルール）、`chronicle`（見えるイベント、追記のみ）、`now`（毎ターン変わる：タスク、生存席、新しい行数 `unseen`）の順に組み立てられます。プラットフォームは送信前に入力のキーを並べ替えますが、この 3 つの最上位キーはこの順に並び、作者のキーはその内側に入るため前に割り込みません。同じ席の次のリクエストは前回と同じ先頭から始まり、プロンプトキャッシュ対応の回線ではその部分がキャッシュ価格で課金されます。古いイベントが削除されるとき、記録の先頭は 24 件ごとにしか動かず、`now.olderOmitted` で示されます。設定は不要です。
 
@@ -130,40 +128,13 @@ steps[`speak_${ctx}`] = defineTableStep({
 });
 ```
 
-## カードストリーム
-
-`createTableState({ runId, seats, channel: true })` でテーブルを作り、ゲーム定義に `channel: tableChannel()` を渡します。AI を呼ぶたびに、`game-core` がストリームにまだないイベントを書き込みます。セーブ、ロード、新規ゲーム、削除では、それぞれストリームの固定、復元、初期化、固定の解除を行います。ホストにストリームがない場合（`sdk.capabilities().channels` が false）、そのステップは `withoutChannel`（既定は `'delta'`）に戻ります。
-
-- AI 席ごとに固有の `contextId` が必要です（席ごとに宣言を 1 つ、`public` は不可）。ロードや新規ゲームをまたいでも同じインスタンスを使い続けます。ストリームのテーブルに置ける AI 席は最大 16 です。
-- 記録時にすべての AI 席が見られたイベントは audience `["public"]` で、それ以外のイベントは見られた AI 席の context id で送られます。そのため各席の宣言は `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }` と `assembly: "platform"` になり、`fold` は付けません。
-- 各イベントのテキストは、`row`（既定は `defaultChronicleRow`）が作る JSON 1 行、または `row` が返す文字列で、2,048 バイトで切り詰められます。
-- `table.pushBrief(seatId, brief)` は、その席の役職と人物設定を非公開イベントとして 1 件渡します。brief は削除されないので、新しいストリームにも再度渡されます。
-- `resetRun` は次の対局を始め、ストリームもそこから新しくなります。ロードに備えて、例のとおり定義に `branch` を渡してください。ホストにストリームがない場合も、`rotate: !channels` で各席が新しいインスタンスに移ります。
-- テーブル自身の `events` は画面とルール判定（`publicView`、`getVotes`）のために残り、これまでどおり `limits` に従います。各席の記憶ではなくなります。これらはテーブルを通って送り出されます。次の AI 呼び出しの前に削除されたイベントはストリームに届かず、テキストは `maxTextChars`（既定 240）で切り詰められます。AI の 2 回の呼び出しの間の 1 ラウンド分が収まるよう `limits` を設定してください。たとえばプレイヤーの発言が 500 文字なら `{ maxTextChars: 600, maxStateBytes: 48000 }` です。
-- プラットフォームはストリームの履歴を圧縮しません。席の履歴が `contextBudget` に収まらなくなると、課金の前に拒否されます（`game-core` はその行に `reason: 'context_full'` を付けます）。最も長い対局に合わせて `contextBudget` を決めてください。
-```js
-const definition = {
-  // ...
-  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
-  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
-  branch: (state, { execution, channels }) => {
-    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
-    return state;
-  },
-  steps: {
-    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
-      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
-  },
-};
-```
-
 ## API
 
 ### 状態の作成と接続
 
 | 関数 | 説明 |
 |---|---|
-| `createTableState({ runId, seats, limits?, channel? })` | `game-core` の `initial(seed)` にそのまま置ける純粋な JSON の `TableState` を生成します。`channel: true` でカードストリームに記録します |
+| `createTableState({ runId, seats, limits? })` | `game-core` の `initial(seed)` にそのまま置ける純粋な JSON の `TableState` を生成します |
 | `attachTable(tableState)` | 既存の `TableState` または `apply(draft)` のドラフトに直接接続して操作します |
 | `createMultiContextTable(configOrState)` | 設定オブジェクトから新規作成、または既存の `TableState` に接続します |
 | `restoreMultiContextTable(snapshot)` | 保存済みの `TableSnapshot` を複製・検証（席・カーソル・個別チャンネル権限を確認）し、新しい操作ハンドルを返します |
@@ -173,8 +144,6 @@ const definition = {
 | メンバー | 説明 |
 |---|---|
 | `pushEvent(event)` | イベント（`round`、`phase`、`channel`、`speaker`、`text`、任意の `kind`、`target`、`visibleTo`、`action`）を記録し、書き込み時点で閲覧できる席を固定します |
-| `pushBrief(seatId, brief)` | ストリームのテーブル用：その席の非公開 brief（オブジェクトまたは文字列、最大 2,048 バイト）。削除されません |
-| `channelOutbox(afterSeq, { row?, at? })` | ストリームのテーブル用：テーブルの seq が `afterSeq` より後のイベントを `sdk.channel.append` のイベントとして返し、`seqs`、`ids`、`through`、`tail` を添えます。`stale` は、`at` が指す行をテーブルがもう持っていない（別の対局、または状態が置き換わった）ことを示します。`game-core` が `tableChannel()` 経由で呼びます |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 本人だけに見える夜のメモを `private:<seatId>` に記録します。他席の差分や振り返りには入りません |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 公開投票（`voter -> target`、棄権は `null`。生存確認は先に `validateSeatTarget` で行います）を記録し、必要に応じて投票者本人のみの理由も残します |
 | `getVotes(round?)` | 指定ラウンド（省略時は全ラウンド）の公開投票一覧 `[{ seq, round, phase, voter, target, text }]` を返します |
@@ -188,8 +157,8 @@ const definition = {
 | `publicView()` | 公開イベント・公開投票・席の生存状態だけを返す読み取り専用ビューです。画面表示や `game-core` の `project(state)` に安全に渡せます |
 | `eliminateSeat(seatId)` | 席を脱落済みにします。以降の差分配信と手番生成を止め、脱落前までの振り返りを保持します |
 | `setSeatChannels(seatId, channels)` | 今後のイベントに対するチャンネル許可リストを更新します（過去イベントへ遡っては公開されません） |
-| `resetRun(newRunId, newSeats?)` | 新しい `runId` で新規対局を始め、イベントとカーソルを初期化して全 AI 席の `instanceKey` を差し替えます（ストリームのテーブルはインスタンスを維持します） |
-| `branchRun(newRunId, { rotate? })` | セーブをロードした後、新しい `runId` で同じ対局を続けます。イベントは残し、各 AI 席に新しい `instanceKey` を与えてカーソルを戻すので、席は見えるイベントを受け取り直し、ロードで置き換わったターンは引き継ぎません。game-core の `definition.branch` から呼びます。ストリームのテーブルは新しい `runId` だけを取り込み（各席はストリームに従います）、`rotate: true` を渡したときだけ差し替えます。game-core の `branch` からは `rotate: !channels` を渡します |
+| `resetRun(newRunId, newSeats?)` | 新しい `runId` で新規対局を始め、イベントとカーソルを初期化して全 AI 席の `instanceKey` を差し替えます |
+| `branchRun(newRunId)` | セーブをロードした後、新しい `runId` で同じ対局を続けます。イベントは残し、各 AI 席に新しい `instanceKey` を与えてカーソルを戻すので、席は見えるイベントを受け取り直し、ロードで置き換わったターンは引き継ぎません。game-core の `definition.branch` から呼びます |
 | `snapshot()`、`restore(snapshot)` | 純粋 JSON スナップショットを書き出し／復元します |
 | `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 読み取り専用ゲッターと、生存席に紐づく対象チェックです |
 
@@ -197,14 +166,13 @@ const definition = {
 
 | エクスポート | 説明 |
 |---|---|
-| `tableChannel({ selectTable?, row? })` | ストリームのテーブル用の `game-core` `definition.channel` です |
-| `defineTableStep(options)` | `input: 'snapshot'` では `brief` と `now` を渡し、`vars` は `buildSeatInput` が作ります。`input: 'channel'` では `vars` は `now` に `seatId`、`alive`、`aliveSeats` を加えたもので、ホストにストリームがなければ `withoutChannel` を使います。`channel: 'context'` と `replay: 'none'` を固定した `game-core` の `StepDef` を組み立てます（単一ステップで `seatId` 省略時は `activeSeat` を参照し、複数ステップの `game.turn.plan([stepA, stepB])` では各ステップに `seatId` を明示します。`fallback` は未固定でもエラーを出さず降格します） |
+| `defineTableStep(options)` | `input: 'snapshot'` では `brief` と `now` を渡し、`vars` は `buildSeatInput` が作ります。`channel: 'context'` と `replay: 'none'` を固定した `game-core` の `StepDef` を組み立てます（単一ステップで `seatId` 省略時は `activeSeat` を参照し、複数ステップの `game.turn.plan([stepA, stepB])` では各ステップに `seatId` を明示します。`fallback` は未固定でもエラーを出さず降格します） |
 | `deriveRunId(seed, matchNo?)` | `seed` と対局回数から決定論的に `runId` を生成し、新規対局での衝突を防ぎます |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()` を単体で呼び出します |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 生存・自分除外・許可リストを確認し、無効値やタイムアウト時は `ctx.rng`（または棄権／先頭）で結果を補完します |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster` の `getState()` を `TableSeatConfig[]` に変換します（空席を除外し、`promptVars` はコピーしません） |
-| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | テストで `history`（差分ステップは `'append'`、スナップショットは `'none'`、ストリームのステップは `public` と席を選ぶ指定）と、`def.steps` 全ステップの `replay: 'none'` を検証します |
-| `makeInstanceKey(runId, seatId)`、`channelInstanceKey(contextId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION`、`CHANNEL_PUBLIC_TAG`、`CHANNEL_TEXT_MAX_BYTES`、`CHANNEL_APPEND_MAX` | 衝突しない `instanceKey` 生成関数（`^[A-Za-z0-9_-]{1,64}$` 準拠）と定数です |
+| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | テストで `history`（差分ステップは `'append'`、スナップショットは `'none'`）と、`def.steps` 全ステップの `replay: 'none'` を検証します |
+| `makeInstanceKey(runId, seatId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION` | 衝突しない `instanceKey` 生成関数（`^[A-Za-z0-9_-]{1,64}$` 準拠）と定数です |
 
 ### 状態サイズの制限
 

@@ -179,7 +179,8 @@ test('a turn kept in memory after a failed save is written when the page hides, 
   p.net.lose = false;
   const writes = p.f.writes.length;
   for (const fn of listeners.get('pagehide') ?? []) fn();
-  for (let i = 0; i < 20 && p.f.writes.length === writes; i++) await new Promise((r) => setTimeout(r, 25));
+  const end = performance.now() + 10_000;
+  while (p.f.writes.length === writes && performance.now() < end) await new Promise((r) => setTimeout(r, 25));
   assert.ok(p.f.writes.length > writes, 'the pending turn was written');
   const again = createGame(noFallback(), p.f.sdk, { seed: 'other' });
   await again.save.restore();
