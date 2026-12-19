@@ -1054,7 +1054,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       return unresolvedResult(task);
     }
     // Nothing of this turn happened yet: the caller sees the error with sent: false.
-    if (!task.rows.length && !task.admitted) return null;
+    if (!task.rows.length && !task.admitted) {
+      markNotSent(error, chargedSoFar(task));
+      return null;
+    }
     task.inFlight = null;
     if (task.offset < task.steps.length) {
       const offset = task.offset;
@@ -1326,6 +1329,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         return lockProgress('progress_unverified', { steps, offset: 0, rows: [] });
       }
       if (unsavedTask(epoch)) throw turnError('not_ready', 'Resume the unfinished turn first');
+      if (adoptUnsavedProgress(start)) return adoptedResult(steps);
       const unresolved = saves.pending(start.position);
       if (unresolved) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
@@ -1343,6 +1347,28 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       sending.started = true;
       return advance(task, epoch);
     });
+  }
+
+  // Paid calls of this game that its save does not hold yet are taken from the platform's
+  // records before anything new is sent; the steps asked for were planned on the older state,
+  // so they are not sent: the card plans again from the state it now sees.
+  function adoptUnsavedProgress(start) {
+    if (unsaved || saves.pending(start.position)) return false;
+    return Boolean(saves.adoptPaidContinuation(start));
+  }
+  function adoptedResult(steps) {
+    const rows = steps.map((item) => ({
+      step: item.step,
+      channel: getStep(item.step)?.channel ?? 'context',
+      status: 'stopped',
+      charged: 0,
+      settled: true,
+      error: 'progress_adopted',
+    }));
+    for (const record of rows) emit('turn:step', { ...record });
+    const result = { rows: clone(rows), charged: 0 };
+    emit('turn:done', { result });
+    return result;
   }
 
   function cancelledRetryResult(steps) {
@@ -1440,6 +1466,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }
+      if (adoptUnsavedProgress(start)) return adoptedResult(saved.steps);
       const unresolved = saves.pending(start.position);
       if (unresolved) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');

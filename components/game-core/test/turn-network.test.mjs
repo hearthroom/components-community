@@ -128,3 +128,36 @@ test('a model call that failed while saves are failing can still be retried', as
   assert.equal(again.rows.at(-1).status, 'applied');
   assert.equal(game.state.value, 2);
 });
+
+test('an input that cannot be built before the first call says it was not sent', async () => {
+  const p = platform();
+  const def = noFallback();
+  const vars = () => { throw offline(); };
+  const game = createGame({ ...def, steps: { ...def.steps, resolve: { ...def.steps.resolve, vars } } }, p.f.sdk, { seed: 's' });
+  await game.save.restore();
+  game.save.startNew();
+  const error = await game.turn.run([{ step: 'resolve' }]).then(() => null, (e) => e);
+  assert.ok(error, 'the error reaches the caller');
+  assert.deepEqual([error.code, error.sent, error.charged], ['NETWORK', false, 0]);
+  assert.equal(p.runs.length, 0, 'nothing reached the model');
+});
+
+test('after a failed save the finished turn is written again once the server is back, and a reload can retry it', async () => {
+  let fail = true;
+  const p = platform({ result: () => fail ? { status: 'failed', text: '', charged: 0, settled: true } : model(2) });
+  const game = await ready(p.f);
+  p.net.saveDown = true;
+  const result = await game.turn.run([{ step: 'resolve' }]);
+  assert.equal(result.rows.at(-1).status, 'failed');
+  p.net.saveDown = false;
+  // The background write lands (coalesced, a few seconds), or the page flushes when it hides.
+  await game.save.flush?.();
+  for (let i = 0; i < 40 && !p.f.stored.has('hg-pending'); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.ok(p.f.stored.has('hg-pending'), 'the finished turn reached the save');
+  const again = createGame(noFallback(), p.f.sdk, { seed: 'other' });
+  assert.equal(await again.save.restore(), true);
+  assert.ok(again.turn.retryable(), 'the reloaded game still offers Retry');
+  fail = false;
+  const retried = await again.turn.retry();
+  assert.equal(retried.rows.at(-1).status, 'applied');
+});
