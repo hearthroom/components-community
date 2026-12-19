@@ -37,10 +37,10 @@ export function slotRows(list, { text, time = (ms) => new Date(ms).toLocaleStrin
   const saves = others.filter((row) => !row.newer && !row.conversation).sort(newest);
   const autos = others.filter((row) => row.newer || row.conversation).sort(newest);
   for (const row of saves) {
-    // An unnamed save is already titled by its turn, so its line leaves the turn out.
+    // The title already names the save (its label, else its turn), so the line says only
+    // where and when it was saved.
     const mine = here && row.origin === here;
-    const template = row.label ? (mine ? text.metaSavedHere : text.metaSavedElsewhere) : (mine ? text.savedHere : text.savedElsewhere);
-    const meta = row.unsettled ? text.waiting : fill(template, { turn: row.turn ?? 0, time: when(row) });
+    const meta = row.unsettled ? text.waiting : fill(mine ? text.savedHere : text.savedElsewhere, { time: when(row) });
     rows.push({ key: row.key, kind: 'save', title: slotName(row, text), name: slotName(row, text), meta,
       actions: ['load', 'remove'], disabled: Boolean(row.unsettled) });
   }

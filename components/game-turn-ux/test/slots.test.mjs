@@ -28,7 +28,7 @@ test('rows: the game being played, saves newest first, other autosaves, then old
   assert.equal(by['hg-s0'].meta, '第 3 天白天・這段對話・t50', 'an autosave is named by the card\'s label when it has one');
   assert.deepEqual(by['hg-s0'].actions, [], 'the game being played cannot be loaded or deleted');
   assert.equal(by['hg-s3'].title, '第 2 天晚上');
-  assert.equal(by['hg-s3'].meta, '第 6 回合・這段對話存的・t30');
+  assert.equal(by['hg-s3'].meta, '這段對話存的・t30', 'a named save\'s line says where and when, not the turn');
   assert.equal(by['hg-s4'].title, '第 4 回合', 'a save without a name is named by its turn');
   assert.equal(by['hg-s4'].meta, '另一段對話存的・t35', 'and its line leaves the turn out');
   assert.equal(by['hg-s1'].meta, '第 3 回合・另一段對話・t10');
@@ -41,7 +41,7 @@ test('rows: the game being played, saves newest first, other autosaves, then old
 test('with nothing saved there are no rows; a save is "saved in another chat" when nothing is playing here', () => {
   assert.deepEqual(slotRows([], { text, time }), []);
   const rows = slotRows([{ key: 'hg-s3', conversation: null, origin: 'here', turn: 6, label: 'A', savedAt: 1 }], { text, time });
-  assert.equal(rows[0].meta, '第 6 回合・另一段對話存的・t1');
+  assert.equal(rows[0].meta, '另一段對話存的・t1');
 });
 
 test('notices: old-format saves filling every slot, or slots running out', () => {
