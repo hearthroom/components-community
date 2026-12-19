@@ -1,21 +1,25 @@
 // Save slots over the stage's save store: one key per game (hg-s0 is the auto slot), no
 // index key (the list reads each slot's plain header), and the old format's keys counted
-// but never written. The stage allows 10 keys per card and 64 KB per value.
+// but never written. The stage allows 10 keys per card; how much a slot may hold comes from
+// save-limits.mjs (64 KB on an older stage, the room left of the total on a newer one).
 import { decodeSlot, encodeSlot, readHeader, readNewerHeader, storedBytes } from './slot-codec.mjs';
 import { turnError } from './errors.mjs';
+import { LEGACY_LIMITS, keySizes, roomFor, roomIn } from './save-limits.mjs';
 
 export const MAX_KEYS = 10;
-export const MAX_VALUE = 64 * 1024;
 export const SLOT_KEYS = Object.freeze(Array.from({ length: MAX_KEYS }, (_, i) => 'hg-s' + i));
 export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }, (_, i) => 'hg-' + i),
   'hg-pending', 'hg-pending-1', 'hg-pending-2']);
 
-export function createSlotStore(save, { game } = {}) {
+export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
   const keys = () => (typeof save.keys === 'function' ? save.keys() : []);
   const header = (key) => readHeader(save.get(key));
+  // The most this key may store now: other keys (other games, old-format keys, the card's own)
+  // take their share of the stage's total first.
+  const room = (key) => roomFor(save, limits, key);
 
   function legacyKeys() {
     const present = new Set(keys());
@@ -30,6 +34,9 @@ export function createSlotStore(save, { game } = {}) {
 
   function list() {
     const rows = [];
+    // Measured once for every row: each slot's room is what the others leave.
+    const sizes = limits.maxTotalBytes == null ? null : keySizes(save);
+    const roomOf = (key) => (sizes ? roomIn(sizes, limits, key) : limits.maxValueBytes);
     for (const key of SLOT_KEYS) {
       const stored = save.get(key);
       const newer = readNewerHeader(stored);
@@ -41,7 +48,7 @@ export function createSlotStore(save, { game } = {}) {
       if (!h || h.game !== game) continue;
       const bytes = storedBytes(stored);
       const { v, game: _, ...rest } = h;
-      rows.push({ key, ...rest, bytes, percent: Math.min(100, Math.round((bytes / MAX_VALUE) * 100)) });
+      rows.push({ key, ...rest, bytes, percent: Math.min(100, Math.round((bytes / Math.max(1, roomOf(key))) * 100)) });
     }
     const legacy = legacyKeys();
     if (legacy.length) rows.push({ key: 'legacy', legacy: true, keys: legacy.length });
@@ -80,7 +87,7 @@ export function createSlotStore(save, { game } = {}) {
     const next = (current?.rev ?? 0) + 1;
     const stored = encodeSlot({ ...fields, game, rev: next, savedAt: Date.now() }, body);
     const bytes = storedBytes(stored);
-    if (bytes > MAX_VALUE) throw turnError('save_over_budget', 'Save slot exceeds the storage budget', { key, bytes });
+    if (bytes > room(key)) throw turnError('save_over_budget', 'Save slot exceeds the storage budget', { key, bytes });
     // The next write may start before this one settles; it continues from this rev.
     const before = seen.get(key);
     seen.set(key, next);
@@ -110,5 +117,5 @@ export function createSlotStore(save, { game } = {}) {
     return storedBytes(encodeSlot({ ...fields, game, rev: Number.MAX_SAFE_INTEGER, savedAt: Date.now() }, body));
   }
 
-  return { list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure };
+  return { list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
 }

@@ -2,6 +2,7 @@ import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
 import { saveSystem } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
+import { readSaveLimits } from './save-limits.mjs';
 import { SLOT_KEYS } from './slot-store.mjs';
 import { turnError } from './errors.mjs';
 import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
@@ -89,14 +90,17 @@ export function createGame(def, sdk, options = {}) {
       return undefined;
     }
   } : undefined;
-  // save:usage fires when a write leaves the playing game's slot at 80% of its 64 KB or more.
-  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, onWrite: ({ key, bytes }) => {
-    const percent = Math.round((bytes / (64 * 1024)) * 100);
+  // The stage's save limits, read once: 64 KB a value on an older stage, a total shared by every
+  // key on a newer one.
+  const saveLimits = readSaveLimits(sdk.save);
+  // save:usage fires when a write leaves the playing game's slot at 80% or more of the room it has.
+  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, onWrite: ({ key, bytes }) => {
+    const percent = Math.round((bytes / Math.max(1, slots.store.room(key))) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
   const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
   const runtime = {
-    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots,
+    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,

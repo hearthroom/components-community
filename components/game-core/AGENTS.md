@@ -141,8 +141,19 @@ copies made from it read "Day 2, night" instead of a turn number. game.slots:
 All of these run between turns and reject with err.code: BUSY, not_ready,
 slot_busy (a step still settling), slots_full, slot_unreadable, slot_conflict,
 save_over_budget or invalid_plan. Events: slots:change after each change;
-save:usage { key, bytes, percent } when the autosave passes 80% of 64 KB.
-game-turn-ux renderSlots draws the player-facing panel.
+save:usage { key, bytes, percent } when the autosave passes 80% of the room it
+has. game-turn-ux renderSlots draws the player-facing panel.
+- Room comes from sdk.save.limits() ({ maxKeys, maxValueBytes, maxTotalBytes }):
+  a slot may hold up to maxValueBytes, less whatever every other key of the
+  card already stores of maxTotalBytes (the card's own keys count too). Without
+  slots each of the ten save keys keeps to a tenth of what the other keys leave.
+  A stage without limits() keeps the old 64 KB a value. A turn that would not
+  fit is refused before it is sent with save_over_budget; slots.list() percent
+  is against the same room. The check sees the store as it is before the call:
+  if the card (or another tab) writes its own keys while a turn is out, the
+  save after it can still be refused for room (checkpoint() then returns
+  reason 'over-budget'). A card that writes large keys of its own should do it
+  between turns.
 
 ## Card stream (1.3.0, opt in)
 

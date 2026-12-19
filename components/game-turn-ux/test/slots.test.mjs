@@ -66,6 +66,7 @@ test('a failed panel action gets a save sentence and a known error code', () => 
     assert.ok(TURN_ERRORS[failure.key], `${code} → ${failure.key}`);
   }
   assert.equal(slotFailure(Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS' })).sentence, 'failTooLarge');
+  assert.equal(slotFailure(Object.assign(new Error('save quota exceeded'), { code: 'INVALID_ARGS' })).sentence, 'failTooLarge');
   assert.equal(slotFailure(new Error('no code')).sentence, 'failSave');
 });
 

@@ -14,8 +14,8 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game, onWrite, name } = {}) {
-  const store = createSlotStore(save, { game });
+export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
+  const store = createSlotStore(save, { game, limits });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation }
   let active = null;
   let queue = Promise.resolve();
@@ -157,6 +157,8 @@ export function createSlotSaves(save, { game, onWrite, name } = {}) {
       const slot = { ...(active ?? { key: null, conversation: null }), keys };
       return store.measure(header(slot), body(slot));
     },
+    // The most the slot may store, measured as measure() measures: the save layer's budget.
+    room: () => store.room(active?.key ?? null),
   };
 
   /** Switch to the slot this conversation plays in (or an empty one). */
