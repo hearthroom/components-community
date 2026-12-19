@@ -252,8 +252,14 @@ export function createRosterCore(config) {
   }
 
   /** Re-reads every AI seat's real selection, e.g. after the host's model picker cleared them. */
+  // A page that has only just opened may ask before the stage can answer (its conversation is
+  // not ready yet); those seats would keep showing "follows the chat model" over a choice the
+  // player made. A read that fails is tried again, a little later each time.
+  const SYNC_RETRY_MS = [400, 800, 1600, 3200, 6400, 12800];
+  let syncTimer = null, syncTries = 0;
   async function syncFromHost() {
-    if (!live || typeof sdk?.context?.models !== 'function') return;
+    if (!live || typeof sdk?.context?.models !== 'function') return { ok: false };
+    let missed = 0;
     await Promise.all(seats.filter((s) => s.kind === 'bot' && s.contextId).map(async (s) => {
       try {
         const r = await sdk.context.models(s.contextId);
@@ -263,9 +269,17 @@ export function createRosterCore(config) {
         s.modelLane = row ? row.lane : null;
         s.thinkingDepth = typeof r?.selectedThinkingDepth === 'string' && r.selectedThinkingDepth ? r.selectedThinkingDepth : null;
         s.thinkingDepthLabel = s.thinkingDepth && typeof r?.selectedThinkingDepthLabel === 'string' && r.selectedThinkingDepthLabel ? r.selectedThinkingDepthLabel : null;
-      } catch { /* keep the last known label; the next change event tries again */ }
+      } catch { missed++; /* keep the last known label and read again below */ }
     }));
+    if (!live) return { ok: !missed };
     changed();
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    if (!missed) syncTries = 0;
+    else if (syncTries < SYNC_RETRY_MS.length) {
+      syncTimer = setTimeout(() => { syncTimer = null; syncFromHost().catch(() => {}); }, SYNC_RETRY_MS[syncTries++]);
+    }
+    return { ok: !missed };
   }
 
   // The host's picker may clear per-context choices; re-read so the labels stay true.
@@ -274,7 +288,7 @@ export function createRosterCore(config) {
   // Place the starting bots.
   for (let i = 0; i < Math.max(0, defaultActiveBots); i++) if (!addBot()) break;
 
-  function dispose() { live = false; }
+  function dispose() { live = false; clearTimeout(syncTimer); syncTimer = null; }
 
   return Object.freeze({ getState, addBot, removeBot, setSpectating, setSeatPersona, seatVars, listModels, setSeatModel, adoptSeatModel, randomizeSeatModels, clearSeatModels, markSeatError, syncFromHost, dispose });
 }

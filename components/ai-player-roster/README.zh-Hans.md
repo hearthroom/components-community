@@ -80,7 +80,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `setSeatModel(seatId, modelId \| null)` | 指定某席的模型，传 `null` 回到跟随上方模型 |
 | `setSeatPersona(seatId, personaId)` | 指定某席的游玩风格 |
 | `markSeatError(seatId, code \| null)` | 标记或清除该席的模型错误（例如 `'MODEL_UNSUPPORTED'`） |
-| `syncFromHost()` | 与上方全卡模型同步跟随席位的显示名称 |
+| `syncFromHost()` | 从舞台读回每一席的模型、推理深度与名称；页面刚打开、舞台还答不了的席位会自己隔一会儿再读。返回 `{ ok }` |
 | `seatVars(seatId)` | 获取该席对应风格的 `promptVars`，供卡片发 AI 调用用 |
 | `pickModel(seatId, options?)` | 让玩家为单一 AI 席位选模型，只改该席的 context。`sdk.capabilities().modelPicker` 为 true 时打开舞台原生的模型菜单（系列、线路、推理深度）；否则打开组件自己的菜单，按系列分组、同一模型的线路收在模型下面（不需先 `mount()`）。请在玩家的点击里调用。返回 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`，`thinkingDepth` 来自舞台菜单；可传 `{ container?, title?, opener? }` |
 | `randomizeSeatModels()` | 随机为每个 AI 席位分配模型：每个系列各抽一个之后才重复系列，同一模型的多条线路只算一次，设了 `requiresTools` 时不抽不能调用工具的模型。返回 `{ ok, picks, error? }` |

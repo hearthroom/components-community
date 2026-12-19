@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRosterCore, groupModels } from '../src/core.mjs';
 
@@ -257,4 +257,51 @@ test('a seat carries its lane and the reasoning depth read back from the host', 
   core.adoptSeatModel('seat_2', { model: 'glm-1', name: 'GLM Flash', lane: 'L1', thinkingDepth: 'max' });
   assert.equal(core.getState().seats[1].thinkingDepthLabel, 'max', 'without the host name the raw value is shown');
   assert.deepEqual(sdk.calls, [], 'taking in the host picker result writes nothing back');
+});
+
+test('a seat read the stage cannot answer yet is tried again until the choice shows', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { core, sdk } = make();
+    sdk.selected.set('bot_2', 'm-a');
+    const models = sdk.context.models;
+    let ready = false, asks = 0;
+    sdk.context.models = async (id) => { asks++; if (!ready) throw { code: 'context_unavailable' }; return models(id); };
+    assert.deepEqual(await core.syncFromHost(), { ok: false });
+    assert.equal(core.getState().seats[1].modelId, null);
+    const before = asks;
+    mock.timers.tick(400);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(asks > before, 'read again after the first wait');
+    ready = true;
+    mock.timers.tick(800);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(core.getState().seats[1].modelId, 'm-a');
+    const settled = asks;
+    mock.timers.tick(60000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(asks, settled, 'no more reads once every seat answered');
+  } finally { mock.timers.reset(); }
+});
+
+test('the retries stop after a while and when the roster is disposed', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { core, sdk } = make();
+    let asks = 0;
+    sdk.context.models = async () => { asks++; throw { code: 'context_unavailable' }; };
+    await core.syncFromHost();
+    for (let i = 0; i < 10; i++) { mock.timers.tick(20000); for (let j = 0; j < 5; j++) await new Promise((r) => setImmediate(r)); }
+    const bots = core.getState().seats.filter((x) => x.kind === 'bot').length;
+    assert.equal(asks, bots * 7, 'the first read and six more');
+    const again = make();
+    again.sdk.context.models = async () => { throw { code: 'context_unavailable' }; };
+    await again.core.syncFromHost();
+    again.core.dispose();
+    let later = 0;
+    again.sdk.context.models = async () => { later++; return { models: [], selected: null }; };
+    mock.timers.tick(60000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(later, 0);
+  } finally { mock.timers.reset(); }
 });

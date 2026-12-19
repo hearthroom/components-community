@@ -80,7 +80,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `setSeatModel(seatId, modelId \| null)` | 指定某席的模型，傳 `null` 回到跟隨上方模型 |
 | `setSeatPersona(seatId, personaId)` | 指定某席的遊玩風格 |
 | `markSeatError(seatId, code \| null)` | 標記或清除該席的模型錯誤（例如 `'MODEL_UNSUPPORTED'`） |
-| `syncFromHost()` | 與上方全卡模型同步跟隨席位的顯示名稱 |
+| `syncFromHost()` | 從舞台讀回每一席的模型、推理深度與名稱；頁面剛開、舞台還答不了的席位會自己隔一會兒再讀。回傳 `{ ok }` |
 | `seatVars(seatId)` | 取得該席對應風格的 `promptVars`，供卡片送 AI 呼叫用 |
 | `pickModel(seatId, options?)` | 讓玩家替單一 AI 席位選模型，只改該席的 context。`sdk.capabilities().modelPicker` 為 true 時打開舞台原生的模型選單（系列、線路、推理深度）；否則打開元件自己的選單，依系列分組、同一模型的線路收在模型底下（不需先 `mount()`）。請在玩家的點擊裡呼叫。回傳 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`，`thinkingDepth` 來自舞台選單；可傳 `{ container?, title?, opener? }` |
 | `randomizeSeatModels()` | 隨機替每個 AI 席位分配模型：每個系列各抽一個之後才重複系列，同一模型的多條線路只算一次，設了 `requiresTools` 時不抽不能呼叫工具的模型。回傳 `{ ok, picks, error? }` |

@@ -80,7 +80,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `setSeatModel(seatId, modelId \| null)` | 席のモデルを指定（`null` で上部モデル連動へ戻す） |
 | `setSeatPersona(seatId, personaId)` | 席のスタイルを指定 |
 | `markSeatError(seatId, code \| null)` | 席のモデルエラー（`'MODEL_UNSUPPORTED'` など）をマーク・解除 |
-| `syncFromHost()` | 上部モデル変更後に連動席の表示名を同期 |
+| `syncFromHost()` | 各席のモデル・推論の深さ・名前をステージから読み直します。ページを開いた直後などステージがまだ答えられない席は、少し待って自動で読み直します。`{ ok }` を返します |
 | `seatVars(seatId)` | AI 呼び出し用にその席の `promptVars` を取得 |
 | `pickModel(seatId, options?)` | 1 席分のモデルをプレイヤーに選んでもらい、その席の context だけを変更します。`sdk.capabilities().modelPicker` が true ならステージ標準のモデル選択（シリーズ、回線、推論の深さ）を開き、そうでなければコンポーネントのメニューを開きます。メニューはシリーズ別で、同じモデルの回線はモデルの下にまとまります（`mount()` 不要）。プレイヤーのクリック内で呼んでください。`{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }` を返し、`thinkingDepth` はステージ標準の選択から来ます。`{ container?, title?, opener? }` 対応 |
 | `randomizeSeatModels()` | 各 AI 席にモデルをランダムに割り当てます。全シリーズから 1 つずつ選んでからシリーズが重複し、回線が複数あるモデルも 1 つと数え、`requiresTools` 指定時はツールを呼べないモデルを選びません。`{ ok, picks, error? }` を返します |
