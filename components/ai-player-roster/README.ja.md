@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | メンバー | 説明 |
 |---|---|
 | `mount(el)`、`unmount()` | コンテナ `el` にロビーを描画、または片付け |
-| `getState()` | `{ spectating, seats }` を返します。各席は `seatId`・`kind`（`'human' \| 'bot' \| 'empty'`）・`contextId`・`name`・`modelId`・`modelName`・`modelLane`・`thinkingDepth`・`personaId`・`error` を持ちます |
+| `getState()` | `{ spectating, seats }` を返します。各席は `seatId`・`kind`（`'human' \| 'bot' \| 'empty'`）・`contextId`・`name`・`modelId`・`modelName`・`modelLane`・`thinkingDepth`・`thinkingDepthLabel`・`personaId`・`error` を持ちます |
 | `addBot()`、`removeBot(seatId)` | AI 席を追加・削除 |
 | `setSpectating(on)` | 観戦モードを切り替え（オンにすると 1 番席も AI 席になります） |
 | `setSeatModel(seatId, modelId \| null)` | 席のモデルを指定（`null` で上部モデル連動へ戻す） |
@@ -82,7 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 席のモデルエラー（`'MODEL_UNSUPPORTED'` など）をマーク・解除 |
 | `syncFromHost()` | 上部モデル変更後に連動席の表示名を同期 |
 | `seatVars(seatId)` | AI 呼び出し用にその席の `promptVars` を取得 |
-| `pickModel(seatId, options?)` | 1 席分のモデルをプレイヤーに選んでもらい、その席の context だけを変更します。`sdk.capabilities().modelPicker` が true ならステージ標準のモデル選択（シリーズ、回線、推論の深さ）を開き、そうでなければコンポーネントのメニューを開きます。メニューはシリーズ別で、同じモデルの回線はモデルの下にまとまります（`mount()` 不要）。プレイヤーのクリック内で呼んでください。`{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, error }` を返し、`thinkingDepth` はステージ標準の選択から来ます。`{ container?, title?, opener? }` 対応 |
+| `pickModel(seatId, options?)` | 1 席分のモデルをプレイヤーに選んでもらい、その席の context だけを変更します。`sdk.capabilities().modelPicker` が true ならステージ標準のモデル選択（シリーズ、回線、推論の深さ）を開き、そうでなければコンポーネントのメニューを開きます。メニューはシリーズ別で、同じモデルの回線はモデルの下にまとまります（`mount()` 不要）。プレイヤーのクリック内で呼んでください。`{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }` を返し、`thinkingDepth` はステージ標準の選択から来ます。`{ container?, title?, opener? }` 対応 |
 | `randomizeSeatModels()` | 各 AI 席にモデルをランダムに割り当てます。全シリーズから 1 つずつ選んでからシリーズが重複し、回線が複数あるモデルも 1 つと数え、`requiresTools` 指定時はツールを呼べないモデルを選びません。`{ ok, picks, error? }` を返します |
 | `clearSeatModels()` | すべての AI 席を上部のモデルに連動する状態に戻します |
 | `listModels(seatId)` | その席で選択できるモデル一覧を取得 |

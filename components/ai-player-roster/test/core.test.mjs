@@ -207,7 +207,7 @@ function laneSdk() {
           { id: 'ds-pro', name: 'DeepSeek Pro', series: 'DeepSeek', lane: '' },
           { id: 'glm-1', name: 'GLM Flash', series: 'GLM', lane: 'L1' },
           { id: 'chat', name: 'Chat Only', series: 'Other', supportsTools: false },
-        ], selected: selected.get(id) ?? null, selectedThinkingDepth: id === 'bot_2' ? 'high' : '' };
+        ], selected: selected.get(id) ?? null, selectedThinkingDepth: id === 'bot_2' ? 'high' : '', selectedThinkingDepthLabel: id === 'bot_2' ? '高' : '' };
       },
       async setModel(id, modelId) {
         calls.push([id, modelId]);
@@ -250,9 +250,11 @@ test('a seat carries its lane and the reasoning depth read back from the host', 
   const core = createRosterCore({ sdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, defaultActiveBots: 1 });
   await core.syncFromHost();
   const s = core.getState().seats[1];
-  assert.deepEqual([s.modelId, s.modelName, s.modelLane, s.thinkingDepth], ['ds-2', 'DeepSeek Flash', 'L2', 'high']);
+  assert.deepEqual([s.modelId, s.modelName, s.modelLane, s.thinkingDepth, s.thinkingDepthLabel], ['ds-2', 'DeepSeek Flash', 'L2', 'high', '高']);
   assert.equal(core.adoptSeatModel('seat_2', { model: 'glm-1', name: 'GLM Flash', lane: 'L1', thinkingDepth: '' }), true);
   const t = core.getState().seats[1];
-  assert.deepEqual([t.modelId, t.modelLane, t.thinkingDepth], ['glm-1', 'L1', null]);
+  assert.deepEqual([t.modelId, t.modelLane, t.thinkingDepth, t.thinkingDepthLabel], ['glm-1', 'L1', null, null]);
+  core.adoptSeatModel('seat_2', { model: 'glm-1', name: 'GLM Flash', lane: 'L1', thinkingDepth: 'max' });
+  assert.equal(core.getState().seats[1].thinkingDepthLabel, 'max', 'without the host name the raw value is shown');
   assert.deepEqual(sdk.calls, [], 'taking in the host picker result writes nothing back');
 });

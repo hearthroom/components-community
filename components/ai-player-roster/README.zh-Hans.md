@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | 成员 | 说明 |
 |---|---|
 | `mount(el)`、`unmount()` | 把大厅画到容器 `el` 里，或收起并清理监听 |
-| `getState()` | 返回 `{ spectating, seats }`；每席包含 `seatId`、`kind`（`'human' \| 'bot' \| 'empty'`）、`contextId`、`name`、`modelId`、`modelName`、`modelLane`、`thinkingDepth`、`personaId`、`error` |
+| `getState()` | 返回 `{ spectating, seats }`；每席包含 `seatId`、`kind`（`'human' \| 'bot' \| 'empty'`）、`contextId`、`name`、`modelId`、`modelName`、`modelLane`、`thinkingDepth`、`thinkingDepthLabel`、`personaId`、`error` |
 | `addBot()`、`removeBot(seatId)` | 新增或移除 AI 席位 |
 | `setSpectating(on)` | 切换纯观战模式（开启时 1 号席会转成可选模型的 AI 席） |
 | `setSeatModel(seatId, modelId \| null)` | 指定某席的模型，传 `null` 回到跟随上方模型 |
@@ -82,7 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 标记或清除该席的模型错误（例如 `'MODEL_UNSUPPORTED'`） |
 | `syncFromHost()` | 与上方全卡模型同步跟随席位的显示名称 |
 | `seatVars(seatId)` | 获取该席对应风格的 `promptVars`，供卡片发 AI 调用用 |
-| `pickModel(seatId, options?)` | 让玩家为单一 AI 席位选模型，只改该席的 context。`sdk.capabilities().modelPicker` 为 true 时打开舞台原生的模型菜单（系列、线路、推理深度）；否则打开组件自己的菜单，按系列分组、同一模型的线路收在模型下面（不需先 `mount()`）。请在玩家的点击里调用。返回 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, error }`，`thinkingDepth` 来自舞台菜单；可传 `{ container?, title?, opener? }` |
+| `pickModel(seatId, options?)` | 让玩家为单一 AI 席位选模型，只改该席的 context。`sdk.capabilities().modelPicker` 为 true 时打开舞台原生的模型菜单（系列、线路、推理深度）；否则打开组件自己的菜单，按系列分组、同一模型的线路收在模型下面（不需先 `mount()`）。请在玩家的点击里调用。返回 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`，`thinkingDepth` 来自舞台菜单；可传 `{ container?, title?, opener? }` |
 | `randomizeSeatModels()` | 随机为每个 AI 席位分配模型：每个系列各抽一个之后才重复系列，同一模型的多条线路只算一次，设了 `requiresTools` 时不抽不能调用工具的模型。返回 `{ ok, picks, error? }` |
 | `clearSeatModels()` | 让所有 AI 席位改回跟随上方模型 |
 | `listModels(seatId)` | 读取该席可选的模型列表 |
