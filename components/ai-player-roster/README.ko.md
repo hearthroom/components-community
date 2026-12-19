@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | 멤버 | 설명 |
 |---|---|
 | `mount(el)`, `unmount()` | 컨테이너 `el`에 로비를 그리거나 정리해요 |
-| `getState()` | `{ spectating, seats }` 반환. 각 좌석은 `seatId`, `kind`(`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `thinkingDepthLabel`, `personaId`, `error`를 포함해요 |
+| `getState()` | `{ spectating, seats }` 반환. 각 좌석은 `seatId`, `kind`(`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelKnown`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `thinkingDepthLabel`, `personaId`, `error`를 포함해요 |
 | `addBot()`, `removeBot(seatId)` | AI 좌석을 추가하거나 제거해요 |
 | `setSpectating(on)` | 관전 모드 전환(켜면 1번 좌석도 모델 선택 가능한 AI 좌석이 돼요) |
 | `setSeatModel(seatId, modelId \| null)` | 좌석 모델 지정(`null`이면 상단 모델 따라가기로 복귀) |
