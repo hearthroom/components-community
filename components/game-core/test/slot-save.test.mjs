@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSlotSaves } from '../src/slot-save.mjs';
 import { decodeSlot } from '../src/slot-codec.mjs';
+import { canonical } from '../src/state.mjs';
 
 function fakeSave(initial = {}) {
   const stored = new Map(Object.entries(initial));
@@ -114,4 +115,55 @@ test('a slot with an unfinished journal says so in its header', async () => {
   assert.equal(decodeSlot(save.stored.get('hg-s0')).header.unsettled, true);
   await slots.save.set('hg-pending', { game: 'wolf', position: { conversation: 'c1' }, completed: true });
   assert.equal(decodeSlot(save.stored.get('hg-s0')).header.unsettled, false);
+});
+
+const record = (g, value) => ({ game: 'wolf', stateHash: 'h' + g, position: { conversation: 'c1' }, machine: { g, turn: g, state: { value, text: '狼人'.repeat(50) } } });
+const indexed = (id, g) => ({ version: 1, entries: [{ slot: id, keys: ['hg-0'], conversation: 'c1', turn: g }] });
+
+test('a checkpoint is stored as an object and reads back as the same text', async () => {
+  const save = fakeSave();
+  const slots = createSlotSaves(save, { game: 'wolf' });
+  slots.bind('c1');
+  const text = canonical(record(3, 1));
+  await slots.save.set('hg-0', text);
+  await slots.save.set('hg-meta', indexed('a', 3));
+  const { body } = decodeSlot(save.stored.get('hg-s0'));
+  assert.equal(body.keys['hg-0'], undefined, 'not stored as an escaped string');
+  assert.deepEqual(body.records.a, record(3, 1));
+  const again = createSlotSaves(save, { game: 'wolf' });
+  again.bind('c1');
+  assert.equal(again.save.get('hg-0'), text);
+});
+
+test('a journal starting from the checkpoint state stores that state once', async () => {
+  const save = fakeSave();
+  const slots = createSlotSaves(save, { game: 'wolf' });
+  slots.bind('c1');
+  await slots.save.set('hg-0', canonical(record(3, 1)));
+  await slots.save.set('hg-meta', indexed('a', 3));
+  const journal = { game: 'wolf', position: { conversation: 'c1' }, completed: false, turn: 4,
+    frame: { machine: record(3, 1).machine, stateHash: 'h3' }, commands: [{ g: 4 }] };
+  await slots.save.set('hg-pending', journal);
+  const { body } = decodeSlot(save.stored.get('hg-s0'));
+  assert.deepEqual(body.keys['hg-pending'].frame.machine, { $slotRecord: 'a' });
+  const again = createSlotSaves(save, { game: 'wolf' });
+  again.bind('c1');
+  assert.deepEqual(again.save.get('hg-pending'), journal);
+});
+
+test('a completed journal the newest checkpoint covers is not stored beside it', async () => {
+  const save = fakeSave();
+  const slots = createSlotSaves(save, { game: 'wolf' });
+  slots.bind('c1');
+  const done = { game: 'wolf', position: { conversation: 'c1' }, completed: true, turn: 3,
+    frame: { machine: record(1, 0).machine, stateHash: 'h1' }, commands: [{ g: 2 }, { g: 3 }] };
+  await slots.save.set('hg-pending', done);
+  await slots.save.set('hg-0', canonical(record(3, 1)));
+  await slots.save.set('hg-meta', indexed('a', 3));
+  const { body } = decodeSlot(save.stored.get('hg-s0'));
+  assert.equal(body.keys['hg-pending'], undefined);
+  assert.deepEqual(slots.save.get('hg-pending'), done, 'this page keeps it until the save layer clears it');
+  const open = { ...done, completed: false };
+  await slots.save.set('hg-pending', open);
+  assert.ok(decodeSlot(save.stored.get('hg-s0')).body.keys['hg-pending'], 'an unfinished one is always stored');
 });

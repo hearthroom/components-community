@@ -5,10 +5,12 @@
 // Every write sends the whole slot. The stage call starts synchronously (encoding is sync),
 // so the page-hide save is on its way before the page freezes.
 import { createSlotStore } from './slot-store.mjs';
+import { canonical, clone } from './state.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
+const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
 export function createSlotSaves(save, { game }) {
   const store = createSlotStore(save, { game });
@@ -32,13 +34,72 @@ export function createSlotSaves(save, { game }) {
     };
   }
 
-  // A chunk no index entry names is a checkpoint still being written: this page reads it,
-  // the stored slot leaves it out until the index that names it is written.
+  const packed = (rows) => (rows.length === 1 ? rows[0] : { journals: rows });
+  const gOf = (task) => task?.commands?.at(-1)?.g ?? task?.frame?.machine?.g ?? 0;
+
+  // What a slot stores, smaller than the keys it stands for (64 KB holds one copy of a long
+  // game's state, not two):
+  // - a checkpoint is stored as its record object, not as escaped JSON text in chunks;
+  // - a chunk no index entry names yet (a checkpoint still being written) is left out;
+  // - a journal starting from a stored checkpoint's state points at it instead of copying it;
+  // - a completed journal the newest checkpoint already covers is left out (the save layer
+  //   clears it right after that checkpoint; restoring prefers the checkpoint anyway).
   function body(slot) {
-    const named = new Set((slot.keys.get(META)?.entries ?? []).flatMap((entry) => entry.keys ?? []));
+    const entries = slot.keys.get(META)?.entries ?? [];
+    const records = {};
+    const asRecord = new Set();
+    const byMachine = new Map();
+    for (const entry of entries) {
+      const chunks = (entry.keys ?? []).map((key) => slot.keys.get(key));
+      if (!chunks.length || chunks.some((chunk) => typeof chunk !== 'string')) continue;
+      const text = chunks.join('');
+      let record;
+      try { record = JSON.parse(text); } catch { continue; }
+      if (canonical(record) !== text) continue;
+      records[entry.slot] = record;
+      for (const key of entry.keys) asRecord.add(key);
+      if (record?.machine) byMachine.set(canonical(record.machine), entry.slot);
+    }
+    const newest = entries.length ? records[entries.at(-1).slot] : undefined;
+    const covered = (task) => task?.completed === true && newest?.machine &&
+      task.position?.conversation === entries.at(-1).conversation &&
+      gOf(task) <= newest.machine.g && (task.turn ?? 0) <= newest.machine.turn;
+    const shrink = (task) => {
+      const id = task?.frame?.machine && byMachine.get(canonical(task.frame.machine));
+      return id ? { ...task, frame: { ...task.frame, machine: { $slotRecord: id } } } : task;
+    };
+    const named = new Set(entries.flatMap((entry) => entry.keys ?? []));
     const keys = {};
-    for (const [key, value] of slot.keys) if (!CHUNK.test(key) || named.has(key)) keys[key] = value;
-    return { keys };
+    for (const [key, value] of slot.keys) {
+      if (CHUNK.test(key)) {
+        if (named.has(key) && !asRecord.has(key)) keys[key] = value;
+      } else if (key === PENDING || PARKED.includes(key)) {
+        const rows = rowsOf(value).filter((task) => key !== PENDING || !covered(task)).map(shrink);
+        if (rows.length) keys[key] = packed(rows);
+      } else {
+        keys[key] = value;
+      }
+    }
+    return { keys, records };
+  }
+
+  // The keys a stored slot stands for, exactly as the save layer wrote them.
+  function unpack(stored) {
+    const keys = new Map(Object.entries(stored?.keys ?? {}));
+    const records = stored?.records ?? {};
+    for (const entry of keys.get(META)?.entries ?? []) {
+      const record = records[entry.slot];
+      if (record === undefined || !entry.keys?.length) continue;
+      entry.keys.forEach((key, i) => keys.set(key, i === 0 ? canonical(record) : ''));
+    }
+    const grow = (task) => {
+      const id = task?.frame?.machine?.$slotRecord;
+      return id && records[id] ? { ...task, frame: { ...task.frame, machine: clone(records[id].machine) } } : task;
+    };
+    for (const key of [PENDING, ...PARKED]) {
+      if (keys.has(key)) keys.set(key, packed(rowsOf(keys.get(key)).map(grow)));
+    }
+    return keys;
   }
 
   const GONE = Symbol('removed');
@@ -85,7 +146,7 @@ export function createSlotSaves(save, { game }) {
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0];
     if (!own) { active = { key: null, keys: new Map(), conversation }; return; }
     const { body: stored } = store.read(own.key);
-    active = { key: own.key, keys: new Map(Object.entries(stored?.keys ?? {})), conversation };
+    active = { key: own.key, keys: unpack(stored), conversation };
   }
 
   return { save: virtual, bind, store, idle: () => queue, active: () => active };
