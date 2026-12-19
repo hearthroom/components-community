@@ -1069,9 +1069,9 @@ export function saveSystem(runtime) {
     const checkTask = task.compact && task.maxCharge == null && task.inFlight?.channel === 'context'
       ? { ...task, inFlight: null, completed: true }
       : task;
-    const packed = packJournals(journalsWith(checkTask));
-    const bytes = byteLength(canonical(packed));
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    const packed = packJournals(journalsWith(checkTask, limit));
+    const bytes = byteLength(canonical(packed));
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
       throw new Error('Pending turn exceeds the storage budget');
@@ -1134,7 +1134,26 @@ export function saveSystem(runtime) {
     return records.some(task => task.game === def.id && task.position.conversation === position.conversation);
   }
 
-  function journalsWith(task) {
+  // hg-pending holds one journal per conversation. A journal another conversation left
+  // unresolved (an outcome that was never confirmed) stays for that conversation's recovery,
+  // but it must not crowd out the turn being played now: a player who abandons several stuck
+  // conversations would otherwise fill the 64 KiB key and every later turn would be refused
+  // before sending (seen 2026-12-19 on a 63.9 KB key). Once the key would pass its budget the
+  // oldest unresolved journals of other conversations go first; that conversation finds the
+  // platform's paid records ahead of its save when it is opened again and locks instead of
+  // charging twice. A completed journal is the only copy of paid progress not yet in a
+  // checkpoint, so it never gives way.
+  function journalsWith(task, limit = MAX_VALUE) {
+    const records = mergeJournals(task);
+    while (byteLength(canonical(packJournals(records))) > limit) {
+      const oldest = records.findIndex((old, i) => i < records.length - 1 && !old.completed);
+      if (oldest < 0) break;
+      records.splice(oldest, 1);
+    }
+    return records;
+  }
+
+  function mergeJournals(task) {
     let indexedEntries = [];
     try { indexedEntries = index().entries; } catch { /* ignore unreadable index */ }
     return [
@@ -1811,15 +1830,15 @@ export function saveSystem(runtime) {
       discardDirty(runtime.epoch);
     }
     const snapshotTask = clone(task);
-    const initialPacked = packJournals(journalsWith(snapshotTask));
-    const bytes = byteLength(canonical(initialPacked));
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    const initialPacked = packJournals(journalsWith(snapshotTask, limit));
+    const bytes = byteLength(canonical(initialPacked));
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
       throw new Error('Pending turn exceeds the storage budget');
     }
     await set(PENDING, () => {
-      const packed = packJournals(journalsWith(snapshotTask));
+      const packed = packJournals(journalsWith(snapshotTask, limit));
       const nextBytes = byteLength(canonical(packed));
       if (nextBytes > limit) {
         emit('save:over-budget', { bytes: nextBytes });
