@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 101059,
-      "sha256": "7bad62016d7a821de747ee087edf1bd81229836ba9d0d9b7a9241d70e13ed1cb",
+      "bytes": 105294,
+      "sha256": "1a754c4ab2bc0b65aad63336b44ec91a322e819652776556a70fc2d8b4b1a30f",
       "license": "MIT"
     }
   ],
@@ -50,5 +50,5 @@
     "ja": "AI ターン状態バー",
     "ko": "AI 턴 상태 표시줄"
   },
-  "version": "1.5.0"
+  "version": "1.6.0"
 }

@@ -91,3 +91,14 @@ Give the card its own button that opens it. Pass onOpenSlots to createTurnUx so
 the status bar's one-time "slots running out" line (one free slot or none) can
 open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists
 the keys. Failed panel actions show their own sentence and an HR- code.
+
+## When the server stops answering (1.6.0)
+
+- HR-NETWORK: a step sent while the server did not answer. The bar checks it once on
+  its own; while it is still unknown the only button is Retry, which checks the step on
+  the same request and sends it again only if it did not go through.
+- HR-UNSAVED (game-core unsaved_progress): the only button is "Continue from save"
+  (ux.continueFromSave()), which goes on from the save and runs the same steps again.
+  No Switch model or Skip: either would stop at the same place.
+- A turn whose paid steps the platform had already settled ends with rows
+  'progress_adopted'; the bar returns to ready so the card plans from the new state.
