@@ -104,11 +104,26 @@ test('the model menu starts with the follow row and carries no prices', () => {
   const v = modelMenuView({ groups: [{ series: 'A', models: [{ id: 'a1', name: 'A one', lane: 'fast', disabled: false, cost: 3 }] }] },
     { copy, selected: null, followName: 'Host model' });
   assert.deepEqual(v.follow, { label: copy.followAbove, current: 'Host model', selected: true });
-  assert.deepEqual(v.groups[0].models[0], { id: 'a1', name: 'A one', lane: 'fast', selected: false, disabled: false });
+  assert.deepEqual(v.groups[0].entries[0], { name: 'A one', selected: false, disabled: false, lanes: [{ id: 'a1', lane: 'fast', selected: false, disabled: false }] });
   const picked = modelMenuView({ groups: [{ series: '', models: [{ id: 'a1', name: 'A one' }] }] }, { copy, selected: 'a1', followName: null });
   assert.equal(picked.follow.selected, false);
   assert.equal(picked.follow.current, copy.unknownModel);
-  assert.equal(picked.groups[0].models[0].lane, '');
+  assert.equal(picked.groups[0].entries[0].lanes[0].lane, '');
+});
+
+test('the lanes of one model sit under it as one entry, in the platform order', () => {
+  const copy = rosterCopy('zh-Hant');
+  const v = modelMenuView({ groups: [{ series: 'DeepSeek', models: [
+    { id: 'd1', name: 'DeepSeek Flash', lane: 'L1' }, { id: 'p1', name: 'DeepSeek Pro', lane: '' },
+    { id: 'd2', name: 'DeepSeek Flash', lane: 'L2', disabled: true }, { id: 'd3', name: 'DeepSeek Flash', lane: 'L3' },
+  ] }] }, { copy, selected: 'd3', followName: null });
+  const [flash, pro] = v.groups[0].entries;
+  assert.deepEqual(flash.lanes.map((l) => [l.id, l.lane, l.selected, l.disabled]), [['d1', 'L1', false, false], ['d2', 'L2', false, true], ['d3', 'L3', true, false]]);
+  assert.equal(flash.selected, true);
+  assert.equal(flash.disabled, false);
+  assert.deepEqual(pro.lanes.map((l) => l.id), ['p1']);
+  const allOff = modelMenuView({ groups: [{ series: '', models: [{ id: 'x', name: 'X', disabled: true }, { id: 'y', name: 'X', disabled: true }] }] }, { copy, selected: null });
+  assert.equal(allOff.groups[0].entries[0].disabled, true);
 });
 
 test('createRoster builds in Node without a document and mount refuses a non-element', async () => {
@@ -684,4 +699,49 @@ test('pickModel distinguishes GET context/models failures (shows error + retry, 
   stage.querySelector('.hr-ro-menu__close').dispatchClick();
   assert.deepEqual(await pickEmpty, { ok: false, cancelled: true, seatId: 'seat_3', contextId: 'bot_3' });
   roster.unmount();
+});
+
+test('pickModel uses the host picker when the stage has one, and falls back to the list when it says not supported', async () => {
+  const calls = [];
+  let answer = { model: 'ds-2', name: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high' };
+  const hostSdk = {
+    capabilities: () => ({ modelPicker: true }),
+    model: { get: () => ({ name: 'Card default' }) },
+    context: {
+      async models() { calls.push('models'); return { models: [], selected: null }; },
+      async setModel() { calls.push('setModel'); return { selected: null }; },
+      pickModel(ctx, opts) {
+        calls.push(['pickModel', ctx, opts]);
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve(answer);
+      },
+    },
+  };
+  const roster = createRoster({ sdk: hostSdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, defaultActiveBots: 1, locale: 'en' });
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: true, cancelled: false, seatId: 'seat_2', contextId: 'bot_2',
+    modelId: 'ds-2', modelName: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high' });
+  assert.deepEqual(calls, [['pickModel', 'bot_2', {}]], 'the host saved the choice: no setModel, no list');
+  const seat = roster.getState().seats[1];
+  assert.deepEqual([seat.modelId, seat.modelLane, seat.thinkingDepth], ['ds-2', 'L2', 'high']);
+
+  answer = { model: null, name: '', lane: '', thinkingDepth: '' };
+  const follow = await roster.pickModel('seat_2');
+  assert.equal(follow.modelId, null);
+  assert.equal(roster.getState().seats[1].modelName, 'Card default');
+
+  answer = null;
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, cancelled: true, seatId: 'seat_2', contextId: 'bot_2' });
+  answer = Object.assign(new Error('busy'), { code: 'BUSY' });
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, cancelled: true, seatId: 'seat_2', contextId: 'bot_2' });
+  answer = Object.assign(new Error('nope'), { code: 'UNAUTHORIZED' });
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, cancelled: false, seatId: 'seat_2', contextId: 'bot_2', error: 'UNAUTHORIZED' });
+  // Not supported here (an old stage, a preview): the component's own list, which needs a page.
+  answer = Object.assign(new Error('no'), { code: 'NOT_SUPPORTED' });
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, error: 'NO_DOM' });
+
+  // Without the capability the host picker is never called.
+  calls.length = 0;
+  hostSdk.capabilities = () => ({ modelPicker: false });
+  assert.deepEqual(await roster.pickModel('seat_2'), { ok: false, error: 'NO_DOM' });
+  assert.deepEqual(calls, []);
 });

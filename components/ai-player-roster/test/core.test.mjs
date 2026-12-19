@@ -192,3 +192,67 @@ test('a model:change event from the host re-reads every seat', async () => {
   assert.equal(core.getState().seats[1].modelId, null);
   core.dispose();
 });
+
+// A catalog with lanes: each lane is its own row with the model's name.
+function laneSdk() {
+  const selected = new Map(), calls = [];
+  return {
+    calls, selected,
+    model: { get: () => ({ name: 'Card default' }) },
+    context: {
+      async models(id) {
+        return { models: [
+          { id: 'ds-1', name: 'DeepSeek Flash', series: 'DeepSeek', lane: 'L1' },
+          { id: 'ds-2', name: 'DeepSeek Flash', series: 'DeepSeek', lane: 'L2' },
+          { id: 'ds-pro', name: 'DeepSeek Pro', series: 'DeepSeek', lane: '' },
+          { id: 'glm-1', name: 'GLM Flash', series: 'GLM', lane: 'L1' },
+          { id: 'chat', name: 'Chat Only', series: 'Other', supportsTools: false },
+        ], selected: selected.get(id) ?? null, selectedThinkingDepth: id === 'bot_2' ? 'high' : '' };
+      },
+      async setModel(id, modelId) {
+        calls.push([id, modelId]);
+        if (modelId) selected.set(id, modelId); else selected.delete(id);
+        return { selected: selected.get(id) ?? null };
+      },
+    },
+  };
+}
+
+test('random models: one model per series first, a model counts once with its first lane, never a tool-less one', async () => {
+  const sdk = laneSdk();
+  const core = createRosterCore({ sdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, requiresTools: true, defaultActiveBots: 3 });
+  const r = await core.randomizeSeatModels(() => 0);
+  assert.equal(r.ok, true);
+  const ids = r.picks.map((p) => p.modelId);
+  assert.equal(ids.length, 3);
+  assert.ok(!ids.includes('chat'), 'a model that cannot call tools is never drawn');
+  assert.ok(!ids.includes('ds-2'), 'a second lane of a model is never drawn on its own');
+  assert.notEqual(ids[0].split('-')[0], ids[1].split('-')[0], 'the first two seats get two different series');
+  assert.deepEqual(new Set(ids), new Set(['ds-1', 'ds-pro', 'glm-1']));
+  const seats = core.getState().seats.filter((s) => s.kind === 'bot');
+  assert.deepEqual(seats.map((s) => s.modelId), ids);
+  assert.equal(seats.find((s) => s.modelId === 'ds-1').modelLane, 'L1');
+});
+
+test('follow-all puts every AI seat back on the conversation model', async () => {
+  const sdk = laneSdk();
+  const core = createRosterCore({ sdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, defaultActiveBots: 2 });
+  await core.setSeatModel('seat_2', 'ds-2');
+  await core.setSeatModel('seat_3', 'glm-1');
+  assert.deepEqual(await core.clearSeatModels(), { ok: true });
+  assert.deepEqual(sdk.calls.slice(-2), [['bot_2', ''], ['bot_3', '']]);
+  assert.deepEqual(core.getState().seats.filter((s) => s.kind === 'bot').map((s) => [s.modelId, s.modelName]), [[null, 'Card default'], [null, 'Card default']]);
+});
+
+test('a seat carries its lane and the reasoning depth read back from the host', async () => {
+  const sdk = laneSdk();
+  sdk.selected.set('bot_2', 'ds-2');
+  const core = createRosterCore({ sdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, defaultActiveBots: 1 });
+  await core.syncFromHost();
+  const s = core.getState().seats[1];
+  assert.deepEqual([s.modelId, s.modelName, s.modelLane, s.thinkingDepth], ['ds-2', 'DeepSeek Flash', 'L2', 'high']);
+  assert.equal(core.adoptSeatModel('seat_2', { model: 'glm-1', name: 'GLM Flash', lane: 'L1', thinkingDepth: '' }), true);
+  const t = core.getState().seats[1];
+  assert.deepEqual([t.modelId, t.modelLane, t.thinkingDepth], ['glm-1', 'L1', null]);
+  assert.deepEqual(sdk.calls, [], 'taking in the host picker result writes nothing back');
+});

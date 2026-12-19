@@ -12,35 +12,35 @@ export const ROSTER_TEXT = {
     follow: '跟隨', followAbove: '跟隨上方模型', pickModel: '選擇模型', pickPersona: '選擇風格',
     minPlayers: '至少需要 {n} 位玩家', unsupported: '這個模型不能玩這一步，請換一個',
     loadFailed: '模型清單載入失敗', noModels: '目前沒有可選的模型', retry: '重試', remove: '移除', close: '關閉',
-    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的風格', unknownModel: '目前的模型',
+    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的風格', unknownModel: '目前的模型', lanes: '{n} 條線路',
   },
   'zh-Hans': {
     title: '座位', spectate: '纯观战（AI 对战）', add: '加入 AI 玩家', you: '你',
     follow: '跟随', followAbove: '跟随上方模型', pickModel: '选择模型', pickPersona: '选择风格',
     minPlayers: '至少需要 {n} 位玩家', unsupported: '这个模型不能玩这一步，请换一个',
     loadFailed: '模型列表加载失败', noModels: '目前没有可选的模型', retry: '重试', remove: '移除', close: '关闭',
-    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的风格', unknownModel: '当前的模型',
+    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的风格', unknownModel: '当前的模型', lanes: '{n} 条线路',
   },
   en: {
     title: 'Seats', spectate: 'Watch only (AI vs AI)', add: 'Add AI player', you: 'You',
     follow: 'Follow', followAbove: 'Follow the model above', pickModel: 'Choose model', pickPersona: 'Choose style',
     minPlayers: 'At least {n} players needed', unsupported: "This model can't play this step. Pick another.",
     loadFailed: "Couldn't load models", noModels: 'No models available right now', retry: 'Retry', remove: 'Remove', close: 'Close',
-    bot: 'AI {n}', modelOf: "{name}'s model", personaOf: "{name}'s style", unknownModel: 'Current model',
+    bot: 'AI {n}', modelOf: "{name}'s model", personaOf: "{name}'s style", unknownModel: 'Current model', lanes: '{n} lanes',
   },
   ja: {
     title: '席', spectate: '観戦のみ（AI 同士）', add: 'AI プレイヤーを追加', you: 'あなた',
     follow: '連動', followAbove: '上のモデルに合わせる', pickModel: 'モデルを選択', pickPersona: 'スタイルを選択',
     minPlayers: '{n} 人以上必要です', unsupported: 'このモデルではこの手番を進められません。別のモデルを選んでください',
     loadFailed: 'モデル一覧を読み込めませんでした', noModels: '現在選べるモデルはありません', retry: '再試行', remove: '外す', close: '閉じる',
-    bot: 'AI {n}', modelOf: '{name} のモデル', personaOf: '{name} のスタイル', unknownModel: '現在のモデル',
+    bot: 'AI {n}', modelOf: '{name} のモデル', personaOf: '{name} のスタイル', unknownModel: '現在のモデル', lanes: '{n} 回線',
   },
   ko: {
     title: '좌석', spectate: '관전만 (AI 대결)', add: 'AI 플레이어 추가', you: '나',
     follow: '따라가기', followAbove: '위 모델 따라가기', pickModel: '모델 선택', pickPersona: '스타일 선택',
     minPlayers: '최소 {n}명이 필요해요', unsupported: '이 모델로는 이 단계를 진행할 수 없어요. 다른 모델을 선택해 주세요',
     loadFailed: '모델 목록을 불러오지 못했어요', noModels: '지금 선택할 수 있는 모델이 없어요', retry: '다시 시도', remove: '빼기', close: '닫기',
-    bot: 'AI {n}', modelOf: '{name}의 모델', personaOf: '{name}의 스타일', unknownModel: '현재 모델',
+    bot: 'AI {n}', modelOf: '{name}의 모델', personaOf: '{name}의 스타일', unknownModel: '현재 모델', lanes: '회선 {n}개',
   },
 };
 
@@ -85,7 +85,7 @@ export function rosterView(state, { copy, personas, minPlayers, maxPlayers, slot
     const removable = active - 1 >= minPlayers && (!state.spectating || bots - 1 >= floor) && !(state.spectating && s.seatId === humanSeat);
     return {
       kind: 'bot', seatId: s.seatId, number, name: s.name,
-      modelName: s.modelName || copy.unknownModel, following,
+      modelName: s.modelName || copy.unknownModel, modelLane: s.modelLane || '', following,
       personaLabel: persona ? String(persona.label) : '', personaHint: persona && typeof persona.hint === 'string' ? persona.hint : '',
       error: s.error ? copy.unsupported : '',
       removable,
@@ -101,12 +101,22 @@ export function rosterView(state, { copy, personas, minPlayers, maxPlayers, slot
   };
 }
 
-/** Rows for the model menu: the follow row first, then series groups. No prices. */
+/**
+ * Rows for the model menu: the follow row first, then series groups. Inside a group, the lanes
+ * of one model sit under that model as one entry, in the platform's order. No prices.
+ */
 export function modelMenuView(list, { copy, selected, followName }) {
-  const groups = (list.groups || []).map((g) => ({
-    series: g.series,
-    models: g.models.map((m) => ({ id: m.id, name: m.name, lane: m.lane || '', selected: m.id === selected, disabled: !!m.disabled })),
-  }));
+  const groups = (list.groups || []).map((g) => {
+    const entries = new Map();
+    for (const m of g.models) {
+      if (!entries.has(m.name)) entries.set(m.name, { name: m.name, lanes: [] });
+      entries.get(m.name).lanes.push({ id: m.id, lane: m.lane || '', selected: m.id === selected, disabled: !!m.disabled });
+    }
+    return {
+      series: g.series,
+      entries: [...entries.values()].map((e) => ({ ...e, selected: e.lanes.some((l) => l.selected), disabled: e.lanes.every((l) => l.disabled) })),
+    };
+  });
   return { follow: { label: copy.followAbove, current: followName || copy.unknownModel, selected: selected === null }, groups };
 }
 
@@ -167,6 +177,14 @@ const CSS = `@layer hr-comp{
 .hr-ro-menu__text{display:flex;flex-direction:column;min-width:0;flex:1}
 .hr-ro-menu__name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hr-ro-menu__sub{font-size:13px;overflow-wrap:anywhere;color:var(--chat-modal-text,var(--chat-text,#fff));opacity:.82}
+.hr-ro-menu__model{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.hr-ro-menu__model:hover{background:var(--chat-modal-surface,#2c2e32)}
+.hr-ro-menu__model[aria-disabled="true"]{cursor:default}
+.hr-ro-menu__model[aria-disabled="true"] .hr-ro-menu__name{opacity:.5}
+.hr-ro-menu__count{flex:none;font-size:13px;opacity:.82}
+.hr-ro-menu__model .hr-ro__caret{margin:0;transition:transform .15s}
+.hr-ro-menu__model[aria-expanded="true"] .hr-ro__caret{transform:rotate(180deg)}
+.hr-ro-menu__lanes{padding-inline-start:16px}
 .hr-ro-menu__lane{flex:none;padding:1px 6px;border:1px solid var(--chat-border,#333);border-radius:999px;font-size:12px}
 .hr-ro-menu__check{flex:none;width:18px;height:18px;color:var(--chat-modal-accent,var(--chat-accent,#ff6d97))}
 .hr-ro-menu__skel{height:48px;margin:0 4px;border-radius:10px;background:linear-gradient(90deg,var(--chat-modal-surface,#2c2e32) 0,color-mix(in srgb,var(--chat-modal-surface,#2c2e32) 60%,var(--chat-modal-bg,#17181a)) 50%,var(--chat-modal-surface,#2c2e32) 100%);background-size:200% 100%;animation:hr-ro-skel 1.2s linear infinite}
@@ -180,7 +198,7 @@ const CSS = `@layer hr-comp{
 .hr-ro-menu__box{width:420px;max-height:78%;border-radius:16px}
 }
 @keyframes hr-ro-skel{to{background-position:-200% 0}}
-@media (prefers-reduced-motion:reduce){.hr-ro-menu__skel{animation:none}.hr-ro__track,.hr-ro__track::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.hr-ro-menu__skel{animation:none}.hr-ro__track,.hr-ro__track::after,.hr-ro-menu__model .hr-ro__caret{transition:none}}
 }`;
 
 const ICONS = {
@@ -265,9 +283,10 @@ export function createRoster(config) {
       row.append(text(el('span', 'hr-ro__num', { 'aria-hidden': 'true' }), String(r.number)), text(el('span', 'hr-ro__name'), r.name));
       if (r.kind === 'bot') {
         const model = el('button', 'hr-ro__chip hr-ro__chip--model' + (r.error ? ' hr-ro__chip--error' : ''),
-          { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `${fill(copy.modelOf, { name: r.name })}: ${r.modelName}${r.following ? ` (${copy.follow})` : ''}` });
+          { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `${fill(copy.modelOf, { name: r.name })}: ${r.modelName}${r.modelLane ? ` ${r.modelLane}` : ''}${r.following ? ` (${copy.follow})` : ''}` });
         model.innerHTML = ICONS.chip;
         model.append(text(el('span', 'hr-ro__chip-text'), r.modelName));
+        if (r.modelLane) model.append(text(el('span', 'hr-ro__tag'), r.modelLane));
         if (r.following) model.append(text(el('span', 'hr-ro__tag', { 'aria-hidden': 'true' }), copy.follow));
         model.insertAdjacentHTML('beforeend', ICONS.caret);
         model.addEventListener('click', () => { pickModel(r.seatId, { opener: model }); });
@@ -352,8 +371,10 @@ export function createRoster(config) {
   }
 
   /**
-   * Opens the full series-grouped model menu for one AI seat and sets only that seat's context.
-   * Works with or without mount(). Resolves with the outcome once picked or cancelled.
+   * Lets the player choose one AI seat's model and changes only that seat's context: the host's
+   * own model picker where the stage has one, else the component's series-grouped menu. Call it
+   * from the player's click. Works with or without mount(). Resolves once picked or cancelled;
+   * thinkingDepth is set when the host's picker chose a reasoning depth.
    */
   function pickModel(seatId, options = {}) {
     if (disposed) return Promise.resolve({ ok: false, error: 'INVALID_ARGS' });
@@ -361,11 +382,41 @@ export function createRoster(config) {
     if (!seatState || seatState.kind !== 'bot' || !seatState.contextId) {
       return Promise.resolve({ ok: false, error: 'INVALID_ARGS' });
     }
+    const contextId = seatState.contextId;
+    // The host's own picker (grouped models, lanes, reasoning depth) when the stage has one. It
+    // must be called inside the player's click, so nothing is awaited before it.
+    if (hostPicker()) {
+      let call;
+      try { call = Promise.resolve(sdk.context.pickModel(contextId, {})); } catch (e) { call = Promise.reject(e); }
+      return call.then((r) => {
+        if (!r || typeof r !== 'object') return { ok: false, cancelled: true, seatId, contextId };
+        core.adoptSeatModel(seatId, r);
+        const id = typeof r.model === 'string' && r.model ? r.model : null;
+        return { ok: true, cancelled: false, seatId, contextId, modelId: id,
+          modelName: id ? (typeof r.name === 'string' && r.name) || id : null,
+          lane: id && typeof r.lane === 'string' && r.lane ? r.lane : null,
+          thinkingDepth: typeof r.thinkingDepth === 'string' && r.thinkingDepth ? r.thinkingDepth : null };
+      }, (e) => {
+        const error = e?.code || 'UNKNOWN';
+        if (error === 'NOT_SUPPORTED') return menuPick(seatId, seatState, contextId, options);
+        // Another picker is already open: this tap does nothing.
+        if (error === 'BUSY') return { ok: false, cancelled: true, seatId, contextId };
+        return { ok: false, cancelled: false, seatId, contextId, error };
+      });
+    }
+    return menuPick(seatId, seatState, contextId, options);
+  }
+  function hostPicker() {
+    if (typeof sdk?.context?.pickModel !== 'function') return false;
+    try { return sdk.capabilities?.()?.modelPicker === true; } catch { return false; }
+  }
+
+  /** The component's own model list, for stages without the host's picker. */
+  function menuPick(seatId, seatState, contextId, options) {
     const dom = resolveDom(options?.container);
     if (!dom) return Promise.resolve({ ok: false, error: 'NO_DOM' });
     const title = typeof options?.title === 'string' && options.title ? options.title : `${seatState.name} · ${copy.pickModel}`;
     const opener = options?.opener ?? dom.targetDoc.activeElement ?? null;
-    const contextId = seatState.contextId;
     return new Promise((resolve) => {
       let settled = false;
       const finish = (result) => {
@@ -417,8 +468,29 @@ export function createRoster(config) {
           } else {
             for (const g of v.groups) {
               if (g.series) body.append(text(make('p', 'hr-ro-menu__group', { role: 'presentation' }), g.series));
-              for (const m of g.models) {
-                row(body, { name: m.name, lane: m.lane, selected: m.selected, disabled: m.disabled, onPick: () => { void pick(m.id, m); } }, make);
+              for (const e of g.entries) {
+                if (e.lanes.length === 1) {
+                  const l = e.lanes[0];
+                  row(body, { name: e.name, lane: l.lane, selected: l.selected, disabled: l.disabled, onPick: () => { void pick(l.id, { name: e.name, lane: l.lane }); } }, make);
+                  continue;
+                }
+                // A model with several lanes: one row that opens its lanes; the chosen one starts open.
+                const head = make('button', 'hr-ro-menu__model', { type: 'button', 'aria-expanded': e.selected, 'aria-disabled': e.disabled ? 'true' : null });
+                const t = make('span', 'hr-ro-menu__text');
+                t.append(text(make('span', 'hr-ro-menu__name'), e.name));
+                head.append(t, text(make('span', 'hr-ro-menu__count'), fill(copy.lanes, { n: e.lanes.length })));
+                head.insertAdjacentHTML('beforeend', ICONS.caret);
+                const lanes = make('div', 'hr-ro-menu__lanes', { role: 'group', 'aria-label': e.name });
+                lanes.hidden = !e.selected;
+                for (const l of e.lanes) {
+                  row(lanes, { name: l.lane || e.name, selected: l.selected, disabled: l.disabled, onPick: () => { void pick(l.id, { name: e.name, lane: l.lane }); } }, make);
+                }
+                head.addEventListener('click', () => {
+                  if (e.disabled) return;
+                  lanes.hidden = !lanes.hidden;
+                  head.setAttribute('aria-expanded', String(!lanes.hidden));
+                });
+                body.append(head, lanes);
               }
             }
           }
@@ -463,6 +535,7 @@ export function createRoster(config) {
     addBot: core.addBot, removeBot: core.removeBot, setSpectating: core.setSpectating,
     setSeatModel: core.setSeatModel, setSeatPersona: core.setSeatPersona, markSeatError: core.markSeatError,
     syncFromHost: core.syncFromHost, seatVars: core.seatVars, listModels: core.listModels,
+    randomizeSeatModels: core.randomizeSeatModels, clearSeatModels: core.clearSeatModels,
     pickModel,
   });
 }
