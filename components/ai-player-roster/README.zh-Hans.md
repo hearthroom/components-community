@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | 成员 | 说明 |
 |---|---|
 | `mount(el)`、`unmount()` | 把大厅画到容器 `el` 里，或收起并清理监听 |
-| `getState()` | 返回 `{ spectating, seats }`；每席包含 `seatId`、`kind`（`'human' \| 'bot' \| 'empty'`）、`contextId`、`name`、`modelId`、`modelName`、`modelLane`、`thinkingDepth`、`thinkingDepthLabel`、`personaId`、`error` |
+| `getState()` | 返回 `{ spectating, seats }`；每席包含 `seatId`、`kind`（`'human' \| 'bot' \| 'empty'`）、`contextId`、`name`、`modelKnown`、`modelId`、`modelName`、`modelLane`、`thinkingDepth`、`thinkingDepthLabel`、`personaId`、`error` |
 | `addBot()`、`removeBot(seatId)` | 新增或移除 AI 席位 |
 | `setSpectating(on)` | 切换纯观战模式（开启时 1 号席会转成可选模型的 AI 席） |
 | `setSeatModel(seatId, modelId \| null)` | 指定某席的模型，传 `null` 回到跟随上方模型 |

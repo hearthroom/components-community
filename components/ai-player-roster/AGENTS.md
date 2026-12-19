@@ -40,6 +40,7 @@ Load the bundle from the card's asset manifest and mount the lobby before the ma
   zero-model list shows the empty-list note.
 - roster.randomizeSeatModels() gives every AI seat a random model, one per series before a series
   repeats, a model with several lanes counted once; roster.clearSeatModels() puts every AI seat
-  back on the conversation's model. Seat state carries modelLane, thinkingDepth and
+  back on the conversation's model. Seat state carries modelKnown (false until the stage has answered for the seat: show
+  neither a model nor "follows" then), modelLane, thinkingDepth and
   thinkingDepthLabel (the stage's name for the depth, in the player's language) for labels.
 - Call roster.unmount() when leaving the lobby or card.

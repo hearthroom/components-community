@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | メンバー | 説明 |
 |---|---|
 | `mount(el)`、`unmount()` | コンテナ `el` にロビーを描画、または片付け |
-| `getState()` | `{ spectating, seats }` を返します。各席は `seatId`・`kind`（`'human' \| 'bot' \| 'empty'`）・`contextId`・`name`・`modelId`・`modelName`・`modelLane`・`thinkingDepth`・`thinkingDepthLabel`・`personaId`・`error` を持ちます |
+| `getState()` | `{ spectating, seats }` を返します。各席は `seatId`・`kind`（`'human' \| 'bot' \| 'empty'`）・`contextId`・`name`・`modelKnown`・`modelId`・`modelName`・`modelLane`・`thinkingDepth`・`thinkingDepthLabel`・`personaId`・`error` を持ちます |
 | `addBot()`、`removeBot(seatId)` | AI 席を追加・削除 |
 | `setSpectating(on)` | 観戦モードを切り替え（オンにすると 1 番席も AI 席になります） |
 | `setSeatModel(seatId, modelId \| null)` | 席のモデルを指定（`null` で上部モデル連動へ戻す） |

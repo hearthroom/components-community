@@ -54,7 +54,7 @@ export function createRosterCore(config) {
 
   let spectating = false, live = true;
   const seats = slots.map((s) => ({ seatId: s.seatId, contextId: s.contextId ?? null, kind: s.seatId === humanSeat ? 'human' : 'empty',
-    personaId: null, modelId: null, modelName: null, modelLane: null, thinkingDepth: null, thinkingDepthLabel: null, error: null }));
+    personaId: null, modelId: null, modelName: null, modelLane: null, thinkingDepth: null, thinkingDepthLabel: null, modelKnown: !canRead(), error: null }));
   const seat = (id) => seats.find((s) => s.seatId === id);
   const active = () => seats.filter((s) => s.kind !== 'empty').length;
   const bots = () => seats.filter((s) => s.kind === 'bot').length;
@@ -63,6 +63,9 @@ export function createRosterCore(config) {
     return (personas.find((p) => !used.has(p.id)) || personas[0])?.id ?? null;
   };
 
+  // Until the stage has answered for a seat, its choice is unknown; a host with nothing to read
+  // has no per-seat choices, so its seats are known to follow.
+  function canRead() { return typeof sdk?.context?.models === 'function'; }
   function hostModelName() {
     try { const n = sdk?.model?.get?.()?.name; return typeof n === 'string' && n ? n : null; } catch { return null; }
   }
@@ -71,9 +74,11 @@ export function createRosterCore(config) {
     return Object.freeze({
       seatId: s.seatId, kind: s.kind, contextId: s.kind === 'bot' ? s.contextId : null,
       name: s.kind === 'human' ? humanName : s.kind === 'bot' ? botName(index, s) : '',
+      // False while the stage has not answered for this seat yet: show neither a model nor "follows".
+      modelKnown: s.kind === 'bot' ? s.modelKnown : false,
       modelId: s.kind === 'bot' ? s.modelId : null,
       // A seat that follows the card shows the model the host resolves, so the label never lies.
-      modelName: s.kind === 'bot' ? (s.modelId ? s.modelName || s.modelId : hostModelName()) : null,
+      modelName: s.kind === 'bot' && s.modelKnown ? (s.modelId ? s.modelName || s.modelId : hostModelName()) : null,
       modelLane: s.kind === 'bot' && s.modelId ? s.modelLane : null,
       // The reasoning depth the player chose in the host's picker; null is the model's default.
       thinkingDepth: s.kind === 'bot' ? s.thinkingDepth : null,
@@ -171,6 +176,7 @@ export function createRosterCore(config) {
       // setModel without a depth puts the seat back on the model's default depth.
       s.thinkingDepth = null;
       s.thinkingDepthLabel = null;
+      s.modelKnown = true;
       s.error = null;
       changed();
       return { ok: true };
@@ -195,6 +201,7 @@ export function createRosterCore(config) {
     if (!live || !s || s.kind !== 'bot' || !object(picked)) return false;
     const id = typeof picked.model === 'string' && picked.model ? picked.model : null;
     s.modelId = id;
+    s.modelKnown = true;
     s.modelName = id ? (typeof picked.name === 'string' && picked.name) || id : null;
     s.modelLane = id && typeof picked.lane === 'string' && picked.lane ? picked.lane : null;
     s.thinkingDepth = typeof picked.thinkingDepth === 'string' && picked.thinkingDepth ? picked.thinkingDepth : null;
@@ -269,6 +276,7 @@ export function createRosterCore(config) {
         s.modelLane = row ? row.lane : null;
         s.thinkingDepth = typeof r?.selectedThinkingDepth === 'string' && r.selectedThinkingDepth ? r.selectedThinkingDepth : null;
         s.thinkingDepthLabel = s.thinkingDepth && typeof r?.selectedThinkingDepthLabel === 'string' && r.selectedThinkingDepthLabel ? r.selectedThinkingDepthLabel : null;
+        s.modelKnown = true;
       } catch { missed++; /* keep the last known label and read again below */ }
     }));
     if (!live) return { ok: !missed };
@@ -284,6 +292,8 @@ export function createRosterCore(config) {
 
   // The host's picker may clear per-context choices; re-read so the labels stay true.
   if (typeof sdk?.on === 'function') sdk.on('model:change', () => { if (live) syncFromHost().catch(() => {}); });
+  // Another conversation may come with the stage ready where it was not: start the reads afresh.
+  if (typeof sdk?.on === 'function') sdk.on('conversation:switch', () => { if (live) { syncTries = 0; syncFromHost().catch(() => {}); } });
 
   // Place the starting bots.
   for (let i = 0; i < Math.max(0, defaultActiveBots); i++) if (!addBot()) break;

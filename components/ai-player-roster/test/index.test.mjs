@@ -43,9 +43,13 @@ test('the copy carries none of the forbidden pricing words', () => {
 });
 
 test('a following seat shows the real model name with the follow tag; a picked one shows no tag', async () => {
-  const { core, view } = setup({ sdk: { model: { get: () => ({ name: 'Host model' }) },
-    context: { models: async () => ({ models: [{ id: 'm-b', name: 'Model B' }], selected: 'm-b' }), setModel: async () => ({ selected: 'm-b' }) } } });
+  let chosen = null;
+  const { core, view, copy } = setup({ sdk: { model: { get: () => ({ name: 'Host model' }) },
+    context: { models: async () => ({ models: [{ id: 'm-b', name: 'Model B' }], selected: chosen }), setModel: async (_, id) => { chosen = id || null; return { selected: chosen }; } } } });
   let bot = view().rows.find((r) => r.kind === 'bot');
+  assert.deepEqual([bot.modelName, bot.following], [copy.modelLoading, false], 'not read yet: neither a model nor follow');
+  await core.syncFromHost();
+  bot = view().rows.find((r) => r.kind === 'bot');
   assert.equal(bot.modelName, 'Host model');
   assert.equal(bot.following, true);
   await core.setSeatModel(bot.seatId, 'm-b');

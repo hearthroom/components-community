@@ -12,35 +12,35 @@ export const ROSTER_TEXT = {
     follow: '跟隨', followAbove: '跟隨上方模型', pickModel: '選擇模型', pickPersona: '選擇風格',
     minPlayers: '至少需要 {n} 位玩家', unsupported: '這個模型不能玩這一步，請換一個',
     loadFailed: '模型清單載入失敗', noModels: '目前沒有可選的模型', retry: '重試', remove: '移除', close: '關閉',
-    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的風格', unknownModel: '目前的模型', lanes: '{n} 條線路',
+    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的風格', unknownModel: '目前的模型', modelLoading: '讀取中', lanes: '{n} 條線路',
   },
   'zh-Hans': {
     title: '座位', spectate: '纯观战（AI 对战）', add: '加入 AI 玩家', you: '你',
     follow: '跟随', followAbove: '跟随上方模型', pickModel: '选择模型', pickPersona: '选择风格',
     minPlayers: '至少需要 {n} 位玩家', unsupported: '这个模型不能玩这一步，请换一个',
     loadFailed: '模型列表加载失败', noModels: '目前没有可选的模型', retry: '重试', remove: '移除', close: '关闭',
-    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的风格', unknownModel: '当前的模型', lanes: '{n} 条线路',
+    bot: 'AI {n}', modelOf: '{name} 的模型', personaOf: '{name} 的风格', unknownModel: '当前的模型', modelLoading: '读取中', lanes: '{n} 条线路',
   },
   en: {
     title: 'Seats', spectate: 'Watch only (AI vs AI)', add: 'Add AI player', you: 'You',
     follow: 'Follow', followAbove: 'Follow the model above', pickModel: 'Choose model', pickPersona: 'Choose style',
     minPlayers: 'At least {n} players needed', unsupported: "This model can't play this step. Pick another.",
     loadFailed: "Couldn't load models", noModels: 'No models available right now', retry: 'Retry', remove: 'Remove', close: 'Close',
-    bot: 'AI {n}', modelOf: "{name}'s model", personaOf: "{name}'s style", unknownModel: 'Current model', lanes: '{n} lanes',
+    bot: 'AI {n}', modelOf: "{name}'s model", personaOf: "{name}'s style", unknownModel: 'Current model', modelLoading: 'Loading', lanes: '{n} lanes',
   },
   ja: {
     title: '席', spectate: '観戦のみ（AI 同士）', add: 'AI プレイヤーを追加', you: 'あなた',
     follow: '連動', followAbove: '上のモデルに合わせる', pickModel: 'モデルを選択', pickPersona: 'スタイルを選択',
     minPlayers: '{n} 人以上必要です', unsupported: 'このモデルではこの手番を進められません。別のモデルを選んでください',
     loadFailed: 'モデル一覧を読み込めませんでした', noModels: '現在選べるモデルはありません', retry: '再試行', remove: '外す', close: '閉じる',
-    bot: 'AI {n}', modelOf: '{name} のモデル', personaOf: '{name} のスタイル', unknownModel: '現在のモデル', lanes: '{n} 回線',
+    bot: 'AI {n}', modelOf: '{name} のモデル', personaOf: '{name} のスタイル', unknownModel: '現在のモデル', modelLoading: '読み込み中', lanes: '{n} 回線',
   },
   ko: {
     title: '좌석', spectate: '관전만 (AI 대결)', add: 'AI 플레이어 추가', you: '나',
     follow: '따라가기', followAbove: '위 모델 따라가기', pickModel: '모델 선택', pickPersona: '스타일 선택',
     minPlayers: '최소 {n}명이 필요해요', unsupported: '이 모델로는 이 단계를 진행할 수 없어요. 다른 모델을 선택해 주세요',
     loadFailed: '모델 목록을 불러오지 못했어요', noModels: '지금 선택할 수 있는 모델이 없어요', retry: '다시 시도', remove: '빼기', close: '닫기',
-    bot: 'AI {n}', modelOf: '{name}의 모델', personaOf: '{name}의 스타일', unknownModel: '현재 모델', lanes: '회선 {n}개',
+    bot: 'AI {n}', modelOf: '{name}의 모델', personaOf: '{name}의 스타일', unknownModel: '현재 모델', modelLoading: '불러오는 중', lanes: '회선 {n}개',
   },
 };
 
@@ -81,11 +81,11 @@ export function rosterView(state, { copy, personas, minPlayers, maxPlayers, slot
     if (s.kind === 'human') return { kind: 'human', seatId: s.seatId, number, name: copy.you };
     if (s.kind === 'empty') return { kind: 'empty', seatId: s.seatId, number, canHoldBot: !botSeats || botSeats.has(s.seatId) };
     const persona = personaById.get(s.personaId);
-    const following = s.modelId === null;
+    const following = s.modelKnown !== false && s.modelId === null;
     const removable = active - 1 >= minPlayers && (!state.spectating || bots - 1 >= floor) && !(state.spectating && s.seatId === humanSeat);
     return {
       kind: 'bot', seatId: s.seatId, number, name: s.name,
-      modelName: s.modelName || copy.unknownModel, modelLane: s.modelLane || '', following,
+      modelName: s.modelKnown === false ? copy.modelLoading : s.modelName || copy.unknownModel, modelLane: s.modelLane || '', following,
       personaLabel: persona ? String(persona.label) : '', personaHint: persona && typeof persona.hint === 'string' ? persona.hint : '',
       error: s.error ? copy.unsupported : '',
       removable,

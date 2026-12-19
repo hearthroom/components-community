@@ -78,6 +78,7 @@ test('spectating without a context on the player seat fills other seats up to th
 
 test('a seat follows the card model until the player picks one, and the label says which', async () => {
   const { core, sdk } = make();
+  await core.syncFromHost();
   assert.equal(core.getState().seats[1].modelName, 'Card default');
   assert.deepEqual(await core.setSeatModel('seat_2', 'm-b'), { ok: true });
   assert.equal(core.getState().seats[1].modelName, 'Model B');
@@ -304,4 +305,32 @@ test('the retries stop after a while and when the roster is disposed', async () 
     await new Promise((r) => setImmediate(r));
     assert.equal(later, 0);
   } finally { mock.timers.reset(); }
+});
+
+test('a seat the stage has not answered for is unknown, not following, until a read succeeds', async () => {
+  const { core, sdk } = make();
+  let seat = core.getState().seats[1];
+  assert.deepEqual([seat.modelKnown, seat.modelId, seat.modelName], [false, null, null]);
+  sdk.context.models = async () => { throw { code: 'context_unavailable' }; };
+  await core.syncFromHost();
+  core.dispose(); // stop the retries this test does not wait for
+  assert.equal(core.getState().seats[1].modelKnown, false, 'a failed read leaves it unknown');
+  const again = make();
+  await again.core.syncFromHost();
+  seat = again.core.getState().seats[1];
+  assert.deepEqual([seat.modelKnown, seat.modelId, seat.modelName], [true, null, 'Card default']);
+  // A host without per-seat models has nothing to wait for: its seats follow.
+  const plain = createRosterCore({ sdk: { model: { get: () => ({ name: 'Host' }) } }, slots: slots(), minPlayers: 2, maxPlayers: 4, personas });
+  assert.deepEqual([plain.getState().seats[1].modelKnown, plain.getState().seats[1].modelName], [true, 'Host']);
+});
+
+test('a conversation switch reads every seat again', async () => {
+  const handlers = {};
+  const sdk = fakeSdk();
+  sdk.on = (name, fn) => { (handlers[name] ||= []).push(fn); };
+  const { core } = make({ sdk });
+  sdk.selected.set('bot_2', 'm-b');
+  for (const fn of handlers['conversation:switch'] || []) fn({ conversationId: 'c2' });
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual([core.getState().seats[1].modelKnown, core.getState().seats[1].modelId], [true, 'm-b']);
 });

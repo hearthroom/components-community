@@ -74,7 +74,7 @@ Creates the lobby controller and returns a frozen object.
 | Member | Description |
 |---|---|
 | `mount(el)`, `unmount()` | Mounts the lobby inside `el`, or tears down DOM and listeners |
-| `getState()` | Returns `{ spectating, seats }`; each seat has `seatId`, `kind` (`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `thinkingDepthLabel`, `personaId`, and `error` |
+| `getState()` | Returns `{ spectating, seats }`; each seat has `seatId`, `kind` (`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelKnown`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `thinkingDepthLabel`, `personaId`, and `error` |
 | `addBot()`, `removeBot(seatId)` | Adds or removes an AI seat |
 | `setSpectating(on)` | Toggles watch-only mode (seat 1 becomes a configurable AI seat when enabled) |
 | `setSeatModel(seatId, modelId \| null)` | Sets a seat's model, or `null` to follow the top-bar model |
