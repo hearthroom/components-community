@@ -298,7 +298,9 @@ test('the bar shows the code, and the details hold the report with a copy button
   assert.ok(report.textContent.startsWith('HR-AI-UNAVAILABLE\n'));
   assert.match(report.textContent, /step: resolve \(Seat 1\)/);
   assert.match(report.textContent, /model: Model B/);
-  assert.equal(ux.reportText(), report.textContent.replace(/time: .*/, ux.reportText().match(/time: .*/)[0]));
+  // One reportText() call: two calls a millisecond apart carry different times.
+  const fresh = ux.reportText();
+  assert.equal(fresh, report.textContent.replace(/time: .*/, fresh.match(/time: .*/)[0]));
   copy.click();
   await flush();
   assert.equal(copied, report.textContent);
@@ -361,7 +363,8 @@ test('slots full: the bar offers the save panel and Retry, not another model or 
   const runs = () => f.calls.filter(([kind]) => kind === 'run').length;
   assert.equal(runs(), 0, 'nothing was sent');
   await game.slots.remove('legacy');
-  for (let i = 0; i < 20 && ux.getState().status !== 'ready'; i++) await flush();
+  // Wait for the outcome, not a fixed number of turns: a slow runner needs more of them.
+  for (const end = Date.now() + 2000; ux.getState().status !== 'ready' && Date.now() < end;) await flush();
   assert.equal(ux.getState().status, 'ready', 'freeing a slot retries the stopped turn once');
   assert.equal(runs(), 1);
   ux.dispose();
