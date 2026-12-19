@@ -103,6 +103,7 @@ playButton.onclick = async () => {
 | `HR-NO-CREDITS` | 포인트 부족 | 있음 |
 | `HR-STEP-COST` | 카드의 턴당 설정보다 포인트가 더 필요함 | 없음 |
 | `HR-CHATS-FULL` | 저장된 대화가 가득 참 | 있음 |
+| `HR-CONTEXT-FULL` | AI 자리의 기록이 선택한 모델이 읽을 수 있는 길이를 넘음(이벤트 스트림 기록) | 없음("모델 변경"과, 새로 시작할 수 있는 "저장 보기" 표시) |
 | `HR-RATE` | 호출이 너무 잦음(카운트다운 후 재시도) | 있음 |
 | `HR-MODEL-TOOLS` | 현재 모델이 도구를 지원하지 않음 | 있음 |
 | `HR-AI-UNAVAILABLE` | 이 AI 컨텍스트를 찾을 수 없거나 꺼져 있음 | 있음 |

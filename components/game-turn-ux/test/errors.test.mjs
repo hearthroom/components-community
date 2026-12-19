@@ -120,7 +120,7 @@ const EXPECTED = {
   command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
   interrupted: 'AI-FAILED', discarded: 'AI-FAILED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
   confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
-  newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED',
+  newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED', context_full: 'CONTEXT-FULL',
 };
 
 test('every known code maps to its named code, and the list is complete', () => {
@@ -443,5 +443,32 @@ test('paid turns past the save cannot be brought back: HR-UNSAVED, and the only 
   dom.container.findAll((n) => n.dataset?.action === 'continue-from-save')[0].click();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(ux.getState().status, 'ready');
+  ux.dispose();
+});
+
+test('a seat whose record is past what the model reads: another model, the save panel and Skip, never Retry', async () => {
+  // game-core marks LIMIT_REACHED from a channel-history seat as reason context_full: the
+  // same step is refused again, so retrying cannot help.
+  assert.equal(keyOfRow({ status: 'stopped', error: 'LIMIT_REACHED', reason: 'context_full' }), 'context_full');
+  assert.equal(keyOfRow({ status: 'stopped', error: 'LIMIT_REACHED' }), 'conversations_full', 'without the reason it stays the chat limit');
+  assert.equal(errorCode('context_full'), 'HR-CONTEXT-FULL');
+  const f = fixture();
+  const game = await newGame(f);
+  let opened = 0;
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 2,
+    onSkip: () => {}, onSwitchModel: () => {}, onOpenSlots: () => { opened++; } });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  let runs = 0;
+  game.turn.run = async () => { runs++; return { rows: [{ step: 'resolve', channel: 'context', status: 'stopped', charged: 0, settled: true, error: 'LIMIT_REACHED', reason: 'context_full' }], charged: 0 }; };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  const st = ux.getState();
+  assert.deepEqual([st.status, st.error?.key, st.error?.code, st.charge], ['failed_uncharged', 'context_full', 'HR-CONTEXT-FULL', 'none']);
+  assert.equal(runs, 1, 'not retried on its own');
+  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.deepEqual(actions, ['switch-model', 'open-slots', 'skip', 'dismiss']);
+  dom.container.findAll((n) => n.dataset?.action === 'open-slots')[0].click();
+  assert.equal(opened, 1);
+  assert.match(sentence(st, TURN_TEXT.en), /longer than the current model can read/);
   ux.dispose();
 });
