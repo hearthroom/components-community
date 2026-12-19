@@ -87,6 +87,7 @@ barrier.mounted();
 | `canRestore()` | 아니오 | 카드 자체의 복원 가능 여부 확인. `false`를 반환하면 복원 안내를 보류해요 |
 | `onStripChange(height)` | 아니오 | 상단 복원 안내 바가 나타나거나 사라질 때 높이를 전달받아요 |
 | `text` | 아니오 | 내보낸 `BARRIER_TEXT` 상수의 문구를 원하는 대로 덮어써요 |
+| `errorPrefix` | 아니오 | 각 패널에 표시하는 짧은 오류 코드 접두사(기본 `HR`, 코드는 `community/game-turn-ux`와 같아요. 예: `HR-NO-CREDITS`) |
 
 ### 반환 객체 멤버
 

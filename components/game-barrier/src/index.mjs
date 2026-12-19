@@ -15,12 +15,14 @@
 //        starts as new, and a quiet strip above the composer offers the same restore.
 
 const TEXT = {
-  "zh-Hant": { close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。" },
-  "zh-Hans": { close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。" },
-  "en": { close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card." },
-  "ja": { close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。" },
-  "ko": { close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요." },
+  "zh-Hant": { errorCode: "錯誤代碼 {code}", close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。" },
+  "zh-Hans": { errorCode: "错误代码 {code}", close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。" },
+  "en": { errorCode: "Error code {code}", close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card." },
+  "ja": { errorCode: "エラーコード {code}", close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。" },
+  "ko": { errorCode: "오류 코드 {code}", close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요." },
 };
+
+import { errorCode, keyOfRow } from '../../game-turn-ux/src/errors.mjs';
 
 // Same mapping as the sandbox shell: zh with hans/cn/sg is Simplified, other zh is
 // Traditional, then the base language, then English.
@@ -46,6 +48,7 @@ const CSS = `
 .hr-game-barrier .hr-game-barrier__box .hr-game-barrier__title{margin:0;font-family:inherit;font-size:18px;font-weight:600;line-height:1.35;letter-spacing:normal}
 .hr-game-barrier .hr-game-barrier__box .hr-game-barrier__text{margin:0;font-family:inherit;letter-spacing:normal;color:var(--chat-modal-text);text-wrap:balance}
 .hr-game-barrier__hint{margin:0;font-size:14px;font-weight:600;text-wrap:balance}
+.hr-game-barrier .hr-game-barrier__box .hr-game-barrier__code{margin:0;font-size:12px;line-height:1.4;color:var(--chat-modal-muted);font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
 .hr-game-barrier__steps{margin:-4px 0 0;padding:0 0 0 1.4em;font-size:14px}
 .hr-game-barrier__steps li{padding:2px 0}
 .hr-game-barrier__actions{display:flex;flex-direction:column;gap:8px;margin-top:4px}
@@ -131,12 +134,13 @@ function injectCss() {
  *                                     moving content by --hr-game-strip-h
  * @param {string[]} [o.needs] capabilities without which the card cannot be played
  * @param {object} [o.text]    overrides for the barrier copy
+ * @param {string} [o.errorPrefix] the short code's prefix on each panel (default HR, as game-turn-ux)
  * @param {number} [o.historyWaitMs] the longest whenPlayable() waits for the first load's
  *                                    history answer before it counts as unknown
  * @param {number} [o.pollMs]  how often the needed capabilities are read again: the host
  *                             can switch contexts on or off while the page is open
  */
-export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewGame, canRestore, onStripChange, needs = ['contexts'], text, pollMs = 2000, historyWaitMs = 3000 } = {}) {
+export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewGame, canRestore, onStripChange, needs = ['contexts'], text, errorPrefix = 'HR', pollMs = 2000, historyWaitMs = 3000 } = {}) {
   const lang = barrierLocale(sdk?.user?.get?.()?.locale);
   const t = { ...TEXT[lang], ...(text || {}) };
   const offs = [];
@@ -144,6 +148,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   let blocked = false;
   let ready = false;
   let notSent = false;
+  let notSentRow = null;
   let panel = null;
   let resume = null;
   let playable = null;
@@ -156,7 +161,10 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     if (panel) { panel.remove(); panel = null; }
   }
 
-  function block() {
+  // The same short code game-turn-ux shows, so a player can quote either one in a report.
+  const codeLine = (key) => node('p', 'hr-game-barrier__code', t.errorCode.replace('{code}', errorCode(key, errorPrefix)));
+
+  function block(capability) {
     if (blocked || disposed) return;
     blocked = true;
     poll();
@@ -174,7 +182,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     const icon = node('div', 'hr-game-barrier__icon');
     icon.innerHTML = SITE_ICON;
     const back = backButton();
-    box.append(icon, node('h2', 'hr-game-barrier__title', t.siteTitle), node('p', 'hr-game-barrier__text', t.siteBody), back);
+    const missingKey = (capability ?? needs.find((name) => !(game.capabilities || {})[name])) === 'saves' ? 'saves_missing' : 'contexts_missing';
+    box.append(icon, node('h2', 'hr-game-barrier__title', t.siteTitle), node('p', 'hr-game-barrier__text', t.siteBody), codeLine(missingKey), back);
     panel.append(box);
     root.append(withClose(panel));
     back.focus({ preventScroll: true });
@@ -201,7 +210,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   }
 
   // notCharged: the step was confirmed unsent. canRetry also needs the card's onRetry.
-  function showStep(notCharged) {
+  // row: the main-chat row behind it, for the code (unknown outcome when absent).
+  function showStep(notCharged, row) {
     const canRetry = notCharged && typeof onRetry === 'function';
     if (blocked || disposed) return;
     clearPanel();
@@ -231,7 +241,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       actions.append(again);
     }
     actions.append(back);
-    box.append(title, body, node('p', 'hr-game-barrier__hint', t.hint), steps, actions);
+    const key = row ? keyOfRow(row) : 'result_unknown';
+    box.append(title, body, node('p', 'hr-game-barrier__hint', t.hint), steps, codeLine(key === 'other' ? (notCharged ? 'main_not_sent' : 'result_unknown') : key), actions);
     panel.append(box);
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeStep(); } });
     root.append(panel);
@@ -341,7 +352,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     panel.tabIndex = -1;
     const box = node('div', 'hr-game-barrier__box');
     const back = backButton();
-    box.append(node('p', 'hr-game-barrier__text', t.unverified), back);
+    box.append(node('p', 'hr-game-barrier__text', t.unverified), codeLine('progress_unverified'), back);
     panel.append(box);
     root.append(withClose(panel));
     back.focus({ preventScroll: true });
@@ -456,14 +467,14 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   }
 
   const listen = (type, fn) => { const off = game.on(type, (e) => { if (!disposed) fn(e); }); if (typeof off === 'function') offs.push(off); };
-  listen('capability:missing', (e) => { if (needs.includes(e.capability)) block(); });
-  listen('turn:step', (row) => { if (row.channel === 'main' && row.delivery === 'not_sent') notSent = true; });
+  listen('capability:missing', (e) => { if (needs.includes(e.capability)) block(e.capability); });
+  listen('turn:step', (row) => { if (row.channel === 'main' && row.delivery === 'not_sent') { notSent = true; notSentRow = row; } });
   // The unsent row arrives while the turn is still closing; retrying is only safe after it.
-  listen('turn:done', () => { if (notSent) { notSent = false; showStep(true); } });
+  listen('turn:done', () => { if (notSent) { notSent = false; showStep(true, notSentRow); notSentRow = null; } });
   // newer_progress means another page went further; each card tells the player to reload.
   listen('turn:needs-attention', (row) => {
     if (row.error === 'newer_progress' || row.error === 'progress_unverified') { notSent = false; dropRestore(); return; }
-    if (row.channel === 'main') { notSent = false; showStep(false); }
+    if (row.channel === 'main') { notSent = false; showStep(false, row); }
   });
   // save:missing, as the core reports it:
   //   localSlotMismatch - a save is here but no longer matches this place in the chat

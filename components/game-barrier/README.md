@@ -87,6 +87,7 @@ Creates the UI controller, binds it to the game state, and returns a control obj
 | `canRestore()` | No | Custom check before offering restore; return `false` to hold it back |
 | `onStripChange(height)` | No | Called with the strip height when the top restore strip appears or hides |
 | `text` | No | Overrides any string in the exported `BARRIER_TEXT` map |
+| `errorPrefix` | No | Prefix of the short error code each panel shows (default `HR`, the same codes as `community/game-turn-ux`, e.g. `HR-NO-CREDITS`) |
 
 ### Returned object
 

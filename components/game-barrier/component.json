@@ -1,50 +1,22 @@
 {
-  "id": "community/game-barrier",
-  "version": "1.1.4",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "zh-Hant": "全頁遊戲返回與提示",
-    "en": "Full-page game return and notices",
-    "zh-Hans": "全页游戏返回与提示",
-    "ja": "全画面ゲームの戻るボタンと案内画面",
-    "ko": "전체 화면 게임 복귀와 안내"
-  },
-  "summary": {
-    "zh-Hant": "全頁遊戲的返回鍵、「回到遊戲」入口和出錯還原提示，裝上就有，五語內建。",
-    "en": "Ready-made back button, Back to game entry, and error or restore notices for full-page games, in five languages.",
-    "zh-Hans": "全页游戏的返回按钮、“回到游戏”入口和出错还原提示，装上就能用，内置五种语言。",
-    "ja": "全画面ゲームに必要な会話へ戻るボタン、「ゲームに戻る」入口、エラーや復元の案内をまとめて用意します。5 言語対応。",
-    "ko": "전체 화면 게임에 필요한 대화로 돌아가기 버튼, “게임으로” 입구, 오류·복원 안내 화면을 바로 쓸 수 있어요. 5개 언어 지원."
-  },
-  "rating": "G",
   "cover": "media/not-finished.webp",
-  "screenshots": [
-    "media/not-finished.webp",
-    "media/back-to-game.webp",
-    "media/restore.webp",
-    "media/restore-strip.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {
-      "official/game-core": "^1.0.0"
-    }
-  },
+  "engine": "none",
   "entry": "dist/index.mjs",
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 25912,
-      "sha256": "9d49764682d483ad7915220a7e79f9ae7719910605960b6879937efcf2e2888f",
+      "bytes": 30589,
+      "sha256": "546077732ff663910b2e23ba14e4121640bf7e4b551e0051c07110e8842a8759",
       "license": "MIT"
     }
   ],
+  "id": "community/game-barrier",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -52,6 +24,34 @@
     "tools": [],
     "variables": null
   },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "official/game-core": "^1.0.0"
+    }
+  },
   "saveVersion": 1,
-  "agentGuide": "AGENTS.md"
+  "screenshots": [
+    "media/not-finished.webp",
+    "media/back-to-game.webp",
+    "media/restore.webp",
+    "media/restore-strip.webp"
+  ],
+  "summary": {
+    "zh-Hant": "全頁遊戲的返回鍵、「回到遊戲」入口和出錯還原提示，裝上就有，五語內建。",
+    "en": "Ready-made back button, Back to game entry, and error or restore notices for full-page games, in five languages.",
+    "zh-Hans": "全页游戏的返回按钮、“回到游戏”入口和出错还原提示，装上就能用，内置五种语言。",
+    "ja": "全画面ゲームに必要な会話へ戻るボタン、「ゲームに戻る」入口、エラーや復元の案内をまとめて用意します。5 言語対応。",
+    "ko": "전체 화면 게임에 필요한 대화로 돌아가기 버튼, “게임으로” 입구, 오류·복원 안내 화면을 바로 쓸 수 있어요. 5개 언어 지원."
+  },
+  "title": {
+    "zh-Hant": "全頁遊戲返回與提示",
+    "en": "Full-page game return and notices",
+    "zh-Hans": "全页游戏返回与提示",
+    "ja": "全画面ゲームの戻るボタンと案内画面",
+    "ko": "전체 화면 게임 복귀와 안내"
+  },
+  "version": "1.2.0"
 }
