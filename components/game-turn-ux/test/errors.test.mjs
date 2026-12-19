@@ -109,7 +109,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 const EXPECTED = {
   save_over_budget: 'SAVE-FULL', save_unavailable: 'SAVE-OFF', not_ready: 'NOT-READY', nothing_to_retry: 'NOT-READY',
   disposed: 'NOT-READY', BUSY: 'BUSY', conversation_changed: 'SWITCHED', invalid_plan: 'CARD-ERROR',
-  slots_full: 'SLOTS-FULL', slot_busy: 'SLOT-BUSY', slot_conflict: 'SLOT-CHANGED', slot_unreadable: 'SLOT-UNREADABLE', slot_invalid: 'SLOT-UNREADABLE',
+  slots_full: 'SLOTS-FULL', slot_busy: 'SLOT-BUSY', slot_conflict: 'SLOT-CHANGED', slot_unreadable: 'SLOT-UNREADABLE', slot_invalid: 'SLOT-UNREADABLE', unsaved_progress: 'UNSAVED',
   quote_stale: 'CARD-ERROR', step_version_changed: 'CARD-UPDATED',
   INSUFFICIENT: 'NO-CREDITS', CHARGE_LIMIT: 'STEP-COST', budget_exceeded: 'STEP-COST', LIMIT_REACHED: 'CHATS-FULL',
   RATE_LIMITED: 'RATE', PAUSED: 'RATE', MODEL_UNSUPPORTED: 'MODEL-TOOLS', tool_mode_unsupported: 'MODEL-TOOLS',
@@ -119,7 +119,7 @@ const EXPECTED = {
   forced_tool_missing: 'AI-NO-MOVE', tool_missing: 'AI-NO-MOVE', wrong_tool: 'AI-BAD-MOVE', invalid_tool_args: 'AI-BAD-MOVE',
   command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
   interrupted: 'AI-FAILED', discarded: 'AI-FAILED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
-  confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'UNKNOWN',
+  confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
   newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED',
 };
 
@@ -130,6 +130,9 @@ test('every known code maps to its named code, and the list is complete', () => 
   }
   assert.equal(errorCode(keyOfRow({ status: 'unknown' })), 'HR-UNKNOWN');
   // A row whose outcome is unknown is never named after a refusal, whatever its error says.
+  assert.equal(errorCode(keyOfRow({ status: 'unknown', error: 'NETWORK' })), 'HR-NETWORK', 'the server not answering has its own code');
+  assert.equal(errorCode(keyOfThrown(Object.assign(new Error('x'), { code: 'NETWORK' }))), 'HR-NETWORK');
+  assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'NETWORK', sent: false })), 'save_write', 'before the send it is a save that did not land');
   for (const error of ['send_failed', 'main_not_sent', 'INSUFFICIENT', 'confirmation_timeout']) {
     assert.equal(keyOfRow({ status: 'unknown', error, charged: null, settled: null }), 'result_unknown', error);
   }
@@ -164,7 +167,7 @@ test('every code game-core throws has a key, and refusals before sending are nam
 test('every row error game-core writes has a key', () => {
   const src = readFileSync(new URL('../../game-core/src/turn.mjs', import.meta.url), 'utf8');
   const written = new Set([...src.matchAll(/error: '([a-z_]+)'/g)].map((m) => m[1]));
-  const ignored = new Set(['cancelled', 'previous_step_stopped']); // the bar returns to ready for these
+  const ignored = new Set(['cancelled', 'previous_step_stopped', 'progress_adopted']); // the bar returns to ready for these
   for (const code of written) {
     if (ignored.has(code)) continue;
     assert.notEqual(keyOfRow({ error: code }), 'other', code);
@@ -389,5 +392,51 @@ test('a save that did not go through before the send: Retry, no other model', as
   assert.equal(ux.getState().error?.key, 'save_write');
   const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
   assert.deepEqual(actions, ['retry', 'skip', 'dismiss']);
+  ux.dispose();
+});
+
+// Every way a turn stops leaves a way on: the buttons the bar draws for the server not
+// answering and for paid turns past the save that cannot be brought back.
+function stubGame({ run, pending = () => null, resume = async () => null, continueFromSave }) {
+  return { locked: null, turn: { run, pending, resume, retryable: () => null, retry: async () => null },
+    save: continueFromSave ? { continueFromSave } : {}, on: () => () => {} };
+}
+const buttons = (dom) => dom.container.findAll((n) => n.className?.startsWith?.('hr-turn-btn')).map((n) => n.dataset.action);
+
+test('the server not answering: HR-NETWORK, and the only button is Retry', async () => {
+  const dom = fakeDom();
+  const task = { channel: 'context' };
+  let open = false;
+  const game = stubGame({
+    run: async () => { open = true; return { rows: [{ step: 'resolve', status: 'unknown', error: 'NETWORK', charged: null, settled: null }] }; },
+    pending: () => (open ? task : null),
+  });
+  const ux = createTurnUx({ game, locale: 'zh-Hant', onSkip: () => true, onSwitchModel: () => {}, autoRetry: 0 });
+  ux.renderBanner(dom.container);
+  await ux.execute([{ step: 'resolve' }]);
+  assert.equal(ux.getState().status, 'needs_reconcile');
+  assert.equal(ux.getState().error.code, 'HR-NETWORK');
+  assert.deepEqual(buttons(dom), ['retry']);
+  ux.dispose();
+});
+
+test('paid turns past the save cannot be brought back: HR-UNSAVED, and the only button continues from the save', async () => {
+  const dom = fakeDom();
+  let goOn = false;
+  const game = stubGame({
+    run: async () => {
+      if (goOn) return { rows: [{ step: 'resolve', status: 'applied', charged: 2, settled: true }] };
+      throw Object.assign(new Error('Paid turns after the save cannot be restored'), { code: 'unsaved_progress', sent: false, charged: 0 });
+    },
+    continueFromSave: () => { goOn = true; return true; },
+  });
+  const ux = createTurnUx({ game, locale: 'zh-Hant', onSkip: () => true, onSwitchModel: () => {}, autoRetry: 0, dismissible: false });
+  ux.renderBanner(dom.container);
+  await ux.execute([{ step: 'resolve' }]).catch(() => null);
+  assert.equal(ux.getState().error.code, 'HR-UNSAVED');
+  assert.deepEqual(buttons(dom), ['continue-from-save']);
+  dom.container.findAll((n) => n.dataset?.action === 'continue-from-save')[0].click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ux.getState().status, 'ready');
   ux.dispose();
 });

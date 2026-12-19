@@ -182,7 +182,9 @@ export function createTurnUx(options = {}) {
       if (state.status === 'needs_reconcile') {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        action.append(makeBtn(text.reconcile, 'reconcile', false, () => { core.reconcile().catch(() => {}); }));
+        // The server not answering: Retry confirms the step first, then sends it again if needed.
+        if (state.error?.key === 'network') action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+        else action.append(makeBtn(text.reconcile, 'reconcile', false, () => { core.reconcile().catch(() => {}); }));
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
@@ -192,16 +194,19 @@ export function createTurnUx(options = {}) {
         const slotsFull = key === 'slots_full';
         const saving = SAVE_KEYS.has(key);
         const noRoom = slotsFull || key === 'save_full';
+        // Paid turns past the save are gone: going on from the save is the only way forward.
+        const fromSave = key === 'unsaved_progress';
+        if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
         if (slotsFull && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
           action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
         }
-        if (state.canSwitchModel && !saving) {
+        if (state.canSwitchModel && !saving && !fromSave) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip && !noRoom) {
+        if (state.canSkip && !noRoom && !fromSave) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {

@@ -20,6 +20,8 @@ export const TURN_ERRORS = Object.freeze({
   slot_busy: Object.freeze({ id: 'SLOT-BUSY', kind: 'before', retry: false }),
   slot_unreadable: Object.freeze({ id: 'SLOT-UNREADABLE', kind: 'before', retry: false }),
   saves_missing: Object.freeze({ id: 'SAVE-OFF', kind: 'before', retry: true }),
+  // Paid turns after the save could not be brought back; the bar offers going on from the save.
+  unsaved_progress: Object.freeze({ id: 'UNSAVED', kind: 'before', retry: false }),
   contexts_missing: Object.freeze({ id: 'AI-OFF', kind: 'before', retry: true }),
   not_ready: Object.freeze({ id: 'NOT-READY', kind: 'before', retry: true }),
   busy: Object.freeze({ id: 'BUSY', kind: 'before', retry: true }),
@@ -41,6 +43,9 @@ export const TURN_ERRORS = Object.freeze({
   ai_failed: Object.freeze({ id: 'AI-FAILED', kind: 'model', retry: true }),
   ai_moderated: Object.freeze({ id: 'AI-BLOCKED', kind: 'model', retry: true }),
   no_record: Object.freeze({ id: 'NO-RECORD', kind: 'unknown', retry: true }),
+  // The server did not answer (a dropped connection or a 5xx). Retry checks the step first, on
+  // the same request, so it never charges twice.
+  network: Object.freeze({ id: 'NETWORK', kind: 'unknown', retry: true }),
   result_unknown: Object.freeze({ id: 'UNKNOWN', kind: 'unknown', retry: true }),
   card_updated: Object.freeze({ id: 'CARD-UPDATED', kind: 'card', retry: false }),
   card_error: Object.freeze({ id: 'CARD-ERROR', kind: 'card', retry: false }),
@@ -58,7 +63,7 @@ const BY_CODE = Object.freeze({
   invalid_plan: 'card_error', quote_stale: 'card_error', step_version_changed: 'card_updated',
   // save slots
   slots_full: 'slots_full', slot_busy: 'slot_busy', slot_conflict: 'slot_conflict',
-  slot_unreadable: 'slot_unreadable', slot_invalid: 'slot_unreadable',
+  slot_unreadable: 'slot_unreadable', slot_invalid: 'slot_unreadable', unsaved_progress: 'unsaved_progress',
   // platform refusals
   INSUFFICIENT: 'insufficient', CHARGE_LIMIT: 'charge_cap', budget_exceeded: 'charge_cap',
   LIMIT_REACHED: 'conversations_full', RATE_LIMITED: 'rate_limited', PAUSED: 'rate_limited',
@@ -75,7 +80,7 @@ const BY_CODE = Object.freeze({
   interrupted: 'ai_failed', discarded: 'ai_failed', moderated: 'ai_moderated',
   // outcome
   confirmation_required: 'no_record', confirmation_unavailable: 'result_unknown',
-  confirmation_timeout: 'result_unknown', NETWORK: 'result_unknown',
+  confirmation_timeout: 'result_unknown', NETWORK: 'network',
   newer_progress: 'newer_progress', progress_unverified: 'progress_unverified',
 });
 
@@ -106,7 +111,7 @@ export function keyOfRow(row) {
   if (row.error === 'newer_progress' || row.error === 'progress_unverified') return BY_CODE[row.error];
   // An unknown outcome is never named as a refusal: a main step whose send failed may
   // still have gone out (send_failed stays unknown until the history proves otherwise).
-  if (row.status === 'unknown') return 'result_unknown';
+  if (row.status === 'unknown') return row.error === 'NETWORK' ? 'network' : 'result_unknown';
   if (typeof row.reason === 'string' && BY_CODE[row.reason]) return BY_CODE[row.reason];
   if (typeof row.error === 'string' && BY_CODE[row.error]) return BY_CODE[row.error];
   if (typeof row.status === 'string' && BY_CODE[row.status]) return BY_CODE[row.status];
