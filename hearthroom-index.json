@@ -336,7 +336,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "kind": "core",
       "engine": "none",
       "title": {

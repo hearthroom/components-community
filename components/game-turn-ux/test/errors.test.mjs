@@ -9,6 +9,7 @@ import { createTurnUxCore } from '../src/core.mjs';
 import { createTurnUx, VERSION } from '../src/index.mjs';
 import { TURN_TEXT, FORBIDDEN, sentence } from '../src/copy.mjs';
 import { TURN_ERRORS, KNOWN_CODES, keyOfRow, keyOfThrown, errorCode, errorReport, clip } from '../src/errors.mjs';
+import { noise } from '../../game-core/test/stored-noise.mjs';
 
 const LOCALES = ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'];
 // Keys that reuse a status sentence the bar already had (no e_<key> of their own).
@@ -251,7 +252,7 @@ test('a model reply with no move shows HR-AI-NO-MOVE, its sentence and what was 
 
 test('a later step refused before sending asks for a progress check and still names the cause', async () => {
   const f = fixture();
-  const def = { ...defNoFallback(), project: (state) => ({ before: state.value, extra: state.value > 0 ? 'X'.repeat(70000) : '' }) };
+  const def = { ...defNoFallback(), project: (state) => ({ before: state.value, extra: state.value > 0 ? noise(70000, 6) : '' }) };
   f.sdk.context.run = async (_id, vars) => ({ ...model(), callId: f.admit(vars) });
   const game = await newGame(f, def);
   const ux = createTurnUxCore({ game, autoRetry: 0 });
