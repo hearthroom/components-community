@@ -1501,7 +1501,9 @@ export function saveSystem(runtime) {
         const keys = KEYS.filter((key) => !occupied.has(key)).slice(0, chunks.length);
         const protectedChunks = old.entries.filter((entry) => protectedSlots.has(entry.slot))
           .reduce((count, entry) => count + entry.keys.length, 0);
-        let retainBudget = 3 - chunks.length - protectedChunks;
+        // A slot holds one game, so it keeps only the newest checkpoint (and any a pending
+        // journal still names); its size is checked when the whole slot is written.
+        let retainBudget = runtime.slots ? 0 : 3 - chunks.length - protectedChunks;
         if (keys.length !== chunks.length || retainBudget < 0) {
           emit('save:over-budget', { bytes: byteLength(text) });
           return { ok: false, reason: 'over-budget' };
@@ -1673,6 +1675,7 @@ export function saveSystem(runtime) {
       if (stale()) return false;
       const now = await capture({ context: manual === true });
       if (stale()) return false;
+      if (now && runtime.slots) runtime.slots.bind(now.position.conversation);
       if (!now) {
         currentPosition = undefined;
         if (mayHaveStoredData()) {
@@ -1987,6 +1990,54 @@ export function saveSystem(runtime) {
     }
   }
 
+  // Play a saved game in this conversation. Like startNew, the game takes this conversation's
+  // current position: paid steps already made here stay counted, so loading an earlier save
+  // is the player's choice, not newer progress another page would protect. The saved game is
+  // the newest of its checkpoint and the completed turns journaled after it, as on restore.
+  async function adoptSlot({ record, slot, tasks = [] }) {
+    const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
+    if (!ready()) throw turnError('not_ready', 'Restore the game first');
+    let best = null;
+    const consider = (machine) => {
+      if (machine && (!best || machine.g > best.g || (machine.g === best.g && machine.turn > best.turn))) best = machine;
+    };
+    let checkpointed = null;
+    try { checkpointed = record ? parseSnapshot(record) : null; } catch { /* unreadable: try the journals */ }
+    consider(checkpointed);
+    for (const task of tasks) {
+      try {
+        let base = null;
+        if (task.frame) {
+          if (await hashState(task.frame.machine.state) === task.frame.stateHash) base = parseSnapshot(task.frame);
+        } else if (checkpointed && task.slot === slot) base = clone(checkpointed);
+        if (!base) continue;
+        const machine = runtime.engine.replay(base, task.commands);
+        machine.turn = Math.max(machine.turn, task.turn ?? 0);
+        consider(machine);
+      } catch { /* a journal that does not replay is left out */ }
+    }
+    if (!best) throw turnError('slot_unreadable', 'That slot has no game this version can load');
+    // A load starts a new execution. definition.branch(state, { execution }) lets the game
+    // re-key what lives outside the save under the old one, such as an AI seat's appended
+    // history, so the replay does not inherit the turns it replaced.
+    const execution = executionId();
+    let machine = best;
+    if (typeof def.branch === 'function') {
+      try { machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution })) }; } catch {
+        throw turnError('invalid_plan', 'definition.branch failed');
+      }
+    }
+    const hash = await hashState(machine.state);
+    if (!ready()) throw turnError('not_ready', 'Restore the game first');
+    discardDirty();
+    abortEpochWaits();
+    runtime.epoch++;
+    runtime.clearRetryable?.();
+    runtime.abortNarration?.('conversation_changed');
+    emit('route:invalidate', { reason: 'load' });
+    runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine, execution);
+  }
+
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
@@ -2003,6 +2054,7 @@ export function saveSystem(runtime) {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot },
+    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 是 | 遊戲定義物件，包含 `id`、`saveVersion`、`initial()` 與 `commands` |
 | `sdk` | 是 | 遊戲環境提供的 SDK 物件；本機單獨測試規則時可傳 `{}` |
-| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }` |
+| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方），`{ slots: { label(state) } }` 另外替存檔取名。 |
 
 ### 常用方法與屬性
 
@@ -93,6 +93,7 @@ node my-game/demo-counter.mjs
 | `game.assets.url(key)`、`game.assets.preload(group)` | 從素材清單查詢網址，或預先載入一整組素材 |
 | `game.locked` | 進度因發現較新存檔或無法核對而鎖定時的狀態 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 丟出的錯誤代碼（`err.code`）；`err.sent === false` 代表這次呼叫沒有送到模型 |
+| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 開了 `{ slots: true }` 才有：列出存檔格、把正在玩的局另存成副本、把存檔載入這段對話的自動存檔、開新局、刪除一格（`'legacy'` 刪除 1.x 存檔）、計算 10 格的用量 |
 
 更多整合細節見 [整合指南](./AGENTS.md) 與 [TypeScript 型別](../../contracts/game.d.ts)。
 
@@ -115,3 +116,6 @@ node my-game/demo-counter.mjs
 
 **卡片換成另一個遊戲，舊存檔會怎樣？**
 存檔跟著定義裡的遊戲 `id`。換成 `id` 不同的遊戲後，舊遊戲的存檔會被略過，新遊戲第一次存檔時覆蓋。想讓玩家保留進度，請沿用同一個 `id`，並提高 `saveVersion`、提供 `migrate`。
+
+**存檔格怎麼運作？**
+用 `createGame(definition, sdk, { slots: true })`。每段對話玩一格，就是它的自動存檔，每回合都寫入。`game.slots.saveAs()` 把這局複製到另一格，之後的回合不會改動它；`game.slots.load(key)` 把存檔複製回這段對話的自動存檔，存檔本身不變，可以在任何對話重複載入。每格壓縮存放，一格一局，每張卡 10 格。1.x 的舊存檔在清單裡是一列，玩家可以刪除，不能接著玩。不開這個選項時行為完全不變。`game-turn-ux` 的 `renderSlots` 提供現成的存檔面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存檔時依遊戲狀態取名，自動存檔和從它另存的存檔都顯示這個名字，不顯示回合數。

@@ -6,11 +6,13 @@
 import { createTurnUxCore, STATUSES, chargeOf } from './core.mjs';
 import { TURN_TEXT, turnLocale, sentence } from './copy.mjs';
 import { TURN_ERRORS, errorCode, errorReport } from './errors.mjs';
+import { SLOTS_CSS, drawSlots, slotText, slotsLow, slotRows, slotFailure } from './slots.mjs';
+import { SLOT_TEXT } from './slots-copy.mjs';
 
-export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode };
+export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -68,7 +70,7 @@ function injectCss(doc) {
   if (doc.getElementById(CSS_ID)) return;
   const style = doc.createElement('style');
   style.id = CSS_ID;
-  style.textContent = CSS;
+  style.textContent = CSS + SLOTS_CSS;
   doc.head.appendChild(style);
 }
 
@@ -76,8 +78,12 @@ function injectCss(doc) {
  * @param {{ game: object, sdk?: object, onStatusChange?: (state: object) => void,
  *   onSwitchModel?: (state: object) => void | Promise<void>,
  *   onSkip?: (state: object) => boolean | void | Promise<boolean | void>, barrier?: boolean,
- *   dismissible?: boolean, locale?: string, copy?: Record<string, string> }} options
+ *   dismissible?: boolean, locale?: string, copy?: Record<string, string>,
+ *   slotsCopy?: Record<string, string>, onOpenSlots?: () => void }} options
  */
+// Failures in saving the game before the send: a different model changes nothing.
+const SAVE_KEYS = new Set(['save_full', 'save_write', 'slots_full', 'slot_busy', 'slot_unreadable', 'saves_missing']);
+
 export function createTurnUx(options = {}) {
   const dismissible = options.dismissible !== false;
   const listeners = new Set();
@@ -91,6 +97,20 @@ export function createTurnUx(options = {}) {
   const lang = turnLocale(options.locale ?? options.sdk?.user?.get?.()?.locale);
   const text = { ...TURN_TEXT[lang], ...(options.copy || {}) };
   const prefix = options.errorPrefix ?? 'HR';
+  const slotWords = Object.freeze(slotText(lang, options.slotsCopy));
+  const game = options.game;
+  // Slots running out is said once per page: on the status line while the player can act,
+  // and at the top of the save panel.
+  let lowSaid = false;
+
+  /** Draws the save panel (games created with { slots: true }) into container. Returns a remover. */
+  function renderSlots(container, { onClose, label } = {}) {
+    if (!game?.slots) throw new TypeError('renderSlots needs a game created with { slots: true }');
+    injectCss(container.ownerDocument);
+    lowSaid = true;
+    for (const cb of listeners) cb(core.getState());
+    return drawSlots(container, { game, text: slotWords, lang, prefix, errorLabel: text.errorCode, label, onClose });
+  }
 
   /** The bug-report text for the current failure, or '' when nothing failed. */
   function reportText(state = core.getState()) {
@@ -147,6 +167,7 @@ export function createTurnUx(options = {}) {
 
     function paint(state) {
       bar.dataset.status = state.status;
+      if (state.status === 'ready' && paintLow()) { paintError(state); return; }
       if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
       bar.hidden = false;
       const m = markOf(state);
@@ -165,13 +186,22 @@ export function createTurnUx(options = {}) {
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        if (state.canRetry) {
-          action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+        // Saving is what failed: another model cannot help. With no room to save, Skip would
+        // stop at the same place; with every slot taken, the way out is the save panel.
+        const key = state.error?.key;
+        const slotsFull = key === 'slots_full';
+        const saving = SAVE_KEYS.has(key);
+        const noRoom = slotsFull || key === 'save_full';
+        if (slotsFull && typeof options.onOpenSlots === 'function') {
+          action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
-        if (state.canSwitchModel) {
+        if (state.canRetry) {
+          action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
+        }
+        if (state.canSwitchModel && !saving) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip) {
+        if (state.canSkip && !noRoom) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {
@@ -187,6 +217,36 @@ export function createTurnUx(options = {}) {
       }
       if (action) bar.append(action);
       paintError(state);
+    }
+
+    // Between turns, a game with slots running out says so until the player opens the save
+    // panel or closes the line.
+    function paintLow() {
+      let usage = null;
+      try { usage = game?.slots?.usage(); } catch { /* host gone */ }
+      if (lowSaid || !slotsLow(usage)) return false;
+      bar.hidden = false;
+      bar.dataset.status = 'slots_low';
+      mark.innerHTML = '<span class="hr-turn-dot"></span>';
+      bar.setAttribute('aria-live', spoken === 'slots_low' ? 'off' : 'polite');
+      spoken = 'slots_low';
+      line.textContent = slotWords.low;
+      action?.remove();
+      action = doc.createElement('div');
+      action.className = 'hr-turn-actions';
+      if (typeof options.onOpenSlots === 'function') {
+        action.append(makeBtn(slotWords.openSlots, 'open-slots', true, () => { lowSaid = true; paint(core.getState()); options.onOpenSlots(); }));
+      }
+      const close = doc.createElement('button');
+      close.type = 'button';
+      close.className = 'hr-turn-close';
+      close.dataset.action = 'dismiss';
+      close.setAttribute('aria-label', text.close);
+      close.innerHTML = ICON.close;
+      close.addEventListener('click', () => { lowSaid = true; paint(core.getState()); });
+      action.append(close);
+      bar.append(action);
+      return true;
     }
 
     let details = null, openFor = '';
@@ -220,9 +280,26 @@ export function createTurnUx(options = {}) {
       bar.append(details);
     }
     listeners.add(paint);
+    // A turn stopped because every slot was taken is tried again once, as soon as the player
+    // frees one in the save panel.
+    let retriedFreed = false;
+    const stopSlots = game?.slots ? game.on?.('slots:change', () => {
+      const now = core.getState();
+      if (now.error?.key !== 'slots_full') retriedFreed = false;
+      else if (now.canRetry && !retriedFreed) {
+        let usage = null;
+        try { usage = game.slots.usage(); } catch { /* host gone */ }
+        if (usage?.freeSlots > 0) {
+          retriedFreed = true;
+          core.retry().catch(() => {});
+          return;
+        }
+      }
+      paint(now);
+    }) : null;
     paint(core.getState());
-    return () => { listeners.delete(paint); bar.remove(); };
+    return () => { listeners.delete(paint); stopSlots?.(); bar.remove(); };
   }
 
-  return Object.freeze({ ...core, renderBanner, reportText, text: Object.freeze(text), locale: lang });
+  return Object.freeze({ ...core, renderBanner, renderSlots, reportText, text: Object.freeze(text), slotsText: slotWords, locale: lang });
 }

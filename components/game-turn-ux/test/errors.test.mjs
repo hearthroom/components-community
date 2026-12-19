@@ -109,6 +109,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 const EXPECTED = {
   save_over_budget: 'SAVE-FULL', save_unavailable: 'SAVE-OFF', not_ready: 'NOT-READY', nothing_to_retry: 'NOT-READY',
   disposed: 'NOT-READY', BUSY: 'BUSY', conversation_changed: 'SWITCHED', invalid_plan: 'CARD-ERROR',
+  slots_full: 'SLOTS-FULL', slot_busy: 'SLOT-BUSY', slot_conflict: 'SLOT-CHANGED', slot_unreadable: 'SLOT-UNREADABLE', slot_invalid: 'SLOT-UNREADABLE',
   quote_stale: 'CARD-ERROR', step_version_changed: 'CARD-UPDATED',
   INSUFFICIENT: 'NO-CREDITS', CHARGE_LIMIT: 'STEP-COST', budget_exceeded: 'STEP-COST', LIMIT_REACHED: 'CHATS-FULL',
   RATE_LIMITED: 'RATE', PAUSED: 'RATE', MODEL_UNSUPPORTED: 'MODEL-TOOLS', tool_mode_unsupported: 'MODEL-TOOLS',
@@ -148,6 +149,7 @@ test('every code game-core throws has a key, and refusals before sending are nam
   for (const code of TURN_ERROR_CODES) {
     const key = keyOfThrown(Object.assign(new Error('x'), { code, sent: false, ...(code === 'capability_missing' ? { data: { capability: 'contexts' } } : {}) }));
     assert.notEqual(key, 'other', code);
+    assert.notEqual(key, 'not_sent', `${code} needs its own key, not the generic one`);
     assert.ok(TURN_ERRORS[key], code);
   }
   assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'capability_missing', sent: false, data: { capability: 'saves' } })), 'saves_missing');
@@ -333,4 +335,59 @@ test('an error marked not sent with an earlier charge shows that charge, not "no
   const ux2 = createTurnUxCore({ game: { ...game, turn: { ...game.turn, run: async () => { throw unknown; } } }, autoRetry: 0 });
   await assert.rejects(ux2.execute([{ step: 'a' }]));
   assert.equal(ux2.getState().charge, 'unknown');
+});
+
+test('slots full: the bar offers the save panel and Retry, not another model or Skip, and retries once a slot is freed', async () => {
+  const stored = new Map([['hg-meta', { version: 1, entries: [] }], ...Array.from({ length: 9 }, (_, i) => ['hg-' + i, 'x'])]);
+  const f = fixture({ stored });
+  const game = createGame(defNoFallback(), f.sdk, { seed: 'full', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  let opened = 0;
+  const dom = fakeDom();
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0,
+    onOpenSlots: () => { opened++; }, onSkip: () => {}, onSwitchModel: () => {} });
+  ux.renderBanner(dom.container);
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'slots_full');
+  const actions = () => dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.deepEqual(actions(), ['open-slots', 'retry', 'dismiss'], 'another model or skipping cannot free a slot');
+  dom.container.findAll((n) => n.dataset?.action === 'open-slots')[0].click();
+  assert.equal(opened, 1);
+  const runs = () => f.calls.filter(([kind]) => kind === 'run').length;
+  assert.equal(runs(), 0, 'nothing was sent');
+  await game.slots.remove('legacy');
+  for (let i = 0; i < 20 && ux.getState().status !== 'ready'; i++) await flush();
+  assert.equal(ux.getState().status, 'ready', 'freeing a slot retries the stopped turn once');
+  assert.equal(runs(), 1);
+  ux.dispose();
+});
+
+test('save over budget: the bar does not offer another model', async () => {
+  const f = fixture();
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, onSkip: () => {}, onSwitchModel: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  game.turn.run = async () => { throw Object.assign(new Error('over'), { code: 'save_over_budget', sent: false, charged: 0 }); };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'save_full');
+  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.ok(!actions.includes('switch-model'), actions.join());
+  assert.ok(!actions.includes('skip'), 'a skipped step needs the same room: ' + actions.join());
+  ux.dispose();
+});
+
+test('a save that did not go through before the send: Retry, no other model', async () => {
+  const f = fixture();
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, onSkip: () => {}, onSwitchModel: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  game.turn.run = async () => { throw Object.assign(new Error('busy'), { code: 'RATE_LIMITED', sent: false, charged: 0 }); };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'save_write');
+  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.deepEqual(actions, ['retry', 'skip', 'dismiss']);
+  ux.dispose();
 });

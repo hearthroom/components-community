@@ -58,6 +58,7 @@ Creates the turn status controller and returns a frozen object.
 | `onStatusChange(state)` | No | — | Called whenever status changes, useful for enabling or disabling your primary button |
 | `onSwitchModel(state)` | No | — | Called when the player clicks "Switch model" (e.g. `roster.pickModel(seatId)` from `community/ai-player-roster`) |
 | `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
+| `onOpenSlots()` | No | — | With save slots: when one slot or none is left, the status bar says so between turns with a "View saves" button that calls this; open your save panel here. A turn stopped because every slot is taken shows the same button |
 | `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own |
 | `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
@@ -68,6 +69,7 @@ Creates the turn status controller and returns a frozen object.
 | Member | Description |
 |---|---|
 | `renderBanner(container)` | Prepends the status bar inside `container` and returns a remove function |
+| `renderSlots(container, { onClose, label })` | For a game created with `{ slots: true }`: draws the save panel (list, save, load, new game, delete, with a confirmation before anything is replaced) into `container` and returns a remove function |
 | `execute(steps)` | Runs an AI turn and updates the status bar across progress and outcomes; if `game.turn.run` throws, updates the bar first and then rethrows |
 | `retry()` | Retries the failed tail on the same turn via `game.turn.retry()` |
 | `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
@@ -89,6 +91,9 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 |---|---|---|
 | `HR-SAVE-FULL` | The game's save has no room for the next step | No |
 | `HR-SAVE-WRITE` | The save before sending failed (rate limit, network) | Yes |
+| `HR-SLOTS-FULL` | Every save slot is in use | Yes, with "View saves"; tried again once a save is deleted |
+| `HR-SLOT-BUSY` | The slot has a step waiting to settle | No |
+| `HR-SLOT-UNREADABLE` | The slot can't be read (damaged, or saved by a newer version) | No |
 | `HR-SAVE-OFF` | Saving is not available | Yes |
 | `HR-AI-OFF` | The AI capability (contexts) is not available | Yes |
 | `HR-NOT-READY` | No game loaded yet, or an unfinished turn comes first | Yes |
@@ -116,6 +121,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
 | `HR-NEWER-SAVE` | Another page has newer progress | No |
 | `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
+| `HR-SLOT-CHANGED` | Another page saved this slot since it was read | No |
 | `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |
 
 ## FAQ

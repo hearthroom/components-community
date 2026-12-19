@@ -14,6 +14,10 @@ export const TURN_ERROR_CODES = Object.freeze([
   'save_unavailable', // save storage cannot be read or written
   'save_over_budget', // the pending journal or checkpoint index would pass its size budget
   'conversation_changed', // the player switched conversation during the call
+  'slots_full', // no free save key for a new slot
+  'slot_conflict', // another page saved this slot since it was read, or the key is not this game's
+  'slot_busy', // the slot has a turn that has not settled
+  'slot_unreadable', // game.slots.load: the slot holds no game this version can play
 ]);
 
 export function turnError(code, message, data) {

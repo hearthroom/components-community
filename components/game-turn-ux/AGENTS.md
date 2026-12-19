@@ -64,6 +64,10 @@ and run every AI turn through it:
   available on the host).
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
+  HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
+  Switch model or Skip, and retries once when a slot is freed. No failure in saving the game (HR-SAVE-FULL,
+  HR-SAVE-WRITE, HR-SAVE-OFF, HR-SLOT-BUSY, HR-SLOT-UNREADABLE) shows Switch model, and
+  HR-SAVE-FULL shows no Skip either.
   The component never applies a fallback move on its own: your onSkip handler decides how
   to advance or substitute the failed seat, and returning false keeps the failure banner
   open. skip() guards against re-entrancy and refuses to run while needs_reconcile or
@@ -74,3 +78,16 @@ and run every AI turn through it:
   reschedule a new turn; judge continuation from execute()'s applied/fallback rows plus
   getState().status === 'ready' (never by whether the active seat changed, since a seat
   may keep its turn). Never pass a secret-phase actorLabel into steps.
+
+## Save panel (1.5.0)
+
+For a game created with { slots: true }, ux.renderSlots(container, { onClose, label })
+draws the save panel into a container the card provides and returns a remover.
+label(state) names a save the player makes ("Day 2, night"); without it the
+list names saves by turn.
+The autosave row shows the name from createGame(..., { slots: { label } }); without
+one it shows the turn. Pass the same function to both.
+Give the card its own button that opens it. Pass onOpenSlots to createTurnUx so
+the status bar's one-time "slots running out" line (one free slot or none) can
+open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists
+the keys. Failed panel actions show their own sentence and an HR- code.

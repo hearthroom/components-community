@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 예 | `id`, `saveVersion`, `initial()`, `commands`를 담은 게임 정의 객체 |
 | `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체. 로컬 규칙 테스트 시 `{}` 전달 가능 |
-| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정 |
+| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정. `{ slots: true }`를 넘기면 저장 칸을 사용합니다(아래 참고). `{ slots: { label(state) } }`는 저장에 이름도 붙입니다. |
 
 ### 주요 메서드와 속성
 
@@ -93,6 +93,7 @@ node my-game/demo-counter.mjs
 | `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
 | `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
 | `TURN_ERROR_CODES` | `game.turn.run()`이 던지는 오류 코드(`err.code`). `err.sent === false`면 이 호출은 모델에 닿지 않았어요 |
+| `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | `{ slots: true }`일 때만 있습니다. 저장 칸 목록, 플레이 중인 게임을 사본으로 저장, 저장을 이 대화의 자동 저장으로 불러오기, 새 게임, 칸 삭제(`'legacy'`는 1.x 저장 삭제), 10칸 사용량 |
 
 자세한 연동 방법은 [통합 가이드](./AGENTS.md)와 [TypeScript 타입 정의](../../contracts/game.d.ts)를 참고하세요.
 
@@ -115,3 +116,6 @@ node my-game/demo-counter.mjs
 
 **카드의 게임을 다른 게임으로 바꾸면 이전 저장은 어떻게 되나요?**
 저장은 정의의 게임 `id`에 묶여 있어요. `id`가 다른 게임으로 바꾸면 이전 게임의 저장은 무시되고, 새 게임의 첫 저장이 그 자리를 덮어써요. 플레이어 진행을 이어가려면 같은 `id`를 유지하고 `saveVersion`을 올린 뒤 `migrate`를 제공하세요.
+
+**저장 칸은 어떻게 동작하나요?**
+`createGame(definition, sdk, { slots: true })`를 사용합니다. 대화마다 한 칸(자동 저장)으로 플레이하며 매 턴 저장됩니다. `game.slots.saveAs()`는 그 게임을 다른 칸에 복사하고, 이후 턴은 그 칸을 바꾸지 않습니다. `game.slots.load(key)`는 저장을 이 대화의 자동 저장으로 복사하므로 저장 자체는 그대로 남고, 어느 대화에서든 다시 불러올 수 있습니다. 칸마다 압축해서 한 칸에 한 게임, 카드마다 10칸입니다. 1.x의 이전 저장은 목록에 한 줄로 보이며 삭제할 수 있지만 이어서 할 수는 없습니다. 옵션을 넘기지 않으면 동작은 바뀌지 않습니다. `game-turn-ux`의 `renderSlots`로 기본 저장 화면을 그릴 수 있습니다. `{ slots: { label: (state) => '2일째 밤' } }`을 넘기면 저장할 때마다 게임 상태로 이름을 붙여, 자동 저장과 거기서 저장한 세이브에 턴 수 대신 그 이름이 나옵니다.

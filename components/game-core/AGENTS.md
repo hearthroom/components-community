@@ -108,6 +108,35 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   The browser bundle is self-contained. It does not load code from external
   package CDNs.
 
+## Save slots (1.1.0, opt in)
+
+createGame(definition, sdk, { slots: true }) keeps each game in one compressed
+save key, hg-s0 to hg-s9; without the option nothing changes. Each conversation
+plays one slot, its autosave, written every turn as before. { slots: { label } }
+also names the game: label(state) runs at every write, so the autosave and the
+copies made from it read "Day 2, night" instead of a turn number. game.slots:
+- list() rows: { key, label, turn, conversation, origin, savedAt, unsettled,
+  bytes, percent, current }; { key: 'legacy', legacy: true, keys } counts 1.x
+  keys; { key, newer: true } is a slot a newer game-core wrote (never read or
+  overwritten). usage() gives { usedKeys, totalKeys, legacyKeys, freeSlots }.
+- saveAs(key?, { label, overwrite }) copies the playing game into key or the
+  first free slot and resolves to the key. Later turns never change a copy.
+- load(key) copies a slot into this conversation's autosave; the slot itself is
+  unchanged and can be loaded again from any conversation. The loaded game takes
+  this conversation's position, like a new game: the next turn is a new call.
+  A seat whose input is built from game state sees only what came before the
+  save. Things kept outside the save under the old execution, such as an AI
+  seat's appended history, are re-keyed by definition.branch(state, { execution }),
+  which runs once per load (multi-context-table branchRun does it for seats).
+- startNew() restarts in the autosave (game.save.startNew() does the same).
+- remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
+  cannot be removed.
+All of these run between turns and reject with err.code: BUSY, not_ready,
+slot_busy (a step still settling), slots_full, slot_unreadable, slot_conflict,
+save_over_budget or invalid_plan. Events: slots:change after each change;
+save:usage { key, bytes, percent } when the autosave passes 80% of 64 KB.
+game-turn-ux renderSlots draws the player-facing panel.
+
 ## Feedback events
 
 The adapter can subscribe to capability:missing and read capability. For main

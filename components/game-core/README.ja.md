@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | はい | `id`、`saveVersion`、`initial()`、`commands` を含むゲーム定義オブジェクト |
 | `sdk` | はい | ゲーム環境が提供する SDK オブジェクト。手元でルールだけ試すときは `{}` を渡せます |
-| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定 |
+| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定。`{ slots: true }` でセーブ枠を使います（下記）。`{ slots: { label(state) } }` ならセーブに名前も付けます。 |
 
 ### 主なメソッドとプロパティ
 
@@ -93,6 +93,7 @@ node my-game/demo-counter.mjs
 | `game.assets.url(key)`、`game.assets.preload(group)` | 素材マニフェストから URL を取得、またはグループ単位で先読みします |
 | `game.locked` | より新しい進行が見つかった、または照合できないためロックされた状態を示します |
 | `TURN_ERROR_CODES` | `game.turn.run()` が投げるエラーのコード（`err.code`）。`err.sent === false` はモデルに届いていないことを表します |
+| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | `{ slots: true }` のときだけ使えます。セーブ枠の一覧、プレイ中のゲームのコピー保存、セーブをこの会話のオートセーブへロード、新しいゲーム、枠の削除（`'legacy'` で 1.x のセーブを削除）、10 枠の使用数 |
 
 詳しい組み込み方は [統合ガイド](./AGENTS.md) と [TypeScript 型定義](../../contracts/game.d.ts) を参照してください。
 
@@ -115,3 +116,6 @@ node my-game/demo-counter.mjs
 
 **カードのゲームを別のものに差し替えたら、古いセーブはどうなりますか？**
 セーブは定義のゲーム `id` に紐づきます。`id` が違うゲームに差し替えると、古いゲームのセーブは無視され、新しいゲームの最初のセーブで上書きされます。進行状況を引き継ぎたい場合は同じ `id` のまま、`saveVersion` を上げて `migrate` を用意してください。
+
+**セーブ枠はどう動きますか？**
+`createGame(definition, sdk, { slots: true })` を使います。会話ごとに 1 枠（オートセーブ）でプレイし、毎ターン書き込みます。`game.slots.saveAs()` はそのゲームを別の枠にコピーし、以降のターンでは変わりません。`game.slots.load(key)` はセーブをこの会話のオートセーブにコピーするので、セーブ自体はそのまま残り、どの会話からでも何度でもロードできます。各枠は圧縮され、1 枠 1 ゲーム、カードごとに 10 枠です。1.x の旧セーブは一覧の 1 行として表示され、削除はできますが続きからは遊べません。オプションを付けなければ動作は変わりません。`game-turn-ux` の `renderSlots` で既製のセーブ画面を表示できます。`{ slots: { label: (state) => '2 日目・夜' } }` を渡すと保存のたびにゲームの状態から名前を付け、オートセーブとそこから保存したセーブにはターン数ではなくその名前が出ます。

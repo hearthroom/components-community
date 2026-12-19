@@ -1251,6 +1251,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         emit('capability:missing', { capability: 'saves' });
         throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
       }
+      // With save slots, a conversation with no slot of its own and no free key could play
+      // but never save: refuse before anything is sent.
+      if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps }) });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (controller.signal.aborted) {
@@ -1362,6 +1365,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         emit('capability:missing', { capability: 'saves' });
         throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
       }
+      // With save slots, a conversation with no slot of its own and no free key could play
+      // but never save: refuse before anything is sent.
+      if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }) });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (myCancel !== cancelToken || controller.signal.aborted) {

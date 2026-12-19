@@ -15,6 +15,10 @@
 export const TURN_ERRORS = Object.freeze({
   save_full: Object.freeze({ id: 'SAVE-FULL', kind: 'before', retry: false }),
   save_write: Object.freeze({ id: 'SAVE-WRITE', kind: 'before', retry: true }),
+  // Retry helps once the player deletes a save; the bar also opens the save panel.
+  slots_full: Object.freeze({ id: 'SLOTS-FULL', kind: 'before', retry: true }),
+  slot_busy: Object.freeze({ id: 'SLOT-BUSY', kind: 'before', retry: false }),
+  slot_unreadable: Object.freeze({ id: 'SLOT-UNREADABLE', kind: 'before', retry: false }),
   saves_missing: Object.freeze({ id: 'SAVE-OFF', kind: 'before', retry: true }),
   contexts_missing: Object.freeze({ id: 'AI-OFF', kind: 'before', retry: true }),
   not_ready: Object.freeze({ id: 'NOT-READY', kind: 'before', retry: true }),
@@ -42,6 +46,7 @@ export const TURN_ERRORS = Object.freeze({
   card_error: Object.freeze({ id: 'CARD-ERROR', kind: 'card', retry: false }),
   newer_progress: Object.freeze({ id: 'NEWER-SAVE', kind: 'lock', retry: false }),
   progress_unverified: Object.freeze({ id: 'SAVE-UNCHECKED', kind: 'lock', retry: false }),
+  slot_conflict: Object.freeze({ id: 'SLOT-CHANGED', kind: 'lock', retry: false }),
   other: Object.freeze({ id: 'OTHER', kind: 'unknown', retry: true }),
 });
 
@@ -51,6 +56,9 @@ const BY_CODE = Object.freeze({
   save_over_budget: 'save_full', save_unavailable: 'saves_missing', not_ready: 'not_ready',
   nothing_to_retry: 'not_ready', disposed: 'not_ready', BUSY: 'busy', conversation_changed: 'conversation_changed',
   invalid_plan: 'card_error', quote_stale: 'card_error', step_version_changed: 'card_updated',
+  // save slots
+  slots_full: 'slots_full', slot_busy: 'slot_busy', slot_conflict: 'slot_conflict',
+  slot_unreadable: 'slot_unreadable', slot_invalid: 'slot_unreadable',
   // platform refusals
   INSUFFICIENT: 'insufficient', CHARGE_LIMIT: 'charge_cap', budget_exceeded: 'charge_cap',
   LIMIT_REACHED: 'conversations_full', RATE_LIMITED: 'rate_limited', PAUSED: 'rate_limited',

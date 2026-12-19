@@ -131,7 +131,7 @@ test('an unknown platform reason is left off the row', async () => {
 });
 
 test('every code game-core throws is listed, and every listed code is thrown somewhere', () => {
-  const src = ['turn.mjs', 'saves.mjs'].map((name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')).join('\n');
+  const src = ['turn.mjs', 'saves.mjs', 'slot-store.mjs', 'slot-save.mjs'].map((name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')).join('\n');
   const thrown = new Set([...src.matchAll(/turnError\('([^']+)'/g)].map((m) => m[1]));
   if (/busyError\(/.test(src)) thrown.add('BUSY');
   assert.deepEqual([...thrown].sort(), [...TURN_ERROR_CODES].sort());

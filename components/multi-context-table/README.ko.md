@@ -158,6 +158,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `eliminateSeat(seatId)` | 좌석을 탈락 처리해 이후 이벤트 수신과 턴 실행을 막고, 탈락 전까지의 복기 기록은 남겨 둬요 |
 | `setSeatChannels(seatId, channels)` | 이후 이벤트에 적용할 채널 허용 목록을 갱신해요(이전 이벤트는 소급 공개되지 않아요) |
 | `resetRun(newRunId, newSeats?)` | 새 `runId`로 새 판을 시작하며 이벤트·커서를 비우고 모든 AI 좌석의 `instanceKey`를 새로 바꿔요 |
+| `branchRun(newRunId)` | 저장을 불러온 뒤 새 `runId`로 같은 판을 이어 갑니다. 이벤트는 유지하고 AI 좌석마다 새 `instanceKey`를 주고 커서를 처음으로 돌려, 좌석이 볼 수 있는 이벤트를 다시 받고 불러오기로 대체된 턴은 이어받지 않습니다. game-core의 `definition.branch`에서 호출하세요 |
 | `snapshot()`, `restore(snapshot)` | 순수 JSON 스냅샷을 내보내거나 복원해요 |
 | `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | 읽기 전용 상태를 조회하고 현재 생존 좌석 기준으로 대상을 검증해요 |
 

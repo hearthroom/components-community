@@ -58,6 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | 아니오 | — | 상태가 바뀔 때마다 호출(카드 기본 버튼 활성/비활성 전환용) |
 | `onSwitchModel(state)` | 아니오 | — | “모델 변경” 클릭 시 호출(예: `community/ai-player-roster`의 `roster.pickModel(seatId)`) |
 | `onSkip(state)` | 아니오 | — | 실패 상태의 “건너뛰기” 버튼 훅. 넘기지 않으면 버튼이 표시되지 않으며, `false`를 반환하면 실패 안내를 유지해요 |
+| `onOpenSlots()` | 아니요 | — | 저장 칸 사용 시 빈 칸이 1칸 이하가 되면 턴 사이에 상태 표시줄로 한 번 알리고, "저장 보기" 버튼이 이 함수를 호출합니다. 여기서 저장 화면을 여세요. 칸이 모두 차서 멈춘 턴에도 같은 버튼이 나옵니다 |
 | `autoRetry` | 아니요 | `2` | AI 단계가 실패했을 때 플레이어에게 묻기 전에 자동으로 다시 시도하는 횟수(1초, 3초 뒤)예요. `{ attempts, delaysMs }`도 받고, `0`이면 꺼져요. 포인트 부족, 도구 미지원 모델, 거절된 단계는 자동으로 다시 시도하지 않아요 |
 | `dismissible` | 아니오 | `true` | 자동 진행 테이블 카드는 `false`로 닫기 버튼을 숨길 수 있어요 |
 | `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `TURN_TEXT` 문구 일부 덮어쓰기 |
@@ -68,6 +69,7 @@ playButton.onclick = async () => {
 | 멤버 | 설명 |
 |---|---|
 | `renderBanner(container)` | `container` 맨 위에 상태 표시줄을 붙이고 제거 함수를 반환해요 |
+| `renderSlots(container, { onClose, label })` | `{ slots: true }`로 만든 게임용입니다. 저장 화면(목록, 저장, 불러오기, 새 게임, 삭제. 바꾸거나 지우기 전에 확인)을 `container`에 그리고 제거 함수를 반환합니다 |
 | `execute(steps)` | AI 단계를 실행하고 진행과 결과에 따라 표시줄을 자동 갱신해요. `game.turn.run`이 예외를 던지면 표시줄을 먼저 갱신한 뒤 예외를 다시 던져요 |
 | `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
 | `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |
@@ -89,6 +91,9 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | 이 게임의 저장 공간에 다음 단계가 들어가지 않음 | 없음 |
 | `HR-SAVE-WRITE` | 보내기 전 저장 실패(빈도 제한, 네트워크) | 있음 |
+| `HR-SLOTS-FULL` | 저장 칸이 모두 사용 중 | 있음("저장 보기"도 표시, 하나를 지우면 자동으로 한 번 다시 시도) |
+| `HR-SLOT-BUSY` | 이 칸에 정산을 기다리는 단계가 있음 | 없음 |
+| `HR-SLOT-UNREADABLE` | 칸을 읽을 수 없음(손상, 또는 더 새로운 버전에서 저장) | 없음 |
 | `HR-SAVE-OFF` | 저장 기능을 쓸 수 없음 | 있음 |
 | `HR-AI-OFF` | AI 기능(contexts)을 쓸 수 없음 | 있음 |
 | `HR-NOT-READY` | 게임을 아직 불러오지 않았거나 끝나지 않은 턴이 먼저 | 있음 |
@@ -116,6 +121,7 @@ playButton.onclick = async () => {
 | `HR-CARD-ERROR` | 카드의 계획이나 인수가 거부됨 | 없음 |
 | `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음 |
 | `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음 |
+| `HR-SLOT-CHANGED` | 읽은 뒤 다른 페이지가 이 칸에 저장함 | 없음 |
 | `HR-OTHER` | 표에 없는 코드(보고서에 원래 코드 포함) | 있음 |
 
 ## 자주 묻는 질문

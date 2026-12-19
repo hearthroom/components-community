@@ -250,6 +250,22 @@ test('resetRun enforces a brand new runId and isolates new-game instanceKeys and
   assert.deepEqual(table.getPrivateTranscript('seat_2'), []);
 });
 
+test('branchRun keeps the table history, rotates every AI instanceKey and re-sends what each seat can see', () => {
+  const table = createMultiContextTable({ runId: 'g1', seats: makeSeats() });
+  const oldKey = table.getInstanceKey('seat_2');
+  table.pushEvent({ round: 1, phase: 'speech', channel: 'public', speaker: 'seat_2', kind: 'speech', text: 'DAY_ONE' });
+  table.recordTurnCursor('seat_2', table.getVisibleDelta('seat_2').at(-1).seq, { source: 'model' });
+  assert.deepEqual(table.getVisibleDelta('seat_2'), [], 'seat_2 already saw day one in its old instance');
+  assert.throws(() => table.branchRun('g1'), /runId/i);
+  table.branchRun('g1b');
+  assert.equal(table.getRunId(), 'g1b');
+  assert.equal(table.getInstanceKey('seat_2'), makeInstanceKey('g1b', 'seat_2'));
+  assert.notEqual(table.getInstanceKey('seat_2'), oldKey);
+  assert.equal(table.getInstanceKey('seat_1'), null, 'human seat still has no instanceKey');
+  assert.equal(table.getCursor('seat_2'), 0);
+  assert.deepEqual(table.getVisibleDelta('seat_2').map((event) => event.text), ['DAY_ONE'], 'the new instance hears day one again');
+});
+
 test('pure JSON TableState works directly inside draft mutations and snapshot/restore roundtrip', () => {
   const state = createTableState({ runId: 'draft_1', seats: makeSeats() });
   assert.equal(state.version, TABLE_STATE_VERSION);

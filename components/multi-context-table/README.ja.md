@@ -158,6 +158,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `eliminateSeat(seatId)` | 席を脱落済みにします。以降の差分配信と手番生成を止め、脱落前までの振り返りを保持します |
 | `setSeatChannels(seatId, channels)` | 今後のイベントに対するチャンネル許可リストを更新します（過去イベントへ遡っては公開されません） |
 | `resetRun(newRunId, newSeats?)` | 新しい `runId` で新規対局を始め、イベントとカーソルを初期化して全 AI 席の `instanceKey` を差し替えます |
+| `branchRun(newRunId)` | セーブをロードした後、新しい `runId` で同じ対局を続けます。イベントは残し、各 AI 席に新しい `instanceKey` を与えてカーソルを戻すので、席は見えるイベントを受け取り直し、ロードで置き換わったターンは引き継ぎません。game-core の `definition.branch` から呼びます |
 | `snapshot()`、`restore(snapshot)` | 純粋 JSON スナップショットを書き出し／復元します |
 | `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 読み取り専用ゲッターと、生存席に紐づく対象チェックです |
 

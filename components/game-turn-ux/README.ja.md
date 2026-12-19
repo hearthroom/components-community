@@ -58,6 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | いいえ | — | 状態変化時に呼び出し（主ボタンの有効／無効切替に利用） |
 | `onSwitchModel(state)` | いいえ | — | 「モデルを変更」押下時に呼び出し（例：`community/ai-player-roster` の `roster.pickModel(seatId)`） |
 | `onSkip(state)` | いいえ | — | 失敗時の「スキップ」ボタン用フック。未指定時はボタンを出さず、`false` を返すと失敗バーを残します |
+| `onOpenSlots()` | いいえ | — | セーブ枠使用時、空きが 1 枠以下になるとターンの合間に状態バーで一度知らせ、「セーブを見る」ボタンでこれを呼びます。ここでセーブ画面を開いてください。枠がすべて埋まって止まったターンにも同じボタンが出ます |
 | `autoRetry` | いいえ | `2` | AI ステップが失敗したとき、プレイヤーに案内する前に自動で再試行する回数（1 秒後、3 秒後）。`{ attempts, delaysMs }` も指定でき、`0` で無効。ポイント不足、ツール非対応モデル、拒否されたステップは自動再試行しません |
 | `dismissible` | いいえ | `true` | 自動進行テーブルでは `false` にして閉じるボタンを省略できます |
 | `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `TURN_TEXT` の一部上書き |
@@ -68,6 +69,7 @@ playButton.onclick = async () => {
 | メンバー | 説明 |
 |---|---|
 | `renderBanner(container)` | `container` の先頭に状態バーを追加し、削除関数を返します |
+| `renderSlots(container, { onClose, label })` | `{ slots: true }` で作ったゲーム用。セーブ画面（一覧、保存、ロード、新しいゲーム、削除。置き換えや削除の前に確認）を `container` に描き、削除関数を返します |
 | `execute(steps)` | AI ステップを実行し、進行と結果に合わせて状態バーを更新。`game.turn.run` が例外を投げた場合は先にバーを更新してから再送出します |
 | `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
 | `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |
@@ -89,6 +91,9 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | このゲームのセーブに次のステップが収まらない | なし |
 | `HR-SAVE-WRITE` | 送信前の保存に失敗（頻度制限・ネットワーク） | あり |
+| `HR-SLOTS-FULL` | セーブ枠がすべて使用中 | あり（「セーブを見る」も表示。1 つ削除すると自動でもう一度試します） |
+| `HR-SLOT-BUSY` | この枠に精算待ちのステップがある | なし |
+| `HR-SLOT-UNREADABLE` | 枠を読み込めない（破損、または新しいバージョンで保存） | なし |
 | `HR-SAVE-OFF` | セーブ機能が使えない | あり |
 | `HR-AI-OFF` | AI 機能（contexts）が使えない | あり |
 | `HR-NOT-READY` | ゲーム未読み込み、または未完了のターンが先 | あり |
@@ -116,6 +121,7 @@ playButton.onclick = async () => {
 | `HR-CARD-ERROR` | カードの計画や引数が受け付けられない | なし |
 | `HR-NEWER-SAVE` | 別のページにより新しい進行がある | なし |
 | `HR-SAVE-UNCHECKED` | 進行を確認できない | なし |
+| `HR-SLOT-CHANGED` | 読み込んだ後に別のページがこの枠に保存した | なし |
 | `HR-OTHER` | 表にないコード（レポートに元のコード） | あり |
 
 ## よくある質問

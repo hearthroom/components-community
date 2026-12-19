@@ -1,5 +1,8 @@
 import { assetApi } from './assets.mjs';
 import { saveSystem } from './saves.mjs';
+import { createSlotSaves } from './slot-save.mjs';
+import { SLOT_KEYS } from './slot-store.mjs';
+import { turnError } from './errors.mjs';
 import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
 import { turnSystem } from './turn.mjs';
 
@@ -68,8 +71,31 @@ export function createGame(def, sdk, options = {}) {
     }
   }
 
+  // slots: true (or { label }) keeps each game in its own compressed save key (1.1 save
+  // slots); the save layer works unchanged on a virtual save object. Off, saves use the 1.x
+  // keys as before. label(state) names the game at every write, so the autosave and the
+  // copies made from it read "Day 2, night" and not a turn number.
+  const slotOptions = options.slots;
+  if (slotOptions !== undefined && typeof slotOptions !== 'boolean' &&
+    !(slotOptions && typeof slotOptions === 'object' && (slotOptions.label === undefined || typeof slotOptions.label === 'function'))) {
+    throw new TypeError('slots must be a boolean or { label(state) }');
+  }
+  const slotLabel = typeof slotOptions?.label === 'function' ? () => {
+    try {
+      const name = slotOptions.label(clone(runtime.machine.state));
+      return typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : undefined;
+    } catch {
+      return undefined;
+    }
+  } : undefined;
+  // save:usage fires when a write leaves the playing game's slot at 80% of its 64 KB or more.
+  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, onWrite: ({ key, bytes }) => {
+    const percent = Math.round((bytes / (64 * 1024)) * 100);
+    if (percent >= 80) emit('save:usage', { key, bytes, percent });
+  } }) : null;
+  const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
   const runtime = {
-    def, sdk, engine, machine, emit, capabilities, probe,
+    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
@@ -112,6 +138,102 @@ export function createGame(def, sdk, options = {}) {
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
   runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
+
+  // game.slots (slots: true), the way game saves work: each conversation plays one slot, its
+  // autosave, written every turn. A save is a copy in another slot that turns never touch;
+  // loading copies it back into the autosave, so it can be loaded again. Every change runs
+  // between turns and writes the playing game first.
+  let slotOps = Promise.resolve();
+  function slotOp(run) {
+    const next = slotOps.then(run);
+    slotOps = next.catch(() => {});
+    return next.finally(() => emit('slots:change', {}));
+  }
+  function checkKey(key) {
+    if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Not a save slot');
+  }
+  function readyToSwitch() {
+    if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
+    if (!saves.canSwitch()) throw turnError('not_ready', 'Restore the game first');
+    if (slots.unsettled()) throw turnError('slot_busy', 'This game has a turn that has not settled');
+  }
+  async function storePlaying() {
+    const saved = await saves.api.checkpoint();
+    if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
+  }
+  // After a load or a new game: the new game is written, then the replaced game's turn
+  // journals are dropped. A finished journal is preferred over a checkpoint that is not
+  // further along, and the game just loaded or started usually is not, so a reload would
+  // bring the replaced game back. Written first, so a failed write leaves the replaced game
+  // whole rather than half gone.
+  async function replacePlaying() {
+    await storePlaying();
+    await saves.clearPending(undefined, true);
+  }
+  // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
+  // has a slot replaces its game there in the background; a chat only opening the card takes
+  // no slot until its first turn. The write is skipped once a turn has started; if it fails,
+  // the next turn writes the new game.
+  function startNewInSlot(seed) {
+    const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
+    if (!saves.startNewGame(seed)) return false;
+    if (!replacing) return true;
+    const epoch = runtime.epoch;
+    void slotOp(async () => {
+      if (runtime.epoch === epoch && !runtime.busy) await replacePlaying();
+    }).catch(() => {});
+    return true;
+  }
+  const slotApi = slots && {
+    list() {
+      const current = slots.active()?.key;
+      try { return slots.store.list().map((row) => (row.legacy ? row : { ...row, current: row.key === current })); } catch { return []; }
+    },
+    usage() {
+      try { return slots.store.usage(); } catch { return null; }
+    },
+    /** Save a copy of the playing game into key, or the first free slot; resolves to the key.
+     * A slot that holds a game is replaced only with { overwrite: true }. */
+    saveAs: (key, { label, overwrite = false } = {}) => slotOp(async () => {
+      readyToSwitch();
+      await storePlaying();
+      const target = key ?? slots.store.freeKey();
+      if (!target) throw turnError('slots_full', 'No free save slot');
+      checkKey(target);
+      await slots.copyTo(target, { label, overwrite });
+      return target;
+    }),
+    /** Play the game saved in key: it replaces the game in this conversation's slot, and the
+     * save itself stays as it is. Progress not saved elsewhere is replaced. */
+    load: (key) => slotOp(async () => {
+      checkKey(key);
+      if (slots.active()?.key === key) return;
+      readyToSwitch();
+      slots.checkPlayable(key);
+      let saved;
+      try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
+      await saves.adoptSlot(saved);
+      // Written now so a reload resumes the loaded game; if this write fails, the loaded game
+      // is still being played and its next turn writes it.
+      await replacePlaying();
+    }),
+    /** Start a new game in this conversation's slot, replacing the one being played. */
+    startNew: ({ seed } = {}) => slotOp(async () => {
+      readyToSwitch();
+      if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
+      const replacing = Boolean(slots.active()?.key);
+      if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
+      // A chat with no slot yet takes one at its first turn.
+      if (replacing) await replacePlaying();
+    }),
+    /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
+    remove: (key) => slotOp(async () => {
+      if (key === 'legacy') return slots.store.removeLegacy();
+      checkKey(key);
+      if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
+      await slots.store.remove(key);
+    }),
+  };
 
   function flushBeforeHideOrClose() {
     if (runtime.disposed || runtime.progressLock) return;
@@ -221,6 +343,7 @@ export function createGame(def, sdk, options = {}) {
     },
     log: () => clone(runtime.rows),
     replay: (rows) => clone(engine.replay(runtime.replayBase, clone(rows)).state),
-    turn, ai, save: saves.api, assets,
+    turn, ai, save: slotApi ? { ...saves.api, startNew: startNewInSlot } : saves.api, assets,
+    ...(slotApi ? { slots: slotApi } : {}),
   };
 }
