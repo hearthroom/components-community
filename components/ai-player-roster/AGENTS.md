@@ -33,12 +33,13 @@ Load the bundle from the card's asset manifest and mount the lobby before the ma
   It works with or without roster.mount() (pass container in config or options when not mounted,
   and pass an anonymous title during secret phases so the seat name stays hidden).
   Resolves to { ok: true, cancelled: false, seatId, contextId, modelId, modelName, lane } on
-  selection (plus thinkingDepth from the stage's picker), { ok: false, cancelled: true, seatId,
+  selection (plus thinkingDepth and thinkingDepthLabel from the stage's picker), { ok: false, cancelled: true, seatId,
   contextId } on cancel/Esc/close or while another picker is open, or { ok: false, error } on an
   invalid seat or a failed save. When sdk.context.models fails (network, guard, server, or invalid
   payload), the menu shows an explicit load-failure notice with a Retry button; only a successful
   zero-model list shows the empty-list note.
 - roster.randomizeSeatModels() gives every AI seat a random model, one per series before a series
   repeats, a model with several lanes counted once; roster.clearSeatModels() puts every AI seat
-  back on the conversation's model. Seat state carries modelLane and thinkingDepth for labels.
+  back on the conversation's model. Seat state carries modelLane, thinkingDepth and
+  thinkingDepthLabel (the stage's name for the depth, in the player's language) for labels.
 - Call roster.unmount() when leaving the lobby or card.

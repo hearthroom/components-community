@@ -374,7 +374,8 @@ export function createRoster(config) {
    * Lets the player choose one AI seat's model and changes only that seat's context: the host's
    * own model picker where the stage has one, else the component's series-grouped menu. Call it
    * from the player's click. Works with or without mount(). Resolves once picked or cancelled;
-   * thinkingDepth is set when the host's picker chose a reasoning depth.
+   * thinkingDepth (and thinkingDepthLabel, the host's name for it) is set when the host's
+   * picker chose a reasoning depth.
    */
   function pickModel(seatId, options = {}) {
     if (disposed) return Promise.resolve({ ok: false, error: 'INVALID_ARGS' });
@@ -395,7 +396,8 @@ export function createRoster(config) {
         return { ok: true, cancelled: false, seatId, contextId, modelId: id,
           modelName: id ? (typeof r.name === 'string' && r.name) || id : null,
           lane: id && typeof r.lane === 'string' && r.lane ? r.lane : null,
-          thinkingDepth: typeof r.thinkingDepth === 'string' && r.thinkingDepth ? r.thinkingDepth : null };
+          thinkingDepth: typeof r.thinkingDepth === 'string' && r.thinkingDepth ? r.thinkingDepth : null,
+          thinkingDepthLabel: typeof r.thinkingDepth === 'string' && r.thinkingDepth ? (typeof r.thinkingDepthLabel === 'string' && r.thinkingDepthLabel) || r.thinkingDepth : null };
       }, (e) => {
         const error = e?.code || 'UNKNOWN';
         if (error === 'NOT_SUPPORTED') return menuPick(seatId, seatState, contextId, options);

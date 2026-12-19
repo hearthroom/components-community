@@ -703,7 +703,7 @@ test('pickModel distinguishes GET context/models failures (shows error + retry, 
 
 test('pickModel uses the host picker when the stage has one, and falls back to the list when it says not supported', async () => {
   const calls = [];
-  let answer = { model: 'ds-2', name: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high' };
+  let answer = { model: 'ds-2', name: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high', thinkingDepthLabel: 'High' };
   const hostSdk = {
     capabilities: () => ({ modelPicker: true }),
     model: { get: () => ({ name: 'Card default' }) },
@@ -719,10 +719,10 @@ test('pickModel uses the host picker when the stage has one, and falls back to t
   };
   const roster = createRoster({ sdk: hostSdk, slots: slots(), minPlayers: 2, maxPlayers: 4, personas, defaultActiveBots: 1, locale: 'en' });
   assert.deepEqual(await roster.pickModel('seat_2'), { ok: true, cancelled: false, seatId: 'seat_2', contextId: 'bot_2',
-    modelId: 'ds-2', modelName: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high' });
+    modelId: 'ds-2', modelName: 'DeepSeek Flash', lane: 'L2', thinkingDepth: 'high', thinkingDepthLabel: 'High' });
   assert.deepEqual(calls, [['pickModel', 'bot_2', {}]], 'the host saved the choice: no setModel, no list');
   const seat = roster.getState().seats[1];
-  assert.deepEqual([seat.modelId, seat.modelLane, seat.thinkingDepth], ['ds-2', 'L2', 'high']);
+  assert.deepEqual([seat.modelId, seat.modelLane, seat.thinkingDepth, seat.thinkingDepthLabel], ['ds-2', 'L2', 'high', 'High']);
 
   answer = { model: null, name: '', lane: '', thinkingDepth: '' };
   const follow = await roster.pickModel('seat_2');

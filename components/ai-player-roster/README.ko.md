@@ -74,7 +74,7 @@ await roster.mount(document.querySelector('#lobby'));
 | 멤버 | 설명 |
 |---|---|
 | `mount(el)`, `unmount()` | 컨테이너 `el`에 로비를 그리거나 정리해요 |
-| `getState()` | `{ spectating, seats }` 반환. 각 좌석은 `seatId`, `kind`(`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `personaId`, `error`를 포함해요 |
+| `getState()` | `{ spectating, seats }` 반환. 각 좌석은 `seatId`, `kind`(`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `thinkingDepthLabel`, `personaId`, `error`를 포함해요 |
 | `addBot()`, `removeBot(seatId)` | AI 좌석을 추가하거나 제거해요 |
 | `setSpectating(on)` | 관전 모드 전환(켜면 1번 좌석도 모델 선택 가능한 AI 좌석이 돼요) |
 | `setSeatModel(seatId, modelId \| null)` | 좌석 모델 지정(`null`이면 상단 모델 따라가기로 복귀) |
@@ -82,7 +82,7 @@ await roster.mount(document.querySelector('#lobby'));
 | `markSeatError(seatId, code \| null)` | 좌석 모델 오류(`'MODEL_UNSUPPORTED'` 등) 표시 또는 해제 |
 | `syncFromHost()` | 상단 모델 변경 후 따라가기 좌석의 표시 이름을 동기화해요 |
 | `seatVars(seatId)` | AI 호출에 쓸 해당 좌석의 `promptVars` 반환 |
-| `pickModel(seatId, options?)` | 플레이어가 한 AI 좌석의 모델을 고르게 하고, 그 좌석의 context만 바꿔요. `sdk.capabilities().modelPicker`가 true면 스테이지 기본 모델 선택(시리즈, 회선, 추론 깊이)을 열고, 아니면 컴포넌트 메뉴를 열어요. 메뉴는 시리즈별로 나뉘고 같은 모델의 회선은 모델 아래에 접혀 있어요(`mount()` 없이도 동작). 플레이어의 클릭 안에서 호출하세요. `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, error }`를 반환하고, `thinkingDepth`는 스테이지 기본 선택에서 와요. `{ container?, title?, opener? }` 지원 |
+| `pickModel(seatId, options?)` | 플레이어가 한 AI 좌석의 모델을 고르게 하고, 그 좌석의 context만 바꿔요. `sdk.capabilities().modelPicker`가 true면 스테이지 기본 모델 선택(시리즈, 회선, 추론 깊이)을 열고, 아니면 컴포넌트 메뉴를 열어요. 메뉴는 시리즈별로 나뉘고 같은 모델의 회선은 모델 아래에 접혀 있어요(`mount()` 없이도 동작). 플레이어의 클릭 안에서 호출하세요. `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`를 반환하고, `thinkingDepth`는 스테이지 기본 선택에서 와요. `{ container?, title?, opener? }` 지원 |
 | `randomizeSeatModels()` | 모든 AI 좌석에 모델을 무작위로 배정해요. 모든 시리즈에서 하나씩 고른 뒤에야 시리즈가 겹치고, 회선이 여러 개인 모델도 하나로 세며, `requiresTools`를 설정하면 도구를 호출할 수 없는 모델은 고르지 않아요. `{ ok, picks, error? }`를 반환해요 |
 | `clearSeatModels()` | 모든 AI 좌석을 상단 모델 따라가기로 되돌려요 |
 | `listModels(seatId)` | 해당 좌석에서 선택 가능한 모델 목록 조회 |

@@ -54,7 +54,7 @@ export function createRosterCore(config) {
 
   let spectating = false, live = true;
   const seats = slots.map((s) => ({ seatId: s.seatId, contextId: s.contextId ?? null, kind: s.seatId === humanSeat ? 'human' : 'empty',
-    personaId: null, modelId: null, modelName: null, modelLane: null, thinkingDepth: null, error: null }));
+    personaId: null, modelId: null, modelName: null, modelLane: null, thinkingDepth: null, thinkingDepthLabel: null, error: null }));
   const seat = (id) => seats.find((s) => s.seatId === id);
   const active = () => seats.filter((s) => s.kind !== 'empty').length;
   const bots = () => seats.filter((s) => s.kind === 'bot').length;
@@ -77,6 +77,8 @@ export function createRosterCore(config) {
       modelLane: s.kind === 'bot' && s.modelId ? s.modelLane : null,
       // The reasoning depth the player chose in the host's picker; null is the model's default.
       thinkingDepth: s.kind === 'bot' ? s.thinkingDepth : null,
+      // The depth as the host names it to this player; show this, not the raw value.
+      thinkingDepthLabel: s.kind === 'bot' && s.thinkingDepth ? s.thinkingDepthLabel || s.thinkingDepth : null,
       personaId: s.kind === 'bot' ? s.personaId : null,
       error: s.kind === 'bot' ? s.error : null,
     });
@@ -168,6 +170,7 @@ export function createRosterCore(config) {
       s.modelLane = row ? row.lane : null;
       // setModel without a depth puts the seat back on the model's default depth.
       s.thinkingDepth = null;
+      s.thinkingDepthLabel = null;
       s.error = null;
       changed();
       return { ok: true };
@@ -195,6 +198,7 @@ export function createRosterCore(config) {
     s.modelName = id ? (typeof picked.name === 'string' && picked.name) || id : null;
     s.modelLane = id && typeof picked.lane === 'string' && picked.lane ? picked.lane : null;
     s.thinkingDepth = typeof picked.thinkingDepth === 'string' && picked.thinkingDepth ? picked.thinkingDepth : null;
+    s.thinkingDepthLabel = s.thinkingDepth && typeof picked.thinkingDepthLabel === 'string' && picked.thinkingDepthLabel ? picked.thinkingDepthLabel : null;
     s.error = null;
     changed();
     return true;
@@ -258,6 +262,7 @@ export function createRosterCore(config) {
         s.modelName = row ? row.name : null;
         s.modelLane = row ? row.lane : null;
         s.thinkingDepth = typeof r?.selectedThinkingDepth === 'string' && r.selectedThinkingDepth ? r.selectedThinkingDepth : null;
+        s.thinkingDepthLabel = s.thinkingDepth && typeof r?.selectedThinkingDepthLabel === 'string' && r.selectedThinkingDepthLabel ? r.selectedThinkingDepthLabel : null;
       } catch { /* keep the last known label; the next change event tries again */ }
     }));
     changed();
