@@ -220,6 +220,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: Number.isSafeInteger(meta.retryCount) && meta.retryCount > 0 ? meta.retryCount : 1,
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
+      ...(meta.reason === 'context_full' ? { reason: meta.reason } : {}),
       channel: meta.channel === 'main' ? 'main' : 'context',
       charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
     };
@@ -235,6 +236,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: saved.retryCount,
       maxCharge: saved.maxCharge,
       error: saved.error,
+      ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
     });
@@ -248,6 +250,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       offset: saved.baseOffset,
       retryCount: saved.retryCount,
       error: saved.error,
+      ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
     });
@@ -610,7 +613,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           } catch (error) {
             const err = code(error);
             task.failedAt ??= { offset, error: err, channel: 'context' };
-            note(task, { ...row(task, offset, 'stopped', 0, true, err), ...waitHint(error) });
+            // The turn's new lines went out before this quote: it is refused like the plan and the run.
+            const full = runtime.channel?.full(err, runtime.machine.state) ? { reason: 'context_full' } : {};
+            if (full.reason && task.failedAt.offset === offset) task.failedAt.reason = full.reason;
+            note(task, { ...row(task, offset, 'stopped', 0, true, err), ...waitHint(error), ...full });
             return 'blocked';
           }
           const validAllowance = Number.isSafeInteger(allowance.maxCharge) && allowance.maxCharge >= 0;
@@ -929,6 +935,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: advanceRetry ? prevRetryCount + 1 : prevRetryCount,
       maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
       error: task.failedAt.error ?? null,
+      ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
       channel: task.failedAt.channel ?? getStep(remaining[0].step)?.channel ?? 'context',
       charge: retryChargeOf(task),
     };

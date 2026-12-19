@@ -326,3 +326,42 @@ test('a game without definition.channel calls step.vars with state and input onl
   assert.ok(seen.length > 0);
   assert.deepEqual([...new Set(seen)], [2]);
 });
+
+// QA 12-19 FAIL-A: a confirmed turn (run(plan, { maxCharge })) quotes again after writing the
+// new lines; that quote refusing must say context_full like the plan and the run do.
+test('a confirmed turn whose own quote is refused after the write says context_full', async () => {
+  const { game, host } = await start({ budget: 300 });
+  for (let i = 0; i < 20; i++) {
+    // New lines are recorded first; the plan is quoted before they go out to the stream.
+    for (let n = 0; n < 6; n++) game.dispatch('note', { text: 'x'.repeat(60) });
+    const plan = await game.turn.plan(planSteps);
+    if (!plan.steps[0].ok || host.stats.refused) break;
+    const before = host.stats.refusedQuotes;
+    const result = await game.turn.run(plan, { maxCharge: plan.maxCharge });
+    if (host.stats.refusedQuotes > before) {
+      assert.deepEqual(result.rows.map((row) => [row.status, row.charged, row.error, row.reason]),
+        [['stopped', 0, 'LIMIT_REACHED', 'context_full']]);
+      assert.equal(game.turn.retryable()?.reason, 'context_full');
+      return;
+    }
+  }
+  assert.fail('the confirmed turn was never refused at its own quote');
+});
+
+// QA 12-19 FAIL-B: the reason stays with the stopped turn across a reload.
+test('a turn stopped for context_full keeps the reason in retryable(), also after a reload', async () => {
+  const { f, sdk, game } = await start({ budget: 300 });
+  let result;
+  for (let i = 0; i < 20; i++) {
+    result = await game.turn.run(await game.turn.plan(planSteps));
+    if (result.rows[0].status !== 'applied') break;
+  }
+  assert.equal(result.rows[0].reason, 'context_full');
+  assert.equal(game.turn.retryable()?.reason, 'context_full');
+  // No extra save: what the stopped turn wrote is what a reload finds.
+  f.emit('dispose');
+  const again = createGame(channelDefinition(), sdk, { seed: 'seed', slots: true });
+  assert.equal(await again.save.restore(), true);
+  assert.equal(again.turn.retryable()?.error, 'LIMIT_REACHED');
+  assert.equal(again.turn.retryable()?.reason, 'context_full');
+});

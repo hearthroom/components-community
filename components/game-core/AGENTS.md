@@ -172,7 +172,11 @@ contexts declare history from the card stream remember through the platform.
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
-  row.reason 'context_full': the seat's history no longer fits its model.
+  row.reason 'context_full': the seat's history no longer fits its model. This
+  holds at plan, at run and at a confirmed run's own quote (run(plan,
+  { maxCharge })), and game.turn.retryable() keeps reason after a reload, so
+  the stopped turn is shown the same way. Retrying the same step is refused
+  again; offer another model, an earlier save or skipping the step.
 - The stream has no idempotency key: if the page closes after an append and
   before the next save, those events are written again on the next call (a
   seat reads them twice); none is skipped.
