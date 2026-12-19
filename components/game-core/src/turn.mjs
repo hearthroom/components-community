@@ -1041,50 +1041,59 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return finish(task, epoch);
   }
 
+  async function openBatch(task, epoch) {
+    await saves.guardStateWrite(task);
+    if (task.maxCharge == null || task.batch || task.stopReason || task.offset >= task.steps.length || controller.signal.aborted) return;
+    if (task.offset === 0 && !task.inFlight) {
+      let opened;
+      try {
+        opened = await sdk.batch.open({ maxCharge: task.maxCharge, idempotencyKey: key(task, 'batch', 0) });
+      } catch (error) {
+        if (epoch === runtime.epoch && admissionRefusals.has(code(error))) {
+          const err = code(error);
+          task.batchOpenDenied = true;
+          note(task, { ...row(task, task.offset, 'stopped', 0, true, err), ...waitHint(error) });
+          if (!task.compact) {
+            try { await persist(task, epoch); } finally {
+              if (epoch === runtime.epoch) await saves.clearPending();
+            }
+          }
+          if (epoch === runtime.epoch) {
+            retryState = {
+              epoch: runtime.epoch,
+              revision: runtime.revision,
+              execution: task.execution,
+              turn: task.turn,
+              steps: clone(task.steps),
+              baseOffset: task.baseOffset ?? 0,
+              retryCount: err === 'BATCH_CLOSED' ? (task.retryCount ?? 0) + 1 : (task.retryCount > 0 ? task.retryCount : 1),
+              maxCharge: task.maxCharge,
+              error: err,
+              channel: getStep(task.steps[0].step)?.channel ?? 'context',
+              charge: 'none',
+            };
+          }
+        }
+        throw error;
+      }
+      task.batch = opened.batchId;
+      task.batchOpened = true;
+      if (!task.compact) await persist(task, epoch);
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    } else {
+      throw turnError('invalid_plan', 'Pending turn has no batch');
+    }
+  }
+
   async function advance(task, epoch) {
     if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     liveTurn = { task, epoch };
-    await saves.guardStateWrite(task);
-    if (task.maxCharge != null && !task.batch && !task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
-      if (task.offset === 0 && !task.inFlight) {
-        let opened;
-        try {
-          opened = await sdk.batch.open({ maxCharge: task.maxCharge, idempotencyKey: key(task, 'batch', 0) });
-        } catch (error) {
-          if (epoch === runtime.epoch && admissionRefusals.has(code(error))) {
-            const err = code(error);
-            task.batchOpenDenied = true;
-            note(task, { ...row(task, task.offset, 'stopped', 0, true, err), ...waitHint(error) });
-            if (!task.compact) {
-              try { await persist(task, epoch); } finally {
-                if (epoch === runtime.epoch) await saves.clearPending();
-              }
-            }
-            if (epoch === runtime.epoch) {
-              retryState = {
-                epoch: runtime.epoch,
-                revision: runtime.revision,
-                execution: task.execution,
-                turn: task.turn,
-                steps: clone(task.steps),
-                baseOffset: task.baseOffset ?? 0,
-                retryCount: err === 'BATCH_CLOSED' ? (task.retryCount ?? 0) + 1 : (task.retryCount > 0 ? task.retryCount : 1),
-                maxCharge: task.maxCharge,
-                error: err,
-                channel: getStep(task.steps[0].step)?.channel ?? 'context',
-                charge: 'none',
-              };
-            }
-          }
-          throw error;
-        }
-        task.batch = opened.batchId;
-        task.batchOpened = true;
-        if (!task.compact) await persist(task, epoch);
-        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-      } else {
-        throw turnError('invalid_plan', 'Pending turn has no batch');
-      }
+    // Nothing reaches the model before the batch is open and its journal saved, so a failure
+    // here (refused or failed batch open, the save after it) was not sent and charged nothing.
+    try {
+      await openBatch(task, epoch);
+    } catch (error) {
+      throw markNotSent(error, chargedSoFar(task));
     }
     runtime.machine.turn = task.turn;
     while (!task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
