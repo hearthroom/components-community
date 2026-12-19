@@ -255,6 +255,14 @@ test('opening a game takes no slot: game.save.startNew in a chat with no slot wr
   assert.deepEqual([...f.stored.keys()], ['hg-s0']);
 });
 
+async function until(cond, label = 'the condition', ms = 10_000) {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 for (const action of ['load', 'startNew', 'save.startNew']) {
   test(`a reload after ${action} does not bring back the replaced game from its turn journal`, async () => {
     const f = fixture();
@@ -268,7 +276,12 @@ for (const action of ['load', 'startNew', 'save.startNew']) {
       assert.ok(decodeSlot(f.stored.get('hg-s0')).body.keys['hg-pending'], 'the later turns sit in a journal');
       if (action === 'load') await game.slots.load('hg-s1');
       else if (action === 'startNew') await game.slots.startNew();
-      else { assert.equal(game.save.startNew(), true); await game.slots.list(); await new Promise((resolve) => setTimeout(resolve, 20)); }
+      else {
+        assert.equal(game.save.startNew(), true);
+        // The new game replaces the old one in the background; wait for the old journal to go
+        // rather than for a fixed time (the write hashes state, which can be slow under load).
+        await until(() => !decodeSlot(f.stored.get('hg-s0')).body.keys['hg-pending'], 'the replaced game\'s journal to be dropped');
+      }
       const expected = action === 'load' ? early : structuredClone(game.state);
       const reopened = createGame(definition(), f.sdk, { seed: 'other', slots: true });
       await reopened.save.restore();
