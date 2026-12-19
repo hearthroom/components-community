@@ -374,5 +374,20 @@ test('save over budget: the bar does not offer another model', async () => {
   assert.equal(ux.getState().error?.key, 'save_full');
   const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
   assert.ok(!actions.includes('switch-model'), actions.join());
+  assert.ok(!actions.includes('skip'), 'a skipped step needs the same room: ' + actions.join());
+  ux.dispose();
+});
+
+test('a save that did not go through before the send: Retry, no other model', async () => {
+  const f = fixture();
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, onSkip: () => {}, onSwitchModel: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  game.turn.run = async () => { throw Object.assign(new Error('busy'), { code: 'RATE_LIMITED', sent: false, charged: 0 }); };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'save_write');
+  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.deepEqual(actions, ['retry', 'skip', 'dismiss']);
   ux.dispose();
 });

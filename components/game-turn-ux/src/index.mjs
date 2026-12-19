@@ -81,6 +81,9 @@ function injectCss(doc) {
  *   dismissible?: boolean, locale?: string, copy?: Record<string, string>,
  *   slotsCopy?: Record<string, string>, onOpenSlots?: () => void }} options
  */
+// Failures in saving the game before the send: a different model changes nothing.
+const SAVE_KEYS = new Set(['save_full', 'save_write', 'slots_full', 'slot_busy', 'slot_unreadable', 'saves_missing']);
+
 export function createTurnUx(options = {}) {
   const dismissible = options.dismissible !== false;
   const listeners = new Set();
@@ -183,20 +186,22 @@ export function createTurnUx(options = {}) {
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        // Saving is what failed: another model cannot help. With every slot taken, the way
-        // out is the save panel; Skip would stop at the same full slots.
+        // Saving is what failed: another model cannot help. With no room to save, Skip would
+        // stop at the same place; with every slot taken, the way out is the save panel.
         const key = state.error?.key;
         const slotsFull = key === 'slots_full';
+        const saving = SAVE_KEYS.has(key);
+        const noRoom = slotsFull || key === 'save_full';
         if (slotsFull && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
           action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
         }
-        if (state.canSwitchModel && key !== 'slots_full' && key !== 'save_full') {
+        if (state.canSwitchModel && !saving) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip && !slotsFull) {
+        if (state.canSkip && !noRoom) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {
