@@ -157,6 +157,8 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
   root.setAttribute('aria-labelledby', 'hr-slots-title');
   container.append(root);
   let asking = null, failure = null, working = false;
+  // The button that opened the question (row key and action), to take the focus back to.
+  let returnTo = null;
 
   const button = (label, action, secondary, onClick, disabled = false) => {
     const b = doc.createElement('button');
@@ -193,6 +195,9 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
   };
 
   function paint() {
+    // Every paint rebuilds the panel; focus that was inside must not fall to the page, or the
+    // card's Esc and the keyboard lose their place.
+    const focusInside = root.contains(doc.activeElement);
     let list = [], usage = null;
     try { list = game.slots.list(); usage = game.slots.usage(); } catch { /* host gone */ }
     const rows = slotRows(list, { text, time });
@@ -261,6 +266,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       for (const row of rows) {
         const li = doc.createElement('li');
         li.className = 'hr-slot';
+        li.dataset.key = row.key;
         li.dataset.kind = row.kind;
         li.dataset.key = row.key;
         const title = doc.createElement('span');
@@ -274,11 +280,11 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
           const actions = doc.createElement('span');
           actions.className = 'hr-slot-actions';
           if (row.actions.includes('load')) {
-            actions.append(button(text.load, 'load', true, () => { asking = ops.load(row); paint(); }, row.disabled));
+            actions.append(button(text.load, 'load', true, () => { returnTo = { key: row.key, action: 'load' }; asking = ops.load(row); paint(); }, row.disabled));
           }
           if (row.actions.includes('remove')) {
             if (row.kind === 'legacy') {
-              actions.append(button(text.remove, 'remove', true, () => { asking = ops.remove(row); paint(); }));
+              actions.append(button(text.remove, 'remove', true, () => { returnTo = { key: row.key, action: 'remove' }; asking = ops.remove(row); paint(); }));
             } else {
               const del = doc.createElement('button');
               del.type = 'button';
@@ -287,7 +293,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
               del.setAttribute('aria-label', text.remove + ' ' + row.name);
               del.innerHTML = TRASH;
               del.disabled = Boolean(row.disabled) || working;
-              del.addEventListener('click', () => { asking = ops.remove(row); paint(); });
+              del.addEventListener('click', () => { returnTo = { key: row.key, action: 'remove' }; asking = ops.remove(row); paint(); });
               actions.append(del);
             }
           }
@@ -335,10 +341,18 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       foot.className = 'hr-slots-foot';
       foot.append(button(text.saveNew, 'save-new', false, () => act(saveFirst), !playing || free === 0),
         button(text.newGame, 'new-game', true, () => {
-          if (playing) { asking = ops.newGame(); paint(); } else act(() => game.slots.startNew());
+          if (playing) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(() => game.slots.startNew());
         }));
       root.append(foot);
     }
+    if (!asking && focusInside && !root.contains(doc.activeElement)) {
+      const back = returnTo && (returnTo.key
+        ? [...root.querySelectorAll('li')].find((li) => li.dataset.key === returnTo.key)?.querySelector(`[data-action="${returnTo.action}"]`)
+        : root.querySelector(`[data-action="${returnTo.action}"]`));
+      const target = [back, root.querySelector('[data-action="close"]'), root.querySelector('button')].find((b) => b && !b.disabled);
+      target?.focus?.();
+    }
+    if (!asking) returnTo = null;
   }
 
   const stops = [game.on('slots:change', () => { if (!working) paint(); }), game.on('state:change', () => { if (!working && !asking) paint(); })];
