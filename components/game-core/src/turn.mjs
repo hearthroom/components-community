@@ -449,7 +449,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return { ...committed, repairSpec: { code: 'command_rejected' } };
   }
 
-  async function invokeContext(operation, signal, repairError = null) {
+  async function invokeContext(operation, signal, repairError = null, outcome = {}) {
     let submitted = Boolean(operation.recovery);
     const sendVars = materializeOperationVars(operation, repairError);
     const invoke = (currentSignal) => metered(() => {
@@ -482,6 +482,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         if (reason !== 'NETWORK') return null;
         // A failed transport can hide an accepted paid call. Reuse its key.
+        outcome.network = true;
       }
     }
     return null;
@@ -623,11 +624,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       }
 
+      const outcome = {};
       const response = operation.admissionError
         ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
-        : await invokeContext(operation, signal, task.repairError);
+        : await invokeContext(operation, signal, task.repairError, outcome);
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-      if (!response) return 'unknown';
+      if (!response) {
+        // The result is unknown because the server did not answer: say so, so the player sees that
+        // the server is not answering, not only that the result is unconfirmed.
+        if (outcome.network && task.inFlight) task.inFlight.error = 'NETWORK';
+        return 'unknown';
+      }
       if (response.status === 'receipt_unavailable') {
         delete task.inFlight.retryAfter;
         Object.assign(task.inFlight, { error: response.error, recoveryRefused: true, ...waitHint(response) });

@@ -66,8 +66,10 @@ and run every AI turn through it:
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
   HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
   Switch model or Skip, and retries once when a slot is freed. No failure in saving the game (HR-SAVE-FULL,
-  HR-SAVE-WRITE, HR-SAVE-OFF, HR-SLOT-BUSY, HR-SLOT-UNREADABLE) shows Switch model, and
-  HR-SAVE-FULL shows no Skip either.
+  HR-SAVE-WRITE, HR-SAVE-OFF, HR-SLOT-BUSY, HR-SLOT-UNREADABLE) shows Switch model.
+  HR-SAVE-FULL shows no Retry (the same step does not fit again), but View saves
+  (onOpenSlots) and Skip (onSkip) when given, so a bar with dismissible: false still has a
+  way on (1.6.1).
   The component never applies a fallback move on its own: your onSkip handler decides how
   to advance or substitute the failed seat, and returning false keeps the failure banner
   open. skip() guards against re-entrancy and refuses to run while needs_reconcile or
@@ -92,7 +94,7 @@ the status bar's one-time "slots running out" line (one free slot or none) can
 open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists
 the keys. Failed panel actions show their own sentence and an HR- code.
 
-## When the server stops answering (1.6.0)
+## When the server stops answering (1.6.0–1.6.1)
 
 - HR-NETWORK: a step sent while the server did not answer. The bar checks it once on
   its own; while it is still unknown the only button is Retry, which checks the step on
