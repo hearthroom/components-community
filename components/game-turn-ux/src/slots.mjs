@@ -62,11 +62,14 @@ export function slotRows(list, { text, time = (ms) => new Date(ms).toLocaleStrin
   return rows;
 }
 
-/** The line above the list, or '': legacy saves filling every slot, or slots running out. */
+/** The line above the list, or '': no slot to start in, no slot to save to, or slots running out. */
 export function slotsNotice(list, usage, text) {
   if (!usage) return '';
   const playing = list.some((row) => row.current);
-  if (usage.freeSlots === 0 && !playing && usage.legacyKeys > 0 && usage.usedKeys === usage.legacyKeys) return text.legacyFull;
+  if (usage.freeSlots === 0) {
+    if (playing) return text.failFull;
+    return usage.legacyKeys > 0 && usage.usedKeys === usage.legacyKeys ? text.legacyFull : text.fullNew;
+  }
   return slotsLow(usage) ? text.low : '';
 }
 
@@ -143,9 +146,9 @@ export const SLOTS_CSS = `
  * Draws the save panel into container. Returns a remover.
  * @param {HTMLElement} container
  * @param {{ game: object, text: object, lang: string, prefix?: string, errorLabel?: string,
- *   onClose?: () => void }} options
+ *   label?: (state: object) => string | undefined, onClose?: () => void }} options
  */
-export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLabel = '{code}', onClose }) {
+export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLabel = '{code}', label, onClose }) {
   const doc = container.ownerDocument;
   const time = savedTime(lang);
   const root = doc.createElement('section');
@@ -172,7 +175,13 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
     try { await run(); } catch (error) { failure = error; } finally { working = false; paint(); }
   }
 
-  const saveFirst = () => game.slots.saveAs();
+  // The card may name a save after what is happening in the game (day, chapter); otherwise
+  // the list names it by its turn.
+  const saveFirst = () => {
+    let name;
+    try { name = typeof label === 'function' ? label(game.state) : undefined; } catch { name = undefined; }
+    return game.slots.saveAs(undefined, typeof name === 'string' && name.trim() ? { label: name.trim() } : {});
+  };
   const ops = {
     load: (row) => ({ title: fill(text.askLoad, { name: row.name }), body: text.askLoadBody,
       then: text.saveThenLoad, now: text.loadNow, run: () => game.slots.load(row.key) }),
@@ -312,7 +321,8 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       }
       ask.append(b, p, choices);
       root.append(ask);
-      choices.querySelector('button')?.focus?.();
+      // Deleting cannot be undone, so the safe choice has the focus.
+      (op.danger ? choices.querySelector('[data-action="cancel"]') : choices.querySelector('button'))?.focus?.();
     } else {
       const foot = doc.createElement('div');
       foot.className = 'hr-slots-foot';

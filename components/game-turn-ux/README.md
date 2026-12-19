@@ -69,7 +69,7 @@ Creates the turn status controller and returns a frozen object.
 | Member | Description |
 |---|---|
 | `renderBanner(container)` | Prepends the status bar inside `container` and returns a remove function |
-| `renderSlots(container, { onClose })` | For a game created with `{ slots: true }`: draws the save panel (list, save, load, new game, delete, with a confirmation before anything is replaced) into `container` and returns a remove function |
+| `renderSlots(container, { onClose, label })` | For a game created with `{ slots: true }`: draws the save panel (list, save, load, new game, delete, with a confirmation before anything is replaced) into `container` and returns a remove function |
 | `execute(steps)` | Runs an AI turn and updates the status bar across progress and outcomes; if `game.turn.run` throws, updates the bar first and then rethrows |
 | `retry()` | Retries the failed tail on the same turn via `game.turn.retry()` |
 | `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |

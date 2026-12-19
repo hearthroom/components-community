@@ -101,12 +101,12 @@ export function createTurnUx(options = {}) {
   let lowSaid = false;
 
   /** Draws the save panel (games created with { slots: true }) into container. Returns a remover. */
-  function renderSlots(container, { onClose } = {}) {
+  function renderSlots(container, { onClose, label } = {}) {
     if (!game?.slots) throw new TypeError('renderSlots needs a game created with { slots: true }');
     injectCss(container.ownerDocument);
     lowSaid = true;
     for (const cb of listeners) cb(core.getState());
-    return drawSlots(container, { game, text: slotWords, lang, prefix, errorLabel: text.errorCode, onClose });
+    return drawSlots(container, { game, text: slotWords, lang, prefix, errorLabel: text.errorCode, label, onClose });
   }
 
   /** The bug-report text for the current failure, or '' when nothing failed. */

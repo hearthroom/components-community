@@ -173,14 +173,17 @@ export function createGame(def, sdk, options = {}) {
       if (slots.active()?.key === key) return;
       readyToSwitch();
       slots.checkPlayable(key);
-      const record = slots.newestRecord(key);
-      if (!record) throw turnError('slot_unreadable', 'That slot has no game to load');
-      if (!await saves.adoptSlot(record)) throw turnError('not_ready', 'The saved game could not be loaded');
+      let saved;
+      try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
+      await saves.adoptSlot(saved);
+      // Written now so a reload resumes the loaded game; if this write fails, the loaded game
+      // is still being played and its next turn writes it.
       await storePlaying();
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();
+      if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       if (!saves.startNewGame(seed)) throw turnError('not_ready', 'A new game cannot start now');
       await storePlaying();
     }),

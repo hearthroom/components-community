@@ -1992,20 +1992,43 @@ export function saveSystem(runtime) {
 
   // Play a saved game in this conversation. Like startNew, the game takes this conversation's
   // current position: paid steps already made here stay counted, so loading an earlier save
-  // is the player's choice, not newer progress another page would protect.
-  async function adoptSlot(record) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || !currentPosition) return false;
+  // is the player's choice, not newer progress another page would protect. The saved game is
+  // the newest of its checkpoint and the completed turns journaled after it, as on restore.
+  async function adoptSlot({ record, slot, tasks = [] }) {
+    const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
+    if (!ready()) throw turnError('not_ready', 'Restore the game first');
+    let best = null;
+    const consider = (machine) => {
+      if (machine && (!best || machine.g > best.g || (machine.g === best.g && machine.turn > best.turn))) best = machine;
+    };
+    let checkpointed = null;
+    try { checkpointed = record ? parseSnapshot(record) : null; } catch { /* unreadable: try the journals */ }
+    consider(checkpointed);
+    for (const task of tasks) {
+      try {
+        let base = null;
+        if (task.frame) {
+          if (await hashState(task.frame.machine.state) === task.frame.stateHash) base = parseSnapshot(task.frame);
+        } else if (checkpointed && task.slot === slot) base = clone(checkpointed);
+        if (!base) continue;
+        const machine = runtime.engine.replay(base, task.commands);
+        machine.turn = Math.max(machine.turn, task.turn ?? 0);
+        consider(machine);
+      } catch { /* a journal that does not replay is left out */ }
+    }
+    if (!best) throw turnError('slot_unreadable', 'That slot has no game this version can load');
     // A load starts a new execution. definition.branch(state, { execution }) lets the game
     // re-key what lives outside the save under the old one, such as an AI seat's appended
     // history, so the replay does not inherit the turns it replaced.
     const execution = executionId();
-    let machine;
-    try {
-      machine = parseSnapshot(record);
-      if (typeof def.branch === 'function') machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution })) };
-    } catch { return false; }
+    let machine = best;
+    if (typeof def.branch === 'function') {
+      try { machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution })) }; } catch {
+        throw turnError('invalid_plan', 'definition.branch failed');
+      }
+    }
     const hash = await hashState(machine.state);
-    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) return false;
+    if (!ready()) throw turnError('not_ready', 'Restore the game first');
     discardDirty();
     abortEpochWaits();
     runtime.epoch++;
@@ -2013,7 +2036,6 @@ export function saveSystem(runtime) {
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
     runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine, execution);
-    return true;
   }
 
   function startNew(seed = executionId()) {

@@ -166,13 +166,18 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     return unpack(store.read(key).body);
   }
 
-  /** The newest checkpoint record of a slot, or null. */
-  function newestRecord(key) {
+  /** What a slot holds of its game: the newest checkpoint record (or null), that checkpoint's
+   * id, and the completed journals of turns played since, which may not be checkpointed yet. */
+  function savedGame(key) {
     const keys = keysOf(key);
     const entry = keys.get(META)?.entries?.at(-1);
     const chunks = entry?.keys?.map((k) => keys.get(k));
-    if (!chunks?.length || chunks.some((chunk) => typeof chunk !== 'string')) return null;
-    try { return JSON.parse(chunks.join('')); } catch { return null; }
+    let record = null;
+    if (chunks?.length && chunks.every((chunk) => typeof chunk === 'string')) {
+      try { record = JSON.parse(chunks.join('')); } catch { record = null; }
+    }
+    const tasks = rowsOf(keys.get(PENDING)).filter((task) => task && task.completed === true && Array.isArray(task.commands));
+    return { record, slot: entry?.slot ?? null, tasks };
   }
 
   /** Copy the game this conversation plays into another key, as a copy bound to nothing. */
@@ -201,5 +206,5 @@ export function createSlotSaves(save, { game, onWrite } = {}) {
     }
   }
 
-  return { save: virtual, bind, store, idle: () => queue, active: () => active, newestRecord, copyTo, checkPlayable, unsettled: () => unsettled(active) };
+  return { save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

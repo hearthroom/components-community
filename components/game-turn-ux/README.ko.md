@@ -69,7 +69,7 @@ playButton.onclick = async () => {
 | 멤버 | 설명 |
 |---|---|
 | `renderBanner(container)` | `container` 맨 위에 상태 표시줄을 붙이고 제거 함수를 반환해요 |
-| `renderSlots(container, { onClose })` | `{ slots: true }`로 만든 게임용입니다. 저장 화면(목록, 저장, 불러오기, 새 게임, 삭제. 바꾸거나 지우기 전에 확인)을 `container`에 그리고 제거 함수를 반환합니다 |
+| `renderSlots(container, { onClose, label })` | `{ slots: true }`로 만든 게임용입니다. 저장 화면(목록, 저장, 불러오기, 새 게임, 삭제. 바꾸거나 지우기 전에 확인)을 `container`에 그리고 제거 함수를 반환합니다 |
 | `execute(steps)` | AI 단계를 실행하고 진행과 결과에 따라 표시줄을 자동 갱신해요. `game.turn.run`이 예외를 던지면 표시줄을 먼저 갱신한 뒤 예외를 다시 던져요 |
 | `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
 | `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |

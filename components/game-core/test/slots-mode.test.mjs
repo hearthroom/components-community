@@ -195,3 +195,52 @@ test('a load runs definition.branch once with a new execution, and the branched 
   assert.equal(reopened.state.branch, calls[1], 'a reload resumes the branched state');
   assert.equal(calls.length, 2, 'and does not branch again');
 });
+
+test('a reload straight after a load resumes the loaded game, not the one it replaced', async () => {
+  const f = fixture();
+  const game = await play(f, 1);
+  await game.slots.saveAs('hg-s1');
+  const early = structuredClone(game.state);
+  await turn(game); await turn(game);
+  await game.slots.load('hg-s1');
+  const reopened = createGame(definition(), f.sdk, { seed: 'other', slots: true });
+  assert.equal(await reopened.save.restore(), true);
+  assert.deepEqual(reopened.state, early);
+  assert.equal(reopened.locked, null);
+  await turn(reopened);
+});
+
+test('loading another conversation\'s autosave brings every turn it played, checkpointed or not', async () => {
+  const a = fixture();
+  const page = new EventTarget();
+  globalThis.addEventListener = page.addEventListener.bind(page);
+  globalThis.removeEventListener = page.removeEventListener.bind(page);
+  let first;
+  try { first = await play(a, 3); } finally { delete globalThis.addEventListener; delete globalThis.removeEventListener; }
+  const value = first.state.value;
+  // The page closes: its turns are flushed as a journal, with no checkpoint written.
+  page.dispatchEvent(new Event('pagehide'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const flushed = decodeSlot(a.stored.get('hg-s0')).body;
+  assert.ok(flushed.keys['hg-pending'] && !Object.keys(flushed.records).length, 'only the journal is in the slot');
+  const b = fixture({ stored: a.stored, transcript: { id: 'second', messages: [], contexts: [], revision: '1' } });
+  const second = createGame(definition(), b.sdk, { seed: 'b', slots: true });
+  await second.save.restore();
+  assert.equal(second.save.startNew(), true);
+  await turn(second);
+  await second.save.checkpoint();
+  const theirs = second.slots.list().find((row) => row.conversation && !row.current);
+  await second.slots.load(theirs.key);
+  assert.equal(second.state.value, value);
+});
+
+test('a new conversation with every key in use is refused before anything is sent or charged', async () => {
+  const f = fixture({ stored: new Map(Array.from({ length: 10 }, (_, i) => ['other-' + i, 1])) });
+  const game = createGame(definition(), f.sdk, { seed: 'seed', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  const runs = () => f.calls.filter(([kind]) => kind === 'run').length;
+  await assert.rejects(game.turn.run(await game.turn.plan(planSteps)),
+    (error) => [error.code, error.sent, error.charged].join() === 'slots_full,false,0');
+  assert.equal(runs(), 0);
+});

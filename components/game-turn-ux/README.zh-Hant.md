@@ -69,7 +69,7 @@ playButton.onclick = async () => {
 | 成員 | 說明 |
 |---|---|
 | `renderBanner(container)` | 把狀態條插入 `container` 最上方並回傳移除函式 |
-| `renderSlots(container, { onClose })` | 遊戲用 `{ slots: true }` 建立時：把存檔面板（清單、另存、載入、開新局、刪除，取代或刪除前先確認）畫進 `container`，回傳移除函式 |
+| `renderSlots(container, { onClose, label })` | 遊戲用 `{ slots: true }` 建立時：把存檔面板（清單、另存、載入、開新局、刪除，取代或刪除前先確認）畫進 `container`，回傳移除函式 |
 | `execute(steps)` | 執行一輪 AI 步驟，依進度與結果自動切換狀態條；若 `game.turn.run` 拋錯，會先更新狀態條再把錯誤往外拋 |
 | `retry()` | 呼叫 `game.turn.retry()` 在同一回合安全重試失敗步驟 |
 | `switchModel()` | 執行 `onSwitchModel(state)` 或開啟平台模型選單 |

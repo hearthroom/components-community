@@ -47,6 +47,8 @@ test('notices: old-format saves filling every slot, or slots running out', () =>
   assert.equal(slotsNotice([{ key: 'legacy', legacy: true, keys: 10 }], { usedKeys: 10, totalKeys: 10, legacyKeys: 10, freeSlots: 0 }, text),
     '舊版存檔佔了全部空間，刪除後才能開新局。');
   assert.equal(slotsNotice(list, { usedKeys: 9, totalKeys: 10, legacyKeys: 3, freeSlots: 1 }, text), text.low);
+  assert.equal(slotsNotice(list, { usedKeys: 10, totalKeys: 10, legacyKeys: 3, freeSlots: 0 }, text), '存檔格都滿了，刪掉一格才能另存。');
+  assert.equal(slotsNotice([], { usedKeys: 10, totalKeys: 10, legacyKeys: 3, freeSlots: 0 }, text), '存檔格都滿了，刪掉一格才能開新局。');
   assert.equal(slotsNotice(list, { usedKeys: 8, totalKeys: 10, legacyKeys: 3, freeSlots: 2 }, text), '');
   assert.equal(slotsLow({ freeSlots: 1 }), true);
   assert.equal(slotsLow({ freeSlots: 2 }), false);

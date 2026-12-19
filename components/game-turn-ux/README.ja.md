@@ -69,7 +69,7 @@ playButton.onclick = async () => {
 | メンバー | 説明 |
 |---|---|
 | `renderBanner(container)` | `container` の先頭に状態バーを追加し、削除関数を返します |
-| `renderSlots(container, { onClose })` | `{ slots: true }` で作ったゲーム用。セーブ画面（一覧、保存、ロード、新しいゲーム、削除。置き換えや削除の前に確認）を `container` に描き、削除関数を返します |
+| `renderSlots(container, { onClose, label })` | `{ slots: true }` で作ったゲーム用。セーブ画面（一覧、保存、ロード、新しいゲーム、削除。置き換えや削除の前に確認）を `container` に描き、削除関数を返します |
 | `execute(steps)` | AI ステップを実行し、進行と結果に合わせて状態バーを更新。`game.turn.run` が例外を投げた場合は先にバーを更新してから再送出します |
 | `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
 | `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |
