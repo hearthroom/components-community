@@ -160,6 +160,9 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
   root.setAttribute('aria-labelledby', 'hr-slots-title');
   container.append(root);
   let asking = null, failure = null, working = false;
+  // What the action was doing when it failed: a full set of slots stops a save and a new game
+  // with different sentences, the same ones the notice uses.
+  let doing = null;
   // The button that opened the question (row key and action), to take the focus back to.
   let returnTo = null;
 
@@ -176,7 +179,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
 
   async function act(run) {
     if (working) return;
-    working = true; failure = null; asking = null; paint();
+    working = true; failure = null; asking = null; doing = null; paint();
     try { await run(); } catch (error) { failure = error; } finally { working = false; paint(); }
   }
 
@@ -185,13 +188,15 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
   const saveFirst = () => {
     let name;
     try { name = typeof label === 'function' ? label(game.state) : undefined; } catch { name = undefined; }
+    doing = 'save';
     return game.slots.saveAs(undefined, typeof name === 'string' && name.trim() ? { label: name.trim() } : {});
   };
+  const startNew = () => { doing = 'new'; return game.slots.startNew(); };
   const ops = {
     load: (row) => ({ title: fill(text.askLoad, { name: row.name }), body: text.askLoadBody,
       then: text.saveThenLoad, now: text.loadNow, run: () => game.slots.load(row.key) }),
     newGame: () => ({ title: text.askNew, body: text.askNewBody, then: text.saveThenNew, now: text.newNow,
-      run: () => game.slots.startNew() }),
+      run: startNew }),
     remove: (row) => (row.kind === 'legacy'
       ? { title: text.askLegacy, body: fill(row.n === 1 ? text.askLegacyBodyOne : text.askLegacyBody, { n: row.n }), danger: true, run: () => game.slots.remove('legacy') }
       : { title: fill(text.askRemove, { name: row.name }), body: text.askRemoveBody, danger: true, run: () => game.slots.remove(row.key) }),
@@ -248,7 +253,10 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       body.append(p);
     }
     if (failure) {
-      const { key, sentence } = slotFailure(failure);
+      let { key, sentence } = slotFailure(failure);
+      if (key === 'slots_full' && doing === 'new') {
+        sentence = usage && usage.legacyKeys > 0 && usage.usedKeys === usage.legacyKeys ? 'legacyFull' : 'fullNew';
+      }
       const p = doc.createElement('p');
       p.className = 'hr-slots-error';
       p.setAttribute('role', 'alert');
@@ -349,7 +357,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       foot.className = 'hr-slots-foot';
       foot.append(button(text.saveNew, 'save-new', false, () => act(saveFirst), !playing || free === 0),
         button(text.newGame, 'new-game', true, () => {
-          if (playing) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(() => game.slots.startNew());
+          if (playing) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(startNew);
         }));
       root.append(foot);
     }
