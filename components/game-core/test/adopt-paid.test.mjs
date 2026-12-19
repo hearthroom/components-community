@@ -201,3 +201,46 @@ test('snapshot-input seats (inputs without commands, like wolf6) whose save fell
   assert.ok(result.rows.every((r) => r.status === 'applied'), JSON.stringify(result.rows));
   assert.equal(game.locked, null);
 });
+
+// The shape read back from the reported save: turns keep being written while the server answers
+// (no explicit checkpoint), then several paid turns land with every save failing, the last seat's
+// call is lost, and the page is closed. The requests carry no commands (replay: 'none', as every
+// multi-context-table seat), so the game can only go on from the save.
+test('reported save shape: writes fail for several paid turns, the last call is lost, the page closes', async () => {
+  const p = platform();
+  const def = seats();
+  const steps = Object.fromEntries(Object.entries(def.steps).map(([name, step]) => [name, { ...step, replay: 'none' }]));
+  const make = () => createGame({ ...def, steps }, p.f.sdk, { seed: 'seed', slots: true });
+  const first = make();
+  await first.save.restore();
+  first.save.startNew();
+  for (const step of ['vote_a', 'vote_b', 'vote_c']) await first.turn.run([{ step }]);
+  await new Promise((r) => setTimeout(r, 2_300)); // the coalesced save lands after its debounce
+  const saved = first.state.value;
+  p.net.saveDown = true;
+  for (const step of ['vote_a', 'vote_b', 'vote_c']) await first.turn.run([{ step }]);
+  const run = p.f.sdk.context.run;
+  p.f.sdk.context.run = async (context, vars, opts) => {
+    if (context === 'seat_d') throw Object.assign(new Error('服務暫時無法回應，請稍後再試'), { code: 'NETWORK' });
+    return run(context, vars, opts);
+  };
+  await first.turn.run(plan()).catch(() => null);
+  p.f.emit('dispose');
+  p.f.sdk.context.run = run;
+  p.net.saveDown = false;
+  const requests = [...p.byKey.values()].map((known) => known.vars.hg);
+  assert.ok(requests.length > 4 && requests.every((hg) => hg.execution && hg.base && !('commands' in hg) && !('from' in hg)),
+    'requests carry only base, execution and operation');
+  const before = p.charged();
+  const game = make();
+  await game.save.restore();
+  assert.equal(game.state.value, saved, 'the reopened game is the last one written');
+  assert.equal(game.locked, null);
+  const error = await game.turn.run(plan()).then(() => null, (e) => e);
+  assert.deepEqual([error?.code, error?.sent, error?.charged], ['unsaved_progress', false, 0]);
+  assert.equal(game.locked, null);
+  assert.equal(game.save.continueFromSave(), true);
+  const result = await game.turn.run(plan());
+  assert.ok(result.rows.every((r) => r.status === 'applied'), JSON.stringify(result.rows));
+  assert.equal(p.charged(), before + 8, 'only the new plan is charged');
+});
