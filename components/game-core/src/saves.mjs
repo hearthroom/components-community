@@ -2,6 +2,7 @@ import { byteLength, canonical, clone, executionId, hashState, initialMachine } 
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
 import { LEGACY_LIMITS, shareFor } from './save-limits.mjs';
+import { CHANNEL_MARK } from './channel.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
@@ -749,7 +750,7 @@ export function saveSystem(runtime) {
     return true;
   }
 
-  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, initialRateLimitError = null } = {}) {
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, initialRateLimitError = null, unguarded = false } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
     const waitSignal = combinedSignal(signal, allowPostEpoch);
@@ -810,8 +811,8 @@ export function saveSystem(runtime) {
       const { value: payload, position: pos = position, operation: op = operation, source: src = source ?? pos, entries: ent = entries, meta } = materialized;
 
       try {
-        guardPaid(pos, op, src);
-        await guardBundle(key === PENDING ? withParked(unpackJournals(payload)) : journals(),
+        if (!unguarded) guardPaid(pos, op, src);
+        if (!unguarded) await guardBundle(key === PENDING ? withParked(unpackJournals(payload)) : journals(),
           ent ?? (key === META ? payload.entries : index().entries), pos, key !== PENDING);
       } catch (error) {
         if (waitSignal?.aborted) throw abortError();
@@ -846,7 +847,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false } = {}) {
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, unguarded = false } = {}) {
     const epoch = runtime.epoch;
     const materialize = typeof valueOrFn === 'function'
       ? valueOrFn
@@ -855,7 +856,7 @@ export function saveSystem(runtime) {
     const next = writeQueue.then(async () => {
       try {
         await saveSetWithRetry(key, materialize, {
-          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries,
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, unguarded,
         });
       } finally {
         writeQueueActive -= 1;
@@ -2244,7 +2245,19 @@ export function saveSystem(runtime) {
     return true;
   }
 
+  // How far the card stream holds the game, written alone: one write in the same queue and
+  // pace as the others. It carries no game progress, so the paid-progress guards do not apply.
+  // read() gives the mark when the write goes out (a later stream write may have moved it while
+  // this one waited); the write is dropped if the game changed since the call.
+  function saveMark(read) {
+    return set(CHANNEL_MARK, () => {
+      const value = read();
+      return value === undefined ? null : { value };
+    }, undefined, undefined, { unguarded: true });
+  }
+
   return {
+    saveMark,
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },

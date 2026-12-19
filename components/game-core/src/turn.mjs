@@ -357,9 +357,21 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (pendingQuotes.length) {
       let values;
       try {
+        // A seat on the card stream is quoted on the history the run will send: the lines
+        // recorded before the plan go out first (what an earlier step of the turn records still
+        // goes out at the run). Those lines are already the game's; a dropped plan leaves them
+        // where the next call would have put them, and a load or a new game moves the stream
+        // back past them.
+        const held = runtime.channel?.mark().seq;
+        await runtime.channel?.flush(clone(runtime.machine.state));
+        // The save keeps how far the stream holds the game; a page closed on the plan then
+        // goes on from there instead of writing the lines again.
+        if (runtime.epoch === epoch && runtime.channel?.stored() !== undefined && runtime.channel.mark().seq !== held) {
+          await saves.saveMark(() => runtime.channel.stored());
+        }
         values = await sdk.context.quoteMany(pendingQuotes.map(({ request }) => request));
       } catch (error) {
-        values = pendingQuotes.map(() => ({ ok: false, code: code(error), ...waitHint(error) }));
+        values = pendingQuotes.map(() => ({ ok: false, code: code(error) ?? 'NETWORK', ...waitHint(error) }));
       }
       pendingQuotes.forEach(({ index }, offset) => {
         const result = values[offset];
