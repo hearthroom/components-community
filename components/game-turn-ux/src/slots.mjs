@@ -82,11 +82,14 @@ const FAILURES = Object.freeze({
   save_over_budget: ['save_full', 'failTooLarge'], invalid_plan: ['card_error', 'failCard'],
 });
 const TOO_LARGE = /save value is too large|save quota exceeded/i;
+// The stage refuses a new key once the card holds as many as it allows: a slot must go first.
+const TOO_MANY = /too many save keys/i;
 
 /** { key, sentence } for an error a game.slots call rejected with. */
 export function slotFailure(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
   if (code === 'INVALID_ARGS' && TOO_LARGE.test(String(error?.message ?? ''))) return { key: 'save_full', sentence: 'failTooLarge' };
+  if (code === 'INVALID_ARGS' && TOO_MANY.test(String(error?.message ?? ''))) return { key: 'slots_full', sentence: 'failFull' };
   const [key, sentence] = FAILURES[code] ?? ['save_write', 'failSave'];
   return { key, sentence };
 }
@@ -148,7 +151,7 @@ export const SLOTS_CSS = `
  * @param {{ game: object, text: object, lang: string, prefix?: string, errorLabel?: string,
  *   label?: (state: object) => string | undefined, onClose?: () => void }} options
  */
-export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLabel = '{code}', label, onClose }) {
+export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLabel = '{code}', label, onClose, report }) {
   const doc = container.ownerDocument;
   const time = savedTime(lang);
   const root = doc.createElement('section');
@@ -250,10 +253,15 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       p.className = 'hr-slots-error';
       p.setAttribute('role', 'alert');
       p.textContent = text[sentence];
-      const code = doc.createElement('small');
-      code.textContent = errorLabel.replace('{code}', errorCode(key, prefix));
-      p.append(code);
       body.append(p);
+      // The same code, report and copy button as the turn bar, so a player can send it to the author.
+      const details = report?.(failure, key, doc);
+      if (details) body.append(details);
+      else {
+        const code = doc.createElement('small');
+        code.textContent = errorLabel.replace('{code}', errorCode(key, prefix));
+        p.append(code);
+      }
     }
     if (!rows.length) {
       const p = doc.createElement('p');
