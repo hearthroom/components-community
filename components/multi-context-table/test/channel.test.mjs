@@ -169,27 +169,32 @@ test('tableChannel adapts a channel table for game-core and ignores other tables
   assert.equal(adapter.outbox({}), null);
 });
 
-test('the outbox names what the table holds at the stream position, so a swapped table is noticed', () => {
-  const state = channelTable();
+test('the outbox says when the table is no longer the line the stream holds', () => {
+  const state = channelTable({ maxEvents: 4 });
   const t = attachTable(state);
   t.pushBrief('s2', { role: 'wolf' });
   t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
   const first = t.channelOutbox(0);
-  assert.equal(first.at, '1');
   assert.equal(first.ids.length, 2);
   assert.equal(first.tail, first.ids.at(-1));
-  assert.equal(t.channelOutbox(first.through).at, first.tail, 'the same table: the position still holds');
+  assert.equal(first.stale, false);
+  assert.equal(t.channelOutbox(first.through, { at: first.tail }).stale, false, 'the same table');
 
   const other = channelTable();
   attachTable(other).pushBrief('s2', { role: 'seer' });
   attachTable(other).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
-  assert.notEqual(attachTable(other).channelOutbox(first.through).at, first.tail, 'another line at the same seq');
+  assert.equal(attachTable(other).channelOutbox(first.through, { at: first.tail }).stale, true,
+    'the same last line after a different one is another line');
+  assert.equal(attachTable(other).channelOutbox(9, { at: first.tail }).stale, true, 'a seq the table never reached');
+
+  for (let i = 0; i < 5; i++) t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: `more ${i}` });
+  assert.ok(!state.events.some((e) => e.seq === first.through), 'the marked event is evicted');
+  assert.equal(t.channelOutbox(first.through, { at: first.tail }).stale, false, 'an evicted event is not a mismatch');
 
   t.resetRun('run2');
   t.pushBrief('s2', { role: 'wolf' });
   t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
-  assert.notEqual(t.channelOutbox(first.through).at, first.tail, 'the same lines in the next match are a new stream');
-  assert.equal(t.channelOutbox(5).at, '2.5.-', 'a seq the table does not hold');
+  assert.equal(t.channelOutbox(first.through, { at: first.tail }).stale, true, 'the next match is a new stream');
 });
 
 test('only an event every AI seat could see goes out as public', () => {

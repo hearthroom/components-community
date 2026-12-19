@@ -468,6 +468,15 @@ export function attachTable(state) {
       record.speaker, record.kind, record.text, record.audience])}`);
   }
 
+  function channelStale(seq, at) {
+    if (typeof at !== 'string' || seq === 0) return false;
+    if (seq >= state.nextSeq) return true;
+    const [match, , h] = at.split('.');
+    if (match !== `${state.channel}`) return true;
+    const e = state.events.find((x) => x.seq === seq);
+    return Boolean(e && h && h !== '-' && e.h !== h);
+  }
+
   // What the table holds at seq, as a short string: the match and the line up to seq (or '-'
   // once that event is gone). A stream position stays valid while this is unchanged.
   function channelId(seq) {
@@ -505,12 +514,13 @@ export function attachTable(state) {
    * stream) as sdk.channel.append events: audience is the public tag or the context ids of
    * the AI seats that could see the event when it was recorded. `seqs` gives each event's
    * table seq and `through` the last table seq considered, the caller's next `afterSeq`.
-   * `at`, `ids` and `tail` say what the table holds at `afterSeq`, at each seq and at
-   * `through`: when `at` differs from the `tail` (or id) the caller stored, the table is no
-   * longer the one the stream holds (a new match, a replaced state) and the stream starts over.
+   * `ids` and `tail` name what the table holds at each seq and at `through`; pass the one
+   * stored after the last write as `at`, and `stale` says the table is no longer the line the
+   * stream holds (another match, or another event at that seq: a replaced state), so the
+   * stream starts over. An event evicted since is not a mismatch.
    * After a fresh stream, pass 0: the kept record goes again, briefs included.
    */
-  function channelOutbox(afterSeq = 0, { row = defaultChronicleRow } = {}) {
+  function channelOutbox(afterSeq = 0, { row = defaultChronicleRow, at } = {}) {
     if (!state.channel) fail('channelOutbox needs a channel table');
     if (!Number.isInteger(afterSeq) || afterSeq < 0) fail('afterSeq must be a non-negative integer');
     if (typeof row !== 'function') fail('row must be a function');
@@ -522,7 +532,7 @@ export function attachTable(state) {
       const audience = channelTags(e);
       if (!audience.length) continue;
       if (audience.length > CHANNEL_MAX_TAGS) fail(`event ${e.seq} reaches more than ${CHANNEL_MAX_TAGS} seats outside "public"`);
-      const speaker = e.speaker === 'system' ? 'system' : (findSeat(e.speaker).label || e.speaker);
+      const speaker = (e.speaker === 'system' ? 'system' : (findSeat(e.speaker).label || e.speaker)).replaceAll('\u0000', '');
       events.push({
         kind: CHANNEL_KIND_RE.test(e.kind) ? e.kind : 'event',
         audience,
@@ -533,7 +543,7 @@ export function attachTable(state) {
       ids.push(`${state.channel}.${e.seq}.${e.h ?? "-"}`);
     }
     const through = state.nextSeq - 1;
-    return { events, seqs, ids, through, at: channelId(afterSeq), tail: channelId(through) };
+    return { events, seqs, ids, through, tail: channelId(through), stale: channelStale(afterSeq, at) };
   }
 
   function pushThought(seatId, { round, phase, text, target = null, action } = {}) {
@@ -1152,10 +1162,10 @@ export function tableChannel({ selectTable = (s) => s?.table, row } = {}) {
   if (typeof selectTable !== 'function') fail('tableChannel selectTable must be a function');
   if (row !== undefined && typeof row !== 'function') fail('tableChannel row must be a function');
   return Object.freeze({
-    outbox(state, afterSeq = 0) {
+    outbox(state, afterSeq = 0, at) {
       const t = selectTable(state);
       if (!isPlainObject(t) || !Number.isSafeInteger(t.channel)) return null;
-      return attachTable(t).channelOutbox(afterSeq, row ? { row } : {});
+      return attachTable(t).channelOutbox(afterSeq, { ...(row ? { row } : {}), at });
     },
   });
 }

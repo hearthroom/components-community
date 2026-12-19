@@ -139,7 +139,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 - 각 이벤트의 텍스트는 `row`(기본 `defaultChronicleRow`)가 만든 JSON 한 줄, 또는 `row`가 돌려주는 문자열이며 2,048바이트로 잘려요.
 - `table.pushBrief(seatId, brief)`는 그 좌석의 역할과 페르소나를 비공개 이벤트 하나로 전달해요. brief는 지워지지 않아서 새 스트림에도 다시 전달돼요.
 - `resetRun`은 다음 판을 시작하고 스트림도 함께 새로 시작해요. 불러오기에 대비해 예제처럼 정의에 `branch`를 넣으세요. 호스트에 스트림이 없어도 `rotate: !channels`로 좌석이 새 인스턴스로 옮겨 가요.
-- 테이블 자체의 `events`는 화면과 규칙 판정(`publicView`, `getVotes`)을 위해 남고 기존처럼 `limits`를 따라요. 더 이상 좌석의 기억은 아니에요.
+- 테이블 자체의 `events`는 화면과 규칙 판정(`publicView`, `getVotes`)을 위해 남고 기존처럼 `limits`를 따라요. 더 이상 좌석의 기억은 아니에요. 이벤트는 여전히 테이블을 거쳐 나가요. 다음 AI 호출 전에 밀려난 이벤트는 스트림에 닿지 않고, 텍스트는 `maxTextChars`(기본 240)에서 잘려요. AI 호출 사이의 한 라운드가 다 들어가도록 `limits`를 정하세요. 예를 들어 플레이어 발언이 500자라면 `{ maxTextChars: 600, maxStateBytes: 48000 }`처럼요.
 - 플랫폼은 스트림 기록을 압축하지 않아요. 좌석의 기록이 `contextBudget`에 들어가지 않으면 과금 전에 거절돼요(`game-core`가 그 행에 `reason: 'context_full'`을 표시해요). `contextBudget`은 가장 긴 판에 맞춰 정하세요.
 ```js
 const definition = {
@@ -174,7 +174,7 @@ const definition = {
 |---|---|
 | `pushEvent(event)` | 이벤트(`round`, `phase`, `channel`, `speaker`, `text`, 선택 `kind`, `target`, `visibleTo`, `action`)를 기록하고 기록 시점에 볼 수 있는 좌석을 고정해요 |
 | `pushBrief(seatId, brief)` | 스트림 테이블: 좌석의 비공개 brief(객체 또는 문자열, 최대 2,048바이트)이며 지워지지 않아요 |
-| `channelOutbox(afterSeq, { row? })` | 스트림 테이블: 테이블 seq가 `afterSeq` 뒤인 이벤트를 `sdk.channel.append` 이벤트로 돌려주고 `seqs`와 `through`를 붙여요. `game-core`가 `tableChannel()`을 통해 호출해요 |
+| `channelOutbox(afterSeq, { row?, at? })` | 스트림 테이블: 테이블 seq가 `afterSeq` 뒤인 이벤트를 `sdk.channel.append` 이벤트로 돌려주고 `seqs`, `ids`, `through`, `tail`을 붙여요. `stale`은 테이블이 `at`이 가리키는 줄을 더 이상 갖고 있지 않다는 뜻이에요(다른 판이거나 상태가 바뀐 경우). `game-core`가 `tableChannel()`을 통해 호출해요 |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 본인만 볼 수 있는 밤의 메모를 `private:<seatId>`에 기록하며, 다른 좌석의 새 이벤트나 복기에는 들어가지 않아요 |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 공개 투표(`voter -> target`, 기권은 `null`, 대상 생존 여부는 먼저 `validateSeatTarget`으로 확인)를 기록하고 투표자 본인만 볼 수 있는 이유도 함께 남길 수 있어요 |
 | `getVotes(round?)` | 지정 라운드(생략 시 전체)의 공개 투표 목록 `[{ seq, round, phase, voter, target, text }]`을 반환해요 |

@@ -139,7 +139,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 - 各イベントのテキストは、`row`（既定は `defaultChronicleRow`）が作る JSON 1 行、または `row` が返す文字列で、2,048 バイトで切り詰められます。
 - `table.pushBrief(seatId, brief)` は、その席の役職と人物設定を非公開イベントとして 1 件渡します。brief は削除されないので、新しいストリームにも再度渡されます。
 - `resetRun` は次の対局を始め、ストリームもそこから新しくなります。ロードに備えて、例のとおり定義に `branch` を渡してください。ホストにストリームがない場合も、`rotate: !channels` で各席が新しいインスタンスに移ります。
-- テーブル自身の `events` は画面とルール判定（`publicView`、`getVotes`）のために残り、これまでどおり `limits` に従います。各席の記憶ではなくなります。
+- テーブル自身の `events` は画面とルール判定（`publicView`、`getVotes`）のために残り、これまでどおり `limits` に従います。各席の記憶ではなくなります。これらはテーブルを通って送り出されます。次の AI 呼び出しの前に削除されたイベントはストリームに届かず、テキストは `maxTextChars`（既定 240）で切り詰められます。AI の 2 回の呼び出しの間の 1 ラウンド分が収まるよう `limits` を設定してください。たとえばプレイヤーの発言が 500 文字なら `{ maxTextChars: 600, maxStateBytes: 48000 }` です。
 - プラットフォームはストリームの履歴を圧縮しません。席の履歴が `contextBudget` に収まらなくなると、課金の前に拒否されます（`game-core` はその行に `reason: 'context_full'` を付けます）。最も長い対局に合わせて `contextBudget` を決めてください。
 ```js
 const definition = {
@@ -174,7 +174,7 @@ const definition = {
 |---|---|
 | `pushEvent(event)` | イベント（`round`、`phase`、`channel`、`speaker`、`text`、任意の `kind`、`target`、`visibleTo`、`action`）を記録し、書き込み時点で閲覧できる席を固定します |
 | `pushBrief(seatId, brief)` | ストリームのテーブル用：その席の非公開 brief（オブジェクトまたは文字列、最大 2,048 バイト）。削除されません |
-| `channelOutbox(afterSeq, { row? })` | ストリームのテーブル用：テーブルの seq が `afterSeq` より後のイベントを `sdk.channel.append` のイベントとして返し、`seqs` と `through` を添えます。`game-core` が `tableChannel()` 経由で呼びます |
+| `channelOutbox(afterSeq, { row?, at? })` | ストリームのテーブル用：テーブルの seq が `afterSeq` より後のイベントを `sdk.channel.append` のイベントとして返し、`seqs`、`ids`、`through`、`tail` を添えます。`stale` は、`at` が指す行をテーブルがもう持っていない（別の対局、または状態が置き換わった）ことを示します。`game-core` が `tableChannel()` 経由で呼びます |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 本人だけに見える夜のメモを `private:<seatId>` に記録します。他席の差分や振り返りには入りません |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 公開投票（`voter -> target`、棄権は `null`。生存確認は先に `validateSeatTarget` で行います）を記録し、必要に応じて投票者本人のみの理由も残します |
 | `getVotes(round?)` | 指定ラウンド（省略時は全ラウンド）の公開投票一覧 `[{ seq, round, phase, voter, target, text }]` を返します |

@@ -49,7 +49,7 @@ export function createChannelHost() {
   let head = root();
   let pins = []; // { token, id }, oldest first
   let tokenSeq = 0;
-  const stats = { appends: 0, events: 0, restores: 0, checkpoints: 0, unpins: 0, refused: 0 };
+  const stats = { appends: 0, events: 0, restores: 0, checkpoints: 0, unpins: 0, refused: 0, refusedQuotes: 0 };
 
   function chain(at = head) {
     const out = [];
@@ -156,14 +156,36 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const wrapped = Object.create(sdk);
   wrapped.capabilities = () => ({ ...sdk.capabilities(), channels: true });
   wrapped.channel = host.channel;
+  // The server prices a quote with the same request as the run, so both refuse.
+  const fits = (decl, instance, vars) => {
+    const { history, input } = host.prepare(decl, instance, vars);
+    const used = overhead + tokens(input) + history.reduce((n, row) => n + tokens(row.content) + 8, 0);
+    return { history, input, used, ok: used <= (decl.contextBudget ?? Infinity) };
+  };
+  const onStream = (id) => declared.get(id)?.history?.from === 'channel' ? declared.get(id) : null;
+  const quote = sdk.context.quote?.bind(sdk.context);
+  const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
   wrapped.context = Object.assign(Object.create(sdk.context), {
+    async quote(id, vars, opts = {}) {
+      const decl = onStream(id);
+      if (decl && !fits(decl, opts?.instance ?? '', vars).ok) { host.stats.refusedQuotes += 1; throw fail('LIMIT_REACHED', 'context_over_capacity'); }
+      return quote(id, vars, opts);
+    },
+    async quoteMany(items) {
+      const results = await quoteMany(items);
+      return results.map((result, i) => {
+        const decl = onStream(items[i].id);
+        if (!decl || fits(decl, items[i].instance ?? '', items[i].vars).ok) return result;
+        host.stats.refusedQuotes += 1;
+        return { ok: false, code: 'LIMIT_REACHED' };
+      });
+    },
     async run(id, vars, opts = {}) {
-      const decl = declared.get(id);
-      if (!decl || decl.history?.from !== 'channel') return run(id, vars, opts);
+      const decl = onStream(id);
+      if (!decl) return run(id, vars, opts);
       const instance = opts.instance ?? '';
-      const { history, input } = host.prepare(decl, instance, vars);
-      const used = overhead + tokens(input) + history.reduce((n, row) => n + tokens(row.content) + 8, 0);
-      if (used > (decl.contextBudget ?? Infinity)) {
+      const { history, input, used, ok } = fits(decl, instance, vars);
+      if (!ok) {
         host.stats.refused += 1;
         throw fail('LIMIT_REACHED', 'context_over_capacity');
       }

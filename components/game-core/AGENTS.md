@@ -142,13 +142,13 @@ game-turn-ux renderSlots draws the player-facing panel.
 definition.channel = { outbox(state, afterSeq) } (multi-context-table tableChannel()
 builds it) with { slots: true } and sdk.capabilities().channels: AI seats whose
 contexts declare history from the card stream remember through the platform.
-- outbox returns null (state does not record into the stream, such as an older
-  table) or { events, seqs, through, ids?, at?, tail? }: the events after the
-  game's own seq afterSeq, as sdk.channel.append events, each one's seq, and the
-  last seq seen. at, ids and tail name what the state holds at afterSeq, at each
-  seq and at through (the line so far). When at differs from what was stored
-  after the last write, the state is not the one the stream holds (a new match,
-  an import) and the stream starts over from the kept record.
+- outbox(state, afterSeq, at) returns null (state does not record into the
+  stream, such as an older table) or { events, seqs, through, ids?, tail?,
+  stale? }: the events after the game's own seq afterSeq, as sdk.channel.append
+  events, each one's seq, and the last seq seen. ids and tail name what the
+  state holds at each seq and at through; the core keeps the last one with the
+  mark and hands it back as at. stale: true means the state no longer holds that
+  line (a new match, an import), and the stream starts over from the kept record.
 - Stream moves (restore, append, checkpoint) run one at a time.
 - Before each context call (turn steps, game.turn.call, narrate) the core appends
   the outbox in batches of 64. A failed append stops the step unsent and

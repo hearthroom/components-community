@@ -139,7 +139,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 - 每筆事件的文字是 `row`（預設 `defaultChronicleRow`）產生的一行 JSON，或 `row` 回傳的字串，並截斷在 2,048 位元組。
 - `table.pushBrief(seatId, brief)` 以一筆私人事件把這席本局的身分與人設交給它；brief 不會被淘汰，所以全新的串流會再收到一次。
 - `resetRun` 開始下一局，串流也跟著重新開始。載入存檔時，請照範例在定義中加上 `branch`：主機沒有串流時，`rotate: !channels` 仍會讓各席換上新的 instance。
-- 桌子自己的 `events` 仍用來畫畫面和判規則（`publicView`、`getVotes`），照 `limits` 運作；它們不再是各席的記憶。
+- 桌子自己的 `events` 仍用來畫畫面和判規則（`publicView`、`getVotes`），照 `limits` 運作；它們不再是各席的記憶。它們仍會經過桌子送出：在下一次 AI 呼叫前就被淘汰的事件不會進到串流，文字也會截斷在 `maxTextChars`（預設 240）。請設定 `limits`，讓兩次 AI 呼叫之間的整回合都放得下，例如玩家發言 500 字時用 `{ maxTextChars: 600, maxStateBytes: 48000 }`。
 - 平台不會壓縮串流歷史：某席的歷史超出 `contextBudget` 時，會在扣費前被拒絕（`game-core` 會把該列標成 `reason: 'context_full'`）。請依最長的一局設定 `contextBudget`。
 ```js
 const definition = {
@@ -174,7 +174,7 @@ const definition = {
 |---|---|
 | `pushEvent(event)` | 寫入事件（`round`、`phase`、`channel`、`speaker`、`text`，選填 `kind`、`target`、`visibleTo`、`action`），並在寫入時鎖定可見席位 |
 | `pushBrief(seatId, brief)` | 串流桌：這席本局的私人 brief（物件或字串，最多 2,048 位元組），不會被淘汰 |
-| `channelOutbox(afterSeq, { row? })` | 串流桌：桌上 seq 在 `afterSeq` 之後的事件，轉成 `sdk.channel.append` 的事件，並附 `seqs` 與 `through`；`game-core` 透過 `tableChannel()` 呼叫它 |
+| `channelOutbox(afterSeq, { row?, at? })` | 串流桌：桌上 seq 在 `afterSeq` 之後的事件，轉成 `sdk.channel.append` 的事件，並附 `seqs`、`ids`、`through` 與 `tail`；`stale` 表示桌子已不再持有 `at` 所指的那一行（另一局或狀態被替換）。`game-core` 透過 `tableChannel()` 呼叫它 |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | 寫入只屬於 `seatId` 的每夜盤算（鎖定 `private:<seatId>`），永不進入其他座位的增量或復盤 |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 寫入公開投票（`voter -> target`，棄票為 `null`；目標是否存活請先用 `validateSeatTarget` 檢查），並可附帶只給投票者本人看的私密理由 |
 | `getVotes(round?)` | 取得指定輪次（省略則取全部輪次）的公開投票清單 `[{ seq, round, phase, voter, target, text }]` |

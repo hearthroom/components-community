@@ -139,7 +139,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 - 每条事件的文字是 `row`（默认 `defaultChronicleRow`）生成的一行 JSON，或 `row` 返回的字符串，并截断在 2,048 字节。
 - `table.pushBrief(seatId, brief)` 以一条私有事件把这席本局的身份与人设交给它；brief 不会被淘汰，所以全新的流会再收到一次。
 - `resetRun` 开始下一局，流也跟着重新开始。读取存档时，请按示例在定义中加上 `branch`：宿主没有卡片流时，`rotate: !channels` 仍会让各席换上新的 instance。
-- 桌子自己的 `events` 仍用来画界面和判规则（`publicView`、`getVotes`），照 `limits` 运作；它们不再是各席的记忆。
+- 桌子自己的 `events` 仍用来画界面和判规则（`publicView`、`getVotes`），照 `limits` 运作；它们不再是各席的记忆。它们仍会经过桌子发出：在下一次 AI 调用前就被淘汰的事件不会进到流里，文字也会截断在 `maxTextChars`（默认 240）。请设置 `limits`，让两次 AI 调用之间的整回合都放得下，例如玩家发言 500 字时用 `{ maxTextChars: 600, maxStateBytes: 48000 }`。
 - 平台不会压缩流历史：某席的历史超出 `contextBudget` 时，会在扣费前被拒绝（`game-core` 会把该行标成 `reason: 'context_full'`）。请按最长的一局设置 `contextBudget`。
 ```js
 const definition = {
@@ -174,7 +174,7 @@ const definition = {
 |---|---|
 | `pushEvent(event)` | 写入事件（`round`、`phase`、`channel`、`speaker`、`text`，选填 `kind`、`target`、`visibleTo`、`action`），并在写入时锁定可见席位 |
 | `pushBrief(seatId, brief)` | 流式桌：这席本局的私有 brief（对象或字符串，最多 2,048 字节），不会被淘汰 |
-| `channelOutbox(afterSeq, { row? })` | 流式桌：桌上 seq 在 `afterSeq` 之后的事件，转成 `sdk.channel.append` 的事件，并附 `seqs` 与 `through`；`game-core` 通过 `tableChannel()` 调用它 |
+| `channelOutbox(afterSeq, { row?, at? })` | 流式桌：桌上 seq 在 `afterSeq` 之后的事件，转成 `sdk.channel.append` 的事件，并附 `seqs`、`ids`、`through` 与 `tail`；`stale` 表示桌子已不再持有 `at` 所指的那一行（另一局或状态被替换）。`game-core` 通过 `tableChannel()` 调用它 |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | 写入只属于 `seatId` 的每夜盘算（锁定 `private:<seatId>`），永不进入其他座位的增量或复盘 |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 写入公开投票（`voter -> target`，弃票为 `null`；目标是否存活请先用 `validateSeatTarget` 校验），并可附带只给投票者本人看的私密理由 |
 | `getVotes(round?)` | 获取指定轮次（省略则取全部轮次）的公开投票列表 `[{ seq, round, phase, voter, target, text }]` |

@@ -357,7 +357,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       pendingQuotes.forEach(({ index }, offset) => {
         const result = values[offset];
-        if (!result?.ok) Object.assign(rows[index], { ok: false, code: result?.code ?? 'NETWORK', ...waitHint(result) });
+        if (!result?.ok) {
+          const refused = result?.code ?? 'NETWORK';
+          Object.assign(rows[index], { ok: false, code: refused, ...waitHint(result),
+            ...(runtime.channel?.full(refused, runtime.machine.state) ? { reason: 'context_full' } : {}) });
+        }
         else {
           rows[index].expectedCharge = result.quote.expectedCharge;
           maxCharge += result.quote.maxCharge * (1 + repairCount(getStep(rows[index].step)));

@@ -35,14 +35,14 @@ function channelDefinition(overrides = {}) {
       resolve: { ...base.steps.resolve, replay: 'none', vars: (state, input, env) => ({ value: state.value, stream: env?.channels ?? null }) },
     },
     channel: {
-      outbox(state, after) {
+      outbox(state, after, stored) {
         const fresh = state.log.filter((e) => e.seq > after);
         // What the log holds up to seq: the match and every line so far.
         const id = (seq) => (seq > state.log.length ? `${state.match ?? 1}.${seq}-`
           : `${state.match ?? 1}:${state.log.slice(0, seq).map((e) => e.text).join('|')}`);
         return { events: fresh.map((e) => ({ kind: 'speech', audience: ['public'], speaker: 'gm', text: e.text })),
           seqs: fresh.map((e) => e.seq), ids: fresh.map((e) => id(e.seq)), through: state.log.length,
-          at: id(after), tail: id(state.log.length) };
+          tail: id(state.log.length), stale: stored !== undefined && id(after) !== stored };
       },
     },
     ...overrides,
@@ -205,8 +205,17 @@ test('a stream write that fails stops the step unsent and uncharged; a retry wri
 test('a seat whose stream no longer fits is refused with reason context_full', async () => {
   const { game, host } = await start({ budget: 300 });
   let result;
-  for (let i = 0; i < 20 && !host.stats.refused; i++) result = await game.turn.run(await game.turn.plan(planSteps));
-  assert.equal(host.stats.refused, 1, 'the history grows until it no longer fits');
+  const refusals = () => host.stats.refused + host.stats.refusedQuotes;
+  for (let i = 0; i < 20 && !refusals(); i++) result = await game.turn.run(await game.turn.plan(planSteps));
+  assert.equal(host.stats.refused, 1, 'the new lines are written just before the call, so the run is refused');
+  assert.deepEqual(result.rows.map((row) => [row.status, row.charged, row.error, row.reason]),
+    [['stopped', 0, 'LIMIT_REACHED', 'context_full']]);
+
+  // Next time the history alone is past the budget: the quote is refused already.
+  const plan = await game.turn.plan(planSteps);
+  assert.ok(host.stats.refusedQuotes >= 1);
+  assert.deepEqual(plan.steps.map((row) => [row.ok, row.code, row.reason]), [[false, 'LIMIT_REACHED', 'context_full']]);
+  result = await game.turn.run(plan);
   assert.deepEqual(result.rows.map((row) => [row.status, row.charged, row.error, row.reason]),
     [['stopped', 0, 'LIMIT_REACHED', 'context_full']]);
 });

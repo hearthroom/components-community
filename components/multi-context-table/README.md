@@ -139,7 +139,7 @@ Create the table with `createTableState({ runId, seats, channel: true })` and gi
 - Each event's text is one JSON line from `row` (default `defaultChronicleRow`), or the string `row` returns, cut to 2,048 bytes.
 - `table.pushBrief(seatId, brief)` gives a seat its role and persona for the match as one private event; briefs are never evicted, so a fresh stream gets them again.
 - `resetRun` starts the next match, and the stream starts over with it. For loads, give the definition `branch` as in the example: on a host without the stream, `rotate: !channels` still moves the seats to new instances.
-- The table's own `events` stay for the screen and the rules (`publicView`, `getVotes`) and follow `limits` as before; they are no longer the seats' memory.
+- The table's own `events` stay for the screen and the rules (`publicView`, `getVotes`) and follow `limits` as before; they are no longer the seats' memory. They still pass through the table on the way out: an event evicted before the next AI call never reaches the stream, and text is cut to `maxTextChars` (default 240). Set `limits` so a whole round between two AI calls fits, for example `{ maxTextChars: 600, maxStateBytes: 48000 }` for 500-character player speeches.
 - The platform does not compact a stream history: a seat whose history no longer fits its `contextBudget` is refused before anything is charged (`game-core` marks the row `reason: 'context_full'`). Size `contextBudget` for the longest match.
 
 ```js
@@ -175,7 +175,7 @@ const definition = {
 |---|---|
 | `pushEvent(event)` | Records an event (`round`, `phase`, `channel`, `speaker`, `text`, optional `kind`, `target`, `visibleTo`, `action`) and freezes its visible audience at write time |
 | `pushBrief(seatId, brief)` | Channel tables: a seat's private brief for the match (object or string, at most 2,048 bytes), never evicted |
-| `channelOutbox(afterSeq, { row? })` | Channel tables: the events after table seq `afterSeq` as `sdk.channel.append` events, with `seqs` and `through`; `game-core` calls it through `tableChannel()` |
+| `channelOutbox(afterSeq, { row?, at? })` | Channel tables: the events after table seq `afterSeq` as `sdk.channel.append` events, with `seqs`, `ids`, `through` and `tail`; `stale` says the table no longer holds the line `at` names (another match or a replaced state). `game-core` calls it through `tableChannel()` |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | Records a private reasoning note locked to `[seatId]` on `private:<seatId>`; never enters another seat's delta or transcript |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | Records a public vote (`voter -> target`, or `null` to abstain; validate alive targets first with `validateSeatTarget`) plus an optional private vote reason |
 | `getVotes(round?)` | Returns structured public votes `[{ seq, round, phase, voter, target, text }]` for the given round, or all rounds when omitted |

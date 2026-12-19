@@ -12,6 +12,7 @@ const AI = [['s2', 'ai_1'], ['s3', 'ai_2'], ['s4', 'ai_3']];
 const decl = (id) => ({ id, assembly: 'platform', contextBudget: 1e6,
   history: { from: 'channel', select: { audience: ['public', id] }, render: '{{text}}' } });
 const contexts = AI.map(([, id]) => decl(id));
+const LIMITS = { value: null };
 
 function definition() {
   const steps = {};
@@ -22,13 +23,13 @@ function definition() {
   return {
     id: 'channel-table',
     saveVersion: 1,
-    initial: () => ({ day: 1, table: null }),
+    initial: () => ({ day: 1, table: null, limits: LIMITS.value }),
     commands: {
       setup: {
         description: 'Seat the table',
         schema: { type: 'object' },
         apply(state) {
-          state.table = createTableState({ runId: 'm1', channel: true, seats: [
+          state.table = createTableState({ runId: 'm1', channel: true, ...(state.limits ? { limits: state.limits } : {}), seats: [
             { seatId: 'p1', isHuman: true, channels: ['public'] },
             { seatId: 's2', isHuman: false, contextId: 'ai_1', channels: ['public', 'wolves'] },
             { seatId: 's3', isHuman: false, contextId: 'ai_2', channels: ['public', 'wolves'] },
@@ -72,7 +73,7 @@ function definition() {
   };
 }
 
-async function start() {
+async function start(limits) {
   const f = fixture();
   let speaker = null;
   f.sdk.context.run = async (id, vars) => {
@@ -82,6 +83,7 @@ async function start() {
       toolCall: { valid: true, name: 'say', args: { seat: speaker, text: `${speaker} speaks on day ${vars.day}` } } };
   };
   const sdk = withChannel(f.sdk, { contexts });
+  LIMITS.value = limits ?? null;
   const game = createGame(definition(), sdk, { seed: 'seed', slots: true });
   await game.save.restore();
   game.save.startNew();
@@ -140,4 +142,16 @@ test('loading a save brings every seat back to it; a new game forgets everything
   game.dispatch('setup', {});
   await speak(game, 'ai_1');
   assert.deepEqual(heard(host, 'ai_1'), ['{"role":"wolf"}'], 'a new game starts from the brief');
+});
+
+test('events evicted from the table after they went out do not restart the stream', async () => {
+  const { game, host } = await start({ maxEvents: 6 });
+  await speak(game, 'ai_1');
+  for (let i = 0; i < 8; i++) game.dispatch('speak', { text: `line ${i}` });
+  const restores = host.stats.restores;
+  await speak(game, 'ai_1');
+  assert.equal(host.stats.restores, restores, 'the stream stays');
+  const heard_ = heard(host, 'ai_1');
+  assert.equal(heard_.length, 2, 'the seat keeps its first turn');
+  assert.match(heard_[1], /line 7/);
 });

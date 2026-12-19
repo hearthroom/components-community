@@ -7,9 +7,9 @@
 // rather than in its state: state changes only through commands, and the replay checks hash it.
 // MARK = { seq, at?, token?, restore? }:
 // - seq: the game's events up to this table seq are in the stream;
-// - at: what the game held at seq when it was written (the outbox's id for it); when the
-//   game's state no longer holds that (a new match, an imported or otherwise replaced state)
-//   the stream starts over from the game's kept record;
+// - at: what the game held at seq when it was written (the outbox's id for it), handed back
+//   to the outbox; when it says the state no longer holds that line (a new match, an
+//   imported or otherwise replaced state) the stream starts over from the kept record;
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
 //   stream), done before the next write so a reload in between still makes it.
@@ -98,9 +98,9 @@ export function channelSystem(def, sdk, slots) {
     return serial(async () => {
       await settleNow();
       let { seq, at } = mark();
-      let out = def.channel.outbox(state, seq);
+      let out = def.channel.outbox(state, seq, at);
       if (!out) return;
-      if (out.through < seq || (at !== undefined && out.at !== at)) {
+      if (out.through < seq || out.stale === true) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
         setMark({ seq: 0, restore: null });
