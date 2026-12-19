@@ -539,7 +539,7 @@
     },
     {
       "id": "community/game-turn-ux",
-      "version": "1.7.3",
+      "version": "1.7.4",
       "kind": "ui",
       "engine": "none",
       "title": {

@@ -82,3 +82,27 @@ test('a save the stage refuses for its key count says the slots are full, with a
   assert.equal(details.findAll((n) => n.className === 'hr-turn-copied')[0].textContent, 'Copied');
   ux.dispose();
 });
+
+// QA 12-20 (picker #11): with every slot used and nothing being played, the notice says a slot
+// must go to start a new game; the error line of a refused New game said the same thing about
+// saving. The same action says the same sentence.
+test('a new game refused because the slots are full says what the notice says: delete one to start a new game', async () => {
+  const f = fixture();
+  const game = createGame(definition(), f.sdk, { seed: 'panel-new', slots: true });
+  await game.save.restore();
+  const slots = Object.create(game.slots);
+  slots.usage = () => ({ ...game.slots.usage(), freeSlots: 0, legacyKeys: 0 });
+  slots.startNew = async () => { throw Object.assign(new Error('No free save slot'), { code: 'slots_full' }); };
+  const shown = Object.create(game);
+  Object.defineProperty(shown, 'slots', { value: slots });
+  const { container } = page();
+  const ux = createTurnUx({ game: shown, sdk: f.sdk, locale: 'zh-Hant' });
+  ux.renderSlots(container);
+  const notice = () => container.findAll((n) => n.className === 'hr-slots-note')[0]?.textContent;
+  assert.equal(notice(), ux.slotsText.fullNew);
+  container.findAll((n) => n.dataset?.action === 'new-game')[0].click();
+  for (let i = 0; i < 20 && !container.findAll((n) => n.className === 'hr-slots-error').length; i++) await settle();
+  assert.equal(container.findAll((n) => n.className === 'hr-slots-error')[0]?.textContent, ux.slotsText.fullNew);
+  assert.equal(notice(), ux.slotsText.fullNew);
+  ux.dispose();
+});
