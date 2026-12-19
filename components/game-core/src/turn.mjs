@@ -361,7 +361,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // lines go out first (the run then has nothing left to write). Those lines are already
         // the game's; a cancelled plan leaves them where the next call would have put them, and
         // a load or a new game moves the stream back past them.
+        const held = runtime.channel?.mark().seq;
         await runtime.channel?.flush(clone(runtime.machine.state));
+        // The save keeps how far the stream holds the game; a page closed on the plan then
+        // goes on from there instead of writing the lines again.
+        const moved = runtime.channel?.stored();
+        if (moved !== undefined && runtime.channel.mark().seq !== held) await saves.saveMark(moved);
         values = await sdk.context.quoteMany(pendingQuotes.map(({ request }) => request));
       } catch (error) {
         values = pendingQuotes.map(() => ({ ok: false, code: code(error) ?? 'NETWORK', ...waitHint(error) }));

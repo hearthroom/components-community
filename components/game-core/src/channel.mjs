@@ -150,5 +150,10 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full };
+  /** The mark as the slot stores it, to write after a move; undefined when the stream is off. */
+  function stored() {
+    return enabled() ? slots?.active()?.keys.get(CHANNEL_MARK) : undefined;
+  }
+
+  return { enabled, hears, mark, stored, owe, settle, flush, checkpoint, unpin, full };
 }

@@ -184,9 +184,9 @@ test('a load that cannot move the stream yet owes it, and the next turn settles 
   assert.equal(markIn(f).restore, markIn(f, 'hg-s3').token, 'the owed move is written with the loaded game');
   await turn(game);
   assert.equal(inputs(host).length, 3, 'the replaced turn is not in the seat history');
-  assert.equal(Object.hasOwn(markIn(f), 'restore'), true, 'not written again until the next save');
-  await game.save.checkpoint();
-  assert.equal(Object.hasOwn(markIn(f), 'restore'), false);
+  // 1.4.1: the plan writes the turn's lines and then the mark alone, so the settled move is
+  // already saved (before, it waited for the next save).
+  assert.equal(Object.hasOwn(markIn(f), 'restore'), false, 'the settled move is saved with the plan');
 });
 
 test('a stream write that fails stops the step unsent and uncharged; a retry writes once', async () => {
@@ -417,4 +417,116 @@ test('a plan whose new lines cannot be written says so on its rows, and the next
   assert.equal(plan.steps[0].ok, true);
   assert.ok(host.stats.events > 0);
   assert.equal((await game.turn.run(plan, { maxCharge: plan.maxCharge })).rows[0].status, 'applied');
+});
+
+test('a two-step plan: the plan writes what is recorded before it; what step 1 records goes out before step 2', async () => {
+  const { game, host } = await start();
+  game.dispatch('note', { text: 'before the plan' });
+  const plan = await game.turn.plan([{ step: 'resolve' }, { step: 'resolve' }]);
+  const written = host.stats.events;
+  assert.equal(written, 1);
+  const result = await game.turn.run(plan, { maxCharge: plan.maxCharge });
+  assert.deepEqual(result.rows.map((row) => row.status), ['applied', 'applied']);
+  assert.equal(host.stats.events, written + 1, "step 1's move, written once before step 2");
+});
+
+test('a plan the player drops, then a reload: the seat hears each recorded line once', async () => {
+  const { sdk, game, host } = await start();
+  await turn(game);
+  await game.save.checkpoint();
+  game.dispatch('note', { text: 'a line from the dropped plan' });
+  await game.save.checkpoint();
+  assert.equal((await game.turn.plan(planSteps)).steps[0].ok, true);
+  // The page goes away before anything else is saved.
+  const again = createGame(channelDefinition(), sdk, { seed: 'other', slots: true });
+  assert.equal(await again.save.restore(), true);
+  await turn(again);
+  const heard = [...host.lastRun.history.map((h) => h.content), host.lastRun.input].join('\n');
+  assert.equal(heard.split('a line from the dropped plan').length - 1, 1, heard);
+});
+
+test('a plan the player drops, then a reload of a save that never recorded the line: the seat does not hear it', async () => {
+  const { sdk, game, host } = await start();
+  await turn(game);
+  await game.save.checkpoint();
+  game.dispatch('note', { text: 'a line from the dropped plan' });
+  assert.equal((await game.turn.plan(planSteps)).steps[0].ok, true);
+  const again = createGame(channelDefinition(), sdk, { seed: 'other', slots: true });
+  assert.equal(await again.save.restore(), true);
+  await turn(again);
+  const heard = [...host.lastRun.history.map((h) => h.content), host.lastRun.input].join('\n');
+  assert.ok(!heard.includes('a line from the dropped plan'), heard);
+  assert.equal(again.state.value, 4, 'the reload goes on from the turn before the plan');
+});
+
+test("a load while the plan's lines are being written: the load wins and the seat never hears them", async () => {
+  const { sdk, game, host } = await start();
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  game.dispatch('note', { text: 'a line from the dropped plan' });
+  const append = sdk.channel.append;
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let entered = false;
+  sdk.channel.append = async (events) => { entered = true; await held; return append(events); };
+  const planning = game.turn.plan(planSteps);
+  for (let i = 0; i < 20 && !entered; i++) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(entered, true, "the plan's write is under way");
+  const restores = host.stats.restores;
+  const loading = game.slots.load('hg-s3');
+  release();
+  sdk.channel.append = append;
+  await planning.catch(() => {});
+  await loading;
+  await turn(game);
+  const heard = [...host.lastRun.history.map((h) => h.content), host.lastRun.input].join('\n');
+  assert.ok(!heard.includes('a line from the dropped plan'), heard);
+  assert.ok(host.stats.restores > restores, 'the load moved the stream back');
+});
+
+// Sub-context dev 12-20: a seat's price grows with its stream. Six days of two speeches each (a
+// turn writes the save three times; more would wait on the 20 writes a minute), every run
+// confirmed at exactly the plan's maxCharge: none stops at budget_exceeded. Red before
+// 1.4.1 on day 1.
+test("a seat priced by its stream: runs confirmed at the plan's maxCharge are not stopped over budget", async () => {
+  const { sdk, game, host } = await start();
+  const priced = (q) => ({ ...q, expectedCharge: 2 + 10 * host.stats.events, maxCharge: 3 + 10 * host.stats.events });
+  const quote = sdk.context.quote;
+  const quoteMany = sdk.context.quoteMany;
+  sdk.context.quote = async (...a) => priced(await quote(...a));
+  sdk.context.quoteMany = async (items) => (await quoteMany(items)).map((r) => (r.ok ? { ...r, quote: priced(r.quote) } : r));
+  for (let day = 1; day <= 6; day++) {
+    game.dispatch('note', { text: `day ${day}: the first speech` });
+    game.dispatch('note', { text: `day ${day}: the second speech` });
+    const plan = await game.turn.plan(planSteps);
+    const result = await game.turn.run(plan, { maxCharge: plan.maxCharge });
+    assert.deepEqual(result.rows.map((row) => [row.status, row.error ?? null]), [['applied', null]], `day ${day}`);
+  }
+});
+
+test('the plan adds one save write when it wrote new lines, none when it did not', async () => {
+  const { f, game } = await start();
+  const sets = [];
+  const set = f.sdk.save.set;
+  f.sdk.save.set = async (key, value) => { sets.push(key); return set(key, value); };
+  game.dispatch('note', { text: 'a line' });
+  await game.turn.plan(planSteps);
+  assert.equal(sets.length, 1, 'the mark, once');
+  await game.turn.plan(planSteps);
+  assert.equal(sets.length, 1, 'nothing new: no write');
+});
+
+test('a plan whose mark write is refused says so on its rows; the run writes the mark with the turn', async () => {
+  const { f, game, host } = await start();
+  game.dispatch('note', { text: 'a line' });
+  const set = f.sdk.save.set;
+  f.sdk.save.set = async () => { f.sdk.save.set = set; throw Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS' }); };
+  const failed = await game.turn.plan(planSteps);
+  assert.deepEqual(failed.steps.map((row) => [row.ok, row.code]), [[false, 'INVALID_ARGS']]);
+  const plan = await game.turn.plan(planSteps);
+  assert.equal(plan.steps[0].ok, true);
+  assert.equal((await game.turn.run(plan, { maxCharge: plan.maxCharge })).rows[0].status, 'applied');
+  assert.equal(host.stats.events, 1, 'the line went out once');
+  await game.save.checkpoint();
+  assert.equal(markIn(f).seq, 1);
 });
