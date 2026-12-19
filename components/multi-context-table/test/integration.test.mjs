@@ -1,11 +1,22 @@
 // End-to-end integration test combining official/multi-context-table with real
-// official/game-core, official/game-turn-ux and official/ai-player-roster.
+// official/game-core, community/game-turn-ux and community/ai-player-roster.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createGame, hashState } from '../../game-core/src/index.mjs';
-import { createTurnUxCore } from '../../game-turn-ux/src/core.mjs';
-import { createRosterCore } from '../../ai-player-roster/src/core.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const communityRoot = process.env.HEARTHROOM_COMMUNITY_COMPONENTS_DIR || path.resolve(repoRoot, '..', 'components-community');
+function resolveCompanion(name, rel) {
+  const local = path.join(repoRoot, 'components', name, rel);
+  if (existsSync(local)) return pathToFileURL(local).href;
+  return pathToFileURL(path.join(communityRoot, 'components', name, rel)).href;
+}
+const { createTurnUxCore } = await import(resolveCompanion('game-turn-ux', 'src/core.mjs'));
+const { createRosterCore } = await import(resolveCompanion('ai-player-roster', 'src/core.mjs'));
 import {
   createTableState,
   attachTable,
