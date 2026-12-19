@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.6.0';
+export const VERSION = '1.6.1';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -188,16 +188,18 @@ export function createTurnUx(options = {}) {
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        // Saving is what failed: another model cannot help. With no room to save, Skip would
-        // stop at the same place; with every slot taken, the way out is the save panel.
+        // Saving is what failed: another model cannot help. With every slot taken, the way out
+        // is the save panel. With no room for this step, Skip still shows: the card's own move is
+        // usually smaller than the step that did not fit, and the game must not stop with no
+        // button (if it still does not fit, the same notice comes back and nothing is charged).
         const key = state.error?.key;
         const slotsFull = key === 'slots_full';
         const saving = SAVE_KEYS.has(key);
-        const noRoom = slotsFull || key === 'save_full';
+        const savePanel = slotsFull || key === 'save_full';
         // Paid turns past the save are gone: going on from the save is the only way forward.
         const fromSave = key === 'unsaved_progress';
         if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
-        if (slotsFull && typeof options.onOpenSlots === 'function') {
+        if (savePanel && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
@@ -206,7 +208,7 @@ export function createTurnUx(options = {}) {
         if (state.canSwitchModel && !saving && !fromSave) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip && !noRoom && !fromSave) {
+        if (state.canSkip && !slotsFull && !fromSave) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {

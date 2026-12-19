@@ -108,6 +108,28 @@ test('the call never reached the server: Retry confirms it was not sent, then se
   assert.equal(p.charged(), 2);
 });
 
+for (const [label, lose] of [['the reply was lost', true], ['the call never reached the server', false]]) {
+  test(`no automatic retry, ${label}: the bar still says the server is not answering, and Retry charges once`, async () => {
+    const p = platform();
+    const game = await ready(p.f);
+    const ux = createTurnUxCore({ game, onSkip: () => true, onSwitchModel: () => {}, autoRetry: 0 });
+    p.net.dropAtSend = true;
+    p.net.lose = lose;
+    await ux.execute([{ step: 'resolve' }]);
+    const st = ux.getState();
+    assert.equal(st.status, 'needs_reconcile', JSON.stringify(st));
+    assert.equal(st.error.code, 'HR-NETWORK', JSON.stringify(st.error));
+    assert.equal(sentence(st, TURN_TEXT['zh-Hant']), TURN_TEXT['zh-Hant'].reconcile_network);
+    p.net.down = false;
+    p.net.lose = false;
+    await ux.retry();
+    await settled();
+    assert.equal(ux.getState().status, 'ready', JSON.stringify(ux.getState()));
+    assert.equal(game.state.value, 2);
+    assert.equal(p.charged(), 2, 'one call charged');
+  });
+}
+
 test('the server comes back before the automatic check: the bar goes on with no button', async () => {
   const p = platform();
   const game = await ready(p.f);

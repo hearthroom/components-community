@@ -366,18 +366,23 @@ test('slots full: the bar offers the save panel and Retry, not another model or 
   ux.dispose();
 });
 
-test('save over budget: the bar does not offer another model', async () => {
+test('save over budget: no other model and no Retry, but Skip and the save panel, even when the bar cannot be closed', async () => {
   const f = fixture();
   const game = await newGame(f);
-  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, onSkip: () => {}, onSwitchModel: () => {} });
+  let opened = 0;
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, barrier: true, dismissible: false,
+    onSkip: () => {}, onSwitchModel: () => {}, onOpenSlots: () => { opened++; } });
   const dom = fakeDom();
   ux.renderBanner(dom.container);
   game.turn.run = async () => { throw Object.assign(new Error('over'), { code: 'save_over_budget', sent: false, charged: 0 }); };
   await ux.execute([{ step: 'resolve' }]).catch(() => {});
   assert.equal(ux.getState().error?.key, 'save_full');
   const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
-  assert.ok(!actions.includes('switch-model'), actions.join());
-  assert.ok(!actions.includes('skip'), 'a skipped step needs the same room: ' + actions.join());
+  // 1.6.1: Skip shows. The card's own move is usually smaller than the step that did not fit;
+  // before, a bar that cannot be closed had no button at all and the game stopped.
+  assert.deepEqual(actions, ['open-slots', 'skip'], 'the same step does not fit again, another model cannot help');
+  dom.container.findAll((n) => n.dataset?.action === 'open-slots')[0].click();
+  assert.equal(opened, 1);
   ux.dispose();
 });
 

@@ -178,13 +178,16 @@ with a synthetic SDK (zero credits, offline), save phone (`390x844`) and desktop
 (`1440x900`) screenshots under `preview/game-shots/`, and list console, exception
 and asset-request errors. Pass `--serve` to keep a local preview URL open.
 
-## When the server stops answering (1.2.0)
+## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer
   throws out of game.turn.run(): the turn stays pending in memory (game.turn.pending())
   with an unknown row, game.turn.resume({ manual: true }) checks it on the same
   idempotency key, and the pending turn is written on pagehide or the next good save.
   A model failure whose save failed stays retryable.
+- A call the server did not answer (NETWORK on every attempt) leaves its unknown row with
+  error 'NETWORK', not 'confirmation_unavailable', with or without automatic retries in
+  game-turn-ux (1.2.2).
 - With { slots: true }, paid calls past a save that sat unchanged for a minute are this
   game's own (a tab still playing writes its save within seconds); calls on this page's
   line count only when this page sent them (1.2.1: another tab retrying the same turn is not
