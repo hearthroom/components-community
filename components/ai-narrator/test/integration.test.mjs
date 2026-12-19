@@ -347,7 +347,9 @@ test('regression #2: narrator.abort() never cancels an unrelated in-flight paid 
   });
 
   const paidPromise = game.turn.run([{ step: 'j1', input: { text: 'test' } }]);
-  await new Promise((r) => setTimeout(r, 10));
+  // Wait for the paid call itself, not a fixed time: reaching it takes about 6 ms on an idle
+  // machine and longer while the whole suite runs, which once failed a fixed 10 ms wait.
+  for (const until = Date.now() + 2000; !paidTurnSignal && Date.now() < until;) await new Promise((r) => setTimeout(r, 1));
   assert.ok(paidTurnSignal, 'paid turn is in-flight');
   assert.equal(paidTurnSignal.aborted, false);
 
