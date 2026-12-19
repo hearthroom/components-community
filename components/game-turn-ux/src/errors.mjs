@@ -15,7 +15,8 @@
 export const TURN_ERRORS = Object.freeze({
   save_full: Object.freeze({ id: 'SAVE-FULL', kind: 'before', retry: false }),
   save_write: Object.freeze({ id: 'SAVE-WRITE', kind: 'before', retry: true }),
-  slots_full: Object.freeze({ id: 'SLOTS-FULL', kind: 'before', retry: false }),
+  // Retry helps once the player deletes a save; the bar also opens the save panel.
+  slots_full: Object.freeze({ id: 'SLOTS-FULL', kind: 'before', retry: true }),
   slot_busy: Object.freeze({ id: 'SLOT-BUSY', kind: 'before', retry: false }),
   slot_unreadable: Object.freeze({ id: 'SLOT-UNREADABLE', kind: 'before', retry: false }),
   saves_missing: Object.freeze({ id: 'SAVE-OFF', kind: 'before', retry: true }),

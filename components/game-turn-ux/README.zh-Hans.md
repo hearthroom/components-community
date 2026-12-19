@@ -58,7 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | 否 | — | 状态切换时调用，用来同步禁用或启用卡片主按钮 |
 | `onSwitchModel(state)` | 否 | — | 玩家按下“换模型”时调用（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
 | `onSkip(state)` | 否 | — | 失败状态的“跳过”键回调；未提供时不显示“跳过”。返回 `false` 可保留失败提示 |
-| `onOpenSlots()` | 否 | — | 使用存档格时：只剩一格或没有空格，状态栏会在回合之间提示一次，附「查看存档」按钮调用这个函数；在这里打开存档面板 |
+| `onOpenSlots()` | 否 | — | 使用存档格时：只剩一格或没有空格，状态栏会在回合之间提示一次，附「查看存档」按钮调用这个函数；在这里打开存档面板。存档格全满而停住的回合也会给同一个按钮 |
 | `autoRetry` | 否 | `2` | AI 步骤失败时先自动重试的次数（间隔 1 秒、3 秒）；也可传 `{ attempts, delaysMs }`，`0` 关闭。积分不足、模型不支持工具、被拒绝的步骤不会自动重试 |
 | `dismissible` | 否 | `true` | 自动推进的牌桌卡可设为 `false` 隐藏关闭按钮 |
 | `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |
@@ -91,7 +91,7 @@ playButton.onclick = async () => {
 |---|---|---|
 | `HR-SAVE-FULL` | 这局的存档放不下下一步 | 无 |
 | `HR-SAVE-WRITE` | 送出前存档没写进去（限频、网络） | 有 |
-| `HR-SLOTS-FULL` | 存档格都用完了 | 无 |
+| `HR-SLOTS-FULL` | 存档格都用完了 | 有，另附「查看存档」；删掉一格后自动再试一次 |
 | `HR-SLOT-BUSY` | 这一格还有一步在等结算 | 无 |
 | `HR-SLOT-UNREADABLE` | 这一格读不出来（损坏，或是较新版本存的） | 无 |
 | `HR-SAVE-OFF` | 存档功能没有加载 | 有 |

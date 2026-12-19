@@ -64,6 +64,9 @@ and run every AI turn through it:
   available on the host).
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
+  HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
+  Switch model or Skip, and retries once when a slot is freed; HR-SAVE-FULL shows no
+  Switch model.
   The component never applies a fallback move on its own: your onSkip handler decides how
   to advance or substitute the failed seat, and returning false keeps the failure banner
   open. skip() guards against re-entrancy and refuses to run while needs_reconcile or

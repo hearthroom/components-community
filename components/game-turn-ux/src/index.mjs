@@ -183,13 +183,20 @@ export function createTurnUx(options = {}) {
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
-        if (state.canRetry) {
-          action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+        // Saving is what failed: another model cannot help. With every slot taken, the way
+        // out is the save panel; Skip would stop at the same full slots.
+        const key = state.error?.key;
+        const slotsFull = key === 'slots_full';
+        if (slotsFull && typeof options.onOpenSlots === 'function') {
+          action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
         }
-        if (state.canSwitchModel) {
+        if (state.canRetry) {
+          action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
+        }
+        if (state.canSwitchModel && key !== 'slots_full' && key !== 'save_full') {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
-        if (state.canSkip) {
+        if (state.canSkip && !slotsFull) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {
@@ -268,7 +275,23 @@ export function createTurnUx(options = {}) {
       bar.append(details);
     }
     listeners.add(paint);
-    const stopSlots = game?.slots ? game.on?.('slots:change', () => paint(core.getState())) : null;
+    // A turn stopped because every slot was taken is tried again once, as soon as the player
+    // frees one in the save panel.
+    let retriedFreed = false;
+    const stopSlots = game?.slots ? game.on?.('slots:change', () => {
+      const now = core.getState();
+      if (now.error?.key !== 'slots_full') retriedFreed = false;
+      else if (now.canRetry && !retriedFreed) {
+        let usage = null;
+        try { usage = game.slots.usage(); } catch { /* host gone */ }
+        if (usage?.freeSlots > 0) {
+          retriedFreed = true;
+          core.retry().catch(() => {});
+          return;
+        }
+      }
+      paint(now);
+    }) : null;
     paint(core.getState());
     return () => { listeners.delete(paint); stopSlots?.(); bar.remove(); };
   }

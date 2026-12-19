@@ -336,3 +336,43 @@ test('an error marked not sent with an earlier charge shows that charge, not "no
   await assert.rejects(ux2.execute([{ step: 'a' }]));
   assert.equal(ux2.getState().charge, 'unknown');
 });
+
+test('slots full: the bar offers the save panel and Retry, not another model or Skip, and retries once a slot is freed', async () => {
+  const stored = new Map([['hg-meta', { version: 1, entries: [] }], ...Array.from({ length: 9 }, (_, i) => ['hg-' + i, 'x'])]);
+  const f = fixture({ stored });
+  const game = createGame(defNoFallback(), f.sdk, { seed: 'full', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  let opened = 0;
+  const dom = fakeDom();
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0,
+    onOpenSlots: () => { opened++; }, onSkip: () => {}, onSwitchModel: () => {} });
+  ux.renderBanner(dom.container);
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'slots_full');
+  const actions = () => dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.deepEqual(actions(), ['open-slots', 'retry', 'dismiss'], 'another model or skipping cannot free a slot');
+  dom.container.findAll((n) => n.dataset?.action === 'open-slots')[0].click();
+  assert.equal(opened, 1);
+  const runs = () => f.calls.filter(([kind]) => kind === 'run').length;
+  assert.equal(runs(), 0, 'nothing was sent');
+  await game.slots.remove('legacy');
+  for (let i = 0; i < 20 && ux.getState().status !== 'ready'; i++) await flush();
+  assert.equal(ux.getState().status, 'ready', 'freeing a slot retries the stopped turn once');
+  assert.equal(runs(), 1);
+  ux.dispose();
+});
+
+test('save over budget: the bar does not offer another model', async () => {
+  const f = fixture();
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, onSkip: () => {}, onSwitchModel: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  game.turn.run = async () => { throw Object.assign(new Error('over'), { code: 'save_over_budget', sent: false, charged: 0 }); };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'save_full');
+  const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  assert.ok(!actions.includes('switch-model'), actions.join());
+  ux.dispose();
+});
