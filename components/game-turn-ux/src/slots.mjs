@@ -37,8 +37,10 @@ export function slotRows(list, { text, time = (ms) => new Date(ms).toLocaleStrin
   const saves = others.filter((row) => !row.newer && !row.conversation).sort(newest);
   const autos = others.filter((row) => row.newer || row.conversation).sort(newest);
   for (const row of saves) {
-    const meta = row.unsettled ? text.waiting
-      : fill(here && row.origin === here ? text.metaSavedHere : text.metaSavedElsewhere, { turn: row.turn ?? 0, time: when(row) });
+    // An unnamed save is already titled by its turn, so its line leaves the turn out.
+    const mine = here && row.origin === here;
+    const template = row.label ? (mine ? text.metaSavedHere : text.metaSavedElsewhere) : (mine ? text.savedHere : text.savedElsewhere);
+    const meta = row.unsettled ? text.waiting : fill(template, { turn: row.turn ?? 0, time: when(row) });
     rows.push({ key: row.key, kind: 'save', title: slotName(row, text), name: slotName(row, text), meta,
       actions: ['load', 'remove'], disabled: Boolean(row.unsettled) });
   }
@@ -90,11 +92,23 @@ export function slotText(lang, copy) {
   return { ...(SLOT_TEXT[lang] ?? SLOT_TEXT.en), ...(copy || {}) };
 }
 
+/** When a slot was saved, as short as it can be said: the time today, the day this year. */
+export function savedTime(lang, now = () => new Date()) {
+  const clock = new Intl.DateTimeFormat(lang, { hour: 'numeric', minute: '2-digit' });
+  const day = new Intl.DateTimeFormat(lang, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const full = new Intl.DateTimeFormat(lang, { dateStyle: 'medium' });
+  return (ms) => {
+    const at = new Date(ms), today = now();
+    if (at.toDateString() === today.toDateString()) return clock.format(at);
+    return at.getFullYear() === today.getFullYear() ? day.format(at) : full.format(at);
+  };
+}
+
 const TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 const CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
 export const SLOTS_CSS = `
-.hr-slots{display:flex;flex-direction:column;box-sizing:border-box;max-height:100%;background:var(--chat-surface,#1e1f24);color:var(--chat-text,#fff);font-size:14px;line-height:1.4}
+.hr-slots{display:flex;flex-direction:column;box-sizing:border-box;width:100%;max-width:560px;max-height:100%;margin-inline:auto;background:var(--chat-surface,#1e1f24);color:var(--chat-text,#fff);font-size:14px;line-height:1.4}
 .hr-slots-head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--chat-border,#333)}
 .hr-slots-head h2{flex:1;margin:0;font-size:17px;font-weight:600}
 .hr-slots-body{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
@@ -133,7 +147,7 @@ export const SLOTS_CSS = `
  */
 export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLabel = '{code}', onClose }) {
   const doc = container.ownerDocument;
-  const time = new Intl.DateTimeFormat(lang, { dateStyle: 'short', timeStyle: 'short' });
+  const time = savedTime(lang);
   const root = doc.createElement('section');
   root.className = 'hr-slots';
   root.lang = lang;
@@ -172,7 +186,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
   function paint() {
     let list = [], usage = null;
     try { list = game.slots.list(); usage = game.slots.usage(); } catch { /* host gone */ }
-    const rows = slotRows(list, { text, time: (ms) => time.format(ms) });
+    const rows = slotRows(list, { text, time });
     const playing = rows.some((row) => row.kind === 'playing');
     const free = usage?.freeSlots ?? 0;
     root.replaceChildren();

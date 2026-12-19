@@ -1,7 +1,7 @@
 // The save panel's rows, notices and failure sentences, without a page.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { slotRows, slotsNotice, slotsLow, slotFailure, slotName } from '../src/slots.mjs';
+import { slotRows, slotsNotice, slotsLow, slotFailure, slotName, savedTime } from '../src/slots.mjs';
 import { SLOT_TEXT } from '../src/slots-copy.mjs';
 import { FORBIDDEN } from '../src/copy.mjs';
 import { TURN_ERRORS } from '../src/errors.mjs';
@@ -29,7 +29,7 @@ test('rows: the game being played, saves newest first, other autosaves, then old
   assert.equal(by['hg-s3'].title, '第 2 天晚上');
   assert.equal(by['hg-s3'].meta, '第 6 回合・這段對話存的・t30');
   assert.equal(by['hg-s4'].title, '第 4 回合', 'a save without a name is named by its turn');
-  assert.equal(by['hg-s4'].meta, '第 4 回合・另一段對話存的・t35');
+  assert.equal(by['hg-s4'].meta, '另一段對話存的・t35', 'and its line leaves the turn out');
   assert.equal(by['hg-s1'].meta, '第 3 回合・另一段對話・t10');
   assert.equal(by['hg-s2'].meta, '這局還有一步在另一段對話等結算');
   assert.equal(by['hg-s2'].disabled, true);
@@ -39,7 +39,7 @@ test('rows: the game being played, saves newest first, other autosaves, then old
 
 test('with nothing saved there are no rows; a save is "saved in another chat" when nothing is playing here', () => {
   assert.deepEqual(slotRows([], { text, time }), []);
-  const rows = slotRows([{ key: 'hg-s3', conversation: null, origin: 'here', turn: 6, savedAt: 1 }], { text, time });
+  const rows = slotRows([{ key: 'hg-s3', conversation: null, origin: 'here', turn: 6, label: 'A', savedAt: 1 }], { text, time });
   assert.equal(rows[0].meta, '第 6 回合・另一段對話存的・t1');
 });
 
@@ -81,4 +81,12 @@ test('five languages carry the same keys, placeholders and no money words', () =
   // Korean particles that depend on the last sound never follow a placeholder.
   for (const value of Object.values(SLOT_TEXT.ko)) assert.ok(!/\}["”]?(은|는|이|가|을|를)/.test(value), value);
   assert.equal(slotName({ turn: 3 }, SLOT_TEXT.en), 'Turn 3');
+});
+
+test('save times: the clock today, the day this year, the date before that', () => {
+  const now = () => new Date(2026, 11, 19, 15, 0);
+  const at = savedTime('en', now);
+  assert.equal(at(new Date(2026, 11, 19, 9, 5).getTime()), '9:05 AM');
+  assert.match(at(new Date(2026, 10, 2, 9, 5).getTime()), /^11\/2, 9:05 AM$/);
+  assert.match(at(new Date(2025, 10, 2).getTime()), /2025/);
 });
