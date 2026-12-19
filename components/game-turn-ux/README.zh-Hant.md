@@ -61,6 +61,7 @@ playButton.onclick = async () => {
 | `autoRetry` | 否 | `2` | AI 步驟失敗時先自動重試的次數（間隔 1 秒、3 秒）；也可傳 `{ attempts, delaysMs }`，`0` 關閉。積分不足、模型不支援工具、被拒絕的步驟不會自動重試 |
 | `dismissible` | 否 | `true` | 自動推進的牌桌卡可設為 `false` 隱藏關閉鈕 |
 | `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `TURN_TEXT` 裡的任一字串 |
+| `errorPrefix` | 否 | `'HR'` | 錯誤代碼的前綴，例如 `'WG'` 會顯示 `WG-SAVE-FULL` |
 
 ### 回傳物件與其他匯出
 
@@ -77,7 +78,45 @@ playButton.onclick = async () => {
 | `dismiss()` | 關閉目前的失敗提示，回到 `ready` |
 | `getState()`、`getRunLog()` | 讀取目前狀態物件或本次執行紀錄 |
 | `dispose()` | 停止倒數計時器並移除事件監聽 |
-| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale` | 無介面核心與輔助工具 |
+| `reportText()` | 目前失敗的錯誤報告文字（沒有失敗時是空字串），可放進卡片自己的回報表單 |
+| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale`、`TURN_ERRORS`、`errorCode`、`VERSION` | 無介面核心與輔助工具 |
+
+## 錯誤代碼
+
+失敗時狀態條會多一行「錯誤代碼 HR-…」，點開是錯誤詳情與「複製錯誤報告」。報告只有代碼、失敗的步驟與座位標籤、平台回的代碼、例外訊息（截短）、對話模型名稱、元件版本與時間，不含遊戲狀態、輸入或模型回覆。`errorPrefix` 可把 `HR` 換成自己的前綴（A–Z、0–9，最多 8 個字）。`community/game-barrier` 的面板用同一套代碼。狀態條顯示失敗時，`getState().error` 是 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`。
+
+| 代碼 | 意思 | 重試鈕 |
+|---|---|---|
+| `HR-SAVE-FULL` | 這局的存檔放不下下一步 | 無 |
+| `HR-SAVE-WRITE` | 送出前存檔沒寫進去（限頻、網路） | 有 |
+| `HR-SAVE-OFF` | 存檔功能沒有載入 | 有 |
+| `HR-AI-OFF` | AI 功能（contexts）沒有載入 | 有 |
+| `HR-NOT-READY` | 遊戲還沒載入或要先處理未完成的回合 | 有 |
+| `HR-BUSY` | 另一個回合或還原正在進行 | 有 |
+| `HR-SWITCHED` | 玩家在送出前切換了對話 | 無 |
+| `HR-NOT-SENT` | 其他送出前就停下的原因 | 有 |
+| `HR-NO-CREDITS` | 積分不足 | 有 |
+| `HR-STEP-COST` | 這一步超過卡片設定的單步積分 | 無 |
+| `HR-CHATS-FULL` | 平台的對話存檔數已滿 | 有 |
+| `HR-RATE` | 呼叫太頻繁，倒數後重試 | 有 |
+| `HR-MODEL-TOOLS` | 目前模型不支援工具 | 有 |
+| `HR-AI-UNAVAILABLE` | 平台找不到或停用了這個 AI 角色 | 有 |
+| `HR-CONFLICT` | 同一張卡在別的分頁同時操作 | 有 |
+| `HR-EXPIRED` | 這一輪的組合已關閉或過期 | 有 |
+| `HR-SIGNED-OUT` | 登入失效 | 無 |
+| `HR-MSG-NOT-SENT` | 主對話那一步沒有送出 | 有 |
+| `HR-AI-NO-MOVE` | 模型沒有呼叫指定的工具 | 有 |
+| `HR-AI-BAD-MOVE` | 工具名稱、參數或規則檢查不通過 | 有 |
+| `HR-AI-TOO-LONG` | 輸出超過長度被截斷 | 有 |
+| `HR-AI-FAILED` | 上游錯誤、逾時或中斷 | 有 |
+| `HR-AI-BLOCKED` | 服務商的內容規範擋下回應 | 有 |
+| `HR-NO-RECORD` | 平台沒有這一步的紀錄（無法證明已送出） | 有 |
+| `HR-UNKNOWN` | 送出了，但結果未知 | 有 |
+| `HR-CARD-UPDATED` | 卡片在失敗後改了這一步 | 無 |
+| `HR-CARD-ERROR` | 卡片送出的計畫或參數不被接受 | 無 |
+| `HR-NEWER-SAVE` | 別的頁面有更新的進度 | 無 |
+| `HR-SAVE-UNCHECKED` | 暫時無法確認進度 | 無 |
+| `HR-OTHER` | 沒列在表上的代碼（報告裡附原始代碼） | 有 |
 
 ## 常見問題
 

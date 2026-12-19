@@ -61,6 +61,7 @@ playButton.onclick = async () => {
 | `autoRetry` | 否 | `2` | AI 步骤失败时先自动重试的次数（间隔 1 秒、3 秒）；也可传 `{ attempts, delaysMs }`，`0` 关闭。积分不足、模型不支持工具、被拒绝的步骤不会自动重试 |
 | `dismissible` | 否 | `true` | 自动推进的牌桌卡可设为 `false` 隐藏关闭按钮 |
 | `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |
+| `errorPrefix` | 否 | `'HR'` | 错误代码的前缀，例如 `'WG'` 会显示 `WG-SAVE-FULL` |
 
 ### 返回对象与其他导出
 
@@ -77,7 +78,45 @@ playButton.onclick = async () => {
 | `dismiss()` | 关闭当前的失败提示，回到 `ready` |
 | `getState()`、`getRunLog()` | 读取当前状态对象或本次执行记录 |
 | `dispose()` | 停止倒计时计时器并移除事件监听 |
-| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale` | 无界面核心和辅助工具 |
+| `reportText()` | 当前失败的错误报告文本（没有失败时是空字符串），可以放进卡片自己的反馈表单 |
+| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale`、`TURN_ERRORS`、`errorCode`、`VERSION` | 无界面核心和辅助工具 |
+
+## 错误代码
+
+失败时状态条会多一行“错误代码 HR-…”，点开是错误详情和“复制错误报告”。报告只有代码、失败的步骤和座位标签、平台返回的代码、异常消息（截短）、对话模型名称、组件版本和时间，不含游戏状态、输入或模型回复。`errorPrefix` 可以把 `HR` 换成自己的前缀（A–Z、0–9，最多 8 个字符）。`community/game-barrier` 的面板用同一套代码。状态条显示失败时，`getState().error` 是 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`。
+
+| 代码 | 意思 | 重试按钮 |
+|---|---|---|
+| `HR-SAVE-FULL` | 这局的存档放不下下一步 | 无 |
+| `HR-SAVE-WRITE` | 送出前存档没写进去（限频、网络） | 有 |
+| `HR-SAVE-OFF` | 存档功能没有加载 | 有 |
+| `HR-AI-OFF` | AI 功能（contexts）没有加载 | 有 |
+| `HR-NOT-READY` | 游戏还没加载或要先处理未完成的回合 | 有 |
+| `HR-BUSY` | 另一个回合或还原正在进行 | 有 |
+| `HR-SWITCHED` | 玩家在送出前切换了对话 | 无 |
+| `HR-NOT-SENT` | 其他送出前就停下的原因 | 有 |
+| `HR-NO-CREDITS` | 积分不足 | 有 |
+| `HR-STEP-COST` | 这一步超过卡片设置的单步积分 | 无 |
+| `HR-CHATS-FULL` | 平台的对话存档数已满 | 有 |
+| `HR-RATE` | 调用太频繁，倒数后重试 | 有 |
+| `HR-MODEL-TOOLS` | 当前模型不支持工具 | 有 |
+| `HR-AI-UNAVAILABLE` | 平台找不到或停用了这个 AI 角色 | 有 |
+| `HR-CONFLICT` | 同一张卡在别的标签页同时操作 | 有 |
+| `HR-EXPIRED` | 这一轮的组合已关闭或过期 | 有 |
+| `HR-SIGNED-OUT` | 登录失效 | 无 |
+| `HR-MSG-NOT-SENT` | 主对话那一步没有送出 | 有 |
+| `HR-AI-NO-MOVE` | 模型没有调用指定的工具 | 有 |
+| `HR-AI-BAD-MOVE` | 工具名称、参数或规则检查不通过 | 有 |
+| `HR-AI-TOO-LONG` | 输出超过长度被截断 | 有 |
+| `HR-AI-FAILED` | 上游错误、超时或中断 | 有 |
+| `HR-AI-BLOCKED` | 服务商的内容规范拦下回复 | 有 |
+| `HR-NO-RECORD` | 平台没有这一步的记录（无法证明已送出） | 有 |
+| `HR-UNKNOWN` | 送出了，但结果未知 | 有 |
+| `HR-CARD-UPDATED` | 卡片在失败后改了这一步 | 无 |
+| `HR-CARD-ERROR` | 卡片送出的计划或参数不被接受 | 无 |
+| `HR-NEWER-SAVE` | 别的页面有更新的进度 | 无 |
+| `HR-SAVE-UNCHECKED` | 暂时无法确认进度 | 无 |
+| `HR-OTHER` | 没列在表上的代码（报告里附原始代码） | 有 |
 
 ## 常见问题
 

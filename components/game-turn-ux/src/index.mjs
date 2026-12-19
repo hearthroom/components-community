@@ -5,8 +5,12 @@
 
 import { createTurnUxCore, STATUSES, chargeOf } from './core.mjs';
 import { TURN_TEXT, turnLocale, sentence } from './copy.mjs';
+import { TURN_ERRORS, errorCode, errorReport } from './errors.mjs';
 
-export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale };
+export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode };
+
+/** This component's version, written into error reports. */
+export const VERSION = '1.4.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -25,12 +29,21 @@ const CSS = `@layer hr-comp{
 .hr-turn-bar:lang(ja) .hr-turn-text{word-break:auto-phrase}
 .hr-turn-bar:lang(ko) .hr-turn-text{word-break:keep-all}
 .hr-turn-actions{flex:none;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:auto}
-.hr-turn-btn{flex:none;box-sizing:border-box;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--chat-accent,#ff6d97) 55%,transparent);background:color-mix(in srgb,var(--chat-accent,#ff6d97) 14%,transparent);color:var(--chat-text,#fff);font:inherit;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
-.hr-turn-btn--secondary{border-color:var(--chat-border,#333);background:var(--chat-bg,#17181a)}
+.hr-turn-btn,.hr-turn-report-btn{flex:none;box-sizing:border-box;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--chat-accent,#ff6d97) 55%,transparent);background:color-mix(in srgb,var(--chat-accent,#ff6d97) 14%,transparent);color:var(--chat-text,#fff);font:inherit;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
+.hr-turn-btn--secondary,.hr-turn-report-btn{border-color:var(--chat-border,#333);background:var(--chat-bg,#17181a)}
 .hr-turn-close{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--chat-text,#fff);cursor:pointer}
 .hr-turn-close::before{content:'';position:absolute;inset:-4px}
 .hr-turn-close svg{width:18px;height:18px}
-.hr-turn-btn:focus-visible,.hr-turn-close:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:2px}
+.hr-turn-btn:focus-visible,.hr-turn-report-btn:focus-visible,.hr-turn-close:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:2px}
+.hr-turn-error{flex:1 0 100%;min-width:0;margin:0;font-size:12px;line-height:1.4;color:var(--chat-text-muted,#c5c5c5)}
+.hr-turn-error>summary{display:inline-flex;align-items:center;min-height:32px;padding:0 4px;margin-inline-start:-4px;border-radius:6px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums}
+.hr-turn-error>summary::-webkit-details-marker{display:none}
+.hr-turn-error>summary::after{content:'';width:6px;height:6px;margin-inline-start:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.hr-turn-error[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
+.hr-turn-error>summary:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:2px}
+.hr-turn-report{box-sizing:border-box;max-height:40vh;margin:4px 0 8px;padding:8px 10px;overflow:auto;border:1px solid var(--chat-border,#333);border-radius:8px;background:var(--chat-bg,#17181a);color:var(--chat-text,#fff);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.hr-turn-copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hr-turn-copied{color:var(--chat-text-muted,#c5c5c5)}
 }`;
 
 const ICON = {
@@ -77,6 +90,34 @@ export function createTurnUx(options = {}) {
   });
   const lang = turnLocale(options.locale ?? options.sdk?.user?.get?.()?.locale);
   const text = { ...TURN_TEXT[lang], ...(options.copy || {}) };
+  const prefix = options.errorPrefix ?? 'HR';
+
+  /** The bug-report text for the current failure, or '' when nothing failed. */
+  function reportText(state = core.getState()) {
+    if (!state?.error) return '';
+    let model = '';
+    try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
+    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, model });
+  }
+
+  // Clipboard first; inside a sandboxed frame it may be refused, so fall back to copy-by-selection,
+  // and failing that leave the report selected for the player to copy.
+  async function copyText(doc, node, value) {
+    try {
+      if (doc.defaultView?.navigator?.clipboard?.writeText) { await doc.defaultView.navigator.clipboard.writeText(value); return true; }
+    } catch { /* refused: try the selection */ }
+    try {
+      const sel = doc.defaultView?.getSelection?.();
+      const range = doc.createRange?.();
+      if (sel && range) {
+        range.selectNodeContents(node);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (doc.execCommand?.('copy')) return true;
+      }
+    } catch { /* leave it selected */ }
+    return false;
+  }
 
   /** Draws the standard status line as the first child of `container`. Returns a remover. */
   function renderBanner(container) {
@@ -94,10 +135,19 @@ export function createTurnUx(options = {}) {
     bar.append(mark, line);
     container.prepend(bar);
     let action = null, spoken = '';
+    const makeBtn = (label, actionName, secondary, onClick) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = secondary ? 'hr-turn-btn hr-turn-btn--secondary' : 'hr-turn-btn';
+      b.dataset.action = actionName;
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    };
 
     function paint(state) {
       bar.dataset.status = state.status;
-      if (state.status === 'ready') { bar.hidden = true; spoken = ''; return; }
+      if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
       bar.hidden = false;
       const m = markOf(state);
       mark.innerHTML = m === 'up' || m === 'lock' ? ICON[m] : `<span class="hr-turn-dot${m === 'danger' ? ' hr-turn-dot--danger' : m === 'run' ? ' hr-turn-dot--run' : ''}"></span>`;
@@ -108,15 +158,6 @@ export function createTurnUx(options = {}) {
       spoken = key;
       line.textContent = words;
       action?.remove(); action = null;
-      const makeBtn = (label, actionName, secondary, onClick) => {
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.className = secondary ? 'hr-turn-btn hr-turn-btn--secondary' : 'hr-turn-btn';
-        b.dataset.action = actionName;
-        b.textContent = label;
-        b.addEventListener('click', onClick);
-        return b;
-      };
       if (state.status === 'needs_reconcile') {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
@@ -145,11 +186,43 @@ export function createTurnUx(options = {}) {
         }
       }
       if (action) bar.append(action);
+      paintError(state);
+    }
+
+    let details = null, openFor = '';
+    function paintError(state) {
+      const code = state.error && state.status !== 'running' ? errorCode(state.error.key, prefix) : '';
+      if (!code) { details?.remove(); details = null; openFor = ''; return; }
+      const keepOpen = details?.open && openFor === code;
+      details?.remove();
+      details = doc.createElement('details');
+      details.className = 'hr-turn-error';
+      if (keepOpen) details.open = true;
+      openFor = code;
+      const summary = doc.createElement('summary');
+      summary.textContent = text.errorCode.replace('{code}', code);
+      const report = doc.createElement('pre');
+      report.className = 'hr-turn-report';
+      report.textContent = reportText(state);
+      const row = doc.createElement('div');
+      row.className = 'hr-turn-copy';
+      const copy = makeBtn(text.copyReport, 'copy-report', true, async () => {
+        const ok = await copyText(doc, report, report.textContent);
+        note.textContent = ok ? text.copied : text.copyFailed;
+      });
+      // Not a recovery action: its own class keeps it out of .hr-turn-btn counts.
+      copy.className = 'hr-turn-report-btn';
+      const note = doc.createElement('span');
+      note.className = 'hr-turn-copied';
+      note.setAttribute('role', 'status');
+      row.append(copy, note);
+      details.append(summary, report, row);
+      bar.append(details);
     }
     listeners.add(paint);
     paint(core.getState());
     return () => { listeners.delete(paint); bar.remove(); };
   }
 
-  return Object.freeze({ ...core, renderBanner, text: Object.freeze(text), locale: lang });
+  return Object.freeze({ ...core, renderBanner, reportText, text: Object.freeze(text), locale: lang });
 }

@@ -61,6 +61,7 @@ Creates the turn status controller and returns a frozen object.
 | `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own |
 | `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
+| `errorPrefix` | No | `'HR'` | Prefix of the error codes; `'WG'` shows `WG-SAVE-FULL` |
 
 ### Returned object and other exports
 
@@ -77,7 +78,45 @@ Creates the turn status controller and returns a frozen object.
 | `dismiss()` | Closes a failure notice and returns to `ready` |
 | `getState()`, `getRunLog()` | Returns the current status object or run history |
 | `dispose()` | Stops countdown timers and removes listeners |
-| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale` | Headless core and helpers |
+| `reportText()` | The error report for the current failure ('' when nothing failed), for the card's own report form |
+| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | Headless core and helpers |
+
+## Error codes
+
+On a failure the bar adds a line "Error code HR-…"; opening it shows the error details and "Copy error report". The report holds only the code, the failing step and seat label, the code the platform returned, the exception message (shortened), the chat model name, the component version and the time: no game state, inputs or model replies. `errorPrefix` replaces `HR` with your own prefix (A–Z, 0–9, up to 8). `community/game-barrier` panels use the same codes. While the bar shows a failure, `getState().error` is `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`.
+
+| Code | Meaning | Retry button |
+|---|---|---|
+| `HR-SAVE-FULL` | The game's save has no room for the next step | No |
+| `HR-SAVE-WRITE` | The save before sending failed (rate limit, network) | Yes |
+| `HR-SAVE-OFF` | Saving is not available | Yes |
+| `HR-AI-OFF` | The AI capability (contexts) is not available | Yes |
+| `HR-NOT-READY` | No game loaded yet, or an unfinished turn comes first | Yes |
+| `HR-BUSY` | Another turn or a restore is running | Yes |
+| `HR-SWITCHED` | The player switched chats before sending | No |
+| `HR-NOT-SENT` | Stopped before sending for another reason | Yes |
+| `HR-NO-CREDITS` | Not enough credits | Yes |
+| `HR-STEP-COST` | The step costs more than the card's per-turn setting | No |
+| `HR-CHATS-FULL` | The platform's saved chats are full | Yes |
+| `HR-RATE` | Too many calls; retried after the countdown | Yes |
+| `HR-MODEL-TOOLS` | The current model can't use tools | Yes |
+| `HR-AI-UNAVAILABLE` | The platform cannot find or has disabled this AI context | Yes |
+| `HR-CONFLICT` | The same card is acting in another tab | Yes |
+| `HR-EXPIRED` | This round's batch closed or expired | Yes |
+| `HR-SIGNED-OUT` | Signed out | No |
+| `HR-MSG-NOT-SENT` | The main-chat step wasn't sent | Yes |
+| `HR-AI-NO-MOVE` | The model didn't call the required tool | Yes |
+| `HR-AI-BAD-MOVE` | Wrong tool, bad arguments, or the rules rejected the move | Yes |
+| `HR-AI-TOO-LONG` | The output hit its length and was cut off | Yes |
+| `HR-AI-FAILED` | Upstream error, timeout or interruption | Yes |
+| `HR-AI-BLOCKED` | The provider's content rules stopped the reply | Yes |
+| `HR-NO-RECORD` | The platform has no record of this step (no proof it went out) | Yes |
+| `HR-UNKNOWN` | Sent, outcome unknown | Yes |
+| `HR-CARD-UPDATED` | The card changed this step after it failed | No |
+| `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
+| `HR-NEWER-SAVE` | Another page has newer progress | No |
+| `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
+| `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |
 
 ## FAQ
 

@@ -61,6 +61,7 @@ playButton.onclick = async () => {
 | `autoRetry` | いいえ | `2` | AI ステップが失敗したとき、プレイヤーに案内する前に自動で再試行する回数（1 秒後、3 秒後）。`{ attempts, delaysMs }` も指定でき、`0` で無効。ポイント不足、ツール非対応モデル、拒否されたステップは自動再試行しません |
 | `dismissible` | いいえ | `true` | 自動進行テーブルでは `false` にして閉じるボタンを省略できます |
 | `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `TURN_TEXT` の一部上書き |
+| `errorPrefix` | いいえ | `'HR'` | エラーコードの接頭辞。`'WG'` なら `WG-SAVE-FULL` と表示 |
 
 ### 戻り値とその他のエクスポート
 
@@ -77,7 +78,45 @@ playButton.onclick = async () => {
 | `dismiss()` | 失敗表示を閉じて `ready` へ戻します |
 | `getState()`、`getRunLog()` | 現在の状態オブジェクト、または実行ログを取得 |
 | `dispose()` | カウントダウン停止とリスナー解除 |
-| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale` | UI なしのコアと補助関数 |
+| `reportText()` | 現在の失敗のエラーレポート文字列（失敗がなければ空文字）。カード独自の報告フォームに使えます |
+| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale`、`TURN_ERRORS`、`errorCode`、`VERSION` | UI なしのコアと補助関数 |
+
+## エラーコード
+
+失敗するとステータスバーに「エラーコード HR-…」の行が加わり、開くとエラー詳細と「エラーレポートをコピー」が出ます。レポートにはコード、失敗したステップと席のラベル、プラットフォームが返したコード、例外メッセージ（短縮）、会話モデル名、コンポーネントのバージョンと時刻だけが入り、ゲームの状態・入力・モデルの返答は入りません。`errorPrefix` で `HR` を独自の接頭辞（A–Z・0–9、8 文字まで）に変えられます。`community/game-barrier` のパネルも同じコードを使います。失敗を表示している間、`getState().error` は `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }` です。
+
+| コード | 意味 | 再試行ボタン |
+|---|---|---|
+| `HR-SAVE-FULL` | このゲームのセーブに次のステップが収まらない | なし |
+| `HR-SAVE-WRITE` | 送信前の保存に失敗（頻度制限・ネットワーク） | あり |
+| `HR-SAVE-OFF` | セーブ機能が使えない | あり |
+| `HR-AI-OFF` | AI 機能（contexts）が使えない | あり |
+| `HR-NOT-READY` | ゲーム未読み込み、または未完了のターンが先 | あり |
+| `HR-BUSY` | 別のターンか復元が実行中 | あり |
+| `HR-SWITCHED` | 送信前に会話が切り替わった | なし |
+| `HR-NOT-SENT` | その他の理由で送信前に停止 | あり |
+| `HR-NO-CREDITS` | ポイント不足 | あり |
+| `HR-STEP-COST` | カードの1ターン設定を超えるポイントが必要 | なし |
+| `HR-CHATS-FULL` | 保存できる会話がいっぱい | あり |
+| `HR-RATE` | 呼び出しが多すぎる（カウントダウン後に再試行） | あり |
+| `HR-MODEL-TOOLS` | 現在のモデルはツール非対応 | あり |
+| `HR-AI-UNAVAILABLE` | この AI コンテキストが見つからない・無効 | あり |
+| `HR-CONFLICT` | 同じカードが別タブで操作中 | あり |
+| `HR-EXPIRED` | このラウンドのバッチが終了・期限切れ | あり |
+| `HR-SIGNED-OUT` | ログイン切れ | なし |
+| `HR-MSG-NOT-SENT` | メイン会話のステップが送信されなかった | あり |
+| `HR-AI-NO-MOVE` | モデルが指定のツールを呼ばなかった | あり |
+| `HR-AI-BAD-MOVE` | ツール名・引数・ルール検査で不合格 | あり |
+| `HR-AI-TOO-LONG` | 出力が長さに達して切れた | あり |
+| `HR-AI-FAILED` | 上流エラー・タイムアウト・中断 | あり |
+| `HR-AI-BLOCKED` | 提供元のコンテンツ規約で停止 | あり |
+| `HR-NO-RECORD` | このステップの記録がない（送信の証拠なし） | あり |
+| `HR-UNKNOWN` | 送信済み・結果不明 | あり |
+| `HR-CARD-UPDATED` | 失敗後にカードがこのステップを変更 | なし |
+| `HR-CARD-ERROR` | カードの計画や引数が受け付けられない | なし |
+| `HR-NEWER-SAVE` | 別のページにより新しい進行がある | なし |
+| `HR-SAVE-UNCHECKED` | 進行を確認できない | なし |
+| `HR-OTHER` | 表にないコード（レポートに元のコード） | あり |
 
 ## よくある質問
 

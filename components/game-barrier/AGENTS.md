@@ -116,6 +116,17 @@ Escape closes B1 and B2. A cannot be closed. Focus moves to the primary button o
 dialog or panel, and to the return button after the stage closes; reopening onto a
 panel that stayed up focuses that panel's way out.
 
+## Error codes
+
+A (missing capability), B1 (main step not sent), B2 (outcome unknown) and the "cannot
+confirm progress" panel each show one muted line "Error code HR-<ID>", the same code
+`community/game-turn-ux` shows for that failure (TURN_ERRORS in
+`../game-turn-ux/src/errors.mjs`, bundled into this dist): A names the missing
+capability (HR-AI-OFF / HR-SAVE-OFF), B1 the refusal (HR-NO-CREDITS, HR-RATE,
+HR-MSG-NOT-SENT, ...), B2 HR-UNKNOWN, the progress panel HR-SAVE-UNCHECKED. Pass
+`errorPrefix` (A-Z, 0-9, up to 8) to use your own prefix; use the same one for both
+components. The line is text the player can select; it holds no ids.
+
 ## Language and colour
 
 The copy is the signed wording in zh-Hant, zh-Hans, en, ja and ko, chosen from

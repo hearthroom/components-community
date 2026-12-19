@@ -87,6 +87,7 @@ barrier.mounted();
 | `canRestore()` | 否 | 卡片自定义的还原检查，返回 `false` 时暂不显示还原选项 |
 | `onStripChange(height)` | 否 | 顶端还原提示条出现或消失时调用，传入提示条高度 |
 | `text` | 否 | 覆盖导出常量 `BARRIER_TEXT` 里的任意一句文字 |
+| `errorPrefix` | 否 | 每个面板显示的短错误代码前缀（默认 `HR`，代码与 `community/game-turn-ux` 相同，例如 `HR-NO-CREDITS`） |
 
 ### 返回对象的成员
 

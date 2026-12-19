@@ -87,6 +87,7 @@ barrier.mounted();
 | `canRestore()` | いいえ | カード独自の復元チェック。`false` を返すと復元案内を保留します |
 | `onStripChange(height)` | いいえ | 上部の復元案内バーの表示・非表示が切り替わるときに高さを受け取ります |
 | `text` | いいえ | エクスポートされている `BARRIER_TEXT` の文言を上書きします |
+| `errorPrefix` | いいえ | 各パネルに出す短いエラーコードの接頭辞（既定は `HR`。コードは `community/game-turn-ux` と共通で、例は `HR-NO-CREDITS`） |
 
 ### 戻り値のメンバー
 
