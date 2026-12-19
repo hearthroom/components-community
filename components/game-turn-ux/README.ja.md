@@ -58,6 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | いいえ | — | 状態変化時に呼び出し（主ボタンの有効／無効切替に利用） |
 | `onSwitchModel(state)` | いいえ | — | 「モデルを変更」押下時に呼び出し（例：`community/ai-player-roster` の `roster.pickModel(seatId)`） |
 | `onSkip(state)` | いいえ | — | 失敗時の「スキップ」ボタン用フック。未指定時はボタンを出さず、`false` を返すと失敗バーを残します |
+| `onOpenSlots()` | いいえ | — | セーブ枠使用時、空きが 1 枠以下になるとターンの合間に状態バーで一度知らせ、「セーブを見る」ボタンでこれを呼びます。ここでセーブ画面を開いてください |
 | `autoRetry` | いいえ | `2` | AI ステップが失敗したとき、プレイヤーに案内する前に自動で再試行する回数（1 秒後、3 秒後）。`{ attempts, delaysMs }` も指定でき、`0` で無効。ポイント不足、ツール非対応モデル、拒否されたステップは自動再試行しません |
 | `dismissible` | いいえ | `true` | 自動進行テーブルでは `false` にして閉じるボタンを省略できます |
 | `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `TURN_TEXT` の一部上書き |
@@ -68,6 +69,7 @@ playButton.onclick = async () => {
 | メンバー | 説明 |
 |---|---|
 | `renderBanner(container)` | `container` の先頭に状態バーを追加し、削除関数を返します |
+| `renderSlots(container, { onClose })` | `{ slots: true }` で作ったゲーム用。セーブ画面（一覧、保存、ロード、新しいゲーム、削除。置き換えや削除の前に確認）を `container` に描き、削除関数を返します |
 | `execute(steps)` | AI ステップを実行し、進行と結果に合わせて状態バーを更新。`game.turn.run` が例外を投げた場合は先にバーを更新してから再送出します |
 | `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
 | `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |

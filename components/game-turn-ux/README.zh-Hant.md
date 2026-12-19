@@ -58,6 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | 否 | — | 狀態切換時呼叫，用來同步停用或啟用卡片主按鈕 |
 | `onSwitchModel(state)` | 否 | — | 玩家按下「換模型」時呼叫（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
 | `onSkip(state)` | 否 | — | 失敗狀態的「跳過」鍵回調；未提供時不顯示「跳過」。回傳 `false` 可保留失敗提示 |
+| `onOpenSlots()` | 否 | — | 使用存檔格時：只剩一格或沒有空格，狀態列會在回合之間提示一次，附「查看存檔」按鈕呼叫這個函式；在這裡打開存檔面板 |
 | `autoRetry` | 否 | `2` | AI 步驟失敗時先自動重試的次數（間隔 1 秒、3 秒）；也可傳 `{ attempts, delaysMs }`，`0` 關閉。積分不足、模型不支援工具、被拒絕的步驟不會自動重試 |
 | `dismissible` | 否 | `true` | 自動推進的牌桌卡可設為 `false` 隱藏關閉鈕 |
 | `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `TURN_TEXT` 裡的任一字串 |
@@ -68,6 +69,7 @@ playButton.onclick = async () => {
 | 成員 | 說明 |
 |---|---|
 | `renderBanner(container)` | 把狀態條插入 `container` 最上方並回傳移除函式 |
+| `renderSlots(container, { onClose })` | 遊戲用 `{ slots: true }` 建立時：把存檔面板（清單、另存、載入、開新局、刪除，取代或刪除前先確認）畫進 `container`，回傳移除函式 |
 | `execute(steps)` | 執行一輪 AI 步驟，依進度與結果自動切換狀態條；若 `game.turn.run` 拋錯，會先更新狀態條再把錯誤往外拋 |
 | `retry()` | 呼叫 `game.turn.retry()` 在同一回合安全重試失敗步驟 |
 | `switchModel()` | 執行 `onSwitchModel(state)` 或開啟平台模型選單 |

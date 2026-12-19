@@ -74,3 +74,12 @@ and run every AI turn through it:
   reschedule a new turn; judge continuation from execute()'s applied/fallback rows plus
   getState().status === 'ready' (never by whether the active seat changed, since a seat
   may keep its turn). Never pass a secret-phase actorLabel into steps.
+
+## Save panel (1.5.0)
+
+For a game created with { slots: true }, ux.renderSlots(container, { onClose })
+draws the save panel into a container the card provides and returns a remover.
+Give the card its own button that opens it. Pass onOpenSlots to createTurnUx so
+the status bar's one-time "slots running out" line (one free slot or none) can
+open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists
+the keys. Failed panel actions show their own sentence and an HR- code.
