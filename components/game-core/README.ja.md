@@ -92,6 +92,7 @@ node my-game/demo-counter.mjs
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 現在の会話のセーブ読み込み、新規開始、チェックポイント保存を行います |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 素材マニフェストから URL を取得、またはグループ単位で先読みします |
 | `game.locked` | より新しい進行が見つかった、または照合できないためロックされた状態を示します |
+| `TURN_ERROR_CODES` | `game.turn.run()` が投げるエラーのコード（`err.code`）。`err.sent === false` はモデルに届いていないことを表します |
 
 詳しい組み込み方は [統合ガイド](./AGENTS.md) と [TypeScript 型定義](../../contracts/game.d.ts) を参照してください。
 

@@ -92,6 +92,7 @@ node my-game/demo-counter.mjs
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 读取当前对话的存档、开新局，或主动存下一个检查点 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 从素材清单查询地址，或预先加载一整组素材 |
 | `game.locked` | 进度因发现较新存档或无法核对而锁定时的状态 |
+| `TURN_ERROR_CODES` | `game.turn.run()` 抛出的错误代码（`err.code`）；`err.sent === false` 表示这次调用没有送到模型 |
 
 更多整合细节见 [整合指南](./AGENTS.md) 与 [TypeScript 类型](../../contracts/game.d.ts)。
 
