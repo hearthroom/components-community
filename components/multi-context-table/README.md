@@ -158,6 +158,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `eliminateSeat(seatId)` | Marks a seat eliminated: stops future deltas and turn steps while keeping its transcript up to elimination |
 | `setSeatChannels(seatId, channels)` | Updates `seatId`'s channel whitelist for future events only (never widens past events) |
 | `resetRun(newRunId, newSeats?)` | Starts a fresh match with a new `runId`, clearing events and cursors and rotating every AI `instanceKey` |
+| `branchRun(newRunId)` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch` |
 | `snapshot()`, `restore(snapshot)` | Exports or restores a deep-cloned plain-JSON snapshot |
 | `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | Read-only getters and table-bound target validation |
 

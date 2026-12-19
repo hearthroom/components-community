@@ -1995,8 +1995,15 @@ export function saveSystem(runtime) {
   // is the player's choice, not newer progress another page would protect.
   async function adoptSlot(record) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || !currentPosition) return false;
+    // A load starts a new execution. definition.branch(state, { execution }) lets the game
+    // re-key what lives outside the save under the old one, such as an AI seat's appended
+    // history, so the replay does not inherit the turns it replaced.
+    const execution = executionId();
     let machine;
-    try { machine = parseSnapshot(record); } catch { return false; }
+    try {
+      machine = parseSnapshot(record);
+      if (typeof def.branch === 'function') machine = { ...machine, state: clone(def.branch(clone(machine.state), { execution })) };
+    } catch { return false; }
     const hash = await hashState(machine.state);
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) return false;
     discardDirty();
@@ -2005,7 +2012,7 @@ export function saveSystem(runtime) {
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
-    runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash });
+    runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine, execution);
     return true;
   }
 

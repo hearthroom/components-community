@@ -706,6 +706,25 @@ export function attachTable(state) {
     return snapshot();
   }
 
+  /**
+   * Continues the same match under a new runId, for a game loaded from an earlier save: every
+   * AI seat gets a fresh instanceKey and its cursor goes back to the start, so its next delta
+   * re-sends every event it can see (the table's history is kept) and the turns the load
+   * replaced, still in the old instances' appended history, are never seen again.
+   */
+  function branchRun(newRunId) {
+    assertRunId(newRunId);
+    if (newRunId === state.runId) {
+      fail(`branchRun requires a new runId different from "${state.runId}" to isolate context memory`);
+    }
+    state.runId = newRunId;
+    for (const seat of state.seats) {
+      if (!seat.isHuman) seat.instanceKey = makeInstanceKey(newRunId, seat.seatId);
+      state.cursors[seat.seatId] = 0;
+    }
+    return snapshot();
+  }
+
   function snapshot() {
     return cloneJson(state, 'snapshot');
   }
@@ -779,6 +798,7 @@ export function attachTable(state) {
     eliminateSeat,
     setSeatChannels,
     resetRun,
+    branchRun,
     snapshot,
     restore,
     getSeat,

@@ -123,7 +123,9 @@ plays one slot, its autosave, written every turn as before. game.slots:
   unchanged and can be loaded again from any conversation. The loaded game takes
   this conversation's position, like a new game: the next turn is a new call.
   A seat whose input is built from game state sees only what came before the
-  save. A seat that appends its own history must change instance on load.
+  save. Things kept outside the save under the old execution, such as an AI
+  seat's appended history, are re-keyed by definition.branch(state, { execution }),
+  which runs once per load (multi-context-table branchRun does it for seats).
 - startNew() restarts in the autosave (game.save.startNew() does the same).
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.

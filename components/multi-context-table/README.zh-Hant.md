@@ -158,6 +158,7 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `eliminateSeat(seatId)` | 將座位標記為出局：停止接收後續增量且不能執行回合，復盤紀錄保留至出局前 |
 | `setSeatChannels(seatId, channels)` | 更新 `seatId` 後續事件的頻道白名單（不會回溯放寬既有事件） |
 | `resetRun(newRunId, newSeats?)` | 以全新 `runId` 開新局，清空事件與游標並全面替換各 AI 席的 `instanceKey` |
+| `branchRun(newRunId)` | 載入存檔後用新的 `runId` 接著同一局：保留事件，每個 AI 席位換新的 `instanceKey`、游標歸零，讓席位重新收到它看得到的事件，不會帶到被載入取代的那幾回合。在 game-core 的 `definition.branch` 裡呼叫 |
 | `snapshot()`、`restore(snapshot)` | 匯出或還原深拷貝的純 JSON 快照 |
 | `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 唯讀查詢與綁定當桌存活席位的目標檢查 |
 

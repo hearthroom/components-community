@@ -172,3 +172,26 @@ test('a slot waiting to settle a turn in another conversation cannot be loaded h
   await assert.rejects(game.slots.remove('hg-s4'), (error) => error.code === 'slot_busy');
   assert.equal(game.slots.list().find((row) => row.current).key, 'hg-s0');
 });
+
+test('a load runs definition.branch once with a new execution, and the branched state is what gets saved', async () => {
+  const f = fixture();
+  const calls = [];
+  const def = () => definition({ branch: (state, { execution }) => { calls.push(execution); return { ...state, branch: execution }; } });
+  const game = createGame(def(), f.sdk, { seed: 'seed', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  await turn(game);
+  await game.slots.saveAs('hg-s1');
+  await turn(game);
+  assert.equal(calls.length, 0, 'saving and playing never branch');
+  await game.slots.load('hg-s1');
+  assert.equal(calls.length, 1);
+  assert.equal(typeof calls[0], 'string');
+  assert.equal(game.state.branch, calls[0]);
+  await game.slots.load('hg-s1');
+  assert.notEqual(calls[1], calls[0], 'each load is its own execution');
+  const reopened = createGame(def(), f.sdk, { seed: 'other', slots: true });
+  assert.equal(await reopened.save.restore(), true);
+  assert.equal(reopened.state.branch, calls[1], 'a reload resumes the branched state');
+  assert.equal(calls.length, 2, 'and does not branch again');
+});
