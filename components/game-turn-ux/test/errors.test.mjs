@@ -308,7 +308,9 @@ test('the bar shows the code, and the details hold the report with a copy button
   assert.ok(report.textContent.startsWith('HR-AI-UNAVAILABLE\n'));
   assert.match(report.textContent, /step: resolve \(Seat 1\)/);
   assert.match(report.textContent, /model: Model B/);
-  assert.equal(ux.reportText(), report.textContent.replace(/time: .*/, ux.reportText().match(/time: .*/)[0]));
+  // One reportText() call: two calls a millisecond apart carry different times.
+  const fresh = ux.reportText();
+  assert.equal(fresh, report.textContent.replace(/time: .*/, fresh.match(/time: .*/)[0]));
   copy.click();
   await flush();
   assert.equal(copied, report.textContent);
