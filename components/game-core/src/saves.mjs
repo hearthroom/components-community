@@ -2095,7 +2095,9 @@ export function saveSystem(runtime) {
 
   function adoptPaid(observed) {
     if (!observed?.contexts || !observed.contextRead) return 0;
-    const lines = new Set([runtime.execution, restoredQuiet ? restoredExecution : null].filter((id) => typeof id === 'string' && id));
+    // This game's own calls: ones this page sent, or (after a quiet save) ones of the line that wrote it.
+    const own = (c) => runtime.sentOperations?.has(c.cursor.operation) ||
+      (restoredQuiet && typeof restoredExecution === 'string' && c.hg.execution === restoredExecution);
     const represented = representedPosition(observed.position);
     const prefix = `hg:${def.id}:`;
     const candidates = [];
@@ -2118,16 +2120,16 @@ export function saveSystem(runtime) {
     }
     if (!candidates.length) return 0;
     // Another page's line, or a call still running: not this save's to adopt or leave behind.
-    if (candidates.some((c) => !c.cursor.settled || typeof c.hg.execution !== 'string' || !lines.has(c.hg.execution))) return null;
-    const own = { cursors: candidates.map((c) => c.cursor) };
+    if (candidates.some((c) => !c.cursor.settled || typeof c.hg.execution !== 'string' || !own(c))) return null;
+    const ownCalls = { cursors: candidates.map((c) => c.cursor) };
     for (const c of candidates) {
       const { hg } = c;
       if (hg.broken || !Array.isArray(hg.commands) || !Number.isSafeInteger(hg.from) || !Number.isSafeInteger(hg.through) ||
-          hg.through - hg.from + 1 !== hg.commands.length) return own;
+          hg.through - hg.from + 1 !== hg.commands.length) return ownCalls;
       const rest = c.cursor.operation.slice(prefix.length);
-      if (!rest.startsWith(`${hg.execution}:`)) return own;
+      if (!rest.startsWith(`${hg.execution}:`)) return ownCalls;
       c.turn = Number(rest.slice(hg.execution.length + 1).split(':')[0]);
-      if (!Number.isSafeInteger(c.turn) || c.turn < 1) return own;
+      if (!Number.isSafeInteger(c.turn) || c.turn < 1) return ownCalls;
     }
     candidates.sort((a, b) => a.hg.through - b.hg.through || a.cursor.seq - b.cursor.seq);
     let machine = clone(runtime.machine);
@@ -2139,19 +2141,19 @@ export function saveSystem(runtime) {
     try {
       for (const c of candidates) {
         const { hg } = c;
-        if (hg.from > machine.g + 1 || hg.through < machine.g) return own;
+        if (hg.from > machine.g + 1 || hg.through < machine.g) return ownCalls;
         for (const [offset, row] of hg.commands.entries()) {
-          if (!row || row.g !== hg.from + offset) return own;
+          if (!row || row.g !== hg.from + offset) return ownCalls;
           if (row.g <= machine.g) {
             const mine = known.get(row.g);
-            if (mine && canonical(mine) !== canonical(row)) return own;
+            if (mine && canonical(mine) !== canonical(row)) return ownCalls;
             continue;
           }
           machine = runtime.engine.apply(machine, row).machine;
           known.set(row.g, row);
           adopted.push(row);
         }
-        if (hg.through !== machine.g) return own;
+        if (hg.through !== machine.g) return ownCalls;
         const tool = c.terminal.toolCall;
         // The step's own tool only: a reply that called something else was not applied then either.
         if (c.terminal.status !== 'complete' || !tool?.valid || typeof tool.name !== 'string' ||
@@ -2167,7 +2169,7 @@ export function saveSystem(runtime) {
         adopted.push(row);
       }
     } catch {
-      return own;
+      return ownCalls;
     }
     const paid = latestPaid([...(represented.paid ?? []), ...candidates.map((c) => c.cursor)]);
     adoptPosition({ ...represented, paid });

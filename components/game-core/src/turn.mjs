@@ -172,6 +172,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // A turn whose outcome is unknown and whose journal could not be saved (the server was down
   // for the call and for the save after it). pending() and resume() use it like a saved journal,
   // for this conversation and this page only.
+  // Requests this page sent itself: another tab retrying the same turn sends on the same
+  // game line, so the line alone does not tell this page's calls from that tab's.
+  const sentOperations = runtime.sentOperations = new Set();
   let unsaved = null;
   let wakeMain;
   let wakeMainPhase;
@@ -451,6 +454,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const sendVars = materializeOperationVars(operation, repairError);
     const invoke = (currentSignal) => metered(() => {
       submitted = true;
+      sentOperations.add(operation.key);
       return sdk.context.run(operation.context, clone(sendVars), {
         ...(operation.batch ? { batch: operation.batch } : {}),
         ...(operation.tool ? { tool: operation.tool } : {}),
