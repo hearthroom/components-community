@@ -1,0 +1,33 @@
+// Codes on the errors game.turn.run() / retry() / plan() throw, so a status line can name the
+// cause instead of matching message text. Messages stay as they were; the code is the contract.
+
+/** Codes game-core puts on thrown errors (err.code). Platform SDK errors keep their own codes. */
+export const TURN_ERROR_CODES = Object.freeze([
+  'BUSY', // another turn or a restore is running
+  'not_ready', // no game loaded yet, or an unfinished turn must be resumed first
+  'nothing_to_retry', // retry() with no failed turn left to retry
+  'disposed', // the game was torn down
+  'invalid_plan', // the card asked for steps the definition does not allow
+  'step_version_changed', // the card changed a step since the failed turn
+  'quote_stale', // the quote no longer matches the game
+  'capability_missing', // err.data.capability: 'contexts' | 'saves' | ...
+  'save_unavailable', // save storage cannot be read or written
+  'save_over_budget', // the pending journal or checkpoint index would pass its size budget
+  'conversation_changed', // the player switched conversation during the call
+]);
+
+export function turnError(code, message, data) {
+  const error = new Error(message);
+  error.code = code;
+  if (data) error.data = data;
+  return error;
+}
+
+// sent: false means this call never reached the model; charged is what earlier steps of the
+// same turn were charged (0 when nothing was sent at all, null when not known).
+export function markNotSent(error, charged = 0) {
+  if (!error || typeof error !== 'object' || Object.isFrozen(error)) return error;
+  if (error.sent === undefined) error.sent = false;
+  if (error.charged === undefined) error.charged = charged;
+  return error;
+}
