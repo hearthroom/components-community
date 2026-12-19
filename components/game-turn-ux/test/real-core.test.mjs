@@ -396,7 +396,8 @@ test('renderBanner omits Skip when onSkip is absent and wires Skip button when o
   const rm1 = ux1.renderBanner(dom1.container);
   await ux1.execute(planSteps);
   assert.equal(ux1.getState().canSkip, undefined);
-  assert.deepEqual(dom1.container.findAll((n) => n.dataset?.action).map((n) => n.dataset.action), ['retry', 'switch-model']);
+  assert.deepEqual(dom1.container.findAll((n) => n.dataset?.action).map((n) => n.dataset.action), ['retry', 'switch-model', 'copy-report'],
+    'Skip is absent; the error details carry their own copy button');
   rm1();
   ux1.dispose();
 
@@ -433,7 +434,7 @@ test('renderBanner omits Skip when onSkip is absent and wires Skip button when o
   assert.equal(ux2.getState().status, 'failed_uncharged');
   assert.equal(ux2.getState().canSkip, true);
   const btns = dom2.container.findAll((n) => n.dataset?.action);
-  assert.deepEqual(btns.map((n) => n.dataset.action), ['retry', 'switch-model', 'skip']);
+  assert.deepEqual(btns.map((n) => n.dataset.action), ['retry', 'switch-model', 'skip', 'copy-report']);
   const skipBtn = btns.find((n) => n.dataset.action === 'skip');
   assert.equal(skipBtn.textContent, '跳過');
   assert.match(skipBtn.className, /hr-turn-btn--secondary/);

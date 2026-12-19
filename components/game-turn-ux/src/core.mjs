@@ -8,6 +8,8 @@
 // honest thing to show when the outcome is unknown. state.charge tells the three apart:
 // 'none' (settled, nothing charged), 'some' (charged > 0), 'unknown'.
 
+import { TURN_ERRORS, errorCode, keyOfRow, keyOfThrown, clip } from './errors.mjs';
+
 export const STATUSES = Object.freeze(['ready', 'invalid_input', 'running', 'insufficient', 'tool_unsupported',
   'rate_limited', 'needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged']);
 
@@ -79,7 +81,10 @@ export function chargeOf(result) {
  *   autoRetry: how many times a failed AI turn is retried on its own before the bar shows
  *   Retry / Switch model / Skip (default 2, after 1 s then 3 s; 0 turns it off).
  */
-export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+// Statuses that name a failure: they carry state.error ({ key, code, ... }) for the code line and the report.
+const ERROR_STATUSES = new Set(['insufficient', 'tool_unsupported', 'needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged']);
+
+export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, errorPrefix = 'HR', setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!game || !game.turn || typeof game.turn.run !== 'function' || typeof game.turn.pending !== 'function') {
     throw new TypeError('game-turn-ux: game with turn.run and turn.pending is required');
   }
@@ -90,16 +95,58 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
   let autoUsed = 0, autoCharge = 'none', autoWait = null;
+  // What the last failure was, for state.error: the failing row or the thrown error, and its steps.
+  let failure = null;
   const log = [], offs = [];
+
+  // The table key and report fields for a failure status. `errorKey` from the caller wins;
+  // otherwise the code on the status decides, with the details of the last failure seen.
+  function describe(next) {
+    if (!ERROR_STATUSES.has(next.status)) return undefined;
+    let key = next.errorKey;
+    if (!key && next.code === 'not_sent') key = failure && TURN_ERRORS[failure.key]?.kind === 'before' ? failure.key : 'not_sent';
+    if (!key && failure && next.status !== 'locked' && next.code === failure.raw) key = failure.key;
+    if (!key) key = keyOfRow({ error: next.code, status: next.status === 'needs_reconcile' ? 'unknown' : undefined });
+    const f = failure && failure.key === key ? failure : null;
+    const raw = f?.raw ?? (typeof next.code === 'string' && !['not_sent', 'error'].includes(next.code) ? next.code : undefined);
+    return freeze({
+      key, code: errorCode(key, errorPrefix),
+      ...(f?.step ? { step: f.step } : {}), ...(f?.actorLabel ? { actorLabel: f.actorLabel } : {}),
+      ...(raw ? { raw } : {}),
+      ...(f?.reason ? { reason: f.reason } : {}), ...(f?.rowStatus ? { rowStatus: f.rowStatus } : {}),
+      ...(f?.sent === false ? { sent: false } : {}),
+      ...(f?.name ? { name: f.name } : {}), ...(f?.message ? { message: f.message } : {}),
+      ...(autoUsed > 0 ? { attempts: autoUsed } : {}),
+    });
+  }
+  function rememberRow(row, steps) {
+    if (!row) { failure = null; return; }
+    const index = Array.isArray(steps) ? steps.findIndex((s) => s?.step === row.step) : -1;
+    failure = { key: keyOfRow(row), step: typeof row.step === 'string' ? row.step : undefined,
+      actorLabel: index >= 0 ? labelOf(steps, index) : undefined,
+      raw: typeof row.error === 'string' ? row.error : undefined,
+      reason: typeof row.reason === 'string' ? row.reason : undefined,
+      rowStatus: typeof row.status === 'string' ? row.status : undefined };
+  }
+  function rememberThrown(error, steps) {
+    failure = { key: keyOfThrown(error), step: steps?.[0]?.step, actorLabel: labelOf(steps, 0),
+      raw: typeof error?.code === 'string' ? error.code : undefined,
+      ...(error?.sent === false ? { sent: false } : {}),
+      name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
+  }
 
   function set(next) {
     if (!live) return;
-    const same = next.status === state.status && next.actorLabel === state.actorLabel && next.retryAfterSec === state.retryAfterSec &&
-      next.message === state.message && next.charge === state.charge && next.code === state.code &&
-      next.canRetry === state.canRetry && next.canSwitchModel === state.canSwitchModel && next.canSkip === state.canSkip &&
-      next.retryAttempt === state.retryAttempt;
+    const error = describe(next);
+    const { errorKey: _key, ...rest } = next;
+    // A failure that trying again cannot get past offers no Retry.
+    if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
+    const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
+      rest.message === state.message && rest.charge === state.charge && rest.code === state.code &&
+      rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
+      rest.retryAttempt === state.retryAttempt && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
-    state = freeze({ ...next });
+    state = freeze({ ...rest, ...(error ? { error } : {}) });
     if (typeof onStatusChange === 'function') { try { onStatusChange(state); } catch { /* card bug */ } }
   }
   function stopTimer() { if (timer !== null) { clearTimer(timer); timer = null; } }
@@ -187,6 +234,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   function statusForRetryable(info) {
     const code = typeof info?.error === 'string' ? info.error : undefined;
+    const steps = retryStepsOf(info);
+    failure = { key: keyOfRow({ error: code }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
     if (TOOL_CODES.has(code)) return { status: 'tool_unsupported', code, ...retryFlags() };
     if (info?.charge === 'none' && code !== 'confirmation_required') {
@@ -202,6 +251,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     stopTimer();
     const lock = lockStatus();
     const row = failingRow(result);
+    rememberRow(row, lastSteps);
     if (lock || (row && LOCKS.has(row.error))) {
       return barrier ? set({ status: 'ready' }) : set({ status: 'locked', code: lock || row.error });
     }
@@ -264,19 +314,27 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     }
   }
   // A thrown retry: the bar shows what can be known, the same way for the player's click and the automatic one.
-  function settleThrown(steps) {
+  function settleThrown(steps, error) {
     log.push(freeze({ turn: turnNo, step: steps[0]?.step ?? '', actorLabel: labelOf(steps, 0), status: 'error' }));
+    rememberThrown(error, steps);
     if (lockStatus()) { settle(null); return; }
-    if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code: 'error' }); return; }
+    // A journal is left to check first; a step refused before sending keeps its own code.
+    if (ownsPending(pendingInfo())) {
+      set({ status: 'needs_reconcile', code: 'error', ...(error?.sent === false ? { errorKey: failure.key } : {}) });
+      return;
+    }
     if (pendingInfo() && barrier) { set({ status: 'ready' }); return; }
-    settleNotSent();
+    if (error?.sent === false) { settleNotSent(error); return; }
+    // Thrown after the call may have gone out, with nothing left pending to check: the charge
+    // is unknown, and Retry is offered only when game-core keeps the turn as retryable.
+    set({ status: 'failed_charged', charge: 'unknown', code: failure.raw, errorKey: failure.key, ...retryFlags() });
   }
-  // game.turn.run()/retry() threw with no turn left pending: the core records a pending turn
-  // before it sends anything, so this attempt never went out and charged nothing (a missing
-  // capability, a closed stage, a conversation that changed). Earlier attempts keep their charge.
-  // Retry runs the same steps again; the barrier's own panel covers a capability that is gone.
-  function settleNotSent() {
-    const charge = autoCharge;
+  // game-core marks an error it threw before the call reached the model (err.sent === false) with
+  // what earlier steps of the turn were charged (err.charged). Earlier automatic attempts keep
+  // their charge. Retry runs the same steps again; the barrier's own panel covers a capability that is gone.
+  function settleNotSent(error) {
+    const own = error?.charged === 0 ? 'none' : Number.isFinite(error?.charged) && error.charged > 0 ? 'some' : 'unknown';
+    const charge = heavierCharge(autoCharge, own);
     const canRetry = canRetryNow() || Boolean(lastSteps?.length);
     set({ status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
@@ -371,7 +429,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       settle(result, earlier);
     }, (error) => {
       running = null;
-      settleThrown(error?.retrySteps ?? []);
+      settleThrown(error?.retrySteps ?? [], error);
     });
   }
 
@@ -385,6 +443,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     autoCharge = 'none';
     const turn = turnNo;
     lastSteps = steps.map((s) => ({ ...s }));
+    failure = null;
     running = { steps, index: 0, turn };
     set({ status: 'running', actorLabel: labelOf(steps, 0) });
     const plain = steps.map(({ step, input, instance }) => ({ step, ...(input === undefined ? {} : { input }), ...(instance === undefined ? {} : { instance }) }));
@@ -393,11 +452,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       result = await game.turn.run(plain);
     } catch (error) {
       running = null;
-      log.push(freeze({ turn, step: steps[0].step, actorLabel: labelOf(steps, 0), status: 'error' }));
-      if (lockStatus()) { settle(null); throw error; }
-      if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile' }); throw error; }
-      if (pendingInfo() && barrier) { set({ status: 'ready' }); throw error; }
-      settleNotSent();
+      settleThrown(steps, error);
       throw error;
     }
     // Rows follow the steps in order (repairs reuse the same step), so the label comes from the same position.
@@ -407,7 +462,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       tail = await autoRetryTail(result);
     } catch (error) {
       running = null;
-      settleThrown(error?.retrySteps ?? []);
+      settleThrown(error?.retrySteps ?? [], error);
       throw error;
     }
     running = null;
@@ -459,7 +514,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       result = await game.turn.retry();
     } catch (error) {
       running = null;
-      settleThrown(retrySteps);
+      settleThrown(retrySteps, error);
       throw error;
     }
     running = null;

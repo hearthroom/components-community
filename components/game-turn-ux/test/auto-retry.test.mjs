@@ -388,9 +388,11 @@ test('a turn the core refuses before sending says nothing went out, and Retry se
   const st = ux.getState();
   assert.deepEqual([st.status, st.charge, st.code, st.canRetry], ['failed_uncharged', 'none', 'not_sent', true]);
   assert.equal(t.q.length, 0, 'not retried on its own');
+  assert.deepEqual([st.error.key, st.error.code, st.error.sent, st.error.raw], ['contexts_missing', 'HR-AI-OFF', false, 'capability_missing']);
   for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko']) {
-    assert.equal(sentence(st, TURN_TEXT[lang]), TURN_TEXT[lang].not_sent, lang);
-    for (const word of FORBIDDEN) assert.ok(!TURN_TEXT[lang].not_sent.includes(word), `${lang}: ${word}`);
+    const words = sentence(st, TURN_TEXT[lang]);
+    assert.ok(words.startsWith(TURN_TEXT[lang].e_contexts_missing) && words.endsWith(TURN_TEXT[lang].charge_none), lang);
+    for (const word of FORBIDDEN) assert.ok(!words.includes(word), `${lang}: ${word}`);
   }
   contexts = true;
   const r = await ux.retry();

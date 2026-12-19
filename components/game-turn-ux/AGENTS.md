@@ -35,11 +35,21 @@ and run every AI turn through it:
   game.turn.resume(), once per send and without using up an attempt, so a turn that runs
   out of attempts ends on Retry, not on the check-progress button. Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
-- When game.turn.run() or retry() throws with no turn left pending, nothing was sent (the core
-  records a pending turn before sending): the bar shows failed_uncharged with code 'not_sent'
-  ("not sent, nothing charged; retry, or reload the page if it keeps happening") and Retry
-  sends the same steps again. execute() still rejects with the error. A missing capability is
-  also shown by game-barrier's own panel.
+- A thrown game.turn.run()/retry() counts as not sent only when game-core marks it
+  (err.sent === false, game-core 1.0.12 or later; err.charged is what earlier steps of
+  the turn were charged). Then the bar names the cause (HR-SAVE-FULL, HR-AI-OFF, ...)
+  and Retry sends the same steps again where that can help. An unmarked throw may have
+  gone out: the charge shows as unknown and Retry appears only if game-core kept the
+  turn as retryable. execute() still rejects with the error.
+- Every failure status carries state.error = { key, code, step, actorLabel, raw, reason,
+  sent, name, message, attempts }; code is 'HR-<ID>' (errorPrefix changes HR). The bar
+  shows the code and a details box with "Copy error report"; reportText() gives the same
+  text to a card that has its own report form. The report never holds game state,
+  inputs, model replies or ids. The full table is TURN_ERRORS in src/errors.mjs and in
+  the README; game-barrier imports the same file, so both name a failure alike.
+- Failures that retrying cannot get past (a full save, a switched chat, a card setup
+  error, a changed step, signed out, a per-turn cost over the card's setting) offer no
+  Retry button.
 - With autoRetry on, execute() may also resolve null (a timed-out step was checked and is
   still unconfirmed: the bar shows the check button) or reject when an automatic retry
   throws; branch on getState(), not on the result alone. A retry after a rate-limit

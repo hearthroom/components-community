@@ -1,0 +1,336 @@
+// Error codes: every way a turn can fail maps to one named code, one sentence in each
+// locale, and a copyable report that carries no game content.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createGame, TURN_ERROR_CODES } from '../../game-core/src/index.mjs';
+import { definition, fixture, model, tool } from '../../game-core/conformance/fixture.mjs';
+import { createTurnUxCore } from '../src/core.mjs';
+import { createTurnUx, VERSION } from '../src/index.mjs';
+import { TURN_TEXT, FORBIDDEN, sentence } from '../src/copy.mjs';
+import { TURN_ERRORS, KNOWN_CODES, keyOfRow, keyOfThrown, errorCode, errorReport, clip } from '../src/errors.mjs';
+
+const LOCALES = ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'];
+// Keys that reuse a status sentence the bar already had (no e_<key> of their own).
+const STATUS_WORDED = new Set(['not_sent', 'insufficient', 'rate_limited', 'model_tools', 'result_unknown',
+  'newer_progress', 'progress_unverified', 'other']);
+
+function fakeDom({ clipboard, execCommand } = {}) {
+  const makeEl = (tag) => {
+    const listeners = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      hidden: false,
+      lang: '',
+      id: '',
+      textContent: '',
+      innerHTML: '',
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      ownerDocument: null,
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k]; },
+      append(...nodes) {
+        for (const n of nodes) {
+          n.parentNode = this;
+          this.children.push(n);
+        }
+      },
+      appendChild(n) {
+        this.append(n);
+        return n;
+      },
+      prepend(...nodes) {
+        for (const n of nodes.reverse()) {
+          n.parentNode = this;
+          this.children.unshift(n);
+        }
+      },
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      click() {
+        for (const fn of listeners.get('click') || []) fn();
+      },
+      findAll(pred) {
+        const out = [];
+        const walk = (node) => {
+          if (pred(node)) out.push(node);
+          for (const c of node.children) walk(c);
+        };
+        walk(this);
+        return out;
+      },
+    };
+    return el;
+  };
+  const head = makeEl('head');
+  const selection = { ranges: [], removeAllRanges() { this.ranges = []; }, addRange(r) { this.ranges.push(r); } };
+  const doc = {
+    head,
+    defaultView: { navigator: clipboard ? { clipboard } : {}, getSelection: () => selection },
+    createRange: () => ({ node: null, selectNodeContents(n) { this.node = n; } }),
+    execCommand: (cmd) => (execCommand ? execCommand(cmd) : false),
+    selection,
+    getElementById: (id) => head.children.find((c) => c.id === id) || null,
+    createElement(tag) {
+      const el = makeEl(tag);
+      el.ownerDocument = doc;
+      return el;
+    },
+  };
+  head.ownerDocument = doc;
+  const container = doc.createElement('div');
+  return { doc, container };
+}
+
+function defNoFallback() {
+  const base = definition();
+  return { ...base, steps: { ...base.steps, resolve: { version: 1, channel: 'context', context: 'turn', tool, purpose: 'resolve' } } };
+}
+async function newGame(f, def = defNoFallback()) {
+  const game = createGame(def, f.sdk, { seed: 'errors' });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  return game;
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+// The whole mapping, written out: a change to any code is a visible change to this list.
+const EXPECTED = {
+  save_over_budget: 'SAVE-FULL', save_unavailable: 'SAVE-OFF', not_ready: 'NOT-READY', nothing_to_retry: 'NOT-READY',
+  disposed: 'NOT-READY', BUSY: 'BUSY', conversation_changed: 'SWITCHED', invalid_plan: 'CARD-ERROR',
+  quote_stale: 'CARD-ERROR', step_version_changed: 'CARD-UPDATED',
+  INSUFFICIENT: 'NO-CREDITS', CHARGE_LIMIT: 'STEP-COST', budget_exceeded: 'STEP-COST', LIMIT_REACHED: 'CHATS-FULL',
+  RATE_LIMITED: 'RATE', PAUSED: 'RATE', MODEL_UNSUPPORTED: 'MODEL-TOOLS', tool_mode_unsupported: 'MODEL-TOOLS',
+  CONTEXT_UNAVAILABLE: 'AI-UNAVAILABLE', CONFLICT: 'CONFLICT', BATCH_CLOSED: 'EXPIRED', UNAUTHORIZED: 'SIGNED-OUT',
+  INVALID_ARGS: 'CARD-ERROR', NOT_SUPPORTED: 'CARD-ERROR', HOST_DENIED: 'CARD-ERROR', UNKNOWN_CAPABILITY: 'CARD-ERROR',
+  invalid_main_text: 'CARD-ERROR', send_failed: 'UNKNOWN', main_not_sent: 'MSG-NOT-SENT',
+  forced_tool_missing: 'AI-NO-MOVE', tool_missing: 'AI-NO-MOVE', wrong_tool: 'AI-BAD-MOVE', invalid_tool_args: 'AI-BAD-MOVE',
+  command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
+  interrupted: 'AI-FAILED', discarded: 'AI-FAILED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
+  confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'UNKNOWN',
+  newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED',
+};
+
+test('every known code maps to its named code, and the list is complete', () => {
+  assert.deepEqual([...KNOWN_CODES].sort(), Object.keys(EXPECTED).sort());
+  for (const [code, id] of Object.entries(EXPECTED)) {
+    assert.equal(errorCode(keyOfRow({ error: code })), `HR-${id}`, code);
+  }
+  assert.equal(errorCode(keyOfRow({ status: 'unknown' })), 'HR-UNKNOWN');
+  // A row whose outcome is unknown is never named after a refusal, whatever its error says.
+  for (const error of ['send_failed', 'main_not_sent', 'INSUFFICIENT', 'confirmation_timeout']) {
+    assert.equal(keyOfRow({ status: 'unknown', error, charged: null, settled: null }), 'result_unknown', error);
+  }
+  assert.equal(keyOfRow({ status: 'unknown', error: 'newer_progress' }), 'newer_progress');
+  assert.equal(keyOfRow({ status: 'unknown', error: 'progress_unverified' }), 'progress_unverified');
+  assert.equal(errorCode(keyOfRow({ status: 'failed', error: 'something new' })), 'HR-AI-FAILED', 'falls back to the row status');
+  assert.equal(errorCode(keyOfRow({ error: 'something new' })), 'HR-OTHER');
+  assert.equal(new Set(Object.values(TURN_ERRORS).map((e) => e.id)).size, Object.keys(TURN_ERRORS).length, 'ids are unique');
+});
+
+test('the platform reason wins over the row status', () => {
+  assert.equal(keyOfRow({ status: 'failed', error: 'failed', reason: 'output_limit' }), 'ai_too_long');
+  assert.equal(keyOfRow({ status: 'failed', error: 'failed', reason: 'forced_tool_missing' }), 'ai_no_action');
+});
+
+test('every code game-core throws has a key, and refusals before sending are named as such', () => {
+  for (const code of TURN_ERROR_CODES) {
+    const key = keyOfThrown(Object.assign(new Error('x'), { code, sent: false, ...(code === 'capability_missing' ? { data: { capability: 'contexts' } } : {}) }));
+    assert.notEqual(key, 'other', code);
+    assert.ok(TURN_ERRORS[key], code);
+  }
+  assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'capability_missing', sent: false, data: { capability: 'saves' } })), 'saves_missing');
+  assert.equal(keyOfThrown(Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
+  assert.equal(keyOfThrown(Object.assign(new Error('too many save keys'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
+  assert.equal(keyOfThrown(Object.assign(new Error('slow down'), { code: 'RATE_LIMITED', sent: false })), 'save_write');
+  assert.equal(keyOfThrown(Object.assign(new Error('x'), { sent: false })), 'not_sent');
+  assert.equal(keyOfThrown(new Error('x')), 'result_unknown', 'no sent: false means it may have gone out');
+  assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'conversation_changed' })), 'result_unknown');
+});
+
+test('every row error game-core writes has a key', () => {
+  const src = readFileSync(new URL('../../game-core/src/turn.mjs', import.meta.url), 'utf8');
+  const written = new Set([...src.matchAll(/error: '([a-z_]+)'/g)].map((m) => m[1]));
+  const ignored = new Set(['cancelled', 'previous_step_stopped']); // the bar returns to ready for these
+  for (const code of written) {
+    if (ignored.has(code)) continue;
+    assert.notEqual(keyOfRow({ error: code }), 'other', code);
+  }
+});
+
+test('every named failure has its own sentence in every locale, with no forbidden word', () => {
+  for (const lang of LOCALES) {
+    const t = TURN_TEXT[lang];
+    for (const key of Object.keys(TURN_ERRORS)) {
+      if (STATUS_WORDED.has(key)) continue;
+      assert.ok(typeof t['e_' + key] === 'string' && t['e_' + key].length > 4, `${lang} e_${key}`);
+    }
+    for (const k of ['charge_none', 'charge_some', 'charge_unknown', 'errorCode', 'copyReport', 'copied', 'copyFailed']) {
+      assert.ok(t[k], `${lang} ${k}`);
+    }
+    assert.ok(t.errorCode.includes('{code}'), lang);
+    for (const [k, v] of Object.entries(t)) {
+      for (const word of FORBIDDEN) assert.ok(!v.toLowerCase().includes(word.toLowerCase()), `${lang} ${k}: ${word}`);
+    }
+  }
+});
+
+test('the bar sentence is the reason followed by what was charged', () => {
+  for (const lang of LOCALES) {
+    const t = TURN_TEXT[lang];
+    const base = { status: 'failed_charged', error: { key: 'ai_too_long' } };
+    assert.equal(sentence({ ...base, charge: 'some' }, t), t.e_ai_too_long + (lang.startsWith('zh') || lang === 'ja' ? '' : ' ') + t.charge_some, lang);
+    assert.ok(sentence({ ...base, charge: 'unknown' }, t).endsWith(t.charge_unknown), lang);
+    assert.ok(sentence({ status: 'failed_uncharged', charge: 'none', error: { key: 'save_full' } }, t).endsWith(t.charge_none), lang);
+    assert.equal(sentence({ status: 'failed_uncharged', charge: 'none', error: { key: 'other' } }, t), t.failed_uncharged, `${lang}: unknown codes keep the plain sentence`);
+  }
+});
+
+test('a custom prefix is used when valid, HR otherwise', () => {
+  assert.equal(errorCode('save_full', 'WG'), 'WG-SAVE-FULL');
+  assert.equal(errorCode('save_full', 'wg'), 'HR-SAVE-FULL');
+  assert.equal(errorCode('save_full', 'TOOLONGPREFIX'), 'HR-SAVE-FULL');
+  assert.equal(errorCode('nope'), 'HR-OTHER');
+});
+
+test('the report names the failure without game content', () => {
+  const text = errorReport({ key: 'save_full', step: 'night_act', actorLabel: 'Seat 3', raw: 'save_over_budget', sent: false,
+    name: 'Error', message: 'Pending turn exceeds the storage budget\nsecret line two', status: 'failed_uncharged', charge: 'none', attempts: 2 },
+  { prefix: 'HR', version: '1.4.0', locale: 'en', model: 'Model A', now: new Date('2026-12-19T10:00:00Z') });
+  assert.equal(text, [
+    'HR-SAVE-FULL',
+    'time: 2026-12-19T10:00:00.000Z',
+    'step: night_act (Seat 3)',
+    'outcome: status failed_uncharged, charge none, retries 2',
+    'error: save_over_budget, not sent',
+    'exception: Error: Pending turn exceeds the storage budget secret line two',
+    'model: Model A',
+    'component: game-turn-ux 1.4.0, en',
+  ].join('\n'));
+  assert.equal(clip('x'.repeat(500)).length, 160);
+  assert.equal(clip('a\u0000b\nc'), 'a b c');
+});
+
+test('VERSION matches the manifest', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../component.json', import.meta.url), 'utf8'));
+  assert.equal(VERSION, manifest.version);
+});
+
+test('a model reply with no move shows HR-AI-NO-MOVE, its sentence and what was charged', async () => {
+  const f = fixture();
+  f.sdk.context.run = async (_id, vars) => {
+    const callId = f.admit(vars);
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status: 'failed', settled: true, charged: 1 });
+    return { callId, status: 'failed', text: '', charged: 1, settled: true, toolCall: null, reasonCode: 'forced_tool_missing' };
+  };
+  const game = await newGame(f);
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  await ux.execute([{ step: 'resolve', actorLabel: 'Seat 4' }]);
+  const st = ux.getState();
+  assert.deepEqual([st.status, st.charge, st.error.code, st.error.step, st.error.actorLabel, st.error.reason, st.canRetry],
+    ['failed_charged', 'some', 'HR-AI-NO-MOVE', 'resolve', 'Seat 4', 'forced_tool_missing', true]);
+  assert.equal(sentence(st, TURN_TEXT['zh-Hant']), TURN_TEXT['zh-Hant'].e_ai_no_action + TURN_TEXT['zh-Hant'].charge_some);
+  ux.dispose();
+});
+
+test('a later step refused before sending asks for a progress check and still names the cause', async () => {
+  const f = fixture();
+  const def = { ...defNoFallback(), project: (state) => ({ before: state.value, extra: state.value > 0 ? 'X'.repeat(70000) : '' }) };
+  f.sdk.context.run = async (_id, vars) => ({ ...model(), callId: f.admit(vars) });
+  const game = await newGame(f, def);
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  const plain = game.turn.run;
+  game.turn.run = (steps) => plain(steps, { maxCharge: 9 });
+  await assert.rejects(ux.execute([{ step: 'resolve' }, { step: 'resolve' }]));
+  const st = ux.getState();
+  // Step one was charged and its journal is kept, so the turn is checked first; the code still names the cause.
+  assert.deepEqual([st.status, st.error.code, st.error.sent], ['needs_reconcile', 'HR-SAVE-FULL', false]);
+  ux.dispose();
+});
+
+test('a custom prefix reaches the state', async () => {
+  const f = fixture();
+  f.sdk.context.run = async () => { throw Object.assign(new Error('x'), { code: 'CONTEXT_UNAVAILABLE' }); };
+  const game = await newGame(f);
+  const ux = createTurnUxCore({ game, autoRetry: 0, errorPrefix: 'WG' });
+  await ux.execute([{ step: 'resolve' }]);
+  assert.equal(ux.getState().error.code, 'WG-AI-UNAVAILABLE');
+  ux.dispose();
+});
+
+async function failedBanner(dom) {
+  const f = fixture();
+  f.sdk.context.run = async () => { throw Object.assign(new Error('Unavailable'), { code: 'CONTEXT_UNAVAILABLE' }); };
+  f.sdk.model = { get: () => ({ name: 'Model B', cost: '1', capabilities: {} }) };
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0 });
+  ux.renderBanner(dom.container);
+  await ux.execute([{ step: 'resolve', actorLabel: 'Seat 1' }]);
+  const details = dom.container.findAll((n) => n.className === 'hr-turn-error')[0];
+  return { ux, details, report: details?.children.find((n) => n.tagName === 'PRE'), copy: details && details.findAll((n) => n.dataset?.action === 'copy-report')[0],
+    note: details && details.findAll((n) => n.className === 'hr-turn-copied')[0] };
+}
+
+test('the bar shows the code, and the details hold the report with a copy button', async () => {
+  let copied = '';
+  const dom = fakeDom({ clipboard: { async writeText(v) { copied = v; } } });
+  const { ux, details, report, copy, note } = await failedBanner(dom);
+  assert.equal(details.tagName, 'DETAILS');
+  assert.equal(copy.className, 'hr-turn-report-btn', 'not counted with the recovery buttons');
+  assert.equal(details.children[0].textContent, 'Error code HR-AI-UNAVAILABLE');
+  assert.ok(report.textContent.startsWith('HR-AI-UNAVAILABLE\n'));
+  assert.match(report.textContent, /step: resolve \(Seat 1\)/);
+  assert.match(report.textContent, /model: Model B/);
+  assert.equal(ux.reportText(), report.textContent.replace(/time: .*/, ux.reportText().match(/time: .*/)[0]));
+  copy.click();
+  await flush();
+  assert.equal(copied, report.textContent);
+  assert.equal(note.textContent, 'Copied');
+  ux.dismiss();
+  assert.equal(dom.container.findAll((n) => n.className === 'hr-turn-error').length, 0, 'gone once the failure is closed');
+  ux.dispose();
+});
+
+test('a refused clipboard falls back to selection, then to asking the player to select', async () => {
+  const blocked = { async writeText() { throw new Error('NotAllowedError'); } };
+  const viaSelection = fakeDom({ clipboard: blocked, execCommand: () => true });
+  const a = await failedBanner(viaSelection);
+  a.copy.click();
+  await flush();
+  assert.equal(a.note.textContent, 'Copied');
+  assert.equal(viaSelection.doc.selection.ranges[0].node, a.report);
+  a.ux.dispose();
+
+  const nothing = fakeDom({ clipboard: blocked, execCommand: () => false });
+  const b = await failedBanner(nothing);
+  b.copy.click();
+  await flush();
+  assert.equal(b.note.textContent, "Couldn't copy automatically. Select the text above.");
+  assert.equal(nothing.doc.selection.ranges[0].node, b.report, 'the report is left selected');
+  b.ux.dispose();
+});
+
+test('an error marked not sent with an earlier charge shows that charge, not "nothing charged"', async () => {
+  const thrown = Object.assign(new Error('Pending turn exceeds the storage budget'), { code: 'save_over_budget', sent: false, charged: 2 });
+  const game = { turn: { run: async () => { throw thrown; }, pending: () => null }, on: () => () => {} };
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  await assert.rejects(ux.execute([{ step: 'a' }, { step: 'b' }]));
+  const st = ux.getState();
+  assert.deepEqual([st.status, st.charge, st.error.code, st.error.sent], ['failed_charged', 'some', 'HR-SAVE-FULL', false]);
+  assert.ok(sentence(st, TURN_TEXT.en).endsWith(TURN_TEXT.en.charge_some));
+  const unknown = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: null });
+  const ux2 = createTurnUxCore({ game: { ...game, turn: { ...game.turn, run: async () => { throw unknown; } } }, autoRetry: 0 });
+  await assert.rejects(ux2.execute([{ step: 'a' }]));
+  assert.equal(ux2.getState().charge, 'unknown');
+});

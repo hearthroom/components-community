@@ -61,6 +61,7 @@ playButton.onclick = async () => {
 | `autoRetry` | 아니요 | `2` | AI 단계가 실패했을 때 플레이어에게 묻기 전에 자동으로 다시 시도하는 횟수(1초, 3초 뒤)예요. `{ attempts, delaysMs }`도 받고, `0`이면 꺼져요. 포인트 부족, 도구 미지원 모델, 거절된 단계는 자동으로 다시 시도하지 않아요 |
 | `dismissible` | 아니오 | `true` | 자동 진행 테이블 카드는 `false`로 닫기 버튼을 숨길 수 있어요 |
 | `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `TURN_TEXT` 문구 일부 덮어쓰기 |
+| `errorPrefix` | 아니오 | `'HR'` | 오류 코드 접두사. `'WG'`이면 `WG-SAVE-FULL`로 표시 |
 
 ### 반환 객체와 기타 내보내기
 
@@ -77,7 +78,45 @@ playButton.onclick = async () => {
 | `dismiss()` | 실패 안내를 닫고 `ready`로 돌아가요 |
 | `getState()`, `getRunLog()` | 현재 상태 객체 또는 실행 기록 반환 |
 | `dispose()` | 카운트다운 타이머 중지 및 리스너 해제 |
-| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale` | UI 없는 코어와 보조 함수 |
+| `reportText()` | 현재 실패의 오류 보고서 텍스트(실패가 없으면 빈 문자열). 카드 자체 보고 양식에 넣을 수 있어요 |
+| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | UI 없는 코어와 보조 함수 |
+
+## 오류 코드
+
+실패하면 상태 바에 "오류 코드 HR-…" 줄이 추가되고, 펼치면 오류 상세와 "오류 보고서 복사"가 나와요. 보고서에는 코드, 실패한 단계와 좌석 라벨, 플랫폼이 돌려준 코드, 예외 메시지(줄임), 대화 모델 이름, 컴포넌트 버전과 시간만 들어가고 게임 상태·입력·모델 답변은 들어가지 않아요. `errorPrefix`로 `HR`을 직접 정한 접두사(A–Z, 0–9, 최대 8자)로 바꿀 수 있어요. `community/game-barrier` 패널도 같은 코드를 써요. 실패를 표시하는 동안 `getState().error`는 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`예요.
+
+| 코드 | 의미 | 다시 시도 버튼 |
+|---|---|---|
+| `HR-SAVE-FULL` | 이 게임의 저장 공간에 다음 단계가 들어가지 않음 | 없음 |
+| `HR-SAVE-WRITE` | 보내기 전 저장 실패(빈도 제한, 네트워크) | 있음 |
+| `HR-SAVE-OFF` | 저장 기능을 쓸 수 없음 | 있음 |
+| `HR-AI-OFF` | AI 기능(contexts)을 쓸 수 없음 | 있음 |
+| `HR-NOT-READY` | 게임을 아직 불러오지 않았거나 끝나지 않은 턴이 먼저 | 있음 |
+| `HR-BUSY` | 다른 턴이나 복원이 진행 중 | 있음 |
+| `HR-SWITCHED` | 보내기 전에 대화가 바뀜 | 없음 |
+| `HR-NOT-SENT` | 다른 이유로 보내기 전에 멈춤 | 있음 |
+| `HR-NO-CREDITS` | 포인트 부족 | 있음 |
+| `HR-STEP-COST` | 카드의 턴당 설정보다 포인트가 더 필요함 | 없음 |
+| `HR-CHATS-FULL` | 저장된 대화가 가득 참 | 있음 |
+| `HR-RATE` | 호출이 너무 잦음(카운트다운 후 재시도) | 있음 |
+| `HR-MODEL-TOOLS` | 현재 모델이 도구를 지원하지 않음 | 있음 |
+| `HR-AI-UNAVAILABLE` | 이 AI 컨텍스트를 찾을 수 없거나 꺼져 있음 | 있음 |
+| `HR-CONFLICT` | 같은 카드를 다른 탭에서 조작 중 | 있음 |
+| `HR-EXPIRED` | 이번 라운드 배치가 닫히거나 만료됨 | 있음 |
+| `HR-SIGNED-OUT` | 로그인 만료 | 없음 |
+| `HR-MSG-NOT-SENT` | 메인 대화 단계를 보내지 못함 | 있음 |
+| `HR-AI-NO-MOVE` | 모델이 지정한 도구를 부르지 않음 | 있음 |
+| `HR-AI-BAD-MOVE` | 도구 이름·인수·규칙 검사 실패 | 있음 |
+| `HR-AI-TOO-LONG` | 출력이 길이에 도달해 잘림 | 있음 |
+| `HR-AI-FAILED` | 업스트림 오류·시간 초과·중단 | 있음 |
+| `HR-AI-BLOCKED` | 제공사 콘텐츠 규정으로 중단 | 있음 |
+| `HR-NO-RECORD` | 이 단계의 기록이 없음(보낸 증거 없음) | 있음 |
+| `HR-UNKNOWN` | 보냈지만 결과를 모름 | 있음 |
+| `HR-CARD-UPDATED` | 실패 후 카드가 이 단계를 바꿈 | 없음 |
+| `HR-CARD-ERROR` | 카드의 계획이나 인수가 거부됨 | 없음 |
+| `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음 |
+| `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음 |
+| `HR-OTHER` | 표에 없는 코드(보고서에 원래 코드 포함) | 있음 |
 
 ## 자주 묻는 질문
 
