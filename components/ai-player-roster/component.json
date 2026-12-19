@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 28377,
-      "sha256": "a479e694a91c09533bcd368d3a9bbe3a6c2cecc22da01bda7d2b52e1ecfe6381",
+      "bytes": 33011,
+      "sha256": "1f2c9691bdca382a39034413910adff1e9e9eb84114a35dac7750202a8d9b20e",
       "license": "MIT"
     }
   ],
@@ -50,5 +50,5 @@
     "ja": "AI プレイヤー席ロビー",
     "ko": "AI 플레이어 좌석 로비"
   },
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

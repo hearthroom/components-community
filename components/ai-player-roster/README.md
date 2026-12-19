@@ -74,7 +74,7 @@ Creates the lobby controller and returns a frozen object.
 | Member | Description |
 |---|---|
 | `mount(el)`, `unmount()` | Mounts the lobby inside `el`, or tears down DOM and listeners |
-| `getState()` | Returns `{ spectating, seats }`; each seat has `seatId`, `kind` (`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `personaId`, and `error` |
+| `getState()` | Returns `{ spectating, seats }`; each seat has `seatId`, `kind` (`'human' \| 'bot' \| 'empty'`), `contextId`, `name`, `modelId`, `modelName`, `modelLane`, `thinkingDepth`, `personaId`, and `error` |
 | `addBot()`, `removeBot(seatId)` | Adds or removes an AI seat |
 | `setSpectating(on)` | Toggles watch-only mode (seat 1 becomes a configurable AI seat when enabled) |
 | `setSeatModel(seatId, modelId \| null)` | Sets a seat's model, or `null` to follow the top-bar model |
@@ -82,7 +82,9 @@ Creates the lobby controller and returns a frozen object.
 | `markSeatError(seatId, code \| null)` | Flags or clears a seat model error (such as `'MODEL_UNSUPPORTED'`) |
 | `syncFromHost()` | Refreshes displayed model names for following seats after a top-bar change |
 | `seatVars(seatId)` | Returns the seat's `promptVars` for your card's AI calls |
-| `pickModel(seatId, options?)` | Opens the full series-grouped model menu for one AI seat (works with or without `mount()`); sets only that seat's context and resolves with `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, error }`. Supports `{ container?, title?, opener? }` |
+| `pickModel(seatId, options?)` | Lets the player choose one AI seat's model, changing only that seat's context. Opens the stage's own model picker (series, lanes, reasoning depth) when `sdk.capabilities().modelPicker` is true; otherwise the component's menu, grouped by series with each model's lanes folded under it (works with or without `mount()`). Call it from the player's click. Resolves with `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, error }`; `thinkingDepth` comes from the stage's picker. Supports `{ container?, title?, opener? }` |
+| `randomizeSeatModels()` | Gives every AI seat a random model: one per series before any series repeats, a model with several lanes counted once, and no model that cannot call tools when `requiresTools` is set. Resolves with `{ ok, picks, error? }` |
+| `clearSeatModels()` | Puts every AI seat back on the top-bar model |
 | `listModels(seatId)` | Lists available models for that seat |
 | `createRosterCore`, `groupModels`, `rosterView`, `modelMenuView`, `ROSTER_TEXT`, `rosterLocale`, `rosterCopy` | Headless core and helpers |
 

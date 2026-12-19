@@ -1,7 +1,8 @@
 // Headless core of official/ai-player-roster: lobby seats, bots, spectating, personas
 // and per-seat models. Each AI seat is bound to one context the card declares
 // (contexts/bot_1.json ...); a seat's model is that context's model, read with
-// sdk.context.models(id) and changed with sdk.context.setModel(id, modelId).
+// sdk.context.models(id) and changed with sdk.context.setModel(id, modelId). Each lane of a
+// model is its own row (same name, its own id and lane code).
 // The core never shows prices: model rows carry only id, name, lane and series.
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -53,7 +54,7 @@ export function createRosterCore(config) {
 
   let spectating = false, live = true;
   const seats = slots.map((s) => ({ seatId: s.seatId, contextId: s.contextId ?? null, kind: s.seatId === humanSeat ? 'human' : 'empty',
-    personaId: null, modelId: null, modelName: null, error: null }));
+    personaId: null, modelId: null, modelName: null, modelLane: null, thinkingDepth: null, error: null }));
   const seat = (id) => seats.find((s) => s.seatId === id);
   const active = () => seats.filter((s) => s.kind !== 'empty').length;
   const bots = () => seats.filter((s) => s.kind === 'bot').length;
@@ -73,6 +74,9 @@ export function createRosterCore(config) {
       modelId: s.kind === 'bot' ? s.modelId : null,
       // A seat that follows the card shows the model the host resolves, so the label never lies.
       modelName: s.kind === 'bot' ? (s.modelId ? s.modelName || s.modelId : hostModelName()) : null,
+      modelLane: s.kind === 'bot' && s.modelId ? s.modelLane : null,
+      // The reasoning depth the player chose in the host's picker; null is the model's default.
+      thinkingDepth: s.kind === 'bot' ? s.thinkingDepth : null,
       personaId: s.kind === 'bot' ? s.personaId : null,
       error: s.kind === 'bot' ? s.error : null,
     });
@@ -159,7 +163,11 @@ export function createRosterCore(config) {
     try {
       const r = await sdk.context.setModel(s.contextId, modelId ?? '');
       s.modelId = r?.selected ?? null;
-      s.modelName = s.modelId ? await nameOf(s, s.modelId) : null;
+      const row = s.modelId ? await rowOf(s, s.modelId) : null;
+      s.modelName = row ? row.name : null;
+      s.modelLane = row ? row.lane : null;
+      // setModel without a depth puts the seat back on the model's default depth.
+      s.thinkingDepth = null;
       s.error = null;
       changed();
       return { ok: true };
@@ -170,11 +178,64 @@ export function createRosterCore(config) {
       return { ok: false, error };
     }
   }
-  async function nameOf(s, id) {
-    try {
-      const r = await sdk.context.models(s.contextId);
-      return (Array.isArray(r?.models) ? r.models : []).find((m) => m?.id === id)?.name || id;
-    } catch { return id; }
+  const rowIn = (list, id) => {
+    const m = (Array.isArray(list) ? list : []).find((x) => x?.id === id);
+    return { name: (m && typeof m.name === 'string' && m.name) || id, lane: (m && typeof m.lane === 'string' && m.lane) || null };
+  };
+  async function rowOf(s, id) {
+    try { return rowIn((await sdk.context.models(s.contextId))?.models, id); } catch { return { name: id, lane: null }; }
+  }
+
+  /** Takes in what the host's own picker already saved for a seat; nothing is written back. */
+  function adoptSeatModel(seatId, picked) {
+    const s = seat(seatId);
+    if (!live || !s || s.kind !== 'bot' || !object(picked)) return false;
+    const id = typeof picked.model === 'string' && picked.model ? picked.model : null;
+    s.modelId = id;
+    s.modelName = id ? (typeof picked.name === 'string' && picked.name) || id : null;
+    s.modelLane = id && typeof picked.lane === 'string' && picked.lane ? picked.lane : null;
+    s.thinkingDepth = typeof picked.thinkingDepth === 'string' && picked.thinkingDepth ? picked.thinkingDepth : null;
+    s.error = null;
+    changed();
+    return true;
+  }
+
+  /**
+   * Gives every AI seat a model at random: one model per series first, so neighbours differ as
+   * much as the catalogue allows, and only models that can play (tools, when the card needs them).
+   * A model with several lanes counts once and gets its first lane.
+   */
+  async function randomizeSeatModels(random = Math.random) {
+    const bots = seats.filter((s) => s.kind === 'bot' && s.contextId);
+    if (!live || !bots.length) return { ok: false, error: 'INVALID_ARGS' };
+    const list = await listModels(bots[0].seatId);
+    if (!list.ok) return { ok: false, error: list.error };
+    const shuffle = (xs) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const series = shuffle(list.groups.map((g) => {
+      const byName = new Map();
+      for (const m of g.models) if (!m.disabled && !byName.has(m.name)) byName.set(m.name, m.id);
+      return shuffle([...byName.values()]);
+    }).filter((ids) => ids.length));
+    const order = [];
+    for (let round = 0; series.some((ids) => ids.length > round); round++) for (const ids of series) if (ids[round]) order.push(ids[round]);
+    if (!order.length) return { ok: false, error: 'NO_MODELS' };
+    const picks = [];
+    for (const [i, s] of bots.entries()) {
+      const r = await setSeatModel(s.seatId, order[i % order.length]);
+      if (!r.ok) return { ok: false, error: r.error, picks };
+      picks.push({ seatId: s.seatId, modelId: order[i % order.length] });
+    }
+    return { ok: true, picks };
+  }
+
+  /** Puts every AI seat back on the conversation's model. */
+  async function clearSeatModels() {
+    const bots = seats.filter((s) => s.kind === 'bot' && s.contextId);
+    for (const s of bots) {
+      const r = await setSeatModel(s.seatId, null);
+      if (!r.ok) return { ok: false, error: r.error };
+    }
+    return { ok: true };
   }
 
   /** Marks a seat whose run came back MODEL_UNSUPPORTED (or clears it with null). */
@@ -193,7 +254,10 @@ export function createRosterCore(config) {
       try {
         const r = await sdk.context.models(s.contextId);
         s.modelId = r?.selected ?? null;
-        s.modelName = s.modelId ? ((Array.isArray(r?.models) ? r.models : []).find((m) => m?.id === s.modelId)?.name || s.modelId) : null;
+        const row = s.modelId ? rowIn(r?.models, s.modelId) : null;
+        s.modelName = row ? row.name : null;
+        s.modelLane = row ? row.lane : null;
+        s.thinkingDepth = typeof r?.selectedThinkingDepth === 'string' && r.selectedThinkingDepth ? r.selectedThinkingDepth : null;
       } catch { /* keep the last known label; the next change event tries again */ }
     }));
     changed();
@@ -207,5 +271,5 @@ export function createRosterCore(config) {
 
   function dispose() { live = false; }
 
-  return Object.freeze({ getState, addBot, removeBot, setSpectating, setSeatPersona, seatVars, listModels, setSeatModel, markSeatError, syncFromHost, dispose });
+  return Object.freeze({ getState, addBot, removeBot, setSpectating, setSeatPersona, seatVars, listModels, setSeatModel, adoptSeatModel, randomizeSeatModels, clearSeatModels, markSeatError, syncFromHost, dispose });
 }
