@@ -175,13 +175,16 @@ contexts declare history from the card stream remember through the platform.
   before the plan (a confirmed run's limit from plan.maxCharge holds). Lines an
   earlier step of the same turn records go out before the next step and are
   not in the plan's quote; repairCount's margin covers small growth.
-- When the plan wrote lines it then writes the stream mark alone (one save
-  write, paced with the others), so a page closed on the plan goes on from
-  there: a reload hears each saved line once, and a line no save holds starts
-  the stream over without it. A plan the player drops leaves its lines where
-  the next call would have put them; a load or a new game moves the stream back
-  past them. A failed append or mark write makes every context row of the plan
-  ok: false with its code.
+- When the plan wrote lines and the game has a slot, it then writes the stream
+  mark alone (one save write, paced with the others; the mark as it is when the
+  write goes out). A reload then hears each saved line once. A line no save
+  holds starts the stream over without it, and the seats also lose their own
+  earlier calls: save the game before plan() when lines were recorded since
+  the last save (closing the page normally saves it). A plan the player drops
+  leaves its lines where the next call would have put them; a load or a new
+  game moves the stream back past them, also when it comes while the plan is
+  still writing. A failed append or mark write makes every context row of the
+  plan ok: false with its code.
 - step.vars(state, input, { channels }) (only when the definition has channel;
   other games' vars get state and input as before) and def.branch(state,
   { execution, channels }) say whether this state's seats hear the stream, so a step can send

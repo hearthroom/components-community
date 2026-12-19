@@ -2247,8 +2247,13 @@ export function saveSystem(runtime) {
 
   // How far the card stream holds the game, written alone: one write in the same queue and
   // pace as the others. It carries no game progress, so the paid-progress guards do not apply.
-  function saveMark(value) {
-    return set(CHANNEL_MARK, value, undefined, undefined, { unguarded: true });
+  // read() gives the mark when the write goes out (a later stream write may have moved it while
+  // this one waited); the write is dropped if the game changed since the call.
+  function saveMark(read) {
+    return set(CHANNEL_MARK, () => {
+      const value = read();
+      return value === undefined ? null : { value };
+    }, undefined, undefined, { unguarded: true });
   }
 
   return {

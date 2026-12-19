@@ -55,6 +55,18 @@ export function channelSystem(def, sdk, slots) {
   // One stream move at a time: two calls flushing together would both write the same events,
   // and a restore racing an append could put them on the wrong line.
   let queue = Promise.resolve();
+  // A load or a new game can come while a stream write is waiting on the network (a plan does
+  // not hold the turn lock). The write then stops before it marks anything: the move it owes
+  // takes the stream back past what it wrote.
+  let moves = 0;
+  // The slot is told by its keys: a switch to another slot (a load, another conversation)
+  // brings another set.
+  const slotKeys = () => slots?.active()?.keys;
+  function guard(slot, start) {
+    if (moves !== start || slotKeys() !== slot) {
+      throw Object.assign(new Error('The game changed while its lines were written'), { code: 'conversation_changed' });
+    }
+  }
   function serial(run) {
     const next = queue.then(run);
     queue = next.catch(() => {});
@@ -64,6 +76,7 @@ export function channelSystem(def, sdk, slots) {
   /** Make the stream owe a move: a load restores the save's checkpoint, a new game starts empty. */
   function owe(saved) {
     if (!slots?.active()) return;
+    moves += 1;
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
@@ -75,6 +88,7 @@ export function channelSystem(def, sdk, slots) {
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
+    const slot = slotKeys(), start = moves;
     try {
       await sdk.channel.restore(current.restore);
     } catch (error) {
@@ -84,6 +98,7 @@ export function channelSystem(def, sdk, slots) {
       await sdk.channel.restore(null);
       seq = 0;
     }
+    guard(slot, start);
     setMark({ seq, at });
   }
 
@@ -108,9 +123,11 @@ export function channelSystem(def, sdk, slots) {
         seq = 0;
         out = def.channel.outbox(state, 0);
       }
+      const slot = slotKeys(), start = moves;
       for (let i = 0; i < out.events.length; i += APPEND_MAX) {
         const end = Math.min(i + APPEND_MAX, out.events.length);
         await sdk.channel.append(out.events.slice(i, end));
+        guard(slot, start);
         setMark({ seq: out.seqs[end - 1], at: out.ids?.[end - 1] });
       }
       setMark({ seq: out.through, at: out.tail });
@@ -150,9 +167,11 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  /** The mark as the slot stores it, to write after a move; undefined when the stream is off. */
+  /** The mark as the slot holds it now, to write alone after a move. undefined when the stream
+   * is off or the game has no slot yet (a chat takes one with its first turn). */
   function stored() {
-    return enabled() ? slots?.active()?.keys.get(CHANNEL_MARK) : undefined;
+    const active = enabled() ? slots?.active() : null;
+    return active?.key ? active.keys.get(CHANNEL_MARK) : undefined;
   }
 
   return { enabled, hears, mark, stored, owe, settle, flush, checkpoint, unpin, full };
