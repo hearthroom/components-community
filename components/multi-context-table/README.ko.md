@@ -113,10 +113,12 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
-## 두 가지 입력 방식과 프롬프트 캐시
+## 입력 방식과 프롬프트 캐시
 
 - **증분(기본, `input: 'delta'`)**: context는 `history: "append"`. 매번 그 자리가 아직 보지 못한 이벤트만 보내고, 자리별 기록은 플랫폼이 보관해요.
 - **스냅숏(`input: 'snapshot'`)**: context는 `history: "none"`. 매번 그 자리가 이번 판에서 볼 수 있는 기록 전체를 보내요. 한 자리가 여러 도구(밤 행동, 발언, 투표)를 쓴다면 이쪽을 권해요. 플랫폼은 단계마다 그 단계의 도구만 보내기 때문에, 증분 기록은 도구가 바뀔 때마다 캐시가 이어지지 않아요.
+
+- **카드 스트림(`input: 'channel'`, 1.4.0, `community/game-core` 1.3.0과 함께)**: 테이블이 대화의 카드 스트림에 이벤트를 기록하고, 각 AI 좌석의 기억은 플랫폼에 있어요. 저장에 판의 사본이 들어가지 않고, 테이블이 요약하거나 버리지도 않으며, 저장을 불러오면 모든 좌석이 그 시점으로 돌아가요. [카드 스트림](#카드-스트림)을 참고하세요.
 
 스냅숏은 `brief`(판 내내 그대로: 역할, 인물 설정, 규칙), `chronicle`(볼 수 있는 이벤트, 뒤에만 추가), `now`(턴마다 바뀜: 할 일, 살아 있는 자리, 새 줄 수 `unseen`) 순서로 짜여요. 플랫폼은 보내기 전에 입력 키를 정렬하는데, 이 세 최상위 키는 이 순서대로 놓이고 작성자의 키는 그 안에 들어가서 앞으로 끼어들지 않아요. 같은 자리의 다음 요청은 이전 요청과 같은 앞부분으로 시작하고, 프롬프트 캐시를 지원하는 회선에서는 그 부분이 캐시 가격으로 과금돼요. 오래된 이벤트가 밀려날 때 기록의 첫 줄은 24건마다 한 번씩만 움직이고 `now.olderOmitted`로 표시돼요. 따로 설정할 건 없어요.
 
@@ -128,13 +130,40 @@ steps[`speak_${ctx}`] = defineTableStep({
 });
 ```
 
+## 카드 스트림
+
+`createTableState({ runId, seats, channel: true })`로 테이블을 만들고 게임 정의에 `channel: tableChannel()`을 넣어요. AI를 호출하기 전마다 `game-core`가 스트림에 아직 없는 이벤트를 써 넣어요. 저장, 불러오기, 새 게임, 삭제 때는 각각 스트림을 고정하고, 복원하고, 비우고, 고정을 풀어요. 호스트에 스트림이 없으면(`sdk.capabilities().channels`가 false) 그 단계는 `withoutChannel`(기본 `'delta'`)로 돌아가요.
+
+- AI 좌석마다 고유한 `contextId`가 필요해요(좌석당 선언 하나, `public`은 안 돼요). 불러오기와 새 게임을 거쳐도 같은 인스턴스를 유지해요. 스트림 테이블에는 AI 좌석을 최대 16개까지 둘 수 있어요.
+- 기록 당시 모든 AI 좌석이 볼 수 있던 이벤트는 audience `["public"]`로, 그 밖의 이벤트는 볼 수 있던 AI 좌석의 context id로 나가요. 그래서 각 좌석의 선언은 `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }`에 `assembly: "platform"`이고, `fold`는 쓰지 않아요.
+- 각 이벤트의 텍스트는 `row`(기본 `defaultChronicleRow`)가 만든 JSON 한 줄, 또는 `row`가 돌려주는 문자열이며 2,048바이트로 잘려요.
+- `table.pushBrief(seatId, brief)`는 그 좌석의 역할과 페르소나를 비공개 이벤트 하나로 전달해요. brief는 지워지지 않아서 새 스트림에도 다시 전달돼요.
+- `resetRun`은 다음 판을 시작하고 스트림도 함께 새로 시작해요. 불러오기에 대비해 예제처럼 정의에 `branch`를 넣으세요. 호스트에 스트림이 없어도 `rotate: !channels`로 좌석이 새 인스턴스로 옮겨 가요.
+- 테이블 자체의 `events`는 화면과 규칙 판정(`publicView`, `getVotes`)을 위해 남고 기존처럼 `limits`를 따라요. 더 이상 좌석의 기억은 아니에요.
+- 플랫폼은 스트림 기록을 압축하지 않아요. 좌석의 기록이 `contextBudget`에 들어가지 않으면 과금 전에 거절돼요(`game-core`가 그 행에 `reason: 'context_full'`을 표시해요). `contextBudget`은 가장 긴 판에 맞춰 정하세요.
+```js
+const definition = {
+  // ...
+  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
+  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
+  branch: (state, { execution, channels }) => {
+    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
+    return state;
+  },
+  steps: {
+    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
+      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
+  },
+};
+```
+
 ## API
 
 ### 상태 생성 및 연결
 
 | 함수 | 설명 |
 |---|---|
-| `createTableState({ runId, seats, limits? })` | `game-core`의 `initial(seed)`에 바로 넣을 수 있는 순수 JSON `TableState`를 만들어요 |
+| `createTableState({ runId, seats, limits?, channel? })` | `game-core`의 `initial(seed)`에 바로 넣을 수 있는 순수 JSON `TableState`를 만들어요. `channel: true`면 카드 스트림에 기록해요 |
 | `attachTable(tableState)` | 기존 `TableState`나 커맨드 `apply(draft)` 초안에 직접 연결해 조작해요 |
 | `createMultiContextTable(configOrState)` | 설정으로 새 인스턴스를 만들거나 기존 `TableState`에 연결해요 |
 | `restoreMultiContextTable(snapshot)` | 저장된 `TableSnapshot`을 복사·검증(좌석·커서·개인 채널 권한 확인)해 새 테이블 핸들로 복원해요 |
@@ -144,6 +173,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | 멤버 | 설명 |
 |---|---|
 | `pushEvent(event)` | 이벤트(`round`, `phase`, `channel`, `speaker`, `text`, 선택 `kind`, `target`, `visibleTo`, `action`)를 기록하고 기록 시점에 볼 수 있는 좌석을 고정해요 |
+| `pushBrief(seatId, brief)` | 스트림 테이블: 좌석의 비공개 brief(객체 또는 문자열, 최대 2,048바이트)이며 지워지지 않아요 |
+| `channelOutbox(afterSeq, { row? })` | 스트림 테이블: 테이블 seq가 `afterSeq` 뒤인 이벤트를 `sdk.channel.append` 이벤트로 돌려주고 `seqs`와 `through`를 붙여요. `game-core`가 `tableChannel()`을 통해 호출해요 |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 본인만 볼 수 있는 밤의 메모를 `private:<seatId>`에 기록하며, 다른 좌석의 새 이벤트나 복기에는 들어가지 않아요 |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 공개 투표(`voter -> target`, 기권은 `null`, 대상 생존 여부는 먼저 `validateSeatTarget`으로 확인)를 기록하고 투표자 본인만 볼 수 있는 이유도 함께 남길 수 있어요 |
 | `getVotes(round?)` | 지정 라운드(생략 시 전체)의 공개 투표 목록 `[{ seq, round, phase, voter, target, text }]`을 반환해요 |
@@ -157,8 +188,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `publicView()` | 공개 이벤트, 공개 투표, 좌석 생존 상태만 담은 읽기 전용 뷰를 돌려줘 UI와 `game-core`의 `project(state)`에 안전하게 쓸 수 있어요 |
 | `eliminateSeat(seatId)` | 좌석을 탈락 처리해 이후 이벤트 수신과 턴 실행을 막고, 탈락 전까지의 복기 기록은 남겨 둬요 |
 | `setSeatChannels(seatId, channels)` | 이후 이벤트에 적용할 채널 허용 목록을 갱신해요(이전 이벤트는 소급 공개되지 않아요) |
-| `resetRun(newRunId, newSeats?)` | 새 `runId`로 새 판을 시작하며 이벤트·커서를 비우고 모든 AI 좌석의 `instanceKey`를 새로 바꿔요 |
-| `branchRun(newRunId)` | 저장을 불러온 뒤 새 `runId`로 같은 판을 이어 갑니다. 이벤트는 유지하고 AI 좌석마다 새 `instanceKey`를 주고 커서를 처음으로 돌려, 좌석이 볼 수 있는 이벤트를 다시 받고 불러오기로 대체된 턴은 이어받지 않습니다. game-core의 `definition.branch`에서 호출하세요 |
+| `resetRun(newRunId, newSeats?)` | 새 `runId`로 새 판을 시작하며 이벤트·커서를 비우고 모든 AI 좌석의 `instanceKey`를 새로 바꿔요(스트림 테이블은 인스턴스를 유지해요) |
+| `branchRun(newRunId, { rotate? })` | 저장을 불러온 뒤 새 `runId`로 같은 판을 이어 갑니다. 이벤트는 유지하고 AI 좌석마다 새 `instanceKey`를 주고 커서를 처음으로 돌려, 좌석이 볼 수 있는 이벤트를 다시 받고 불러오기로 대체된 턴은 이어받지 않습니다. game-core의 `definition.branch`에서 호출하세요. 스트림 테이블은 새 `runId`만 받아들이고(좌석은 스트림을 따라요) `rotate: true`일 때만 바꿔요. game-core의 `branch`에서는 `rotate: !channels`를 넘기세요 |
 | `snapshot()`, `restore(snapshot)` | 순수 JSON 스냅샷을 내보내거나 복원해요 |
 | `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | 읽기 전용 상태를 조회하고 현재 생존 좌석 기준으로 대상을 검증해요 |
 
@@ -166,13 +197,14 @@ steps[`speak_${ctx}`] = defineTableStep({
 
 | 내보내기 | 설명 |
 |---|---|
-| `defineTableStep(options)` | `input: 'snapshot'`이면 `brief`와 `now`를 넘기고 `vars`는 `buildSeatInput`이 만들어요. `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
+| `tableChannel({ selectTable?, row? })` | 스트림 테이블용 `game-core` `definition.channel`이에요 |
+| `defineTableStep(options)` | `input: 'snapshot'`이면 `brief`와 `now`를 넘기고 `vars`는 `buildSeatInput`이 만들어요. `input: 'channel'`이면 `vars`는 `now`에 `seatId`, `alive`, `aliveSeats`를 더한 값이고, 호스트에 스트림이 없으면 `withoutChannel`을 써요. `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
 | `deriveRunId(seed, matchNo?)` | `seed`와 판 번호로 결정론적 `runId`를 만들어 새 판이 겹치지 않게 해요 |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()`를 바로 호출해요 |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 생존·자기 제외·허용 목록을 확인하고, 잘못된 대상이나 시간 초과 시 `ctx.rng`(또는 기권·첫 항목)으로 유효한 대상을 골라 줘요 |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster`의 `getState()`를 `TableSeatConfig[]`로 바꿔요(빈 좌석은 건너뛰고 `promptVars`는 복사하지 않아요) |
-| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history`(증분 단계는 `'append'`, 스냅숏 단계는 `'none'`)와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
-| `makeInstanceKey(runId, seatId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION` | 충돌 없는 서버 호환 `instanceKey` 생성 함수(`^[A-Za-z0-9_-]{1,64}$`)와 상수예요 |
+| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history`(증분 단계는 `'append'`, 스냅숏 단계는 `'none'`, 스트림 단계는 `public`과 해당 좌석을 고르는 선언)와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
+| `makeInstanceKey(runId, seatId)`, `channelInstanceKey(contextId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION`, `CHANNEL_PUBLIC_TAG`, `CHANNEL_TEXT_MAX_BYTES`, `CHANNEL_APPEND_MAX` | 충돌 없는 서버 호환 `instanceKey` 생성 함수(`^[A-Za-z0-9_-]{1,64}$`)와 상수예요 |
 
 ### 상태 크기 기준
 

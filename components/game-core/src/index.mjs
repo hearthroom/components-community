@@ -220,7 +220,13 @@ export function createGame(def, sdk, options = {}) {
       // this moment. A checkpoint the slot replaces is dropped once the copy is written.
       const replaced = slots.channelMark(target);
       const mark = await channel.checkpoint();
-      await slots.copyTo(target, { label, overwrite, keys: { [CHANNEL_MARK]: mark } });
+      try {
+        await slots.copyTo(target, { label, overwrite, keys: { [CHANNEL_MARK]: mark } });
+      } catch (error) {
+        // No copy holds the checkpoint: drop it so it does not push out a real save's.
+        await channel.unpin(mark);
+        throw error;
+      }
       await channel.unpin(replaced);
       return target;
     }),

@@ -95,6 +95,7 @@ node my-game/demo-counter.mjs
 | `game.locked` | 进度因发现较新存档或无法核对而锁定时的状态 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 抛出的错误代码（`err.code`）；`err.sent === false` 表示这次调用没有送到模型 |
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 开了 `{ slots: true }` 才有：列出存档格、把正在玩的局另存成副本、把存档读取到这段对话的自动存档、开新局、删除一格（`'legacy'` 删除 1.x 存档）、计算 10 格的用量 |
+| `definition.channel` | 开了 `{ slots: true }` 且宿主有卡片流时：AI 席通过平台记忆，存档、读取与开新局都会带着记忆一起走（见常见问题） |
 
 更多整合细节见 [整合指南](./AGENTS.md) 与 [TypeScript 类型](../../contracts/game.d.ts)。
 
@@ -117,6 +118,9 @@ node my-game/demo-counter.mjs
 
 **卡片换成另一个游戏，旧存档会怎样？**
 存档跟着定义里的游戏 `id`。换成 `id` 不同的游戏后，旧游戏的存档会被跳过，新游戏第一次存档时覆盖。想让玩家保留进度，请沿用同一个 `id`，并提高 `saveVersion`、提供 `migrate`。
+
+**AI 席的历史不放在存档里，要怎么记得？（1.3.0）**
+游戏定义里加上 `channel`（桌游用 `community/multi-context-table` 1.4.0 的 `tableChannel()`），并开启 `{ slots: true }`。每次 AI 调用前，内核会把游戏后来记录的内容写进这段对话的卡片流，各席的 context 从流里读自己的那一份。`saveAs` 会在副本中固定这段流；`load` 让每一席回到该存档（来自别段对话的存档，或固定点已被挤掉的存档，各席会从游戏自己的记录重新开始）；开新局会得到空的流；删除或覆盖存档会一并释放它的固定点，所以没有任何存档指向的内容不会被保留。某席的历史超出模型能容纳的范围时，会在扣费前被拒绝，并标记 `row.reason === 'context_full'`。宿主没有卡片流时，一切照旧。
 
 **存档格怎么运作？**
 用 `createGame(definition, sdk, { slots: true })`。每段对话玩一格，就是它的自动存档，每回合都写入。`game.slots.saveAs()` 把这局复制到另一格，之后的回合不会改动它；`game.slots.load(key)` 把存档复制回这段对话的自动存档，存档本身不变，可以在任何对话重复读取。每格压缩存放，一格一局，每张卡 10 格。1.x 的旧存档在列表里是一行，玩家可以删除，不能接着玩。不开这个选项时行为完全不变。`game-turn-ux` 的 `renderSlots` 提供现成的存档面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存档时按游戏状态取名，自动存档和从它另存的存档都显示这个名字，不显示回合数。

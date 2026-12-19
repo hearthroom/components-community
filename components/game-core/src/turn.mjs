@@ -703,7 +703,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.failedAt ??= { offset, error: response.error, channel: 'context' };
         }
         // A seat on the card stream is refused once its history no longer fits the model.
-        const full = runtime.channel?.full(response.error) ? { reason: 'context_full' } : {};
+        const full = runtime.channel?.full(response.error, runtime.machine.state) ? { reason: 'context_full' } : {};
         if (full.reason && task.failedAt?.offset === offset) task.failedAt.reason = full.reason;
         note(task, { ...row(task, offset, 'stopped', 0, true, response.error), ...waitHint(response), ...full });
         return 'blocked';
@@ -1789,7 +1789,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (response.status === 'receipt_unavailable' || response.status === 'admission_denied') {
         return { step: stepName, status: response.settled ? 'stopped' : 'unknown', charged: response.charged,
           settled: response.settled, error: response.error, ...waitHint(response),
-          ...(runtime.channel?.full(response.error) ? { reason: 'context_full' } : {}) };
+          ...(runtime.channel?.full(response.error, runtime.machine.state) ? { reason: 'context_full' } : {}) };
       }
       if (response.status !== 'admission_denied' && Number.isSafeInteger(variables.hg?.through)) {
         runtime.sentThrough = variables.hg.through;

@@ -134,10 +134,11 @@ steps[`speak_${ctx}`] = defineTableStep({
 
 Create the table with `createTableState({ runId, seats, channel: true })` and give the game definition `channel: tableChannel()`. Before each AI call `game-core` writes the events the stream does not have yet; on save, load, new game and delete it pins, restores, empties or drops the stream. On a host without the stream (`sdk.capabilities().channels` false) the step falls back to `withoutChannel` (default `'delta'`).
 
-- Every AI seat needs its own `contextId` (one declaration per seat) and keeps one instance across loads and new games.
-- Each event goes out with audience `["public"]` (public channel) or the context ids of the AI seats that could see it when it was recorded. So each seat's declaration is `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }` with `assembly: "platform"`, and no `fold`.
+- Every AI seat needs its own `contextId` (one declaration per seat, never `public`) and keeps one instance across loads and new games. A channel table seats at most 16 AI seats.
+- An event every AI seat could see when it was recorded goes out with audience `["public"]`; any other goes out with the context ids of the AI seats that could see it. So each seat's declaration is `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }` with `assembly: "platform"`, and no `fold`.
 - Each event's text is one JSON line from `row` (default `defaultChronicleRow`), or the string `row` returns, cut to 2,048 bytes.
 - `table.pushBrief(seatId, brief)` gives a seat its role and persona for the match as one private event; briefs are never evicted, so a fresh stream gets them again.
+- `resetRun` starts the next match, and the stream starts over with it. For loads, give the definition `branch` as in the example: on a host without the stream, `rotate: !channels` still moves the seats to new instances.
 - The table's own `events` stay for the screen and the rules (`publicView`, `getVotes`) and follow `limits` as before; they are no longer the seats' memory.
 - The platform does not compact a stream history: a seat whose history no longer fits its `contextBudget` is refused before anything is charged (`game-core` marks the row `reason: 'context_full'`). Size `contextBudget` for the longest match.
 
@@ -146,6 +147,10 @@ const definition = {
   // ...
   initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
   channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
+  branch: (state, { execution, channels }) => {
+    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
+    return state;
+  },
   steps: {
     speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
       input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
@@ -185,7 +190,7 @@ const definition = {
 | `eliminateSeat(seatId)` | Marks a seat eliminated: stops future deltas and turn steps while keeping its transcript up to elimination |
 | `setSeatChannels(seatId, channels)` | Updates `seatId`'s channel whitelist for future events only (never widens past events) |
 | `resetRun(newRunId, newSeats?)` | Starts a fresh match with a new `runId`, clearing events and cursors and rotating every AI `instanceKey` (a channel table keeps its instances) |
-| `branchRun(newRunId, { rotate? })` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch`. A channel table only takes the new `runId` (its seats follow the stream) unless `rotate: true` |
+| `branchRun(newRunId, { rotate? })` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch`. A channel table only takes the new `runId` (its seats follow the stream) unless `rotate: true`; pass `rotate: !channels` from game-core's `branch` |
 | `snapshot()`, `restore(snapshot)` | Exports or restores a deep-cloned plain-JSON snapshot |
 | `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | Read-only getters and table-bound target validation |
 

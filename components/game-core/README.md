@@ -95,7 +95,6 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
 | `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | With `{ slots: true }`: list the save slots, save a copy of the game being played, load a save into this chat's autosave, start over, delete a slot (`'legacy'` deletes 1.x saves), count the 10 slots |
-
 | `definition.channel` | With `{ slots: true }` on a host that has the card stream: AI seats remember through the platform, and saves, loads and new games move their memory with the game (see the FAQ) |
 
 For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).

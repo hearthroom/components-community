@@ -11,6 +11,7 @@ import {
   assertRunId,
   cloneJson,
   deepFreeze,
+  fnv1a64Hex,
   fail,
   isPlainObject,
   makeInstanceKey,
@@ -120,6 +121,7 @@ function normalizeSeats(runId, seats, channel = false) {
       ? null
       : (raw.contextId === undefined || raw.contextId === null ? null : assertId(raw.contextId, `seat ${seatId}.contextId`));
     if (channel && !isHuman && contextId === null) fail(`seat ${seatId} needs a contextId on a channel table`);
+    if (channel && contextId === CHANNEL_PUBLIC_TAG) fail(`seat ${seatId} cannot use contextId "${CHANNEL_PUBLIC_TAG}" on a channel table`);
     // On a channel table the platform keeps each seat's memory per timeline, so a seat keeps
     // one instance across loads and new games instead of a key per run.
     const instanceKey = isHuman
@@ -169,7 +171,9 @@ function validateTableState(state) {
   }
   if (state.activeSeat === undefined) state.activeSeat = null;
   normalizeLimits(state.limits);
-  if (state.channel !== undefined && state.channel !== true) fail('state.channel must be true when present');
+  if (state.channel !== undefined && (!Number.isSafeInteger(state.channel) || state.channel < 1)) {
+    fail('state.channel must be a match number >= 1 when present');
+  }
   const seatIds = new Set();
   const instanceKeys = new Set();
   for (const s of state.seats) {
@@ -225,6 +229,11 @@ export function createTableState(config) {
   if (config.channel !== undefined && typeof config.channel !== 'boolean') fail('config.channel must be a boolean');
   const channel = config.channel === true;
   const seats = normalizeSeats(runId, config.seats, channel);
+  // A stream event names at most 16 audiences; a table event some but not all AI seats see
+  // names each of them.
+  if (channel && seats.filter((s) => !s.isHuman).length > CHANNEL_MAX_TAGS) {
+    fail(`a channel table seats at most ${CHANNEL_MAX_TAGS} AI seats`);
+  }
   const cursors = {};
   for (const s of seats) cursors[s.seatId] = 0;
   return {
@@ -237,7 +246,8 @@ export function createTableState(config) {
     seats,
     events: [],
     cursors,
-    ...(channel ? { channel: true } : {}),
+    // The match number: resetRun starts the next match, so the stream starts over with it.
+    ...(channel ? { channel: 1 } : {}),
   };
 }
 
@@ -407,6 +417,7 @@ export function attachTable(state) {
       audience,
       ...(action !== undefined ? { action } : {}),
     };
+    chain(record);
     state.events.push(record);
     evictIfOverLimits();
     return publicEventView(record);
@@ -430,29 +441,47 @@ export function attachTable(state) {
       seq, round: 0, phase: BRIEF_KIND, channel: `private:${seat.seatId}`, speaker: 'system',
       kind: BRIEF_KIND, text, target: null, audience: [seat.seatId], keep: true,
     };
+    chain(record);
     state.events.push(record);
     evictIfOverLimits();
     return publicEventView(record);
   }
 
+  // Every AI seat reads the public tag, so only an event every AI seat could see goes out
+  // under it; any other names the AI seats that could see it when it was recorded.
   function channelTags(e) {
-    if (e.channel === 'public') {
-      return e.audience.some((id) => !findSeat(id).isHuman) ? [CHANNEL_PUBLIC_TAG] : [];
-    }
     const tags = [];
     for (const id of e.audience) {
       const seat = findSeat(id);
       if (!seat.isHuman && seat.contextId && !tags.includes(seat.contextId)) tags.push(seat.contextId);
     }
-    return tags;
+    const ai = state.seats.filter((s) => !s.isHuman).length;
+    return e.channel === 'public' && tags.length && tags.length === ai ? [CHANNEL_PUBLIC_TAG] : tags;
+  }
+
+  // On a channel table each event carries h, a hash of the event and the one before it, so
+  // it names the whole line of the match up to there.
+  function chain(record) {
+    if (!state.channel) return;
+    const before = state.events.at(-1)?.h ?? `${state.channel}`;
+    record.h = fnv1a64Hex(`${before}\u0001${JSON.stringify([record.seq, record.round, record.phase, record.channel,
+      record.speaker, record.kind, record.text, record.audience])}`);
+  }
+
+  // What the table holds at seq, as a short string: the match and the line up to seq (or '-'
+  // once that event is gone). A stream position stays valid while this is unchanged.
+  function channelId(seq) {
+    if (seq === 0) return `${state.channel}`;
+    const e = state.events.find((x) => x.seq === seq);
+    return `${state.channel}.${seq}.${e?.h ?? '-'}`;
   }
 
   function channelText(e, row) {
-    if (e.kind === BRIEF_KIND && e.keep) return e.text;
+    if (e.kind === BRIEF_KIND && e.keep) return e.text.replaceAll('\u0000', '');
     const shaped = row(publicEventView(e));
     if (typeof shaped === 'string') {
       // A row may render its own one-line text; cut it to fit one stream event.
-      let text = shaped;
+      let text = shaped.replaceAll('\u0000', '');
       while (utf8Bytes(text) > CHANNEL_TEXT_MAX_BYTES && text.length > 1) {
         text = truncateText(text, Math.max(1, text.length - Math.ceil((utf8Bytes(text) - CHANNEL_TEXT_MAX_BYTES) / 3) - 1));
       }
@@ -476,6 +505,9 @@ export function attachTable(state) {
    * stream) as sdk.channel.append events: audience is the public tag or the context ids of
    * the AI seats that could see the event when it was recorded. `seqs` gives each event's
    * table seq and `through` the last table seq considered, the caller's next `afterSeq`.
+   * `at`, `ids` and `tail` say what the table holds at `afterSeq`, at each seq and at
+   * `through`: when `at` differs from the `tail` (or id) the caller stored, the table is no
+   * longer the one the stream holds (a new match, a replaced state) and the stream starts over.
    * After a fresh stream, pass 0: the kept record goes again, briefs included.
    */
   function channelOutbox(afterSeq = 0, { row = defaultChronicleRow } = {}) {
@@ -484,6 +516,7 @@ export function attachTable(state) {
     if (typeof row !== 'function') fail('row must be a function');
     const events = [];
     const seqs = [];
+    const ids = [];
     for (const e of state.events) {
       if (e.seq <= afterSeq) continue;
       const audience = channelTags(e);
@@ -497,8 +530,10 @@ export function attachTable(state) {
         text: channelText(e, row),
       });
       seqs.push(e.seq);
+      ids.push(`${state.channel}.${e.seq}.${e.h ?? "-"}`);
     }
-    return { events, seqs, through: state.nextSeq - 1 };
+    const through = state.nextSeq - 1;
+    return { events, seqs, ids, through, at: channelId(afterSeq), tail: channelId(through) };
   }
 
   function pushThought(seatId, { round, phase, text, target = null, action } = {}) {
@@ -823,6 +858,7 @@ export function attachTable(state) {
       alive: true,
     }));
     const fresh = createTableState({ runId: newRunId, seats: baseSeats, limits: state.limits, channel: Boolean(state.channel) });
+    if (state.channel) fresh.channel = state.channel + 1;
     state.runId = fresh.runId;
     state.nextSeq = fresh.nextSeq;
     state.evictedThroughSeq = fresh.evictedThroughSeq;
@@ -830,6 +866,7 @@ export function attachTable(state) {
     state.seats = fresh.seats;
     state.events = fresh.events;
     state.cursors = fresh.cursors;
+    if (fresh.channel) state.channel = fresh.channel;
     return snapshot();
   }
 
@@ -1117,7 +1154,7 @@ export function tableChannel({ selectTable = (s) => s?.table, row } = {}) {
   return Object.freeze({
     outbox(state, afterSeq = 0) {
       const t = selectTable(state);
-      if (!isPlainObject(t) || t.channel !== true) return null;
+      if (!isPlainObject(t) || !Number.isSafeInteger(t.channel)) return null;
       return attachTable(t).channelOutbox(afterSeq, row ? { row } : {});
     },
   });

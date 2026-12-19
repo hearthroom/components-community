@@ -6,6 +6,7 @@ import { createGame } from '../src/index.mjs';
 import { decodeSlot } from '../src/slot-codec.mjs';
 import { definition, fixture, planSteps } from '../conformance/fixture.mjs';
 import { withChannel } from './support/channel-sdk.mjs';
+import { channelSystem } from '../src/channel.mjs';
 
 const seat = { id: 'turn', history: { from: 'channel', select: { audience: ['public'] }, render: '{{speaker}}: {{text}}' } };
 
@@ -24,6 +25,10 @@ function channelDefinition(overrides = {}) {
           return [{ type: 'moved' }];
         },
       },
+      rematch: { description: 'Next match', schema: { type: 'object' },
+        apply(state) { state.match = (state.match ?? 1) + 1; state.log = []; return []; } },
+      note: { description: 'Record a line', schema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } },
+        apply(state, { text }) { state.log.push({ seq: state.log.length + 1, text }); return []; } },
     },
     steps: {
       ...base.steps,
@@ -32,8 +37,12 @@ function channelDefinition(overrides = {}) {
     channel: {
       outbox(state, after) {
         const fresh = state.log.filter((e) => e.seq > after);
+        // What the log holds up to seq: the match and every line so far.
+        const id = (seq) => (seq > state.log.length ? `${state.match ?? 1}.${seq}-`
+          : `${state.match ?? 1}:${state.log.slice(0, seq).map((e) => e.text).join('|')}`);
         return { events: fresh.map((e) => ({ kind: 'speech', audience: ['public'], speaker: 'gm', text: e.text })),
-          seqs: fresh.map((e) => e.seq), through: state.log.length };
+          seqs: fresh.map((e) => e.seq), ids: fresh.map((e) => id(e.seq)), through: state.log.length,
+          at: id(after), tail: id(state.log.length) };
       },
     },
     ...overrides,
@@ -240,4 +249,56 @@ test('game after game keeps only the current game and what saved copies point at
   }
   await game.slots.remove('hg-s3');
   assert.equal(host.live(), 1, 'with no save left, nothing of the old games is kept');
+});
+
+test('a new match on the same game starts the stream over, even when it already has as many lines', async () => {
+  const { game, host } = await start();
+  await turn(game);
+  await turn(game);
+  await turn(game);
+  assert.equal(game.dispatch('rematch', {}).ok, true);
+  for (const text of ['n1', 'n2', 'n3']) assert.equal(game.dispatch('note', { text }).ok, true);
+  await turn(game);
+  assert.deepEqual(inputs(host), ['gm: n1\ngm: n2\ngm: n3\n\n{"stream":true,"value":6}'],
+    'the seat forgets the last match and hears every line of this one');
+});
+
+test('importing an earlier state starts the stream over from what it holds', async () => {
+  const { game, host } = await start();
+  await turn(game);
+  const earlier = game.save.export();
+  await turn(game);
+  await turn(game);
+  assert.equal(await game.save.import(earlier), true);
+  for (const text of ['i1', 'i2']) game.dispatch('note', { text });
+  await turn(game);
+  assert.deepEqual(inputs(host), ['gm: moved 2\ngm: i1\ngm: i2\n\n{"stream":true,"value":2}'],
+    'nothing from the replaced turns, nothing skipped');
+});
+
+test('two calls flushing together write each event once', async () => {
+  const keys = new Map();
+  const slots = { active: () => ({ keys }) };
+  const appended = [];
+  const sdk = {
+    capabilities: () => ({ channels: true }),
+    channel: {
+      async append(events) { await new Promise((r) => setTimeout(r, 5)); appended.push(...events.map((e) => e.text)); return {}; },
+      async restore() { return {}; },
+    },
+  };
+  const state = { log: [{ seq: 1, text: 'a' }, { seq: 2, text: 'b' }] };
+  const ch = channelSystem(channelDefinition(), sdk, slots);
+  await Promise.all([ch.flush(state), ch.flush(state)]);
+  assert.deepEqual(appended, ['a', 'b']);
+});
+
+test('a saveAs whose copy is not written drops the checkpoint it took', async () => {
+  const { game, host } = await start();
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  for (let i = 0; i < 3; i++) await assert.rejects(game.slots.saveAs('hg-s3'), (e) => e.code === 'slot_conflict');
+  assert.equal(host.checkpoints(), 1);
+  await game.slots.remove('hg-s3');
+  assert.equal(host.checkpoints(), 0);
 });

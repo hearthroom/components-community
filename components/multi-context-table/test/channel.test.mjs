@@ -32,7 +32,7 @@ test('channel seats keep one instance per declaration, independent of the run', 
   assert.equal(t.getInstanceKey('s2'), channelInstanceKey('ai_1'), 'a load keeps the seat instance on a channel table');
   t.resetRun('run3');
   assert.equal(t.getInstanceKey('s3'), channelInstanceKey('ai_2'), 'a new game keeps it too');
-  assert.equal(state.channel, true);
+  assert.equal(state.channel, 2, 'a new match counts up; a load does not');
 
   const plain = createTableState({ runId: 'run1', seats: seats() });
   const p = attachTable(plain);
@@ -119,16 +119,16 @@ test('long text is cut to fit one stream event, for JSON and string rows', () =>
   assert.match(line.text, /^D1 s2：長+…$/);
 });
 
-test('snapshot and restore keep the channel flag; states without one still load', () => {
+test('snapshot and restore keep the match number; states without one still load', () => {
   const snap = attachTable(channelTable()).snapshot();
-  assert.equal(snap.channel, true);
+  assert.equal(snap.channel, 1);
   const plain = createTableState({ runId: 'run1', seats: seats() });
   const p = attachTable(plain);
   p.restore(snap);
-  assert.equal(plain.channel, true);
+  assert.equal(plain.channel, 1);
   p.restore(createTableState({ runId: 'run1', seats: seats() }));
   assert.equal(plain.channel, undefined);
-  assert.throws(() => attachTable({ ...snap, channel: { on: 1 } }), /channel must be true/);
+  assert.throws(() => attachTable({ ...snap, channel: { on: 1 } }), /match number/);
 });
 
 test('a channel step sends only now when the stream is there, and the delta when it is not', () => {
@@ -167,4 +167,49 @@ test('tableChannel adapts a channel table for game-core and ignores other tables
   assert.deepEqual(adapter.outbox(state, out.through).events, []);
   assert.equal(adapter.outbox({ table: createTableState({ runId: 'r', seats: seats() }) }), null);
   assert.equal(adapter.outbox({}), null);
+});
+
+test('the outbox names what the table holds at the stream position, so a swapped table is noticed', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  t.pushBrief('s2', { role: 'wolf' });
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
+  const first = t.channelOutbox(0);
+  assert.equal(first.at, '1');
+  assert.equal(first.ids.length, 2);
+  assert.equal(first.tail, first.ids.at(-1));
+  assert.equal(t.channelOutbox(first.through).at, first.tail, 'the same table: the position still holds');
+
+  const other = channelTable();
+  attachTable(other).pushBrief('s2', { role: 'seer' });
+  attachTable(other).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
+  assert.notEqual(attachTable(other).channelOutbox(first.through).at, first.tail, 'another line at the same seq');
+
+  t.resetRun('run2');
+  t.pushBrief('s2', { role: 'wolf' });
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'hello' });
+  assert.notEqual(t.channelOutbox(first.through).at, first.tail, 'the same lines in the next match are a new stream');
+  assert.equal(t.channelOutbox(5).at, '2.5.-', 'a seq the table does not hold');
+});
+
+test('only an event every AI seat could see goes out as public', () => {
+  const state = channelTable();
+  const t = attachTable(state);
+  t.setSeatChannels('s3', ['wolves']);
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'not for s3' });
+  t.eliminateSeat('s4');
+  t.setSeatChannels('s3', ['public', 'wolves']);
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 's4 is gone' });
+  const { events } = t.channelOutbox(0);
+  assert.deepEqual(events.map((e) => e.audience), [['ai_1', 'ai_3'], ['ai_1', 'ai_2']]);
+});
+
+test('a channel table refuses a seat named public and more than 16 AI seats; text loses NUL', () => {
+  assert.throws(() => createTableState({ runId: 'r', channel: true, seats: [
+    { seatId: 's1', isHuman: false, contextId: 'public' }] }), /cannot use contextId "public"/);
+  const many = Array.from({ length: 17 }, (_, i) => ({ seatId: `s${i}`, isHuman: false, contextId: `ai_${i}` }));
+  assert.throws(() => createTableState({ runId: 'r', channel: true, seats: many }), /at most 16 AI seats/);
+  const t = attachTable(channelTable());
+  t.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 'p1', text: 'a\u0000b' });
+  assert.doesNotMatch(t.channelOutbox(0, { row: (e) => e.text }).events[0].text, /\u0000/);
 });

@@ -5,8 +5,11 @@
 //
 // How far the stream holds the game's events lives in the slot under MARK, beside the game
 // rather than in its state: state changes only through commands, and the replay checks hash it.
-// MARK = { seq, token?, restore? }:
+// MARK = { seq, at?, token?, restore? }:
 // - seq: the game's events up to this table seq are in the stream;
+// - at: what the game held at seq when it was written (the outbox's id for it); when the
+//   game's state no longer holds that (a new match, an imported or otherwise replaced state)
+//   the stream starts over from the game's kept record;
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
 //   stream), done before the next write so a reload in between still makes it.
@@ -21,9 +24,10 @@ const code = (error) => error?.code ?? error?.error;
 function readMark(value) {
   const seq = Number.isSafeInteger(value?.seq) && value.seq >= 0 ? value.seq : 0;
   const token = typeof value?.token === 'string' ? value.token : null;
+  const at = seq > 0 && typeof value?.at === 'string' ? { at: value.at } : {};
   const restore = value && Object.hasOwn(value, 'restore') && (value.restore === null || typeof value.restore === 'string')
     ? { restore: value.restore } : {};
-  return { seq, token, ...restore };
+  return { seq, token, ...at, ...restore };
 }
 
 export function channelSystem(def, sdk, slots) {
@@ -44,8 +48,17 @@ export function channelSystem(def, sdk, slots) {
   function setMark(next) {
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    const { seq, token, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(token ? { token } : {}), ...rest });
+    const { seq, token, at, ...rest } = next;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest });
+  }
+
+  // One stream move at a time: two calls flushing together would both write the same events,
+  // and a restore racing an append could put them on the wrong line.
+  let queue = Promise.resolve();
+  function serial(run) {
+    const next = queue.then(run);
+    queue = next.catch(() => {});
+    return next;
   }
 
   /** Make the stream owe a move: a load restores the save's checkpoint, a new game starts empty. */
@@ -54,14 +67,14 @@ export function channelSystem(def, sdk, slots) {
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
-    setMark(from.token ? { seq: from.seq, restore: from.token } : { seq: 0, restore: null });
+    setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null });
   }
 
-  async function settle() {
+  async function settleNow() {
     if (!enabled()) return;
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
-    let seq = current.seq;
+    let { seq, at } = current;
     try {
       await sdk.channel.restore(current.restore);
     } catch (error) {
@@ -71,38 +84,49 @@ export function channelSystem(def, sdk, slots) {
       await sdk.channel.restore(null);
       seq = 0;
     }
-    setMark({ seq });
+    setMark({ seq, at });
+  }
+
+  /** Make the stream move a load or a new game owes. */
+  function settle() {
+    return enabled() ? serial(settleNow) : Promise.resolve();
   }
 
   /** Write the game's events the stream does not hold yet. Before every context call. */
-  async function flush(state) {
-    if (!enabled()) return;
-    await settle();
-    let { seq } = mark();
-    let out = def.channel.outbox(state, seq);
-    if (!out) return;
-    if (out.through < seq) {
-      // The game is behind the stream (it should not be): start the stream over from the game.
-      setMark({ seq: 0, restore: null });
-      await settle();
-      seq = 0;
-      out = def.channel.outbox(state, 0);
-    }
-    for (let i = 0; i < out.events.length; i += APPEND_MAX) {
-      const end = Math.min(i + APPEND_MAX, out.events.length);
-      await sdk.channel.append(out.events.slice(i, end));
-      seq = out.seqs[end - 1];
-      setMark({ seq });
-    }
-    setMark({ seq: out.through });
+  function flush(state) {
+    if (!enabled()) return Promise.resolve();
+    return serial(async () => {
+      await settleNow();
+      let { seq, at } = mark();
+      let out = def.channel.outbox(state, seq);
+      if (!out) return;
+      if (out.through < seq || (at !== undefined && out.at !== at)) {
+        // The stream holds another line than the game now has (a new match, a replaced
+        // state): start the stream over from the game's kept record.
+        setMark({ seq: 0, restore: null });
+        await settleNow();
+        seq = 0;
+        out = def.channel.outbox(state, 0);
+      }
+      for (let i = 0; i < out.events.length; i += APPEND_MAX) {
+        const end = Math.min(i + APPEND_MAX, out.events.length);
+        await sdk.channel.append(out.events.slice(i, end));
+        setMark({ seq: out.seqs[end - 1], at: out.ids?.[end - 1] });
+      }
+      setMark({ seq: out.through, at: out.tail });
+    });
   }
 
   /** The checkpoint a saved copy carries; null when the stream is off. */
-  async function checkpoint() {
-    if (!enabled()) return null;
-    await settle();
-    const { token } = await sdk.channel.checkpoint();
-    return typeof token === 'string' ? { seq: mark().seq, token } : null;
+  function checkpoint() {
+    if (!enabled()) return Promise.resolve(null);
+    return serial(async () => {
+      await settleNow();
+      const { token } = await sdk.channel.checkpoint();
+      if (typeof token !== 'string') return null;
+      const { seq, at } = mark();
+      return { seq, ...(at ? { at } : {}), token };
+    });
   }
 
   /** Drop a checkpoint no save points at any more. Best effort: a token of another
@@ -113,9 +137,10 @@ export function channelSystem(def, sdk, slots) {
     try { await sdk.channel.unpin(token); } catch { /* not ours to drop, or already gone */ }
   }
 
-  /** Whether a refusal of this run means the seat's stream no longer fits the model. */
-  function full(error) {
-    return enabled() && error === 'LIMIT_REACHED';
+  /** Whether a refusal of this run means the seat's stream no longer fits the model: the
+   * platform refuses a stream seat whose history is past its budget with LIMIT_REACHED. */
+  function full(error, state) {
+    return error === 'LIMIT_REACHED' && hears(state);
   }
 
   /** Whether this state's seats hear the stream: the host has it and the game records into it

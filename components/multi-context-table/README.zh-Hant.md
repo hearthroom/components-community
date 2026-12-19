@@ -113,10 +113,12 @@ const table = attachTable(game.state.table);
 await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 ```
 
-## 兩種輸入方式與提示快取
+## 輸入方式與提示快取
 
 - **增量（預設，`input: 'delta'`）**：context 設 `history: "append"`，每次只送這席還沒看過的事件，平台保留這席自己的歷史。
 - **快照（`input: 'snapshot'`）**：context 設 `history: "none"`，每次送這席本局看得到的完整紀錄。座位要用好幾種工具（夜間行動、發言、投票）時建議用這個：平台每次只帶當步的工具，增量歷史在換工具時就接不上快取。
+
+- **卡片串流（`input: 'channel'`，1.4.0，搭配 `community/game-core` 1.3.0）**：桌子把事件記進這段對話的卡片串流，每個 AI 席的記憶都放在平台上：存檔裡沒有整局的副本，桌子不做摘要也不丟棄，載入存檔就能讓每一席回到那個時間點。見[卡片串流](#卡片串流)。
 
 快照輸入由組件排成 `brief`（整局不變：身分、人設、規則）、`chronicle`（可見事件，只往後加）、`now`（每回合變的：任務、存活席位、`unseen` 新事件數）。平台送出前會把輸入的鍵名排序，這三個頂層鍵剛好依序排列，作者的鍵都包在裡面，不會擠到前面；同一席下一次請求的開頭與上一次相同，支援提示快取的線路就以快取價計費。舊事件被淘汰時，紀錄開頭每 24 筆才移動一次，`now.olderOmitted` 會標示。作者不需要另外設定。
 
@@ -128,13 +130,40 @@ steps[`speak_${ctx}`] = defineTableStep({
 });
 ```
 
+## 卡片串流
+
+用 `createTableState({ runId, seats, channel: true })` 建桌，並在遊戲定義加上 `channel: tableChannel()`。每次 AI 呼叫前，`game-core` 會把串流還沒有的事件寫進去；存檔、載入、開新局與刪除時，則分別固定、還原、清空或釋放這段串流。主機沒有串流時（`sdk.capabilities().channels` 為 false），該步驟會退回 `withoutChannel`（預設 `'delta'`）。
+
+- 每個 AI 席都要有自己的 `contextId`（一席一份宣告，不可是 `public`），並在載入與開新局之間維持同一個 instance。串流桌最多容納 16 個 AI 席。
+- 寫入當下所有 AI 席都看得到的事件，audience 是 `["public"]`；其他事件則帶上看得到它的 AI 席的 context id。所以每席的宣告是 `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }`，搭配 `assembly: "platform"`，不要加 `fold`。
+- 每筆事件的文字是 `row`（預設 `defaultChronicleRow`）產生的一行 JSON，或 `row` 回傳的字串，並截斷在 2,048 位元組。
+- `table.pushBrief(seatId, brief)` 以一筆私人事件把這席本局的身分與人設交給它；brief 不會被淘汰，所以全新的串流會再收到一次。
+- `resetRun` 開始下一局，串流也跟著重新開始。載入存檔時，請照範例在定義中加上 `branch`：主機沒有串流時，`rotate: !channels` 仍會讓各席換上新的 instance。
+- 桌子自己的 `events` 仍用來畫畫面和判規則（`publicView`、`getVotes`），照 `limits` 運作；它們不再是各席的記憶。
+- 平台不會壓縮串流歷史：某席的歷史超出 `contextBudget` 時，會在扣費前被拒絕（`game-core` 會把該列標成 `reason: 'context_full'`）。請依最長的一局設定 `contextBudget`。
+```js
+const definition = {
+  // ...
+  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
+  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
+  branch: (state, { execution, channels }) => {
+    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
+    return state;
+  },
+  steps: {
+    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
+      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
+  },
+};
+```
+
 ## API
 
 ### 建立與掛接狀態
 
 | 函式 | 說明 |
 |---|---|
-| `createTableState({ runId, seats, limits? })` | 建立純 JSON 的 `TableState`，可直接放在 `game-core` 的 `initial(seed)` |
+| `createTableState({ runId, seats, limits?, channel? })` | 建立純 JSON 的 `TableState`，可直接放在 `game-core` 的 `initial(seed)`；`channel: true` 表示記進卡片串流 |
 | `attachTable(tableState)` | 直接掛接到既有 `TableState` 或命令 `apply(draft)` 的可變草稿上操作 |
 | `createMultiContextTable(configOrState)` | 傳入設定建立獨立實例，或傳入既有 `TableState` 直接掛接 |
 | `restoreMultiContextTable(snapshot)` | 深拷貝並驗證已存檔的 `TableSnapshot`（檢查座位、游標與私密頻道名單），回傳新的操作物件 |
@@ -144,6 +173,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | 成員 | 說明 |
 |---|---|
 | `pushEvent(event)` | 寫入事件（`round`、`phase`、`channel`、`speaker`、`text`，選填 `kind`、`target`、`visibleTo`、`action`），並在寫入時鎖定可見席位 |
+| `pushBrief(seatId, brief)` | 串流桌：這席本局的私人 brief（物件或字串，最多 2,048 位元組），不會被淘汰 |
+| `channelOutbox(afterSeq, { row? })` | 串流桌：桌上 seq 在 `afterSeq` 之後的事件，轉成 `sdk.channel.append` 的事件，並附 `seqs` 與 `through`；`game-core` 透過 `tableChannel()` 呼叫它 |
 | `pushThought(seatId, { round, phase, text, target?, action? })` | 寫入只屬於 `seatId` 的每夜盤算（鎖定 `private:<seatId>`），永不進入其他座位的增量或復盤 |
 | `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 寫入公開投票（`voter -> target`，棄票為 `null`；目標是否存活請先用 `validateSeatTarget` 檢查），並可附帶只給投票者本人看的私密理由 |
 | `getVotes(round?)` | 取得指定輪次（省略則取全部輪次）的公開投票清單 `[{ seq, round, phase, voter, target, text }]` |
@@ -157,8 +188,8 @@ steps[`speak_${ctx}`] = defineTableStep({
 | `publicView()` | 回傳只含公開事件、公開投票與座位存活狀態的唯讀投影，供畫面與 `game-core` 的 `project(state)` 使用，不暴露私密頻道或每夜盤算 |
 | `eliminateSeat(seatId)` | 將座位標記為出局：停止接收後續增量且不能執行回合，復盤紀錄保留至出局前 |
 | `setSeatChannels(seatId, channels)` | 更新 `seatId` 後續事件的頻道白名單（不會回溯放寬既有事件） |
-| `resetRun(newRunId, newSeats?)` | 以全新 `runId` 開新局，清空事件與游標並全面替換各 AI 席的 `instanceKey` |
-| `branchRun(newRunId)` | 載入存檔後用新的 `runId` 接著同一局：保留事件，每個 AI 席位換新的 `instanceKey`、游標歸零，讓席位重新收到它看得到的事件，不會帶到被載入取代的那幾回合。在 game-core 的 `definition.branch` 裡呼叫 |
+| `resetRun(newRunId, newSeats?)` | 以全新 `runId` 開新局，清空事件與游標並全面替換各 AI 席的 `instanceKey`（串流桌會保留原本的 instance） |
+| `branchRun(newRunId, { rotate? })` | 載入存檔後用新的 `runId` 接著同一局：保留事件，每個 AI 席位換新的 `instanceKey`、游標歸零，讓席位重新收到它看得到的事件，不會帶到被載入取代的那幾回合。在 game-core 的 `definition.branch` 裡呼叫。串流桌只採用新的 `runId`（各席跟著串流走），除非傳 `rotate: true`；從 game-core 的 `branch` 傳入 `rotate: !channels` |
 | `snapshot()`、`restore(snapshot)` | 匯出或還原深拷貝的純 JSON 快照 |
 | `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 唯讀查詢與綁定當桌存活席位的目標檢查 |
 
@@ -166,13 +197,14 @@ steps[`speak_${ctx}`] = defineTableStep({
 
 | 匯出 | 說明 |
 |---|---|
-| `defineTableStep(options)` | 建立 `game-core` 的 `StepDef`（`input: 'snapshot'` 時改傳 `brief`、`now`，`vars` 由 `buildSeatInput` 產生），強制鎖定 `channel: 'context'` 與 `replay: 'none'`，並將 `vars` 與 `fallback` 接到 `TableState`（單步省略 `seatId` 時讀取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 請每步明確傳 `seatId`；`fallback` 遇未綁定席位時降級不拋錯） |
+| `tableChannel({ selectTable?, row? })` | 串流桌用的 `game-core` `definition.channel` |
+| `defineTableStep(options)` | 建立 `game-core` 的 `StepDef`（`input: 'snapshot'` 時改傳 `brief`、`now`，`vars` 由 `buildSeatInput` 產生；`input: 'channel'` 時 `vars` 是 `now` 加上 `seatId`、`alive`、`aliveSeats`，主機沒有串流時改用 `withoutChannel`），強制鎖定 `channel: 'context'` 與 `replay: 'none'`，並將 `vars` 與 `fallback` 接到 `TableState`（單步省略 `seatId` 時讀取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 請每步明確傳 `seatId`；`fallback` 遇未綁定席位時降級不拋錯） |
 | `deriveRunId(seed, matchNo?)` | 依 `seed` 與局數產生固定的 `runId`，避免新局撞號 |
 | `redactTableState(tableState)` | `attachTable(tableState).publicView()` 的獨立捷徑 |
 | `validateSeatTarget(target, allowedSeatIds, options?)` | 檢查目標是否合法（存活、非自己、在允許清單內），無效或逾時時改用 `ctx.rng`（或棄票、第一個合法席位）選出固定結果 |
 | `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | 將 `community/ai-player-roster` 的 `getState()` 轉為 `TableSeatConfig[]`（略過空位、不複製 `promptVars`） |
-| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在測試中檢查 context 宣告的 `history`（增量步驟要 `'append'`、快照步驟要 `'none'`），且 `def.steps` 每個步驟皆設 `replay: 'none'` |
-| `makeInstanceKey(runId, seatId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION` | 防撞號 `instanceKey` 產生器（符合 `^[A-Za-z0-9_-]{1,64}$`）與常數 |
+| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在測試中檢查 context 宣告的 `history`（增量步驟要 `'append'`、快照步驟要 `'none'`、串流步驟要選取 `public` 與該席），且 `def.steps` 每個步驟皆設 `replay: 'none'` |
+| `makeInstanceKey(runId, seatId)`、`channelInstanceKey(contextId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION`、`CHANNEL_PUBLIC_TAG`、`CHANNEL_TEXT_MAX_BYTES`、`CHANNEL_APPEND_MAX` | 防撞號 `instanceKey` 產生器（符合 `^[A-Za-z0-9_-]{1,64}$`）與常數 |
 
 ### 狀態大小限制
 

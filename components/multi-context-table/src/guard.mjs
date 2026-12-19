@@ -69,7 +69,7 @@ export function assertBoundedString(value, label, maxChars) {
 }
 
 /** Deterministic dual-32-bit FNV-1a hex digest (16 hex chars, zero external deps). */
-function fnv1a64Hex(input) {
+export function fnv1a64Hex(input) {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b1;
   for (let i = 0; i < input.length; i += 1) {
@@ -209,7 +209,8 @@ export function assertContextConfig(contextDecl, stepDef) {
     if (!isPlainObject(h) || h.from !== 'channel' || !tags) {
       throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must set history: { from: "channel", select: { audience } } for channel input`);
     }
-    if (!tags.includes('public') || !tags.includes(contextDecl.id)) {
+    // Exactly these two: another seat's id would hand this seat that seat's brief and private lines.
+    if (contextDecl.id === 'public' || tags.length !== 2 || !tags.includes('public') || !tags.includes(contextDecl.id)) {
       throw new Error(`multi-context-table: context "${contextDecl.id ?? ''}" must select audience ["public", "${contextDecl.id ?? ''}"]`);
     }
     if (typeof h.render !== 'string' || !h.render.includes('{{text}}')) {

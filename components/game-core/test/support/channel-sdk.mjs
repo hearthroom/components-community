@@ -47,8 +47,7 @@ export function createChannelHost() {
     return node.id;
   };
   let head = root();
-  let pins = []; // node ids, oldest first, each with a token
-  const tokens = new Map(); // token -> node id
+  let pins = []; // { token, id }, oldest first
   let tokenSeq = 0;
   const stats = { appends: 0, events: 0, restores: 0, checkpoints: 0, unpins: 0, refused: 0 };
 
@@ -60,7 +59,7 @@ export function createChannelHost() {
 
   function gc() {
     const keep = new Set();
-    for (const start of [head, ...pins]) {
+    for (const start of [head, ...pins.map((p) => p.id)]) {
       for (let id = start; id !== null && !keep.has(id); id = nodes.get(id).parent) keep.add(id);
     }
     for (const id of [...nodes.keys()]) if (!keep.has(id)) nodes.delete(id);
@@ -89,12 +88,8 @@ export function createChannelHost() {
     },
     async checkpoint() {
       const token = `cp${++tokenSeq}`;
-      pins.push(head);
-      tokens.set(token, head);
-      while (pins.length > MAX_CHECKPOINTS) {
-        const dropped = pins.shift();
-        for (const [t, id] of tokens) if (id === dropped && !pins.includes(id)) { tokens.delete(t); break; }
-      }
+      pins.push({ token, id: head });
+      while (pins.length > MAX_CHECKPOINTS) pins.shift();
       stats.checkpoints += 1;
       gc();
       return { token };
@@ -103,20 +98,18 @@ export function createChannelHost() {
       if (host.busyOnRestore) { host.busyOnRestore -= 1; throw fail('BUSY'); }
       if (token === null) head = root();
       else {
-        const id = tokens.get(token);
-        if (id === undefined || !nodes.has(id)) throw fail('CONTEXT_UNAVAILABLE');
-        head = id;
+        const pin = pins.find((p) => p.token === token);
+        if (!pin || !nodes.has(pin.id)) throw fail('CONTEXT_UNAVAILABLE');
+        head = pin.id;
       }
       stats.restores += 1;
       gc();
       return {};
     },
     async unpin(token) {
-      const id = tokens.get(token);
-      if (id === undefined) throw fail('CONTEXT_UNAVAILABLE');
-      tokens.delete(token);
-      const i = pins.indexOf(id);
-      if (i >= 0) pins.splice(i, 1);
+      const i = pins.findIndex((p) => p.token === token);
+      if (i < 0) throw fail('CONTEXT_UNAVAILABLE');
+      pins.splice(i, 1);
       stats.unpins += 1;
       gc();
       return {};

@@ -143,21 +143,28 @@ definition.channel = { outbox(state, afterSeq) } (multi-context-table tableChann
 builds it) with { slots: true } and sdk.capabilities().channels: AI seats whose
 contexts declare history from the card stream remember through the platform.
 - outbox returns null (state does not record into the stream, such as an older
-  table) or { events, seqs, through }: the events after the game's own seq
-  afterSeq, as sdk.channel.append events, each one's seq, and the last seq seen.
+  table) or { events, seqs, through, ids?, at?, tail? }: the events after the
+  game's own seq afterSeq, as sdk.channel.append events, each one's seq, and the
+  last seq seen. at, ids and tail name what the state holds at afterSeq, at each
+  seq and at through (the line so far). When at differs from what was stored
+  after the last write, the state is not the one the stream holds (a new match,
+  an import) and the stream starts over from the kept record.
+- Stream moves (restore, append, checkpoint) run one at a time.
 - Before each context call (turn steps, game.turn.call, narrate) the core appends
   the outbox in batches of 64. A failed append stops the step unsent and
   uncharged; game.turn.retry() writes it once.
-- step.vars(state, input, { channels }) says whether this state's seats hear the
-  stream, so a step can send only what changes each turn.
+- step.vars(state, input, { channels }) and def.branch(state, { execution,
+  channels }) say whether this state's seats hear the stream, so a step can send
+  only what changes each turn and a load keeps the seats' instances.
+- A saveAs whose copy is not written drops the checkpoint it took.
 - How far the stream holds the game is kept in the slot (key hg-channel), not
   in the state. saveAs pins a checkpoint into the copy; load restores it (when
   it is gone, another chat's save or one pushed past 16 pins, the stream starts
   empty and the game's kept record is written again); startNew starts an empty
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
-- A refused call with LIMIT_REACHED on a stream seat has row.reason
-  'context_full': the seat's history no longer fits its model.
+- A refused call with LIMIT_REACHED while the state feeds the stream has
+  row.reason 'context_full': the seat's history no longer fits its model.
 - The stream has no idempotency key: if the page closes after an append and
   before the next save, those events are written again on the next call (a
   seat reads them twice); none is skipped.
