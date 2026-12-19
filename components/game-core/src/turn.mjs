@@ -1,5 +1,9 @@
 import { byteLength, canonical, clone, executionId } from './state.mjs';
 import { contextKey, readHistory } from './saves.mjs';
+import { markNotSent, turnError } from './errors.mjs';
+
+// Why the platform says a model call failed, kept on the row (row.reason) for the status line.
+const MODEL_REASONS = new Set(['output_limit', 'forced_tool_missing', 'service_unavailable']);
 
 const MAX_STEPS = 16;
 const USER_CANCEL = Symbol('player cancelled');
@@ -291,10 +295,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function plan(steps) {
+    try { return await planTurn(steps); }
+    catch (error) { throw markNotSent(error, 0); }
+  }
+
+  async function planTurn(steps) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
-    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
-    if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_STEPS) throw new Error('Plan requires 1–16 steps');
+    if (!runtime.routeReady) throw turnError('not_ready', 'Restore or start a new game first');
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_STEPS) throw turnError('invalid_plan', 'Plan requires 1–16 steps');
     await runtime.probe();
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
@@ -302,7 +311,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const epoch = runtime.epoch;
     const ordered = steps.map(({ step, input, instance }) => {
       const defStep = getStep(step);
-      if (!defStep) throw new Error('Unknown step');
+      if (!defStep) throw turnError('invalid_plan', 'Unknown step');
       return { step, version: defStep.version, input: clone(input ?? null), ...(instance === undefined ? {} : { instance }) };
     });
     const pendingQuotes = [];
@@ -350,7 +359,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       expectedCharge: rows.some((row) => row.expectedCharge === null) ? null :
         rows.reduce((sum, row) => sum + row.expectedCharge, 0),
     };
-    if (runtime.epoch !== epoch || runtime.revision !== revision) throw new Error('Turn quote is stale');
+    if (runtime.epoch !== epoch || runtime.revision !== revision) throw turnError('quote_stale', 'Turn quote is stale');
     proposed = { quote, steps: ordered, epoch, revision };
     retryState = null;
     emit('turn:quote', { quote });
@@ -474,21 +483,44 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function persist(task, epoch, options) {
-    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     syncTaskState(task);
     await saves.writePending(task, options);
   }
 
+  // What the earlier steps of this turn were charged: null while any of them is unsettled.
+  function chargedSoFar(task) {
+    let total = 0;
+    for (const record of task.rows) {
+      if (!Number.isSafeInteger(record.charged) || record.settled !== true) return null;
+      total += record.charged;
+    }
+    return total;
+  }
+
+  // A turn refused while saving its journal never reaches the platform, so the page console is
+  // the only place its reason shows up (a full save key went unseen for a day on 2026-12-18).
   async function persistBeforeSend(task, epoch) {
+    try {
+      return await persistJournalBeforeSend(task, epoch);
+    } catch (error) {
+      if (error?.message !== 'Conversation changed' && error?.name !== 'AbortError') {
+        console.error('[game-core] Turn not sent: saving it before sending failed.', error?.code ?? '', error?.message ?? error);
+      }
+      throw markNotSent(error, chargedSoFar(task));
+    }
+  }
+
+  async function persistJournalBeforeSend(task, epoch) {
     const hasRepair = task.steps.some((item) => repairCount(getStep(item.step) ?? {}) > 0);
     const reserve = task.compact && !task.spent && !task.rows.length && !task.commands?.length
       ? Math.max(1024, task.steps.length * 256 + 512) + (hasRepair ? 512 : 0)
       : 0;
     if (task.compact && task.maxCharge == null && task.inFlight?.channel === 'context') {
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       syncTaskState(task);
       await saves.validatePending(task, { reserve });
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       retryState = null;
       return;
     }
@@ -503,7 +535,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // A known pre-send switch left a journal for the old conversation. Retire just that operation.
       await saves.writePending({ ...task, inFlight: null, stopReason: 'cancelled', offset: task.steps.length,
         ...(task.compact ? { completed: true } : {}) });
-      throw new Error('Conversation changed');
+      throw turnError('conversation_changed', 'Conversation changed');
     } catch (error) {
       // This step never called the SDK. Release any unused reservation in its batch.
       if (task.batch) {
@@ -576,13 +608,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
             throw error;
           }
         } else await persistBeforeSend(task, epoch);
-        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       }
 
       const response = operation.admissionError
         ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
         : await invokeContext(operation, signal, task.repairError);
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (!response) return 'unknown';
       if (response.status === 'receipt_unavailable') {
         delete task.inFlight.retryAfter;
@@ -619,7 +651,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       if (response.status !== 'admission_denied') {
         const confirmed = await saves.capture({ scopes: taskScopes(task) });
-        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
         if (!saves.positionMatches(task.position, confirmed)) return 'unknown';
         if (hasLaterAdmission(task, confirmed)) return 'stale';
         if (response.callId && !confirmed.contexts.some((scope) => (scope.source ?? 'card') === 'card' &&
@@ -665,7 +697,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const applied = fallback(step, item);
       const err = applied?.error ?? task.repairError ?? response.status;
-      note(task, row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err));
+      const reason = MODEL_REASONS.has(response.reasonCode) ? response.reasonCode
+        : MODEL_REASONS.has(response.reason) ? response.reason : null;
+      note(task, { ...row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err),
+        ...(reason ? { reason } : {}) });
       if (!applied?.ok) {
         task.failedAt ??= { offset, error: err, channel: 'context' };
         return 'blocked';
@@ -1006,60 +1041,69 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return finish(task, epoch);
   }
 
-  async function advance(task, epoch) {
-    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
-    liveTurn = { task, epoch };
+  async function openBatch(task, epoch) {
     await saves.guardStateWrite(task);
-    if (task.maxCharge != null && !task.batch && !task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
-      if (task.offset === 0 && !task.inFlight) {
-        let opened;
-        try {
-          opened = await sdk.batch.open({ maxCharge: task.maxCharge, idempotencyKey: key(task, 'batch', 0) });
-        } catch (error) {
-          if (epoch === runtime.epoch && admissionRefusals.has(code(error))) {
-            const err = code(error);
-            task.batchOpenDenied = true;
-            note(task, { ...row(task, task.offset, 'stopped', 0, true, err), ...waitHint(error) });
-            if (!task.compact) {
-              try { await persist(task, epoch); } finally {
-                if (epoch === runtime.epoch) await saves.clearPending();
-              }
-            }
-            if (epoch === runtime.epoch) {
-              retryState = {
-                epoch: runtime.epoch,
-                revision: runtime.revision,
-                execution: task.execution,
-                turn: task.turn,
-                steps: clone(task.steps),
-                baseOffset: task.baseOffset ?? 0,
-                retryCount: err === 'BATCH_CLOSED' ? (task.retryCount ?? 0) + 1 : (task.retryCount > 0 ? task.retryCount : 1),
-                maxCharge: task.maxCharge,
-                error: err,
-                channel: getStep(task.steps[0].step)?.channel ?? 'context',
-                charge: 'none',
-              };
+    if (task.maxCharge == null || task.batch || task.stopReason || task.offset >= task.steps.length || controller.signal.aborted) return;
+    if (task.offset === 0 && !task.inFlight) {
+      let opened;
+      try {
+        opened = await sdk.batch.open({ maxCharge: task.maxCharge, idempotencyKey: key(task, 'batch', 0) });
+      } catch (error) {
+        if (epoch === runtime.epoch && admissionRefusals.has(code(error))) {
+          const err = code(error);
+          task.batchOpenDenied = true;
+          note(task, { ...row(task, task.offset, 'stopped', 0, true, err), ...waitHint(error) });
+          if (!task.compact) {
+            try { await persist(task, epoch); } finally {
+              if (epoch === runtime.epoch) await saves.clearPending();
             }
           }
-          throw error;
+          if (epoch === runtime.epoch) {
+            retryState = {
+              epoch: runtime.epoch,
+              revision: runtime.revision,
+              execution: task.execution,
+              turn: task.turn,
+              steps: clone(task.steps),
+              baseOffset: task.baseOffset ?? 0,
+              retryCount: err === 'BATCH_CLOSED' ? (task.retryCount ?? 0) + 1 : (task.retryCount > 0 ? task.retryCount : 1),
+              maxCharge: task.maxCharge,
+              error: err,
+              channel: getStep(task.steps[0].step)?.channel ?? 'context',
+              charge: 'none',
+            };
+          }
         }
-        task.batch = opened.batchId;
-        task.batchOpened = true;
-        if (!task.compact) await persist(task, epoch);
-        if (epoch !== runtime.epoch) throw new Error('Conversation changed');
-      } else {
-        throw new Error('Pending turn has no batch');
+        throw error;
       }
+      task.batch = opened.batchId;
+      task.batchOpened = true;
+      if (!task.compact) await persist(task, epoch);
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    } else {
+      throw turnError('invalid_plan', 'Pending turn has no batch');
+    }
+  }
+
+  async function advance(task, epoch) {
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    liveTurn = { task, epoch };
+    // Nothing reaches the model before the batch is open and its journal saved, so a failure
+    // here (refused or failed batch open, the save after it) was not sent and charged nothing.
+    try {
+      await openBatch(task, epoch);
+    } catch (error) {
+      throw markNotSent(error, chargedSoFar(task));
     }
     runtime.machine.turn = task.turn;
     while (!task.stopReason && task.offset < task.steps.length && !controller.signal.aborted) {
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       const offset = task.offset;
       const item = task.steps[offset];
       const step = getStep(item.step);
       const status = step.channel === 'main' ? await mainStep(task, step, item, offset, epoch) :
         await contextStep(task, step, item, offset, epoch);
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (status === 'stale') return newerProgress(task);
       if (status === 'unknown') return keepUnresolved(task, epoch);
       finishStep(task, status);
@@ -1088,7 +1132,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       await lastNarrationPacket;
       await saves.awaitCoalescedFlush();
       if (runtime.progressLock) return reportProgressLock();
-      if (runtime.epoch !== epoch) throw new Error('Conversation changed');
+      if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
       return await operation(epoch);
     } catch (error) {
       if (error?.progressResult) return error.progressResult;
@@ -1142,35 +1186,43 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return result;
   }
 
+  // Errors thrown before a turn reaches the model say so (sent: false, charged: 0); once the
+  // first step is under way, persistBeforeSend marks its own refusals with what was charged.
   async function run(quoteOrSteps, options = {}) {
+    const sending = { started: false };
+    try { return await runTurn(quoteOrSteps, options, sending); }
+    catch (error) { throw sending.started ? error : markNotSent(error, 0); }
+  }
+
+  async function runTurn(quoteOrSteps, options, sending) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
     let steps;
     let maxCharge = null;
     if (Array.isArray(quoteOrSteps)) {
-      if (!runtime.routeReady) throw new Error('Restore or start a new game first');
-      if (quoteOrSteps.length < 1 || quoteOrSteps.length > MAX_STEPS) throw new Error('Plan requires 1–16 steps');
+      if (!runtime.routeReady) throw turnError('not_ready', 'Restore or start a new game first');
+      if (quoteOrSteps.length < 1 || quoteOrSteps.length > MAX_STEPS) throw turnError('invalid_plan', 'Plan requires 1–16 steps');
       const startEpoch = runtime.epoch;
       const startRevision = runtime.revision;
       await runtime.probe();
       if (runtime.busy) throw busyError('A turn is already running');
       if (runtime.epoch !== startEpoch || runtime.revision !== startRevision || !runtime.routeReady) {
-        throw new Error('Conversation changed');
+        throw turnError('conversation_changed', 'Conversation changed');
       }
       if (runtime.restoring) throw busyError('A restore is in progress');
       steps = quoteOrSteps.map(({ step, input, instance }) => {
         const defStep = getStep(step);
-        if (!defStep) throw new Error('Unknown step');
+        if (!defStep) throw turnError('invalid_plan', 'Unknown step');
         const missing = requiredCapability(defStep);
         if (missing) {
           emit('capability:missing', { capability: missing, step });
-          throw new Error('Missing step capability');
+          throw turnError('capability_missing', 'Missing step capability', { capability: missing });
         }
         return { step, version: defStep.version, input: clone(input ?? null), ...(instance === undefined ? {} : { instance }) };
       });
       if (options?.maxCharge !== undefined && options?.maxCharge !== null) {
         if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1) {
-          throw new Error('Turn requires a positive charge limit');
+          throw turnError('invalid_plan', 'Turn requires a positive charge limit');
         }
         maxCharge = options.maxCharge;
       }
@@ -1179,15 +1231,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const hasLimit = options != null && options.maxCharge !== undefined && options.maxCharge !== null;
       if (!agreed || canonical(quoteOrSteps) !== canonical(agreed.quote) || agreed.revision !== runtime.revision ||
           agreed.epoch !== runtime.epoch || (hasLimit && agreed.quote.expiresAt && Date.parse(agreed.quote.expiresAt) <= Date.now())) {
-        throw new Error('Turn quote is stale');
+        throw turnError('quote_stale', 'Turn quote is stale');
       }
       if (hasLimit) {
         if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1 || !agreed.quote.steps.every((step) => step.ok)) {
-          throw new Error('Turn requires an accepted quote and positive charge limit');
+          throw turnError('invalid_plan', 'Turn requires an accepted quote and positive charge limit');
         }
         maxCharge = options.maxCharge;
       } else if (agreed.quote.steps.some((step) => step.code === 'capability_missing')) {
-        throw new Error('Missing step capability');
+        throw turnError('capability_missing', 'Missing step capability');
       }
       steps = agreed.steps;
     }
@@ -1197,10 +1249,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return exclusive(async (epoch) => {
       if (!runtime.capabilities().saves) {
         emit('capability:missing', { capability: 'saves' });
-        throw new Error('A paid turn requires durable pending storage');
+        throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
       }
       const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps }) });
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (controller.signal.aborted) {
         return cancelledRetryResult(steps);
       }
@@ -1212,7 +1264,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const unresolved = saves.pending(start.position);
       if (unresolved) {
-        if (saves.positionMatches(unresolved.position, start)) throw new Error('Resume the unfinished turn first');
+        if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
         await saves.clearPending(start.position);
       }
       const position = saves.representedPosition(start.position);
@@ -1224,6 +1276,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         steps, maxCharge, spent: 0, batch: null, offset: 0, attempt: 0,
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
+      sending.started = true;
       return advance(task, epoch);
     });
   }
@@ -1244,19 +1297,25 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function retry(options = {}) {
-    if (runtime.disposed) throw new Error('Game disposed');
+    const sending = { started: false };
+    try { return await retryTurn(options, sending); }
+    catch (error) { throw sending.started ? error : markNotSent(error, 0); }
+  }
+
+  async function retryTurn(options, sending) {
+    if (runtime.disposed) throw turnError('disposed', 'Game disposed');
     if (runtime.progressLock) return reportProgressLock();
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
-    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
-    if (pending()) throw new Error('Resume the unfinished turn first');
+    if (!runtime.routeReady) throw turnError('not_ready', 'Restore or start a new game first');
+    if (pending()) throw turnError('not_ready', 'Resume the unfinished turn first');
     const saved = currentRetryState();
-    if (!saved) throw new Error('No failed turn to retry');
+    if (!saved) throw turnError('nothing_to_retry', 'No failed turn to retry');
     for (const item of saved.steps) {
       const defStep = getStep(item.step);
       if (!defStep || defStep.version !== item.version) {
         retryState = null;
-        throw new Error('Retry step definition changed');
+        throw turnError('step_version_changed', 'Retry step definition changed');
       }
     }
     let maxCharge = saved.maxCharge;
@@ -1264,32 +1323,32 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (options.maxCharge === null) {
         maxCharge = null;
       } else if (!Number.isSafeInteger(options.maxCharge) || options.maxCharge < 1) {
-        throw new Error('Turn requires a positive charge limit');
+        throw turnError('invalid_plan', 'Turn requires a positive charge limit');
       } else {
         maxCharge = options.maxCharge;
       }
     } else if (maxCharge !== null && maxCharge < 1) {
-      throw new Error('Turn requires a positive charge limit');
+      throw turnError('invalid_plan', 'Turn requires a positive charge limit');
     }
     const myCancel = cancelToken;
     const startEpoch = runtime.epoch;
     const startRevision = runtime.revision;
     await runtime.probe();
-    if (runtime.disposed) throw new Error('Game disposed');
+    if (runtime.disposed) throw turnError('disposed', 'Game disposed');
     if (runtime.progressLock) return reportProgressLock();
     if (myCancel !== cancelToken) return cancelledRetryResult(saved.steps);
     if (runtime.epoch !== startEpoch || runtime.revision !== startRevision || !runtime.routeReady) {
-      throw new Error('Conversation changed');
+      throw turnError('conversation_changed', 'Conversation changed');
     }
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
-    if (retryState !== saved) throw new Error('No failed turn to retry');
+    if (retryState !== saved) throw turnError('nothing_to_retry', 'No failed turn to retry');
     for (const item of saved.steps) {
       const defStep = getStep(item.step);
       const missing = requiredCapability(defStep);
       if (missing) {
         emit('capability:missing', { capability: missing, step: item.step });
-        throw new Error('Missing step capability');
+        throw turnError('capability_missing', 'Missing step capability', { capability: missing });
       }
     }
     proposed = undefined;
@@ -1298,13 +1357,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (myCancel !== cancelToken || controller.signal.aborted) {
         return cancelledRetryResult(saved.steps);
       }
-      if (retryState !== saved) throw new Error('No failed turn to retry');
+      if (retryState !== saved) throw turnError('nothing_to_retry', 'No failed turn to retry');
       if (!runtime.capabilities().saves) {
         emit('capability:missing', { capability: 'saves' });
-        throw new Error('A paid turn requires durable pending storage');
+        throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
       }
       const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }) });
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (myCancel !== cancelToken || controller.signal.aborted) {
         return cancelledRetryResult(saved.steps);
       }
@@ -1316,12 +1375,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const unresolved = saves.pending(start.position);
       if (unresolved) {
-        if (saves.positionMatches(unresolved.position, start)) throw new Error('Resume the unfinished turn first');
+        if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
         await saves.clearPending(start.position);
       }
       const position = saves.representedPosition(start.position);
       const frame = await saves.turnFrame(position);
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (myCancel !== cancelToken || controller.signal.aborted) {
         return cancelledRetryResult(saved.steps);
       }
@@ -1332,6 +1391,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         steps: clone(saved.steps), maxCharge, spent: 0, batch: null, offset: 0, attempt: 0,
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
+      sending.started = true;
       return advance(task, epoch);
     });
   }
@@ -1407,7 +1467,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           status = await contextStep(task, step, item, offset, epoch, operation);
         }
       }
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (status === 'stale') return newerProgress(task);
       if (status === 'unknown') return keepUnresolved(task, epoch);
       finishStep(task, status);
@@ -1542,13 +1602,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const step = getStep(stepName);
     if (runtime.restoring) throw busyError('A restore is in progress');
     if (!step || step.channel !== 'context' || runtime.busy || !runtime.routeReady) {
-      throw new Error('Cannot run direct context step right now');
+      throw turnError('not_ready', 'Cannot run direct context step right now');
     }
     return exclusive(async (epoch) => {
-      if (requiredCapability(step)) throw new Error('Missing step capability');
+      if (requiredCapability(step)) throw turnError('capability_missing', 'Missing step capability', { capability: requiredCapability(step) });
       if (step.replay === 'none') {
         const saved = await saves.checkpoint();
-        if (!saved.ok || epoch !== runtime.epoch) throw new Error('Cannot store private replay baseline');
+        if (!saved.ok || epoch !== runtime.epoch) throw turnError('save_unavailable', 'Cannot store private replay baseline');
         runtime.base = saves.baseline(saved.record);
         runtime.sentThrough = saved.record.machine.g;
       }
@@ -1585,8 +1645,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.disposed) throw abortError('Game disposed');
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
-    if (!runtime.routeReady) throw new Error('Restore or start a new game first');
-    if (!runtime.capabilities().contexts) throw new Error('Missing contexts capability');
+    if (!runtime.routeReady) throw turnError('not_ready', 'Restore or start a new game first');
+    if (!runtime.capabilities().contexts) throw turnError('capability_missing', 'Missing contexts capability', { capability: 'contexts' });
     if (options.signal?.aborted) throw abortError('Narration aborted');
 
     abortActiveNarration('superseded');
@@ -1601,8 +1661,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     lastNarrationPacket = Promise.all([prevPacket, packetDone]).then(() => {});
 
     const toAbortError = () => {
-      if (entry.reason === 'conversation_changed') return new Error('Conversation changed');
-      if (entry.reason === null && epoch !== runtime.epoch) return new Error('Conversation changed');
+      if (entry.reason === 'conversation_changed') return turnError('conversation_changed', 'Conversation changed');
+      if (entry.reason === null && epoch !== runtime.epoch) return turnError('conversation_changed', 'Conversation changed');
       return abortError('Narration aborted');
     };
 
@@ -1614,7 +1674,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         finishPacket();
       }
       if (signal.aborted) throw toAbortError();
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       const baseKey = !packet.broken && packet.base ? canonical(packet.base) : null;
       const idempotencyKey = ['hg', def.id, runtime.execution, executionId()].join(':');
       const args = clone({ ...variables, hg: packet });
@@ -1632,7 +1692,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         toAbortError,
       );
       if (signal.aborted) throw toAbortError();
-      if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (response.settled && !packet.broken && baseKey !== null &&
           Number.isSafeInteger(packet.through) && canonical(runtime.base) === baseKey) {
         runtime.sentThrough = Math.max(runtime.sentThrough, packet.through);
@@ -1645,7 +1705,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function retryQuote() {
-    if (!unsent || unsent.epoch !== runtime.epoch) throw new Error('No step was confirmed as unsent');
+    if (!unsent || unsent.epoch !== runtime.epoch) throw turnError('nothing_to_retry', 'No step was confirmed as unsent');
     return plan([unsent.item]);
   }
 

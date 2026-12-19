@@ -92,6 +92,7 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | Load the current chat's save, start a fresh run, or write a checkpoint |
 | `game.assets.url(key)`, `game.assets.preload(group)` | Look up an asset URL from the manifest or preload a group of assets |
 | `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
+| `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
 
 For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
 

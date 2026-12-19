@@ -92,6 +92,7 @@ node my-game/demo-counter.mjs
 | `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | 현재 대화의 저장을 불러오거나 새 게임을 시작하고 체크포인트를 남겨요 |
 | `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
 | `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
+| `TURN_ERROR_CODES` | `game.turn.run()`이 던지는 오류 코드(`err.code`). `err.sent === false`면 이 호출은 모델에 닿지 않았어요 |
 
 자세한 연동 방법은 [통합 가이드](./AGENTS.md)와 [TypeScript 타입 정의](../../contracts/game.d.ts)를 참고하세요.
 

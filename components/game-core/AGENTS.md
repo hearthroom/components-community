@@ -22,6 +22,16 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   repair retry injects an actionable `hgRepair` string naming the required tool
   (context input schemas using `additionalProperties: false` must declare
   optional `hgRepair: { type: "string" }`).
+- Errors from game.turn.run()/retry()/plan() carry err.code from TURN_ERROR_CODES
+  (exported: BUSY, not_ready, nothing_to_retry, disposed, invalid_plan,
+  step_version_changed, quote_stale, capability_missing with err.data.capability,
+  save_unavailable, save_over_budget, conversation_changed) or the platform SDK's own
+  code; messages are unchanged. An error thrown before the call reached the model also
+  carries err.sent === false and err.charged: what earlier steps of the same turn were
+  charged (0 when nothing went out, null while one of them is unsettled). An error
+  without sent: false may have gone out. A failed model call keeps the platform's
+  reason on row.reason (output_limit, forced_tool_missing, service_unavailable).
+  Throw new turn errors through turnError() in src/errors.mjs; a test checks the list.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.
   Inspect `game.turn.retryable()` and call `game.turn.retry()` on a player click

@@ -4,6 +4,7 @@ import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
 import { turnSystem } from './turn.mjs';
 
 export { hashState } from './state.mjs';
+export { TURN_ERROR_CODES } from './errors.mjs';
 
 export function createGame(def, sdk, options = {}) {
   if (typeof def.id !== 'string' || !/^[a-z0-9-]{2,32}$/.test(def.id) ||

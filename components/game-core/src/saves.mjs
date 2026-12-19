@@ -1,7 +1,13 @@
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
+import { turnError } from './errors.mjs';
 
 const META = 'hg-meta';
 const PENDING = 'hg-pending';
+// A completed journal of another conversation that no longer fits beside the turn being played
+// moves to a key of its own here instead of blocking the turn. The stage allows 10 keys per
+// card: hg-pending, hg-meta and six checkpoint slots leave exactly these two.
+const PARKED = ['hg-pending-1', 'hg-pending-2'];
+const MAX_KEYS = 10;
 const KEYS = Array.from({ length: 6 }, (_, index) => 'hg-' + index);
 const MAX_VALUE = 64 * 1024;
 const MAX_HG = 8 * 1024;
@@ -619,7 +625,7 @@ export function saveSystem(runtime) {
     for (const conversation of knownConversations()) {
       if (retainedRoutes.has(conversation) || await savedProgress(entries, conversation)) continue;
       if (checkpoint && await savedProgress(previousEntries, conversation)) {
-        throw Object.assign(new Error('The checkpoint index cannot retain all paid saves'), { code: 'save_over_budget' });
+        throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
       }
       throw newerBundle();
     }
@@ -700,7 +706,7 @@ export function saveSystem(runtime) {
       if (needsAsync) return false;
       if (checkpoint && previousEntries.some((entry) => entry.conversation === conversation &&
           entry.position && coversKnownProgress(entry.position, conversation))) {
-        throw Object.assign(new Error('The checkpoint index cannot retain all paid saves'), { code: 'save_over_budget' });
+        throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
       }
       throw newerBundle();
     }
@@ -714,7 +720,7 @@ export function saveSystem(runtime) {
 
     async function sleepForRateLimit(error) {
       if (waitSignal?.aborted) throw abortError();
-      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (allowPostEpoch && runtime.progressLock) return false;
       const now = Date.now();
       firstRateLimitAt ??= now;
@@ -743,13 +749,13 @@ export function saveSystem(runtime) {
 
     for (;;) {
       if (waitSignal?.aborted) throw abortError();
-      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (allowPostEpoch && runtime.progressLock) return { skipped: true };
 
       if (!isRemoval) {
         for (;;) {
           if (waitSignal?.aborted) throw abortError();
-          if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+          if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
           if (allowPostEpoch && runtime.progressLock) return { skipped: true };
           const now = Date.now();
           pruneWrites(now);
@@ -760,7 +766,7 @@ export function saveSystem(runtime) {
       }
 
       if (waitSignal?.aborted) throw abortError();
-      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (allowPostEpoch && runtime.progressLock) return { skipped: true };
 
       const materialized = materialize();
@@ -769,7 +775,7 @@ export function saveSystem(runtime) {
 
       try {
         guardPaid(pos, op, src);
-        await guardBundle(key === PENDING ? unpackJournals(payload) : journals(),
+        await guardBundle(key === PENDING ? withParked(unpackJournals(payload)) : journals(),
           ent ?? (key === META ? payload.entries : index().entries), pos, key !== PENDING);
       } catch (error) {
         if (waitSignal?.aborted) throw abortError();
@@ -780,7 +786,7 @@ export function saveSystem(runtime) {
       }
 
       if (waitSignal?.aborted) throw abortError();
-      if (!allowPostEpoch && epoch !== runtime.epoch) throw new Error('Conversation changed');
+      if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (allowPostEpoch && runtime.progressLock) return { skipped: true };
 
       if (isRemoval) {
@@ -924,7 +930,7 @@ export function saveSystem(runtime) {
         if (!mat) return Promise.resolve();
         try {
           guardPaid(mat.position, mat.operation, mat.source);
-          if (canGuardBundleSync(unpackJournals(mat.value), index().entries, mat.position, false)) {
+          if (canGuardBundleSync(withParked(unpackJournals(mat.value)), index().entries, mat.position, false)) {
             const sentAt = Date.now();
             writeQueueActive += 1;
             const started = Promise.resolve().then(() => { /* attach after sync kickoff */ });
@@ -997,7 +1003,7 @@ export function saveSystem(runtime) {
           const packed = packJournals(journalsWith(latestTask));
           if (byteLength(canonical(packed)) > MAX_VALUE) {
             emit('save:over-budget', { bytes: byteLength(canonical(packed)) });
-            throw Object.assign(new Error('Pending turn exceeds the storage budget'), { code: 'save_over_budget' });
+            throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
           }
           return {
             value: packed,
@@ -1069,12 +1075,13 @@ export function saveSystem(runtime) {
     const checkTask = task.compact && task.maxCharge == null && task.inFlight?.channel === 'context'
       ? { ...task, inFlight: null, completed: true }
       : task;
-    const packed = packJournals(journalsWith(checkTask));
-    const bytes = byteLength(canonical(packed));
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    await parkOthers(checkTask, limit);
+    const packed = packJournals(journalsWith(checkTask, limit));
+    const bytes = byteLength(canonical(packed));
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
-      throw new Error('Pending turn exceeds the storage budget');
+      throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
     }
     try {
       guardPaid(task.position, task.inFlight, statePosition ?? task.position);
@@ -1088,12 +1095,14 @@ export function saveSystem(runtime) {
   }
 
   async function schedulePending(task, epoch) {
-    if (epoch !== runtime.epoch) throw new Error('Conversation changed');
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    await parkOthers(task, MAX_VALUE);
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     const packed = packJournals(journalsWith(task));
     const bytes = byteLength(canonical(packed));
     if (bytes > MAX_VALUE) {
       emit('save:over-budget', { bytes });
-      throw new Error('Pending turn exceeds the storage budget');
+      throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
     }
     const firstDirtyAt = dirtyStreakEpoch === epoch && dirtyStreakSince !== null ? dirtyStreakSince : Date.now();
     dirtyStreakSince = firstDirtyAt;
@@ -1122,11 +1131,26 @@ export function saveSystem(runtime) {
     return saved?.position ? [saved] : [];
   }
 
-  function journals() {
+  function pendingJournals() {
     return unpackJournals(get(PENDING));
   }
 
+  function parkedJournals() {
+    return PARKED.map((key) => get(key)).filter((task) => task?.position);
+  }
+
+  // A journal in hg-pending is newer than a parked copy of the same conversation.
+  function withParked(records) {
+    return [...records, ...parkedJournals().filter((parked) =>
+      !records.some((task) => sameConversation(task, parked.position)))];
+  }
+
+  function journals() {
+    return withParked(pendingJournals());
+  }
+
   function hasLocalJournal(position) {
+    if (parkedJournals().some((task) => task.game === def.id && task.position.conversation === position.conversation)) return true;
     const saved = get(PENDING);
     if (saved == null) return false;
     const records = Array.isArray(saved.journals) ? saved.journals : [saved];
@@ -1134,12 +1158,31 @@ export function saveSystem(runtime) {
     return records.some(task => task.game === def.id && task.position.conversation === position.conversation);
   }
 
-  function journalsWith(task) {
+  // hg-pending holds one journal per conversation. A journal another conversation left
+  // unresolved (an outcome that was never confirmed) stays for that conversation's recovery,
+  // but it must not crowd out the turn being played now. Once the key would pass its budget the
+  // oldest unresolved journals of other conversations go first; that conversation finds the
+  // platform's paid records ahead of its save when it is opened again and locks instead of
+  // charging twice. A completed journal is the only copy of paid progress not yet in a
+  // checkpoint, so it never gives way here; parkOthers moves it to a key of its own instead.
+  function journalsWith(task, limit = MAX_VALUE) {
+    const records = mergeJournals(task);
+    while (byteLength(canonical(packJournals(records))) > limit) {
+      const oldest = records.findIndex((old, i) => i < records.length - 1 && !old.completed);
+      if (oldest < 0) break;
+      records.splice(oldest, 1);
+    }
+    return records;
+  }
+
+  function mergeJournals(task) {
     let indexedEntries = [];
     try { indexedEntries = index().entries; } catch { /* ignore unreadable index */ }
+    const parked = new Set(parkedJournals().map((record) => canonical(record)));
     return [
-      ...journals().filter((old) => {
+      ...pendingJournals().filter((old) => {
         if (sameConversation(old, task.position)) return false;
+        if (parked.has(canonical(old))) return false;
         // Prune another conversation's stale completed journal if a newer checkpoint
         // already covers all known paid progress for that conversation.
         if (old.completed && old.game === def.id && paidConflict(old.position, old.inFlight) &&
@@ -1186,7 +1229,7 @@ export function saveSystem(runtime) {
 
   async function storedPositions({ requireReadable = false } = {}) {
     if (!runtime.capabilities().saves) {
-      if (requireReadable && sdk.save?.get) throw new Error('Save storage is unavailable');
+      if (requireReadable && sdk.save?.get) throw turnError('save_unavailable', 'Save storage is unavailable');
       return [];
     }
     const pending = get(PENDING);
@@ -1194,15 +1237,15 @@ export function saveSystem(runtime) {
       const meta = get(META);
       if (sdk.save.keys().some(key => (key === PENDING && pending == null) ||
           ((key === META || KEYS.includes(key)) && meta == null))) {
-        throw new Error('Save storage is incomplete');
+        throw turnError('save_unavailable', 'Save storage is incomplete');
       }
     }
     const records = unpackJournals(pending);
     if (requireReadable && pending != null &&
         ((!pending.position && !Array.isArray(pending.journals)) || records.some(task => !task?.position))) {
-      throw new Error('Cannot identify saved journals');
+      throw turnError('save_unavailable', 'Cannot identify saved journals');
     }
-    const positions = records.filter(task => task.game === def.id).map(task => task.position);
+    const positions = withParked(records).filter(task => task.game === def.id).map(task => task.position);
     for (const entry of index().entries) {
       const snapshot = requireReadable || !entry.position ? await readSnapshot(entry) : null;
       const position = requireReadable ? snapshot?.record.position : entry.position ?? snapshot?.record.position;
@@ -1210,7 +1253,7 @@ export function saveSystem(runtime) {
           entry.position.conversation !== position.conversation ||
           entry.position.historyKey !== position.historyKey ||
           entry.position.archiveId !== position.archiveId))) {
-        throw new Error('Cannot identify a saved checkpoint');
+        throw turnError('save_unavailable', 'Cannot identify a saved checkpoint');
       }
       if (position) positions.push(position);
     }
@@ -1218,7 +1261,7 @@ export function saveSystem(runtime) {
         !position.conversation || (position.historyKey !== null &&
           (typeof position.historyKey !== 'string' || !position.historyKey)) ||
         (Object.hasOwn(position, 'archiveId') && (typeof position.archiveId !== 'string' || !position.archiveId)))) {
-      throw new Error('Cannot identify a saved conversation');
+      throw turnError('save_unavailable', 'Cannot identify a saved conversation');
     }
     return positions;
   }
@@ -1600,8 +1643,8 @@ export function saveSystem(runtime) {
   function mayHaveStoredData() {
     if (!sdk.save?.get) return false;
     try {
-      return get(PENDING) != null || get(META) != null ||
-        sdk.save.keys?.().some(key => key === PENDING || key === META || KEYS.includes(key)) === true;
+      return get(PENDING) != null || get(META) != null || PARKED.some((key) => get(key) != null) ||
+        sdk.save.keys?.().some(key => key === PENDING || key === META || KEYS.includes(key) || PARKED.includes(key)) === true;
     } catch {
       return true;
     }
@@ -1806,24 +1849,58 @@ export function saveSystem(runtime) {
     return true;
   }
 
+  // Two players' cards were found with hg-pending holding only completed paid turns of earlier
+  // conversations (56 KB + 7 KB, 2026-12-19): nothing could be dropped, so every new game was
+  // refused before its first AI turn. Those journals are the only copy of paid progress that
+  // never reached a checkpoint, so they move instead: the largest goes to a parked key (copy
+  // first, hg-pending drops it on its next write), and reopening that conversation finds it there.
+  async function parkOthers(task, limit) {
+    let records = journalsWith(task, limit);
+    while (byteLength(canonical(packJournals(records))) > limit) {
+      const candidates = records.slice(0, -1).filter((old) => old.completed && old.game === def.id &&
+        byteLength(canonical(old)) <= MAX_VALUE);
+      if (!candidates.length) return false;
+      const size = (record) => byteLength(canonical(record));
+      const victim = candidates.reduce((a, b) => size(b) > size(a) ? b : a);
+      const key = PARKED.find((name) => get(name)?.position && sameConversation(get(name), victim.position)) ??
+        PARKED.find((name) => get(name) == null);
+      if (!key) return false;
+      if (get(key) == null && (sdk.save.keys?.().length ?? MAX_KEYS) >= MAX_KEYS) return false;
+      await sdk.save.set(key, victim);
+      writes.push(Date.now());
+      records = journalsWith(task, limit);
+    }
+    return true;
+  }
+
+  // A parked journal whose conversation has written hg-pending again is an older copy.
+  async function dropStaleParked() {
+    const own = pendingJournals();
+    for (const key of PARKED) {
+      const parked = get(key);
+      if (parked?.position && own.some((task) => sameConversation(task, parked.position))) await sdk.save.remove(key);
+    }
+  }
+
   async function writePending(task, { reserve = 0 } = {}) {
     if (dirtyPending && dirtyPending.epoch === runtime.epoch && sameConversation(dirtyPending.task, task.position)) {
       discardDirty(runtime.epoch);
     }
     const snapshotTask = clone(task);
-    const initialPacked = packJournals(journalsWith(snapshotTask));
-    const bytes = byteLength(canonical(initialPacked));
     const limit = reserve > 0 ? Math.max(0, MAX_VALUE - reserve) : MAX_VALUE;
+    await parkOthers(snapshotTask, limit);
+    const initialPacked = packJournals(journalsWith(snapshotTask, limit));
+    const bytes = byteLength(canonical(initialPacked));
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
-      throw new Error('Pending turn exceeds the storage budget');
+      throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
     }
     await set(PENDING, () => {
-      const packed = packJournals(journalsWith(snapshotTask));
+      const packed = packJournals(journalsWith(snapshotTask, limit));
       const nextBytes = byteLength(canonical(packed));
       if (nextBytes > limit) {
         emit('save:over-budget', { bytes: nextBytes });
-        throw new Error('Pending turn exceeds the storage budget');
+        throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
       }
       return {
         value: packed,
@@ -1832,12 +1909,19 @@ export function saveSystem(runtime) {
         source: snapshotTask.position,
       };
     }, snapshotTask.position, snapshotTask.inFlight);
+    await dropStaleParked();
   }
 
   const packJournals = (records) => records.length === 1 ? records[0] : { journals: records };
 
   async function clearPending(position = currentPosition, includeCompleted = false) {
-    const records = journals();
+    for (const key of PARKED) {
+      const parked = get(key);
+      if (parked?.position && sameConversation(parked, position) && !(parked.completed && !includeCompleted)) {
+        await sdk.save.remove(key);
+      }
+    }
+    const records = pendingJournals();
     const remaining = records.filter((task) => !sameConversation(task, position) || task.completed && !includeCompleted);
     if (remaining.length === records.length) return;
     const represented = representedPosition(position);
