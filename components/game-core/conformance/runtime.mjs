@@ -280,7 +280,10 @@ function registerCases(check, { createGame, hashState }) {
         assert.deepEqual(cached.writes, []);
         assert.equal(lookups, 1);
         assert.equal(result.rows.at(-1).status, 'unknown');
-        assert.equal(result.rows.at(-1).error, failures === 2 ? 'confirmation_unavailable' : 'newer_progress');
+        // The check could not read the history: the step stays unknown. A call the server did not
+        // answer says so (NETWORK, 1.2.2); one that answered without settling cannot be confirmed.
+        const unconfirmed = outcome === 'network-error' ? 'NETWORK' : 'confirmation_unavailable';
+        assert.equal(result.rows.at(-1).error, failures === 2 ? unconfirmed : 'newer_progress');
         assert.equal(stale.locked, failures === 2 ? null : 'newer_progress');
         if (failures === 2) assert.equal(stale.turn.pending()?.state, 'in-flight');
       });
