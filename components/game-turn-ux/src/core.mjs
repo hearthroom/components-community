@@ -161,7 +161,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       rowStatus: typeof row.status === 'string' ? row.status : undefined };
   }
   function rememberThrown(error, steps) {
-    failure = { key: keyOfThrown(error), step: steps?.[0]?.step, actorLabel: labelOf(steps, 0),
+    // game-core 1.5.1 names the step a not-sent error stopped at; otherwise the first step run.
+    const at = typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
+    failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
       ...(error?.sent === false ? { sent: false } : {}),
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
@@ -362,8 +364,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     let at = 0;
     for (const [i, r] of rows.entries()) {
       log.push(freeze({ turn, step: String(r?.step ?? ''), actorLabel: labelOf(steps, at), status: String(r?.status ?? 'unknown') }));
-      // A failed row followed by another row of the same step was repaired: same step, same seat.
-      if (!(r?.status === 'failed' && rows[i + 1]?.step === r?.step)) at += 1;
+      // A failed row followed by another attempt of the same step was repaired: same seat. The
+      // rows a stopped turn adds for the steps after it (previous_step_stopped) are not attempts.
+      const next = rows[i + 1];
+      const repaired = r?.status === 'failed' && next?.step === r?.step && next?.error !== 'previous_step_stopped';
+      if (!repaired) at += 1;
     }
   }
   // A thrown retry: the bar shows what can be known, the same way for the player's click and the automatic one.
@@ -387,9 +392,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // what earlier steps of the turn were charged (err.charged). Earlier automatic attempts keep
   // their charge. Retry runs the same steps again; the barrier's own panel covers a capability that is gone.
   function settleNotSent(error) {
-    // err.charged is what earlier steps of the turn were charged; this step never went out.
+    // err.charged is what the turn was charged so far, this step's earlier attempts included.
+    // game-core 1.5.1 also gives err.stepCharge, this step's own; without it the turn's is used.
     const turnOwn = error?.charged === 0 ? 'none' : Number.isFinite(error?.charged) && error.charged > 0 ? 'some' : 'unknown';
-    const words = withEarlier('none', failure?.step, turnOwn);
+    const own = ['none', 'some', 'unknown'].includes(error?.stepCharge) ? error.stepCharge : turnOwn;
+    const words = withEarlier(own, failure?.step, turnOwn);
     const canRetry = canRetryNow() || Boolean(lastSteps?.length);
     set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
