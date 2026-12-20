@@ -105,20 +105,60 @@ function parseScopeKey(key) {
   return null;
 }
 
-async function readContextEntries(sdk, { context, instance, source }, optional) {
+// Every capture reads each seat's record, and a long game has hundreds of entries per seat: read
+// in full each time, a twelve-seat game made a hundred requests and megabytes per step. A seat's
+// record only grows at its end, except that an entry not yet settled (its call still running)
+// changes in place, and a stream move or another device can take entries away. So each seat keeps
+// what was read up to its last settled entry, and the next read starts at that entry: if the page
+// still begins with it, the rest is replaced; if not, the seat is read again from the start.
+// A read that fails fails the capture, as before: nothing kept is ever returned as fresh.
+function settledPrefix(entries) {
+  const open = entries.findIndex((entry) => entry.settled !== true);
+  return open < 0 ? entries.length : open;
+}
+
+// The platform limits how often a player may read records. A refused read (RATE_LIMITED) waits
+// the time it names and tries again; every read of one capture waits on the same clock, so a
+// refusal is not answered by a burst of retries. After READ_WAIT_MAX_MS the capture gives up as
+// RATE_LIMITED, and the turn is stopped to be tried again instead of being locked.
+const READ_WAIT_MAX_MS = 30_000;
+const READ_WAIT_DEFAULT_MS = 1_000;
+
+function readGate() {
+  return { until: 0, since: 0 };
+}
+
+async function paced(gate, read) {
+  for (;;) {
+    const wait = gate.until - Date.now();
+    if (wait > 0) await waitAbortable(wait);
+    try {
+      return await read();
+    } catch (error) {
+      if (error?.code !== 'RATE_LIMITED') throw error;
+      const now = Date.now();
+      gate.since ||= now;
+      if (now - gate.since >= READ_WAIT_MAX_MS) throw error;
+      const seconds = Number(error?.data?.retryAfter ?? error?.retryAfter);
+      const delay = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1000) : READ_WAIT_DEFAULT_MS;
+      gate.until = Math.max(gate.until, now + Math.min(delay, READ_WAIT_MAX_MS));
+    }
+  }
+}
+
+async function readPages(sdk, { context, instance, source }, afterSeq, optional, first, gate = readGate()) {
   const entries = [];
-  let afterSeq = 0;
   for (;;) {
     let page;
     try {
-      page = await sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT });
+      page = await paced(gate, () => sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT }));
     } catch (error) {
       // Hidden (visible:false) contexts are omitted from sdk.context.instances(), so
       // candidate scopes are probed directly via sdk.context.list (which sends
       // includeHidden=1 on the play page). A CONTEXT_UNAVAILABLE error on the first
       // page means that scope has no records in this conversation yet; any other
       // error (e.g. NETWORK) must still fail closed.
-      if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') return null;
+      if (optional && afterSeq === first && error?.code === 'CONTEXT_UNAVAILABLE') return null;
       throw error;
     }
     if (!Array.isArray(page?.entries)) {
@@ -131,14 +171,41 @@ async function readContextEntries(sdk, { context, instance, source }, optional) 
     }
     afterSeq = page.nextAfterSeq;
   }
+  return entries;
+}
+
+async function readContextEntries(sdk, scope, optional, kept, gate) {
+  const { context, instance, source } = scope;
+  const key = contextKey(scope);
+  const held = kept?.get(key);
+  kept?.delete(key);
+  let entries = null;
+  if (held) {
+    const anchor = held[held.length - 1];
+    try {
+      const fresh = await readPages(sdk, scope, Math.max(0, anchor.seq - 1), false, -1, gate);
+      // Kept entries are copied out so that no caller can change what the next read builds on.
+      if (fresh[0]?.seq === anchor.seq && fresh[0].callId === anchor.callId) entries = [...structuredClone(held.slice(0, -1)), ...fresh];
+    } catch (error) {
+      // The seat is gone (a new game, another device): read it as a seat never seen.
+      if (error?.code !== 'CONTEXT_UNAVAILABLE') throw error;
+    }
+  }
+  if (!entries) {
+    entries = await readPages(sdk, scope, 0, optional, 0, gate);
+    if (!entries) return null;
+  }
+  const settled = settledPrefix(entries);
+  if (kept && settled > 0) kept.set(key, structuredClone(entries.slice(0, settled)));
   if (optional && !entries.length) return null;
   return { context, instance, source, entries };
 }
 
-async function readContexts(sdk, extraScopes = []) {
+export async function readContexts(sdk, extraScopes = [], kept = null) {
   if (!sdk.capabilities?.().contexts) return [];
   if (!sdk.context?.instances || !sdk.context.list) return null;
-  const visible = await sdk.context.instances();
+  const gate = readGate();
+  const visible = await paced(gate, () => sdk.context.instances());
   if (!Array.isArray(visible)) {
     throw Object.assign(new Error('Invalid context instances response'), { code: 'INVALID_RESPONSE' });
   }
@@ -160,7 +227,9 @@ async function readContexts(sdk, extraScopes = []) {
     seen.add(key);
     targets.push({ scope: normalized, optional: true });
   }
-  const results = await Promise.all(targets.map(({ scope, optional }) => readContextEntries(sdk, scope, optional)));
+  // A seat no longer listed is not kept.
+  if (kept) for (const key of [...kept.keys()]) if (!seen.has(key)) kept.delete(key);
+  const results = await Promise.all(targets.map(({ scope, optional }) => readContextEntries(sdk, scope, optional, kept, gate)));
   return results.filter(Boolean);
 }
 
@@ -1368,6 +1437,15 @@ export function saveSystem(runtime) {
     };
   }
 
+  // What each seat's record held when last read, for this conversation and this game only.
+  let seatReads = null;
+  function keptReads(epoch, conversation) {
+    if (seatReads?.epoch !== epoch || seatReads.conversation !== conversation) {
+      seatReads = { epoch, conversation, kept: new Map() };
+    }
+    return seatReads.kept;
+  }
+
   async function captureOutcome({ context = true, scopes = [] } = {}) {
     const epoch = runtime.epoch;
     let historyNetworkError = false;
@@ -1388,14 +1466,16 @@ export function saveSystem(runtime) {
     }
     const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
-    const contexts = context ? await readContexts(sdk, extraScopes).catch((err) => {
+    let refused = false;
+    const contexts = context ? await readContexts(sdk, extraScopes, keptReads(epoch, identity.conversation)).catch((err) => {
       if ((err?.code ?? 'NETWORK') === 'NETWORK') contextNetworkError = true;
+      if (err?.code === 'RATE_LIMITED') refused = true;
       return null;
     }) : [];
     if (!contexts || epoch !== runtime.epoch) {
-      const transientNetwork = epoch === runtime.epoch && !contexts && contextNetworkError &&
+      const transientNetwork = epoch === runtime.epoch && !contexts && (contextNetworkError || refused) &&
         Boolean(currentPosition) && !identityBlocked;
-      return { observed: null, transientNetwork };
+      return { observed: null, transientNetwork, ...(transientNetwork && refused ? { transientCode: 'RATE_LIMITED' } : {}) };
     }
     if (context) {
       for (const scope of scopes) rememberScope(identity.conversation, scope);
