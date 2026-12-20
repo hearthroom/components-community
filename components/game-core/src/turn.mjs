@@ -229,6 +229,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(meta.reason === 'context_full' ? { reason: meta.reason } : {}),
       channel: meta.channel === 'main' ? 'main' : 'context',
       charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
+      ...(['none', 'some', 'unknown'].includes(meta.stepCharge) ? { stepCharge: meta.stepCharge } : {}),
     };
   }
   function exportRetryable() {
@@ -245,6 +246,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
+      ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
     });
   }
   function retryable() {
@@ -259,6 +261,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
+      ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
     });
   }
   runtime.clearRetryable = clearRetryable;
@@ -944,6 +947,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return 'unknown';
   }
 
+  // The failed step's own charge: a turn of several seats charges the seats applied before it,
+  // which is not a charge of the step that failed. A step that repeats in the turn counts all
+  // of its rows, which can only say more was charged.
+  function stepChargeOf(task, offset) {
+    const step = task.steps[offset]?.step;
+    const rows = (Array.isArray(task.rows) ? task.rows : []).filter((r) => r?.step === step);
+    if (rows.some((r) => Number.isFinite(r.charged) && r.charged > 0)) return 'some';
+    if (rows.length > 0 && rows.every((r) => r.charged === 0 && r.settled === true)) return 'none';
+    return 'unknown';
+  }
+
   function retryChargeOf(task) {
     const rows = Array.isArray(task.rows) ? task.rows : [];
     if (task.spent > 0 || rows.some((r) => Number.isFinite(r?.charged) && r.charged > 0)) return 'some';
@@ -972,6 +986,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
       channel: task.failedAt.channel ?? getStep(remaining[0].step)?.channel ?? 'context',
       charge: retryChargeOf(task),
+      stepCharge: stepChargeOf(task, start),
     };
   }
 

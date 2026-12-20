@@ -265,6 +265,10 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   detail?, hint }, where hint is the generic line. A non-empty string it returns, up to 1000
   bytes, is sent as vars.hgRepair in place of the generic line, and is kept in the sent vars.
   A hook that throws or returns no string leaves the generic line.
+- game.turn.retryable() also gives stepCharge: the failed step's own charge ('none' | 'some'
+  | 'unknown'), beside charge for the whole turn. In a turn of several seats, seats applied
+  before the failed one make charge 'some' while the failed step itself may be 'none'
+  (game-turn-ux 1.9.0 shows that one).
 
 ## When the server stops answering (1.2.0–1.2.2)
 

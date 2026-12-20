@@ -221,3 +221,25 @@ test('a repair line hook that throws or returns nothing leaves the generic line'
     assert.equal(sent[1].hgRepair, 'No tool call was returned. Call move with valid arguments instead of replying with plain text.');
   }
 });
+
+// A vote round runs several seats in one turn: a seat that failed free after others were
+// applied and charged is not a charged failure.
+test("a kept failure gives the failed step's own charge beside the turn's", async () => {
+  const f = fixture();
+  const step = (purpose) => ({ version: 1, channel: 'context', context: 'turn', tool: 'move', purpose, repair: 0 });
+  const game = await ready(f, definition({ steps: { a: step('a'), b: step('b') } }));
+  let calls = 0;
+  f.sdk.context.run = async (_id, vars) => {
+    calls += 1;
+    const callId = f.admit(vars);
+    const ok = calls === 1;
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status: ok ? 'complete' : 'failed', settled: true, charged: ok ? 2 : 0 });
+    return ok
+      ? { callId, status: 'complete', text: '', charged: 2, settled: true, toolCall: { valid: true, name: 'move', args: { by: 1 } } }
+      : { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null, reasonCode: 'service_unavailable' };
+  };
+  const result = await game.turn.run([{ step: 'a' }, { step: 'b' }]);
+  assert.deepEqual(result.rows.map((r) => [r.step, r.status, r.charged]), [['a', 'applied', 2], ['b', 'failed', 0]]);
+  const kept = game.turn.retryable();
+  assert.deepEqual([kept.charge, kept.stepCharge], ['some', 'none']);
+});
