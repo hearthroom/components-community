@@ -2,6 +2,8 @@ import { byteLength, canonical, clone, executionId } from './state.mjs';
 import { contextKey, readHistory } from './saves.mjs';
 import { markNotSent, turnError } from './errors.mjs';
 
+// What a context step's AI got wrong after its repairs, kept on the row (row.toolError).
+const TOOL_ERRORS = new Set(['tool_missing', 'wrong_tool', 'invalid_tool_args', 'command_rejected']);
 // Why the platform says a model call failed, kept on the row (row.reason) for the status line.
 const MODEL_REASONS = new Set(['output_limit', 'forced_tool_missing', 'service_unavailable']);
 
@@ -234,6 +236,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
       ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
+      ...(TOOL_ERRORS.has(meta.toolError) ? { toolError: meta.toolError } : {}),
       channel: meta.channel === 'main' ? 'main' : 'context',
       charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
       ...(['none', 'some', 'unknown'].includes(meta.stepCharge) ? { stepCharge: meta.stepCharge } : {}),
@@ -251,6 +254,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       maxCharge: saved.maxCharge,
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
+      ...(saved.toolError ? { toolError: saved.toolError } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
       ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
@@ -266,6 +270,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: saved.retryCount,
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
+      ...(saved.toolError ? { toolError: saved.toolError } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
       ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
@@ -798,12 +803,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // An earlier attempt's tool problem does not name a later failure of another kind (a
       // timeout after a repair is a timeout).
       const err = applied?.error ?? (toolFailure ? task.repairError : null) ?? response.status;
+      // Marked only once the step's repairs were spent: an answer recovered after a lost reply
+      // (attempt below the step's repair count) has not had its repair yet, and a retry sends it.
+      const toolError = toolFailure && !applied?.ok && attempt >= repairCount(step) ? toolFailure : null;
       const reason = platformReason(response);
       note(task, { ...row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err),
-        ...(reason ? { reason } : {}), ...(toolFailure && !applied?.ok ? { toolError: toolFailure } : {}) });
+        ...(reason ? { reason } : {}), ...(toolError ? { toolError } : {}) });
       if (!applied?.ok) {
         // The platform's reason is kept with the failure, so a reload names the same error.
-        task.failedAt ??= { offset, error: err, channel: 'context', ...(reason ? { reason } : {}) };
+        task.failedAt ??= { offset, error: err, channel: 'context', ...(reason ? { reason } : {}), ...(toolError ? { toolError } : {}) };
         return 'blocked';
       }
       return 'done';
@@ -1010,6 +1018,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
       error: task.failedAt.error ?? null,
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
+      ...(task.failedAt.toolError ? { toolError: task.failedAt.toolError } : {}),
       channel: task.failedAt.channel ?? getStep(remaining[0].step)?.channel ?? 'context',
       charge: retryChargeOf(task),
       stepCharge: stepChargeOf(task, start),

@@ -46,12 +46,12 @@ export function autoRetryPolicy(option) {
 }
 
 // The AI answered but did not make a valid move after its repairs: no call, several calls or an
-// undeclared name, the wrong tool, bad arguments, or a move the card refused. game-core 1.6.0
-// marks the row (toolError); with an older game-core the error names it.
+// undeclared name, the wrong tool, bad arguments, or a move the card refused. Only game-core
+// 1.6.0 marks the row (toolError) after the repairs are spent; older rows cannot tell a tool
+// failure from a later timeout, so they keep the automatic tries they always had.
 export const TOOL_FAILURE_KEYS = new Set(['ai_no_action', 'ai_bad_action']);
 export function isToolFailure(row) {
-  if (!object(row) || row.status !== 'failed') return false;
-  return typeof row.toolError === 'string' || TOOL_FAILURE_KEYS.has(keyOfRow(row));
+  return object(row) && row.status === 'failed' && typeof row.toolError === 'string';
 }
 const FAILED = new Set(['failed_uncharged', 'failed_charged']);
 
@@ -122,8 +122,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
   let autoUsed = 0, toolUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
-  // How many times in a row this turn stopped on the bar at the same step.
-  let stops = { turn: 0, step: null, n: 0 };
+  // How many tries in a row of the same step (its place in this turn) ended on the bar as a tool
+  // failure. Counted when a try's result is settled, never when a kept failure is shown again;
+  // a success, another kind of failure, a model switch, Skip or a new turn starts over.
+  let streak = { id: null, n: 0 };
   // The rows of this turn's earlier automatic attempts, for the failed step's own charge.
   let autoRows = [];
   const keepRows = (result) => { if (Array.isArray(result?.rows)) autoRows.push(...result.rows); };
@@ -168,9 +170,17 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       ...(autoUsed > 0 ? { attempts: autoUsed } : {}),
     });
   }
+  // The failed step's place in this turn: game-core's kept failure gives it (seats may share a
+  // step name); otherwise the first step of that name.
+  function placeOf(step, steps = lastSteps) {
+    const info = retryableInfo();
+    if (Number.isSafeInteger(info?.offset) && info.steps?.[0]?.step === step && (!steps || steps[info.offset]?.step === step)) return info.offset;
+    return Array.isArray(steps) ? steps.findIndex((s) => s?.step === step) : -1;
+  }
+  function stopId(step) { return `${turnNo}:${placeOf(step)}:${step}`; }
   function rememberRow(row, steps) {
     if (!row) { failure = null; return; }
-    const index = Array.isArray(steps) ? steps.findIndex((s) => s?.step === row.step) : -1;
+    const index = placeOf(row.step, steps);
     failure = { key: keyOfRow(row), step: typeof row.step === 'string' ? row.step : undefined,
       actorLabel: index >= 0 ? labelOf(steps, index) : undefined,
       raw: typeof row.error === 'string' ? row.error : undefined,
@@ -195,12 +205,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
     if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
-    if (FAILED.has(rest.status)) {
-      const step = error?.step ?? null;
-      if (!FAILED.has(state.status)) {
-        stops = stops.turn === turnNo && stops.step === step ? { ...stops, n: stops.n + 1 } : { turn: turnNo, step, n: 1 };
-      }
-      if (stops.turn === turnNo && stops.step === step && stops.n >= 2) rest.failedStops = stops.n;
+    if (FAILED.has(rest.status) && streak.n >= 2 && error && TOOL_FAILURE_KEYS.has(error.key) && streak.id === stopId(error.step)) {
+      rest.failedStops = streak.n;
     }
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
@@ -298,7 +304,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const steps = retryStepsOf(info);
     // A kept failure names the refusal's reason as the run row did, so a reload shows the same error.
     const reason = typeof info?.reason === 'string' ? info.reason : undefined;
-    failure = { key: keyOfRow({ error: code, reason }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
+    const toolError = typeof info?.toolError === 'string' ? info.toolError : undefined;
+    failure = { key: keyOfRow({ status: 'failed', error: code, reason, toolError }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
     if (TOOL_CODES.has(code)) { modelPicked = false; return { status: 'tool_unsupported', code, ...retryFlags() }; }
     // stepCharge (game-core 1.5.0) is the failed step's own charge; charge covers the whole turn.
@@ -319,6 +326,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const lock = lockStatus();
     const row = failingRow(result);
     rememberRow(row, lastSteps);
+    if (isToolFailure(row)) {
+      const id = stopId(row.step);
+      streak = streak.id === id ? { id, n: streak.n + 1 } : { id, n: 1 };
+    } else if (!row || row.status === 'failed') streak = { id: null, n: 0 };
     if (lock || (row && LOCKS.has(row.error))) {
       return barrier ? set({ status: 'ready' }) : set({ status: 'locked', code: lock || row.error });
     }
@@ -446,7 +457,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     });
   }
   // Worth retrying on its own: the turn failed on something another attempt can get past
-  // (upstream error, timeout, network, a tool call still missing after repair).
+  // (upstream error, timeout, network). An AI still without a valid move after its repairs is
+  // retried only as often as the card allows (toolFailures), since each try is charged.
   function autoRetryable(result) {
     if (!live || lockStatus()) return false;
     const row = failingRow(result);
@@ -548,6 +560,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     turnNo += 1;
     autoUsed = 0;
     toolUsed = 0;
+    streak = { id: null, n: 0 };
     autoCharge = 'none';
     autoRows = [];
     thrownChecked = false;
@@ -658,6 +671,12 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (typeof onSwitchModel === 'function') await onSwitchModel(state);
     else if (typeof sdk?.model?.openPicker === 'function') await sdk.model.openPicker();
     else return false;
+    // Another model starts the count of failed tries over.
+    streak = { id: null, n: 0 };
+    if (live && state === before && FAILED.has(state.status) && state.failedStops) {
+      const { failedStops: _n, error: _e, ...rest } = state;
+      set(rest);
+    }
     // The picker has closed: Retry now tries the step on what the player chose.
     if (live && state === before && state.status === 'tool_unsupported') {
       modelPicked = true;
@@ -671,6 +690,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live || running || skipping || lockStatus() || ownsPending(pendingInfo())) return false;
     if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
     if (typeof onSkip !== 'function') return false;
+    streak = { id: null, n: 0 };
     skipping = true;
     const snapshot = state;
     try {

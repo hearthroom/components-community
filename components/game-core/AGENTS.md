@@ -34,8 +34,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
 - The final failed row of a context step whose AI answered without a valid move (no call,
   several calls or an undeclared name, the wrong tool, bad arguments, a move the game refused)
   carries row.toolError: the repair code ('tool_missing' | 'wrong_tool' | 'invalid_tool_args' |
-  'command_rejected') (1.6.0). A later failure of another kind (a timeout after a repair) is
-  named after itself, not after the earlier attempt.
+  'command_rejected') (1.6.0), only once the step's repairs are spent: an answer recovered
+  after a lost reply at a lower attempt is not marked, so a retry sends its repair. The kept
+  failure carries it too (retryable().toolError, kept across a reload). A later failure of
+  another kind (a timeout after a repair) is named after itself, not after the earlier attempt.
+  Main-channel steps are not marked.
   Throw new turn errors through turnError() in src/errors.mjs; a test checks the list.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.
