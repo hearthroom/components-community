@@ -65,6 +65,15 @@ function heavierCharge(a, b) {
 }
 
 /** 'none' | 'some' | 'unknown' for a whole turn result. */
+// What the failed step itself was charged, over this result's rows and earlier attempts' rows.
+// A turn may run several seats (a vote round): the seats before the failed one were applied
+// and charged, and that is not a charge of the failed step.
+export function stepChargeOf(rows, step) {
+  const own = (Array.isArray(rows) ? rows : []).filter((r) => object(r) && r.step === step);
+  if (own.some((r) => Number.isFinite(r.charged) && r.charged > 0)) return 'some';
+  return own.every((r) => r.charged === 0 && r.settled === true) ? 'none' : 'unknown';
+}
+
 export function chargeOf(result) {
   const rows = Array.isArray(result?.rows) ? result.rows : [];
   const total = result?.charged;
@@ -98,6 +107,24 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
   let autoUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
+  // The rows of this turn's earlier automatic attempts, for the failed step's own charge.
+  let autoRows = [];
+  const keepRows = (result) => { if (Array.isArray(result?.rows)) autoRows.push(...result.rows); };
+  // A failure's charge words with this turn's earlier automatic attempts folded in: the step's
+  // own attempts into charge, every attempt into turnCharge (set only when it says more).
+  function withEarlier(own, step, turnOwn = own) {
+    const charge = step === undefined ? heavierCharge(own, autoCharge) : heavierCharge(own, stepChargeOf(autoRows, step));
+    const turnCharge = heavierCharge(heavierCharge(turnOwn, own), autoCharge);
+    return { charge, ...(turnCharge !== charge ? { turnCharge } : {}) };
+  }
+  // A kept failure shown once the automatic attempts are over (a wait ended, a check found
+  // nothing): game-core's charge words cover its last run only.
+  function failedWithEarlier(next) {
+    if (!['failed_uncharged', 'failed_charged'].includes(next.status)) return next;
+    const { turnCharge: _t, ...rest } = next;
+    const words = withEarlier(next.charge ?? 'unknown', failure?.step, next.turnCharge ?? next.charge ?? 'unknown');
+    return { ...rest, ...words, status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged' };
+  }
   // What the last failure was, for state.error: the failing row or the thrown error, and its steps.
   let failure = null;
   // A model that cannot do this step is refused again: Retry waits until the player has switched.
@@ -134,7 +161,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       rowStatus: typeof row.status === 'string' ? row.status : undefined };
   }
   function rememberThrown(error, steps) {
-    failure = { key: keyOfThrown(error), step: steps?.[0]?.step, actorLabel: labelOf(steps, 0),
+    // game-core 1.5.1 names the step a not-sent error stopped at; otherwise the first step run.
+    const byIndex = Number.isSafeInteger(error?.stepIndex) && steps?.[error.stepIndex]?.step === error?.step ? error.stepIndex : -1;
+    const at = byIndex >= 0 ? byIndex
+      : typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
+    failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
       ...(error?.sent === false ? { sent: false } : {}),
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
@@ -148,7 +179,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
     if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
-      rest.message === state.message && rest.charge === state.charge && rest.code === state.code &&
+      rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
       rest.retryAttempt === state.retryAttempt && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
@@ -200,7 +231,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (canRetryNow()) {
       if (autoUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
       const info = retryableInfo();
-      set(statusForRetryable({ ...info, error: info?.error || code }));
+      set(failedWithEarlier(statusForRetryable({ ...info, error: info?.error || code })));
       return;
     }
     set({ status: 'ready' });
@@ -246,11 +277,15 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     failure = { key: keyOfRow({ error: code, reason }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
     if (TOOL_CODES.has(code)) { modelPicked = false; return { status: 'tool_unsupported', code, ...retryFlags() }; }
-    if (info?.charge === 'none' && code !== 'confirmation_required') {
-      return { status: 'failed_uncharged', charge: 'none', code, ...retryFlags() };
+    // stepCharge (game-core 1.5.0) is the failed step's own charge; charge covers the whole turn.
+    const own = ['none', 'some', 'unknown'].includes(info?.stepCharge) ? info.stepCharge : info?.charge;
+    const turnCharge = info?.charge === 'some' || info?.charge === 'none' ? info.charge : 'unknown';
+    const extra = (charge) => (info?.stepCharge !== undefined && turnCharge !== charge ? { turnCharge } : {});
+    if (own === 'none' && code !== 'confirmation_required') {
+      return { status: 'failed_uncharged', charge: 'none', ...extra('none'), code, ...retryFlags() };
     }
-    const charge = info?.charge === 'some' ? 'some' : 'unknown';
-    return { status: 'failed_charged', charge, code, ...retryFlags() };
+    const charge = own === 'some' ? 'some' : 'unknown';
+    return { status: 'failed_charged', charge, ...extra(charge), code, ...retryFlags() };
   }
 
   // Maps a finished (or thrown) turn to the next status. `earlier` is the charge of
@@ -271,17 +306,27 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (barrier && row.channel === 'main') return set({ status: 'ready' }); // the barrier's B1/B2 dialogs own these
     const code = typeof row.error === 'string' ? row.error : undefined;
     if (MOVED_ON.has(code)) { lastSteps = null; return set({ status: 'ready' }); }
-    if (code === 'INSUFFICIENT') return set({ status: 'insufficient', code, ...(earlier !== 'none' ? { charge: earlier } : {}), ...retryFlags() });
+    if (code === 'INSUFFICIENT') {
+      const turnCharge = heavierCharge(chargeOf(result), earlier);
+      const charge = row.step === undefined ? turnCharge : heavierCharge(stepChargeOf(result.rows, row.step), stepChargeOf(autoRows, row.step));
+      // A refusal for credits is charged nothing itself: only earlier attempts can be.
+      const own = charge === 'none' && !autoRows.length ? {} : { charge };
+      return set({ status: 'insufficient', code, ...own, ...(turnCharge !== charge && turnCharge !== 'none' ? { turnCharge } : {}), ...retryFlags() });
+    }
     if (TOOL_CODES.has(code)) { modelPicked = false; return set({ status: 'tool_unsupported', code, ...retryFlags() }); }
     if (WAIT_CODES.has(code)) {
       autoCharge = heavierCharge(autoCharge, chargeOf(result));
+      keepRows(result);
       const s = Number(row.retryAfter);
       return Number.isSafeInteger(s) && s > 0 ? countdown(s, code) : quietWait(code);
     }
     // An unresolved step: the outcome must be checked before another turn can start.
     if (row.status === 'unknown' && ownsPending(pendingInfo())) return set({ status: 'needs_reconcile', code });
-    const charge = heavierCharge(chargeOf(result), earlier);
-    return set({ status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge, code, ...retryFlags() });
+    const turnCharge = heavierCharge(chargeOf(result), earlier);
+    const charge = row.step === undefined ? turnCharge
+      : heavierCharge(stepChargeOf(result.rows, row.step), stepChargeOf(autoRows, row.step));
+    return set({ status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge,
+      ...(turnCharge !== charge ? { turnCharge } : {}), code, ...retryFlags() });
   }
 
   // Reads local state only: game.turn.pending(), game.turn.retryable() and game.locked never touch the network.
@@ -317,8 +362,18 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       : [];
   }
   function logRows(result, steps, turn) {
-    for (const [i, r] of (Array.isArray(result?.rows) ? result.rows : []).entries()) {
-      log.push(freeze({ turn, step: String(r?.step ?? ''), actorLabel: labelOf(steps, i), status: String(r?.status ?? 'unknown') }));
+    const rows = Array.isArray(result?.rows) ? result.rows : [];
+    let at = 0;
+    for (const [i, r] of rows.entries()) {
+      log.push(freeze({ turn, step: String(r?.step ?? ''), actorLabel: labelOf(steps, at), status: String(r?.status ?? 'unknown') }));
+      // A failed row followed by another attempt of the same step was repaired: same seat. A
+      // stopped row of the same name is either that seat's repair stopped before sending (a
+      // failed flush, quote or budget) or the next seat stopped with the turn (previous_step_stopped,
+      // cancelled); a stopped turn ends with one row per step left, so the rows left tell which.
+      const next = rows[i + 1];
+      const sameName = r?.status === 'failed' && next?.step === r?.step;
+      const repaired = sameName && (next?.status !== 'stopped' || rows.length - 1 - i === steps.length - at);
+      if (!repaired) at += 1;
     }
   }
   // A thrown retry: the bar shows what can be known, the same way for the player's click and the automatic one.
@@ -342,10 +397,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // what earlier steps of the turn were charged (err.charged). Earlier automatic attempts keep
   // their charge. Retry runs the same steps again; the barrier's own panel covers a capability that is gone.
   function settleNotSent(error) {
-    const own = error?.charged === 0 ? 'none' : Number.isFinite(error?.charged) && error.charged > 0 ? 'some' : 'unknown';
-    const charge = heavierCharge(autoCharge, own);
+    // err.charged is what the turn was charged so far, this step's earlier attempts included.
+    // game-core 1.5.1 also gives err.stepCharge, this step's own; without it the turn's is used.
+    const turnOwn = error?.charged === 0 ? 'none' : Number.isFinite(error?.charged) && error.charged > 0 ? 'some' : 'unknown';
+    const own = ['none', 'some', 'unknown'].includes(error?.stepCharge) ? error.stepCharge : turnOwn;
+    const words = withEarlier(own, failure?.step, turnOwn);
     const canRetry = canRetryNow() || Boolean(lastSteps?.length);
-    set({ status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
+    set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
 
   function stopAutoWait() {
@@ -406,7 +464,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
         if (mode === 'retry' ? !canRetryNow() : !ownsPending(pendingInfo())) return { result, earlier: autoCharge };
       }
       // A check reports on the same attempt, so its unknown outcome is not a charge of its own.
-      if (result && mode === 'retry') autoCharge = heavierCharge(autoCharge, chargeOf(result));
+      if (result && mode === 'retry') { autoCharge = heavierCharge(autoCharge, chargeOf(result)); keepRows(result); }
       first = false;
       try {
         result = mode === 'retry' ? await game.turn.retry() : await game.turn.resume({ manual: true });
@@ -424,10 +482,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code: 'NETWORK' }); return; }
     set({ status: 'ready' });
     refresh();
-    if (earlier !== 'none' && ['failed_uncharged', 'failed_charged'].includes(state.status)) {
-      const charge = heavierCharge(state.charge ?? 'unknown', earlier);
-      set({ ...state, status: charge === 'none' ? 'failed_uncharged' : 'failed_charged', charge });
-    }
+    if (['failed_uncharged', 'failed_charged'].includes(state.status)) set(failedWithEarlier(state));
   }
   // A thrown turn that left a step to check: check it once on its own (and retry it when the
   // check finds it failed), the same way as an unknown outcome in a result.
@@ -467,6 +522,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     turnNo += 1;
     autoUsed = 0;
     autoCharge = 'none';
+    autoRows = [];
     thrownChecked = false;
     const turn = turnNo;
     lastSteps = steps.map((s) => ({ ...s }));
@@ -482,7 +538,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       settleThrown(steps, error);
       throw error;
     }
-    // Rows follow the steps in order (repairs reuse the same step), so the label comes from the same position.
+    // Rows follow the steps in order; a repaired step has a failed row, then its next attempt.
     logRows(result, steps, turn);
     let tail;
     try {
@@ -614,9 +670,12 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   // Step progress moves the running label to the next actor; locks and route changes land at once.
   if (typeof game.on === 'function') {
-    offs.push(game.on('turn:step', () => {
+    offs.push(game.on('turn:step', (row) => {
       if (!running || !running.steps.length) return;
-      running.index += 1;
+      // A failed attempt of the step running now may be repaired (sent again): the bar stays on
+      // that step until it is applied or the turn stops.
+      const current = running.steps[running.index]?.step;
+      if (!(row?.step === current && row?.status === 'failed')) running.index += 1;
       set({ status: 'running', actorLabel: labelOf(running.steps, running.index),
         ...(running.retryAttempt ? { retryAttempt: running.retryAttempt } : {}) });
     }));

@@ -98,7 +98,12 @@ test('a failure tells charged, not charged and unknown apart', async () => {
   assert.deepEqual([none.core.getState().status, none.core.getState().charge], ['failed_uncharged', 'none']);
   const some = make({ result: { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 0, settled: true }], charged: 2 } });
   await some.core.execute([{ step: 'a' }, { step: 'b' }]);
-  assert.deepEqual([some.core.getState().status, some.core.getState().charge], ['failed_charged', 'some']);
+  // Step a was applied and charged; the failed step b itself was charged nothing (12-20: a
+  // vote round's fifth seat failed free, and the bar said it was charged).
+  assert.deepEqual([some.core.getState().status, some.core.getState().charge, some.core.getState().turnCharge], ['failed_uncharged', 'none', 'some']);
+  const own = make({ result: { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 1, settled: true }], charged: 3 } });
+  await own.core.execute([{ step: 'a' }, { step: 'b' }]);
+  assert.deepEqual([own.core.getState().status, own.core.getState().charge, own.core.getState().turnCharge], ['failed_charged', 'some', undefined]);
   const unknown = make({ result: { rows: [{ step: 'think', status: 'failed', charged: null, settled: null }], charged: null } });
   await unknown.core.execute([{ step: 'think' }]);
   assert.deepEqual([unknown.core.getState().status, unknown.core.getState().charge], ['failed_charged', 'unknown']);
@@ -323,4 +328,122 @@ test('a kept failure that names context_full comes back after a reload as CONTEX
   assert.deepEqual([st.status, st.error?.key, st.error?.code, st.canRetry, st.canSwitchModel, st.canSkip],
     ['failed_uncharged', 'context_full', 'HR-CONTEXT-FULL', undefined, true, true]);
   core.dispose();
+});
+
+test("an earlier automatic attempt's charge on the failed step still counts; other steps' do not", async () => {
+  const charged = { rows: [{ step: 'b', status: 'failed', charged: 1, settled: true, error: 'failed' }], charged: 1 };
+  const free = { rows: [{ step: 'b', status: 'failed', charged: 0, settled: true, error: 'failed' }], charged: 0 };
+  const first = { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 0, settled: true, error: 'failed' }], charged: 2 };
+  for (const [retries, expected] of [[[charged], ['failed_charged', 'some']], [[free], ['failed_uncharged', 'none']]]) {
+    const { game, core, t } = make({ result: first }, { autoRetry: 1 });
+    const queue = [...retries];
+    game.turn.retryable = () => ({ steps: [{ step: 'b' }], error: 'failed', charge: 'some' });
+    game.turn.retry = async () => queue.shift();
+    const running = core.execute([{ step: 'a' }, { step: 'b' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    while (t.q.length) { t.tick(); await new Promise((r) => setTimeout(r, 0)); }
+    await running;
+    await new Promise((r) => setTimeout(r, 0));
+    const st = core.getState();
+    assert.deepEqual([st.status, st.charge], expected, JSON.stringify(st));
+    assert.equal(st.turnCharge ?? st.charge, 'some');
+  }
+});
+
+test("a kept failure uses the failed step's own charge when game-core gives it", () => {
+  for (const [info, expected] of [
+    [{ steps: [{ step: 'b' }], error: 'failed', charge: 'some', stepCharge: 'none' }, ['failed_uncharged', 'none', 'some']],
+    [{ steps: [{ step: 'b' }], error: 'failed', charge: 'some' }, ['failed_charged', 'some', undefined]],
+  ]) {
+    const { game, core } = make({ result: ok });
+    game.turn.retryable = () => info;
+    const st = core.refresh();
+    assert.deepEqual([st.status, st.charge, st.turnCharge], expected);
+  }
+});
+
+// Review of 1.9.0: every way a failure ends up on the bar uses the failed step's own charge.
+const voteRound = { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 0, settled: true, error: 'failed' }], charged: 2 };
+async function settleAll(running, t) {
+  for (let i = 0; i < 50; i++) { await new Promise((r) => setTimeout(r, 0)); while (t.q.length) t.tick(); }
+  return running;
+}
+
+test('a check that finds nothing after an automatic retry keeps the step free', async () => {
+  let pend = null;
+  const { game, core, t } = make({ result: voteRound, pending: () => pend }, { autoRetry: 1 });
+  game.turn.retryable = () => (pend ? null : { steps: [{ step: 'b' }], error: 'failed', charge: 'none', stepCharge: 'none' });
+  game.turn.retry = async () => { pend = { channel: 'context', step: 'b' }; return { rows: [{ step: 'b', status: 'unknown', charged: null, settled: null, error: 'NETWORK' }], charged: null }; };
+  game.turn.resume = async () => { pend = null; return null; };
+  await settleAll(core.execute([{ step: 'a' }, { step: 'b' }]), t);
+  const st = core.getState();
+  // The check found b's retry was never admitted: b was charged nothing; a was.
+  assert.deepEqual([st.status, st.charge, st.turnCharge], ['failed_uncharged', 'none', 'some']);
+});
+
+test('a not-sent retry after a free failure says the step was charged nothing', async () => {
+  const { game, core, t } = make({ result: voteRound }, { autoRetry: 1 });
+  game.turn.retryable = () => ({ steps: [{ step: 'b' }], error: 'failed', charge: 'some', stepCharge: 'none' });
+  game.turn.retry = async () => { throw Object.assign(new Error('Pending turn exceeds the storage budget'), { code: 'save_over_budget', sent: false, charged: 0 }); };
+  await settleAll(core.execute([{ step: 'a' }, { step: 'b' }]).catch((e) => e), t);
+  const st = core.getState();
+  assert.deepEqual([st.status, st.charge, st.turnCharge, st.code], ['failed_uncharged', 'none', 'some', 'not_sent']);
+});
+
+test('a wait that ends with the attempts used up keeps what the step was charged before it', async () => {
+  const charged = { rows: [{ step: 'b', status: 'failed', charged: 3, settled: true, error: 'failed' }], charged: 3 };
+  const { game, core, t } = make({ result: charged }, { autoRetry: 1 });
+  // game-core's kept failure covers its last run only: the refused retry, charged nothing.
+  game.turn.retryable = () => ({ steps: [{ step: 'b' }], error: 'RATE_LIMITED', charge: 'none', stepCharge: 'none' });
+  game.turn.retry = async () => ({ rows: [{ step: 'b', status: 'stopped', charged: 0, settled: true, error: 'RATE_LIMITED', retryAfter: 1 }], charged: 0 });
+  await settleAll(core.execute([{ step: 'b' }]), t);
+  const st = core.getState();
+  assert.deepEqual([st.status, st.charge], ['failed_charged', 'some']);
+});
+
+test('the bar and the log stay on a seat while its call is repaired', async () => {
+  const { game, core, seen } = make({ result: null });
+  game.turn.run = async () => {
+    for (const row of [{ step: 'a', status: 'failed' }, { step: 'a', status: 'applied' }, { step: 'b', status: 'applied' }]) game.emit('turn:step', row);
+    return { rows: [{ step: 'a', status: 'failed', charged: 1, settled: true }, { step: 'a', status: 'applied', charged: 1, settled: true },
+      { step: 'b', status: 'applied', charged: 1, settled: true }], charged: 3 };
+  };
+  await core.execute([{ step: 'a', actorLabel: 'Seat 1' }, { step: 'b', actorLabel: 'Seat 2' }]);
+  const labels = seen.filter((s) => s.status === 'running').map((s) => s.actorLabel);
+  assert.deepEqual([...new Set(labels)], ['Seat 1', 'Seat 2']);
+  assert.equal(labels.indexOf('Seat 2'), labels.lastIndexOf('Seat 1') + 1, JSON.stringify(labels));
+  assert.deepEqual(core.getRunLog().map((r) => [r.step, r.actorLabel]), [['a', 'Seat 1'], ['a', 'Seat 1'], ['b', 'Seat 2']]);
+});
+
+test('after a final failure, the stopped steps of the same name keep their own seats in the log', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 0, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' }], charged: 0 };
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 2', 'Seat 3']);
+});
+
+test('cancelled rows after a final failure keep their own seats; a not-sent seat is named by its place', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 0, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'cancelled' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'cancelled' }], charged: 0 };
+  const seats = [{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }];
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute(seats);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 2', 'Seat 3']);
+  const err = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: 2, step: 'resolve', stepIndex: 2, stepCharge: 'none' });
+  const thrown = make({ throws: err }, { autoRetry: 0 });
+  await assert.rejects(thrown.core.execute(seats));
+  assert.equal(thrown.core.getState().error.actorLabel, 'Seat 3');
+});
+
+test('a repair stopped before sending stays on its seat in the log', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 1, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'NETWORK' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' }], charged: 1 };
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 1', 'Seat 2', 'Seat 3']);
 });

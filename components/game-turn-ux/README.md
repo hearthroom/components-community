@@ -82,7 +82,7 @@ Creates the turn status controller and returns a frozen object.
 | `getState()`, `getRunLog()` | Returns the current status object or run history |
 | `dispose()` | Stops countdown timers and removes listeners |
 | `reportText()` | The error report for the current failure ('' when nothing failed), for the card's own report form |
-| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | Headless core and helpers |
+| `createTurnUxCore`, `STATUSES`, `chargeOf`, `stepChargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | Headless core and helpers |
 
 ## Error codes
 
@@ -143,7 +143,7 @@ No. Failure messages stay visible until the player clicks the close button or st
 No. The component never invents a fallback move. If you omit `onSkip`, the Skip button is not shown at all; when you provide `onSkip`, your card decides how to substitute or advance the failed step.
 
 **Why doesn't the status bar show credit amounts?**
-Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise.
+Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise. A failure is judged by the failed step's own charge: in a turn of several seats (a vote round), seats applied before the failed one do not make it a charged failure. Those are reported as `turn some` in the copyable report, and as `state.turnCharge` when it differs from `state.charge`.
 
 **Does the bar retry a failed AI turn by itself?**
 Yes. On an upstream error, a timeout, a dropped connection, or a tool call still missing after repair, the bar shows "Retrying (attempt 1)…" and retries on its own, up to 2 times by default. Only then does it show Retry, Switch model and Skip. Retries go through `game.turn.retry()`, so an applied result is never applied twice; each attempt is billed for what it actually used. Pass `autoRetry: 0` to turn it off.

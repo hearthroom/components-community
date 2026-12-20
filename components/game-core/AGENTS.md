@@ -256,19 +256,24 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 
 - A context call that comes back `failed` with reason `forced_tool_missing` (the platform
   required the step's tool and the model answered without it) is repaired like a complete
-  reply with no tool call: it is sent again with the missing-tool hint (`vars.hgRepair`), up
-  to the step's repair count. Each attempt is charged what it used. With the repairs used up,
+  reply with no tool call: it is sent again with a repair hint (`vars.hgRepair`), up to the
+  step's repair count. The platform does not say whether the model made no call, several calls,
+  or a call to an undeclared name, so the generic line (1.5.1) reads right for all three: "Call
+  <tool> exactly once, with every argument its schema requires." spec has forced: true. Each attempt is charged what it used. With the repairs used up,
   the row keeps status 'failed', error 'failed' and reason 'forced_tool_missing', and the turn
   can be retried.
 - A step may give `repairHint(state, input, spec)`. When a call must be repaired, spec is
-  { code: 'tool_missing' | 'wrong_tool' | 'invalid_tool_args' | 'command_rejected', called?,
-  detail?, hint }, where hint is the generic line. A non-empty string it returns, up to 1000
+  { code: 'tool_missing' | 'wrong_tool' | 'invalid_tool_args' | 'command_rejected', forced?,
+  called?, detail?, hint }, where hint is the generic line. A non-empty string it returns, up to 1000
   bytes, is sent as vars.hgRepair in place of the generic line, and is kept in the sent vars.
   A hook that throws or returns no string leaves the generic line.
 - game.turn.retryable() also gives stepCharge: the failed step's own charge ('none' | 'some'
   | 'unknown'), beside charge for the whole turn. In a turn of several seats, seats applied
   before the failed one make charge 'some' while the failed step itself may be 'none'
   (game-turn-ux 1.9.0 shows that one).
+- An error thrown with sent: false (1.5.1) also names the step it stopped at (err.step) and
+  what that step's own earlier attempts were charged (err.stepCharge: 'none' when nothing of
+  it went out), with err.stepIndex, its place among the steps the run was given. err.charged stays the whole turn so far.
 
 ## When the server stops answering (1.2.0–1.2.2)
 
