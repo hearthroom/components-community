@@ -252,6 +252,15 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   no longer locked as progress_unverified. Cancel, a conversation switch or dispose ends the
   wait at once.
 
+## A call the platform failed for a missing tool (1.4.2)
+
+- A context call that comes back `failed` with reason `forced_tool_missing` (the platform
+  required the step's tool and the model answered without it) is repaired like a complete
+  reply with no tool call: it is sent again with the missing-tool hint (`vars.hgRepair`), up
+  to the step's repair count. Each attempt is charged what it used. With the repairs used up,
+  the row keeps status 'failed', error 'failed' and reason 'forced_tool_missing', and the turn
+  can be retried.
+
 ## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer

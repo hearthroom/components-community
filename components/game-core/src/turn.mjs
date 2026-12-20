@@ -18,6 +18,11 @@ const TRANSIENT = new Set(['NETWORK', 'RATE_LIMITED']);
 const admissionRefusals = new Set(['INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'PAUSED', 'RATE_LIMITED',
   'BUSY', 'CONFLICT', 'INVALID_ARGS', 'NOT_SUPPORTED', 'CONTEXT_UNAVAILABLE', 'MODEL_UNSUPPORTED', 'BATCH_CLOSED']);
 
+function platformReason(response) {
+  return MODEL_REASONS.has(response.reasonCode) ? response.reasonCode
+    : MODEL_REASONS.has(response.reason) ? response.reason : null;
+}
+
 function repairCount(step) {
   return Number.isFinite(step.repair) ? Math.min(2, Math.max(0, Math.trunc(step.repair))) : 1;
 }
@@ -738,6 +743,19 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           if (!task.compact) await persist(task, epoch);
           continue;
         }
+      } else if (response.status === 'failed' && platformReason(response) === 'forced_tool_missing') {
+        // The platform required the tool and the model answered without it: the same as a
+        // complete reply with no tool call, so the step is sent again with the repair hint.
+        // Repairs used up, the row keeps the platform's failure and reason.
+        repairSpec = { code: 'tool_missing' };
+        task.repairError = 'tool_missing';
+        task.attempt = attempt + 1;
+        if (!pendingOperation && attempt < repairs && !signal.aborted) {
+          note(task, { ...row(task, offset, 'failed', response.charged, true, 'failed'), reason: 'forced_tool_missing' });
+          if (!task.compact) await persist(task, epoch);
+          continue;
+        }
+        task.repairError = null;
       } else if (!modelFailures.has(response.status)) {
         task.inFlight = operation;
         task.spent -= response.charged;
@@ -745,8 +763,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const applied = fallback(step, item);
       const err = applied?.error ?? task.repairError ?? response.status;
-      const reason = MODEL_REASONS.has(response.reasonCode) ? response.reasonCode
-        : MODEL_REASONS.has(response.reason) ? response.reason : null;
+      const reason = platformReason(response);
       note(task, { ...row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err),
         ...(reason ? { reason } : {}) });
       if (!applied?.ok) {
