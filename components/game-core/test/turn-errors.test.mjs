@@ -177,7 +177,8 @@ test('forced_tool_missing on every repair stops with the platform reason', async
   const result = await game.turn.run([{ step: 'resolve' }]);
   assert.equal(calls, 3);
   const last = result.rows.at(-1);
-  assert.deepEqual([last.status, last.error, last.reason], ['failed', 'failed', 'forced_tool_missing']);
+  assert.deepEqual([last.status, last.error, last.reason, last.toolError], ['failed', 'failed', 'forced_tool_missing', 'tool_missing']);
+  assert.ok(result.rows.slice(0, -1).every((r) => r.toolError === undefined), 'only the final failure is marked');
   // The kept failure (what a reload shows) keeps the reason the row gave.
   assert.equal(game.turn.retryable().reason, 'forced_tool_missing');
 });
@@ -247,4 +248,32 @@ test("a kept failure gives the failed step's own charge beside the turn's", asyn
   assert.deepEqual(result.rows.map((r) => [r.step, r.status, r.charged]), [['a', 'applied', 2], ['b', 'failed', 0]]);
   const kept = game.turn.retryable();
   assert.deepEqual([kept.charge, kept.stepCharge], ['some', 'none']);
+});
+
+// 1.6.0: the final failed row says when the AI answered without a valid move (toolError), so a
+// status bar can tell it from an upstream failure; a later failure of another kind is not named
+// after an earlier attempt's tool problem.
+for (const [name, answers, expected] of [
+  ['no call', ['none', 'none'], ['tool_missing', 'tool_missing']],
+  ['the wrong tool', ['wrong', 'wrong'], ['wrong_tool', 'wrong_tool']],
+  ['bad arguments', ['bad', 'bad'], ['invalid_tool_args', 'invalid_tool_args']],
+  ['a move the card refused', ['refused', 'refused'], [undefined, 'command_rejected']],
+  ['a timeout after a missing move', ['none', 'timeout'], ['failed', undefined]],
+]) test(`the final failed row marks a tool failure: ${name}`, async () => {
+  const f = fixture();
+  const game = await ready(f, definition({ steps: { resolve: { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve' } } }));
+  f.sdk.context.run = async (_id, vars) => {
+    const next = answers.shift();
+    const callId = f.admit(vars);
+    const status = next === 'timeout' ? 'failed' : 'complete';
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status, settled: true, charged: 1 });
+    const toolCall = next === 'wrong' ? { valid: true, name: 'other', args: {} } : next === 'bad' ? { valid: false, name: 'move', error: 'by must be a number' }
+      : next === 'refused' ? { valid: true, name: 'move', args: { by: 0 } } : null;
+    return { callId, status, text: '', charged: 1, settled: true, toolCall };
+  };
+  const result = await game.turn.run([{ step: 'resolve' }]);
+  const last = result.rows.at(-1);
+  assert.equal(last.status, 'failed');
+  if (expected[0] !== undefined) assert.equal(last.error, expected[0]);
+  assert.equal(last.toolError, expected[1]);
 });

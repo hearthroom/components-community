@@ -541,3 +541,67 @@ test('a repair refused before sending keeps the charge of the first attempt', as
   const st = ux.getState();
   assert.deepEqual([st.status, st.charge], ['failed_charged', 'some']);
 });
+
+// 1.10.0, with real game-core: an AI that keeps answering without its move. Every try is
+// charged, so the bar stops after the repairs instead of trying again on its own; the second
+// stop on the same step puts Switch model first and says how many times it failed.
+test('an AI without its move stops on the bar; the second stop leads with Switch model', async () => {
+  const f = fixture();
+  let calls = 0;
+  f.sdk.context.run = async (_id, vars) => {
+    calls += 1;
+    const callId = f.admit(vars);
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'failed', settled: true, charged: 1 });
+    return { callId, status: 'failed', text: '', charged: 1, settled: true, toolCall: null, reasonCode: 'forced_tool_missing' };
+  };
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'zh-Hant', onSkip: () => {}, onSwitchModel: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  const actions = () => dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action) ?? [];
+  await ux.execute([{ step: 'resolve', actorLabel: '3 號' }]);
+  let st = ux.getState();
+  assert.equal(calls, 2, 'the call and its repair, no automatic try');
+  assert.deepEqual([st.status, st.error.key, st.charge, st.failedStops], ['failed_charged', 'ai_no_action', 'some', undefined]);
+  assert.deepEqual(actions().slice(0, 2), ['retry', 'switch-model']);
+  assert.equal(sentence(st, TURN_TEXT['zh-Hant']), TURN_TEXT['zh-Hant'].e_ai_no_action + TURN_TEXT['zh-Hant'].charge_some);
+  await ux.retry();
+  st = ux.getState();
+  assert.equal(calls, 4, 'the player\'s Retry: the call and its repair');
+  assert.deepEqual([st.status, st.error.key, st.failedStops], ['failed_charged', 'ai_no_action', 2]);
+  assert.deepEqual(actions().slice(0, 2), ['switch-model', 'retry']);
+  assert.ok(sentence(st, TURN_TEXT['zh-Hant']).startsWith('AI 在這一步已經連續 2 次'), sentence(st, TURN_TEXT['zh-Hant']));
+  for (const lang of Object.keys(TURN_TEXT)) assert.ok(TURN_TEXT[lang].e_ai_repeat.includes('{n}'), lang);
+  ux.dispose();
+});
+
+test('a timeout after a missing move is not a tool failure: it is still retried on its own', async () => {
+  const f = fixture();
+  const plan = ['no-move', 'timeout', 'ok'];
+  f.sdk.context.run = async (_id, vars) => {
+    const next = plan.shift() ?? 'ok';
+    const callId = f.admit(vars);
+    const seq = f.transcript.contexts.length + 1;
+    if (next === 'ok') {
+      f.transcript.contexts.push({ role: 'assistant', seq, callId, status: 'complete', settled: true, charged: 1 });
+      return { ...model(4), callId };
+    }
+    if (next === 'no-move') {
+      f.transcript.contexts.push({ role: 'assistant', seq, callId, status: 'complete', settled: true, charged: 1 });
+      return { callId, status: 'complete', text: 'seat 3', charged: 1, settled: true, toolCall: null };
+    }
+    f.transcript.contexts.push({ role: 'assistant', seq, callId, status: 'failed', settled: true, charged: 0 });
+    return { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null };
+  };
+  const game = await newGame(f);
+  const timers = [];
+  const ux = createTurnUxCore({ game, setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer: () => {} });
+  const running = ux.execute([{ step: 'resolve' }]);
+  await until(() => timers.length || ux.getState().status !== 'running', 'the automatic try to wait');
+  assert.equal(timers.length, 1, 'retried on its own');
+  timers.shift()();
+  await running;
+  assert.equal(ux.getState().status, 'ready');
+  assert.equal(game.state.value, 4);
+  ux.dispose();
+});

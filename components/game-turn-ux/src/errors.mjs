@@ -115,6 +115,9 @@ export function keyOfRow(row) {
   // An unknown outcome is never named as a refusal: a main step whose send failed may
   // still have gone out (send_failed stays unknown until the history proves otherwise).
   if (row.status === 'unknown') return row.error === 'NETWORK' ? 'network' : 'result_unknown';
+  // game-core 1.6.0 names what the AI got wrong after its repairs; a move the game refused
+  // carries the game's own message as the error, so toolError is the reliable name.
+  if (typeof row.toolError === 'string' && BY_CODE[row.toolError]) return BY_CODE[row.toolError];
   if (typeof row.reason === 'string' && BY_CODE[row.reason]) return BY_CODE[row.reason];
   if (typeof row.error === 'string' && BY_CODE[row.error]) return BY_CODE[row.error];
   if (typeof row.status === 'string' && BY_CODE[row.status]) return BY_CODE[row.status];

@@ -3,16 +3,16 @@
 // only in the host's record. The status line sits at the top of the card's content,
 // under its own top bar, and steps below the game-barrier strip when that shows.
 
-import { createTurnUxCore, STATUSES, chargeOf, stepChargeOf } from './core.mjs';
+import { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TOOL_FAILURE_KEYS } from './core.mjs';
 import { TURN_TEXT, turnLocale, sentence } from './copy.mjs';
 import { TURN_ERRORS, errorCode, errorReport } from './errors.mjs';
 import { SLOTS_CSS, drawSlots, slotText, slotsLow, slotRows, slotFailure } from './slots.mjs';
 import { SLOT_TEXT } from './slots-copy.mjs';
 
-export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
+export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.9.0';
+export const VERSION = '1.10.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -244,13 +244,17 @@ export function createTurnUx(options = {}) {
         if (contextFull && state.canSwitchModel) {
           action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
         }
+        // The AI failed this step on the bar twice in a row: another model is the likelier way on,
+        // so Switch model comes first and Retry follows it.
+        const switchFirst = state.failedStops >= 2 && TOOL_FAILURE_KEYS.has(key) && state.canSwitchModel && !saving && !fromSave && !contextFull;
+        if (switchFirst) action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
         if (savePanel && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', contextFull, () => options.onOpenSlots()));
         }
         if (state.canRetry) {
-          action.append(makeBtn(text.retry, 'retry', slotsFull, () => { core.retry().catch(() => {}); }));
+          action.append(makeBtn(text.retry, 'retry', slotsFull || switchFirst, () => { core.retry().catch(() => {}); }));
         }
-        if (state.canSwitchModel && !saving && !fromSave && !contextFull) {
+        if (state.canSwitchModel && !saving && !fromSave && !contextFull && !switchFirst) {
           action.append(makeBtn(text.switchModel, 'switch-model', true, () => { core.switchModel().catch(() => {}); }));
         }
         if (state.canSkip && !slotsFull && !fromSave) {

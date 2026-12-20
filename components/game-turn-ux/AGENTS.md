@@ -27,7 +27,18 @@ and run every AI turn through it:
   player presses "Check progress" (the needs_reconcile button), or as one of the automatic
   attempts right after a turn this bar ran.
 - A failed AI step is first retried on its own: autoRetry (default 2 attempts, after 1 s
-  then 3 s; a number, { attempts, delaysMs }, or 0 to turn it off). execute() resolves only
+  then 3 s; a number, { attempts, toolFailures, delaysMs }, or 0 to turn it off).
+  An AI that still made no valid move after game-core's repairs (isToolFailure: row.toolError,
+  game-core 1.6.0 context steps only) is not retried on its own unless the card sets
+  toolFailures (default 0, at most 5; for cards that run without anyone watching): every try
+  is charged, so the bar stops with Retry and Switch model (1.10.0). Rows from an older
+  game-core, and main-channel steps, keep the automatic tries they always had.
+- state.failedStops (≥ 2): tries in a row of the same step, by its place in the turn (seats
+  may share a step name), that ended on the bar as a tool failure. Counted when a try's result
+  settles, never when a kept failure is shown again; a success, a stop of another kind, a
+  model switch (the picker closing), a Skip the card accepted or a new turn starts over; a
+  wait or a check keeps it. A reload starts at 0. With it, Switch model comes first and the line
+  is e_ai_repeat (a card overriding e_ai_no_action / e_ai_bad_action should override it too). execute() resolves only
   after those attempts, with the last TurnResult; meanwhile getState() is 'running' with
   retryAttempt: n and the bar says which attempt runs. Retries go through
   game.turn.retry(), so nothing applies twice; an answer whose arrival is unknown (a
