@@ -137,7 +137,7 @@ export function clip(value, max = 160) {
 
 /** The text the player copies into a bug report: the code, the failing step, what the
  * platform said, versions and time. No game state, inputs, model replies or ids. */
-export function errorReport(detail, { prefix = 'HR', version = '', locale = '', model = '', now = new Date() } = {}) {
+export function errorReport(detail, { prefix = 'HR', version = '', locale = '', model = '', chatModel = '', now = new Date() } = {}) {
   const d = detail || {};
   const lines = [errorCode(d.key, prefix)];
   const at = (() => { try { return now.toISOString(); } catch { return ''; } })();
@@ -150,7 +150,10 @@ export function errorReport(detail, { prefix = 'HR', version = '', locale = '', 
     d.sent === false ? 'not sent' : ''].filter(Boolean).join(', ');
   if (said) lines.push(`error: ${said}`);
   if (d.name || d.message) lines.push(`exception: ${clip(d.name || 'Error', 40)}: ${clip(d.message)}`);
+  // model: the model of the context that failed, from the host. chat model: the conversation's
+  // own model, which is not the failing seat's when a card runs several contexts.
   if (model) lines.push(`model: ${clip(model, 64)}`);
+  else if (chatModel) lines.push(`chat model: ${clip(chatModel, 64)}`);
   lines.push(`component: game-turn-ux ${clip(version, 16)}${locale ? `, ${clip(locale, 16)}` : ''}`);
   return lines.join('\n');
 }

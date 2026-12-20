@@ -62,6 +62,7 @@ playButton.onclick = async () => {
 | `autoRetry` | 否 | `2` | AI 步驟失敗時先自動重試的次數（間隔 1 秒、3 秒）；也可傳 `{ attempts, delaysMs }`，`0` 關閉。積分不足、模型不支援工具、被拒絕的步驟不會自動重試 |
 | `dismissible` | 否 | `true` | 自動推進的牌桌卡可設為 `false` 隱藏關閉鈕 |
 | `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `TURN_TEXT` 裡的任一字串 |
+| `modelOf(failure)` | 否 | — | 出錯那個 context 的模型，寫進錯誤報告（`model: …`）；回 `''` 就不寫（例如不能透露的夜間行動）。不提供時報告寫對話的模型，標成 `chat model: …` |
 | `errorPrefix` | 否 | `'HR'` | 錯誤代碼的前綴，例如 `'WG'` 會顯示 `WG-SAVE-FULL` |
 
 ### 回傳物件與其他匯出
@@ -85,7 +86,7 @@ playButton.onclick = async () => {
 
 ## 錯誤代碼
 
-失敗時狀態條會多一行「錯誤代碼 HR-…」，點開是錯誤詳情與「複製錯誤報告」。報告只有代碼、失敗的步驟與座位標籤、平台回的代碼、例外訊息（截短）、對話模型名稱、元件版本與時間，不含遊戲狀態、輸入或模型回覆。`errorPrefix` 可把 `HR` 換成自己的前綴（A–Z、0–9，最多 8 個字）。`community/game-barrier` 的面板用同一套代碼。狀態條顯示失敗時，`getState().error` 是 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`。
+失敗時狀態條會多一行「錯誤代碼 HR-…」，點開是錯誤詳情與「複製錯誤報告」。報告只有代碼、失敗的步驟與座位標籤、平台回的代碼、例外訊息（截短）、出錯那一席的模型（`modelOf`）或對話模型名稱、元件版本與時間，不含遊戲狀態、輸入或模型回覆。`errorPrefix` 可把 `HR` 換成自己的前綴（A–Z、0–9，最多 8 個字）。`community/game-barrier` 的面板用同一套代碼。狀態條顯示失敗時，`getState().error` 是 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`。
 
 | 代碼 | 意思 | 重試鈕 |
 |---|---|---|

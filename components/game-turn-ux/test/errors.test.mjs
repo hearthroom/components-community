@@ -309,7 +309,7 @@ test('the bar shows the code, and the details hold the report with a copy button
   assert.equal(details.children[0].textContent, 'Error code HR-AI-UNAVAILABLE');
   assert.ok(report.textContent.startsWith('HR-AI-UNAVAILABLE\n'));
   assert.match(report.textContent, /step: resolve \(Seat 1\)/);
-  assert.match(report.textContent, /model: Model B/);
+  assert.match(report.textContent, /\nchat model: Model B\n/, 'without modelOf the line says it is the chat model');
   // One reportText() call: two calls a millisecond apart carry different times.
   const fresh = ux.reportText();
   assert.equal(fresh, report.textContent.replace(/time: .*/, fresh.match(/time: .*/)[0]));
@@ -486,4 +486,27 @@ test('a seat whose record is past what the model reads: another model, the save 
   assert.equal(opened, 1);
   assert.match(sentence(st, TURN_TEXT.en), /longer than the current model can read/);
   ux.dispose();
+});
+
+test('the report names the failing seat\'s model when the card says which, and can leave it out', async () => {
+  const seen = [];
+  const reportWith = async (modelOf) => {
+    const dom = fakeDom();
+    const f = fixture();
+    f.sdk.context.run = async () => { throw Object.assign(new Error('Unavailable'), { code: 'CONTEXT_UNAVAILABLE' }); };
+    f.sdk.model = { get: () => ({ name: 'Model B', cost: '1', capabilities: {} }) };
+    const game = await newGame(f);
+    const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, modelOf });
+    ux.renderBanner(dom.container);
+    await ux.execute([{ step: 'resolve', actorLabel: 'Seat 1' }]);
+    return ux.reportText();
+  };
+  let text = await reportWith((failure) => { seen.push(failure.step); return 'GLM 5.3 Flash · hyperbolic'; });
+  assert.match(text, /\nmodel: GLM 5\.3 Flash · hyperbolic\n/);
+  assert.doesNotMatch(text, /chat model/);
+  assert.deepEqual(seen.slice(0, 1), ['resolve'], 'modelOf gets the failure');
+  text = await reportWith(() => '');
+  assert.doesNotMatch(text, /model:/, "'' leaves the model out");
+  text = await reportWith(() => { throw new Error('gone'); });
+  assert.match(text, /\nchat model: Model B\n/, 'a throwing modelOf falls back to the chat model');
 });

@@ -62,6 +62,7 @@ playButton.onclick = async () => {
 | `autoRetry` | 아니요 | `2` | AI 단계가 실패했을 때 플레이어에게 묻기 전에 자동으로 다시 시도하는 횟수(1초, 3초 뒤)예요. `{ attempts, delaysMs }`도 받고, `0`이면 꺼져요. 포인트 부족, 도구 미지원 모델, 거절된 단계는 자동으로 다시 시도하지 않아요 |
 | `dismissible` | 아니오 | `true` | 자동 진행 테이블 카드는 `false`로 닫기 버튼을 숨길 수 있어요 |
 | `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `TURN_TEXT` 문구 일부 덮어쓰기 |
+| `modelOf(failure)` | 아니오 | — | 실패한 context의 모델로, 오류 보고서에 `model: …`로 들어가요. `''`를 돌려주면 넣지 않아요(밝히면 안 되는 밤 행동 등). 없으면 대화 모델을 `chat model: …`로 적어요 |
 | `errorPrefix` | 아니오 | `'HR'` | 오류 코드 접두사. `'WG'`이면 `WG-SAVE-FULL`로 표시 |
 
 ### 반환 객체와 기타 내보내기
@@ -85,7 +86,7 @@ playButton.onclick = async () => {
 
 ## 오류 코드
 
-실패하면 상태 바에 "오류 코드 HR-…" 줄이 추가되고, 펼치면 오류 상세와 "오류 보고서 복사"가 나와요. 보고서에는 코드, 실패한 단계와 좌석 라벨, 플랫폼이 돌려준 코드, 예외 메시지(줄임), 대화 모델 이름, 컴포넌트 버전과 시간만 들어가고 게임 상태·입력·모델 답변은 들어가지 않아요. `errorPrefix`로 `HR`을 직접 정한 접두사(A–Z, 0–9, 최대 8자)로 바꿀 수 있어요. `community/game-barrier` 패널도 같은 코드를 써요. 실패를 표시하는 동안 `getState().error`는 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`예요.
+실패하면 상태 바에 "오류 코드 HR-…" 줄이 추가되고, 펼치면 오류 상세와 "오류 보고서 복사"가 나와요. 보고서에는 코드, 실패한 단계와 좌석 라벨, 플랫폼이 돌려준 코드, 예외 메시지(줄임), 실패한 좌석의 모델(`modelOf`) 또는 대화 모델 이름, 컴포넌트 버전과 시간만 들어가고 게임 상태·입력·모델 답변은 들어가지 않아요. `errorPrefix`로 `HR`을 직접 정한 접두사(A–Z, 0–9, 최대 8자)로 바꿀 수 있어요. `community/game-barrier` 패널도 같은 코드를 써요. 실패를 표시하는 동안 `getState().error`는 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`예요.
 
 | 코드 | 의미 | 다시 시도 버튼 |
 |---|---|---|

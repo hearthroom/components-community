@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.7.4';
+export const VERSION = '1.7.5';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -114,19 +114,31 @@ export function createTurnUx(options = {}) {
 
   /** What a failed save-panel action reports: the bar's code, report and copy button. */
   function slotReport(error, key, doc) {
-    let model = '';
-    try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
     const detail = { key, ...(typeof error?.code === 'string' ? { raw: error.code } : {}),
       ...(error?.message ? { name: error.name, message: String(error.message) } : {}) };
-    return reportBlock(doc, errorCode(key, prefix), errorReport(detail, { prefix, version: VERSION, locale: lang, model }));
+    return reportBlock(doc, errorCode(key, prefix), errorReport(detail, { prefix, version: VERSION, locale: lang, chatModel: chatModel() }));
+  }
+
+  function chatModel() {
+    try { return String(options.sdk?.model?.get?.()?.name ?? ''); } catch { return ''; /* host gone */ }
+  }
+  /** The model line for a failed turn: the failing context's model when the card says which
+   * (options.modelOf returns a string; '' leaves the line out, e.g. a secret night step), else
+   * the conversation's model, labelled as such. */
+  function reportModels(failure) {
+    if (typeof options.modelOf === 'function') {
+      try {
+        const m = options.modelOf(failure);
+        if (typeof m === 'string') return { model: m };
+      } catch { /* fall back to the chat model */ }
+    }
+    return { chatModel: chatModel() };
   }
 
   /** The bug-report text for the current failure, or '' when nothing failed. */
   function reportText(state = core.getState()) {
     if (!state?.error) return '';
-    let model = '';
-    try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
-    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, model });
+    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, ...reportModels(state.error) });
   }
 
   // Clipboard first; inside a sandboxed frame it may be refused, so fall back to copy-by-selection,

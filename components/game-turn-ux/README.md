@@ -62,6 +62,7 @@ Creates the turn status controller and returns a frozen object.
 | `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own |
 | `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
+| `modelOf(failure)` | No | — | The model of the context that failed, for the error report (`model: …`). Return `''` to leave it out (a secret night step). Without it the report gives the conversation's model as `chat model: …` |
 | `errorPrefix` | No | `'HR'` | Prefix of the error codes; `'WG'` shows `WG-SAVE-FULL` |
 
 ### Returned object and other exports
@@ -85,7 +86,7 @@ Creates the turn status controller and returns a frozen object.
 
 ## Error codes
 
-On a failure the bar adds a line "Error code HR-…"; opening it shows the error details and "Copy error report". The report holds only the code, the failing step and seat label, the code the platform returned, the exception message (shortened), the chat model name, the component version and the time: no game state, inputs or model replies. `errorPrefix` replaces `HR` with your own prefix (A–Z, 0–9, up to 8). `community/game-barrier` panels use the same codes. While the bar shows a failure, `getState().error` is `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`.
+On a failure the bar adds a line "Error code HR-…"; opening it shows the error details and "Copy error report". The report holds only the code, the failing step and seat label, the code the platform returned, the exception message (shortened), the failing seat's model (from `modelOf`) or else the chat model name, the component version and the time: no game state, inputs or model replies. `errorPrefix` replaces `HR` with your own prefix (A–Z, 0–9, up to 8). `community/game-barrier` panels use the same codes. While the bar shows a failure, `getState().error` is `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`.
 
 | Code | Meaning | Retry button |
 |---|---|---|
