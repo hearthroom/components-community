@@ -35,8 +35,9 @@ and run every AI turn through it:
   game-core, and main-channel steps, keep the automatic tries they always had.
 - state.failedStops (≥ 2): tries in a row of the same step, by its place in the turn (seats
   may share a step name), that ended on the bar as a tool failure. Counted when a try's result
-  settles, never when a kept failure is shown again; a success, another kind of failure, a
-  model switch, Skip or a new turn starts over. With it, Switch model comes first and the line
+  settles, never when a kept failure is shown again; a success, a stop of another kind, a
+  model switch (the picker closing), a Skip the card accepted or a new turn starts over; a
+  wait or a check keeps it. A reload starts at 0. With it, Switch model comes first and the line
   is e_ai_repeat (a card overriding e_ai_no_action / e_ai_bad_action should override it too). execute() resolves only
   after those attempts, with the last TurnResult; meanwhile getState() is 'running' with
   retryAttempt: n and the bar says which attempt runs. Retries go through

@@ -305,7 +305,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A kept failure names the refusal's reason as the run row did, so a reload shows the same error.
     const reason = typeof info?.reason === 'string' ? info.reason : undefined;
     const toolError = typeof info?.toolError === 'string' ? info.toolError : undefined;
-    failure = { key: keyOfRow({ status: 'failed', error: code, reason, toolError }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
+    failure = { key: keyOfRow({ error: code, reason, ...(toolError ? { toolError } : {}) }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
     if (TOOL_CODES.has(code)) { modelPicked = false; return { status: 'tool_unsupported', code, ...retryFlags() }; }
     // stepCharge (game-core 1.5.0) is the failed step's own charge; charge covers the whole turn.
@@ -329,7 +329,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (isToolFailure(row)) {
       const id = stopId(row.step);
       streak = streak.id === id ? { id, n: streak.n + 1 } : { id, n: 1 };
-    } else if (!row || row.status === 'failed') streak = { id: null, n: 0 };
+    } else if (!(row && (row.status === 'unknown' || WAIT_CODES.has(row.error) || row.error === 'INSUFFICIENT'))) {
+      // A success or a stop of another kind ends the run; waiting or a check keeps it.
+      streak = { id: null, n: 0 };
+    }
     if (lock || (row && LOCKS.has(row.error))) {
       return barrier ? set({ status: 'ready' }) : set({ status: 'locked', code: lock || row.error });
     }
@@ -690,12 +693,12 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live || running || skipping || lockStatus() || ownsPending(pendingInfo())) return false;
     if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
     if (typeof onSkip !== 'function') return false;
-    streak = { id: null, n: 0 };
     skipping = true;
     const snapshot = state;
     try {
       const out = await onSkip(snapshot);
       if (out === false) return false;
+      streak = { id: null, n: 0 };
       if (live && !running && state === snapshot) dismiss();
       return true;
     } finally {

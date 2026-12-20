@@ -139,3 +139,12 @@ test('rows from an older game-core (no toolError) keep their automatic tries', (
   assert.equal(isToolFailure({ status: 'failed', error: 'failed', toolError: 'tool_missing' }), true);
   assert.equal(isToolFailure({ status: 'fallback', toolError: 'tool_missing' }), false);
 });
+
+test('a kept failure that is not a tool failure keeps its own name after a reload', () => {
+  for (const error of ['save_write_failed', undefined, 'Zero move', 'main_charge_unknown']) {
+    const game = { on: () => () => {}, locked: null, turn: { run: async () => null, pending: () => null, retryable: () => ({ turn: 1, steps: [{ step: 'resolve' }], offset: 0, error, channel: 'context', charge: 'none' }), retry: async () => null } };
+    const ux = createTurnUxCore({ game });
+    ux.refresh();
+    assert.equal(ux.getState().error.key, 'other', String(error));
+  }
+});
