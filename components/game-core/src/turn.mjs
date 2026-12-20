@@ -77,6 +77,13 @@ function formatRepairReason(raw, maxBytes = 240) {
 function buildRepairHint(spec, expectedTool = null, fallbackError = null) {
   if (!spec || typeof spec !== 'object') return null;
   const expected = typeof expectedTool === 'string' && expectedTool.trim() ? expectedTool.trim() : null;
+  if (spec.code === 'tool_missing' && spec.forced) {
+    // The platform's forced_tool_missing covers no call, several calls and a call to a name that
+    // is not declared, and does not say which: the line has to read right for all three.
+    return expected
+      ? `Call ${expected} exactly once, with every argument its schema requires.`
+      : 'Call exactly one declared tool, with every argument its schema requires.';
+  }
   if (spec.code === 'tool_missing') {
     return expected
       ? `No tool call was returned. Call ${expected} with valid arguments instead of replying with plain text.`
@@ -767,7 +774,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // The platform required the tool and the model answered without it: the same as a
         // complete reply with no tool call, so the step is sent again with the repair hint.
         // Repairs used up, the row keeps the platform's failure and reason.
-        repairSpec = { code: 'tool_missing' };
+        repairSpec = { code: 'tool_missing', forced: true };
         task.repairError = 'tool_missing';
         task.attempt = attempt + 1;
         if (!pendingOperation && attempt < repairs && !signal.aborted) {

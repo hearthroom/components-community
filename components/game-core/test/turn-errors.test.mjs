@@ -159,7 +159,7 @@ test('a call failed as forced_tool_missing is sent again with the missing-tool h
   const result = await game.turn.run([{ step: 'resolve' }]);
   assert.equal(sent.length, 2);
   assert.equal(sent[0].hgRepair, undefined);
-  assert.equal(sent[1].hgRepair, 'No tool call was returned. Call move with valid arguments instead of replying with plain text.');
+  assert.equal(sent[1].hgRepair, 'Call move exactly once, with every argument its schema requires.');
   assert.deepEqual(result.rows.map((r) => [r.status, r.reason ?? null]), [['failed', 'forced_tool_missing'], ['applied', null]]);
   assert.equal(result.charged, 2);
 });
@@ -204,7 +204,7 @@ test("a step's own repair line is sent in place of the generic one", async () =>
   assert.equal(result.rows.at(-1).status, 'applied');
   assert.equal(sent[0].hgRepair, undefined);
   assert.equal(sent[1].hgRepair, 'This round is vote: call move with kind "vote" and target set to a seat number (value is 0).');
-  assert.deepEqual(seen, [{ code: 'tool_missing', hint: 'No tool call was returned. Call move with valid arguments instead of replying with plain text.' }]);
+  assert.deepEqual(seen, [{ code: 'tool_missing', forced: true, hint: 'Call move exactly once, with every argument its schema requires.' }]);
 });
 
 test('a repair line hook that throws or returns nothing leaves the generic line', async () => {
@@ -222,6 +222,7 @@ test('a repair line hook that throws or returns nothing leaves the generic line'
     };
     await game.turn.run([{ step: 'resolve' }]);
     assert.equal(called, 1, 'the hook was asked');
+    // A complete reply with no tool call: the model did make no call, and the line says so.
     assert.equal(sent[1].hgRepair, 'No tool call was returned. Call move with valid arguments instead of replying with plain text.');
   }
 });
