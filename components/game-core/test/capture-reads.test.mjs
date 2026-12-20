@@ -158,4 +158,121 @@ test('reads refused for long give the turn back to retry instead of locking it',
   assert.equal(result.rows.at(-1).status, 'stopped');
   // The bar shows the wait for the platform's limit, not an unknown error.
   assert.equal(result.rows.at(-1).error, 'RATE_LIMITED');
+  // The kept failure (what the bar shows after a reload) names the same error as the row.
+  assert.equal(game.turn.retryable()?.error, 'RATE_LIMITED');
+});
+
+test('a stream move on this page reads every seat afresh, even within one game', async (t) => {
+  fastClock(t);
+  const { withChannel } = await import('./support/channel-sdk.mjs');
+  const f = fixture();
+  const channelSdk = withChannel(f.sdk, { contexts: [{ id: 'turn', history: { from: 'channel', select: { audience: ['public'] }, render: '{{text}}' } }] });
+  const host = withEntries(channelSdk);
+  host.seed('turn', 'seat0', 6);
+  const def = definition({
+    initial: (seed) => ({ seed, value: 0, log: [] }),
+    channel: { outbox: () => ({ events: [], seqs: [], ids: [], through: 0, tail: '0', stale: false }) },
+  });
+  const game = createGame(def, host.sdk, { seed: 'reads', slots: true });
+  await game.save.restore();
+  assert.equal(game.save.startNew(), true);
+  await step(game, 'seat0');
+  await step(game, 'seat0');
+  // The move a load owes fails at first (it is best effort) and is made before the next call,
+  // in the same game: the reads before it must not be built on.
+  await game.slots.saveAs('hg-s3');
+  await step(game, 'seat0');
+  const restore = host.sdk.channel.restore.bind(host.sdk.channel);
+  let failOnce = true;
+  host.sdk.channel.restore = async (...args) => {
+    if (failOnce) { failOnce = false; throw Object.assign(new Error('offline'), { code: 'NETWORK' }); }
+    host.stats.from.push('moved');
+    return restore(...args);
+  };
+  await game.slots.load('hg-s3');
+  await step(game, 'seat0');
+  const from = host.stats.from;
+  const moved = from.lastIndexOf('moved');
+  assert.ok(moved > 0, `the stream was moved: ${JSON.stringify(from.slice(-12))}`);
+  assert.equal(from.slice(moved + 1).find((x) => x !== 'moved'), 0, JSON.stringify(from.slice(moved)));
+});
+
+test('Cancel during a refused read stops at once instead of waiting it out', async () => {
+  const { game, host } = await open({ seats: 1 });
+  await step(game, 'seat0');
+  const list = host.sdk.context.list;
+  let n = 0;
+  host.sdk.context.list = async (...args) => {
+    if (n++ === 0) throw Object.assign(new Error('rate limited'), { code: 'RATE_LIMITED', data: { retryAfter: 3 } });
+    return list.apply(host.sdk.context, args);
+  };
+  const plan = await game.turn.plan([{ step: 'resolve', instance: 'seat0' }]);
+  const started = Date.now();
+  const running = game.turn.run(plan);
+  setTimeout(() => game.turn.cancel(), 50);
+  const result = await running;
+  assert.ok(Date.now() - started < 1000, `returned after ${Date.now() - started} ms`);
+  assert.equal(result.rows[0].status, 'stopped');
+  assert.equal(game.locked, null);
+});
+
+// The kept entry proves only itself: entries before it can come back (the server undoing a
+// reply rewrite puts archived entries back with their old numbers) or go, and the listing does
+// not say so. A seat is read in full again once what it keeps is a minute old.
+function steppedClock(t) {
+  const real = performance.now;
+  let offset = 0;
+  performance.now = () => real.call(performance) + offset;
+  t.after(() => { performance.now = real; });
+  return (ms) => { offset += ms; };
+}
+
+test('entries put back before the kept entry are read within a minute', async (t) => {
+  const later = steppedClock(t);
+  const host = withEntries(fixture().sdk, { text: 'x' });
+  host.seed('turn', 'seat0', 4);
+  const seat = [...host.scopes.values()][0];
+  seat.entries.push({ role: 'user', seq: 7, callId: 'C', vars: {}, content: 'c', settled: true });
+  seat.entries.push({ role: 'assistant', seq: 8, callId: 'C', status: 'complete', settled: true, charged: 1, content: 'c' });
+  const kept = new Map();
+  await readContexts(host.sdk, [], kept);
+  seat.entries.splice(4, 0,
+    { role: 'user', seq: 5, callId: 'EA', vars: { hg: { operation: 'hg:x:1' } }, content: 'a', settled: true },
+    { role: 'assistant', seq: 6, callId: 'EA', status: 'complete', settled: true, charged: 2, content: 'a' });
+  later(61_000);
+  assert.deepEqual(bySeat(await readContexts(host.sdk, [], kept)), bySeat(await fullRead(host)));
+});
+
+test('entries removed before the kept entry are dropped within a minute', async (t) => {
+  const later = steppedClock(t);
+  const host = withEntries(fixture().sdk, { text: 'x' });
+  host.seed('turn', 'seat0', 8);
+  const seat = [...host.scopes.values()][0];
+  const kept = new Map();
+  await readContexts(host.sdk, [], kept);
+  seat.entries.splice(4, 2);
+  later(30_000);
+  await readContexts(host.sdk, [], kept);
+  later(31_000);
+  assert.deepEqual(bySeat(await readContexts(host.sdk, [], kept)), bySeat(await fullRead(host)));
+  // Read in full once, it is read from its end again.
+  const mark = host.stats.from.length;
+  await readContexts(host.sdk, [], kept);
+  assert.ok(host.stats.from.slice(mark).every((from) => from > 0));
+});
+
+test('a seat that answers CONTEXT_UNAVAILABLE after it was read is read from the start', async () => {
+  const host = withEntries(fixture().sdk, { text: 'x' });
+  host.seed('turn', 'seat0', 6);
+  const kept = new Map();
+  await readContexts(host.sdk, [], kept);
+  const list = host.sdk.context.list;
+  let refused = false;
+  host.sdk.context.list = async (id, opts) => {
+    if (!refused && opts.afterSeq > 0) { refused = true; throw Object.assign(new Error('gone'), { code: 'CONTEXT_UNAVAILABLE' }); }
+    return list.call(host.sdk.context, id, opts);
+  };
+  const now = await readContexts(host.sdk, [], kept);
+  assert.equal(refused, true);
+  assert.deepEqual(bySeat(now), bySeat(await fullRead(host)));
 });

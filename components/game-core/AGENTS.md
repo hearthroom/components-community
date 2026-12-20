@@ -240,11 +240,16 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   read starts at that entry: a step reads about one entry per seat however long the game
   has run, where it used to read every seat in full (hundreds of KB per request in a
   twelve-seat game). If that entry is gone (a stream move, a new game, another device), or
-  the seat is no longer listed, the seat is read from the start. A read that fails still
-  fails the check; nothing kept is returned in place of a read.
+  the seat is no longer listed, or this page moved the stream, the seat is read from the
+  start. The kept entry proves only itself: entries before it can come back or go without
+  the listing saying so (another tab moving the stream, the server undoing a reply rewrite),
+  so every seat is also read in full once what it keeps is a minute old. A read that fails
+  still fails the check; nothing kept is returned in place of a read.
 - A read the platform refuses (RATE_LIMITED) waits the time it names and tries again; all
   reads of one check wait on the same clock. Refused for 30 s, the turn stops with error
-  'RATE_LIMITED' and can be run again. It is no longer locked as progress_unverified.
+  'RATE_LIMITED' (in the row and in game.turn.retryable()) and can be run again. It is
+  no longer locked as progress_unverified. Cancel, a conversation switch or dispose ends the
+  wait at once.
 
 ## When the server stops answering (1.2.0–1.2.2)
 
