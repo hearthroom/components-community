@@ -3,16 +3,16 @@
 // only in the host's record. The status line sits at the top of the card's content,
 // under its own top bar, and steps below the game-barrier strip when that shows.
 
-import { createTurnUxCore, STATUSES, chargeOf } from './core.mjs';
+import { createTurnUxCore, STATUSES, chargeOf, stepChargeOf } from './core.mjs';
 import { TURN_TEXT, turnLocale, sentence } from './copy.mjs';
 import { TURN_ERRORS, errorCode, errorReport } from './errors.mjs';
 import { SLOTS_CSS, drawSlots, slotText, slotsLow, slotRows, slotFailure } from './slots.mjs';
 import { SLOT_TEXT } from './slots-copy.mjs';
 
-export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
+export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -128,7 +128,7 @@ export function createTurnUx(options = {}) {
     try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
     let seatModel = '';
     try { seatModel = typeof options.seatModel === 'function' ? String(options.seatModel(state) ?? '') : ''; } catch { /* card bug */ }
-    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, model, seatModel });
+    return errorReport({ ...state.error, status: state.status, charge: state.charge, turnCharge: state.turnCharge }, { prefix, version: VERSION, locale: lang, model, seatModel });
   }
 
   // Clipboard first; inside a sandboxed frame it may be refused, so fall back to copy-by-selection,

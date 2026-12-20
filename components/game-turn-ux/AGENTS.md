@@ -65,6 +65,10 @@ and run every AI turn through it:
 - A model that cannot do the step (MODEL_UNSUPPORTED, the platform's "unsupported" refusal,
   HR-MODEL-TOOLS) is refused again on the same model: the bar shows Switch model and no
   Retry; once the picker has closed, Retry appears.
+- state.charge is the failed step's own charge (1.9.0): its rows in this result and in the
+  turn's earlier automatic attempts. Seats applied before it in the same turn are
+  state.turnCharge (set only when it differs) and the report's 'turn' word. A kept failure
+  uses game-core's retryable().stepCharge when given (game-core 1.5.0), else its charge.
 - Pass optional seatModel(state) (sync, returns a name) so the copyable report names the model
   the failed seat ran on (`seat model:`); the chat's model is reported as `chat model:`.
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
