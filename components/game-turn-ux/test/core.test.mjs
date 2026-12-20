@@ -437,3 +437,13 @@ test('cancelled rows after a final failure keep their own seats; a not-sent seat
   await assert.rejects(thrown.core.execute(seats));
   assert.equal(thrown.core.getState().error.actorLabel, 'Seat 3');
 });
+
+test('a repair stopped before sending stays on its seat in the log', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 1, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'NETWORK' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' }], charged: 1 };
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 1', 'Seat 2', 'Seat 3']);
+});

@@ -366,11 +366,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     let at = 0;
     for (const [i, r] of rows.entries()) {
       log.push(freeze({ turn, step: String(r?.step ?? ''), actorLabel: labelOf(steps, at), status: String(r?.status ?? 'unknown') }));
-      // A failed row followed by another attempt of the same step was repaired: same seat. The
-      // stopped rows a stopped turn adds for the steps after it (previous_step_stopped,
-      // cancelled) are not attempts.
+      // A failed row followed by another attempt of the same step was repaired: same seat. A
+      // stopped row of the same name is either that seat's repair stopped before sending (a
+      // failed flush, quote or budget) or the next seat stopped with the turn (previous_step_stopped,
+      // cancelled); a stopped turn ends with one row per step left, so the rows left tell which.
       const next = rows[i + 1];
-      const repaired = r?.status === 'failed' && next?.step === r?.step && next?.status !== 'stopped';
+      const sameName = r?.status === 'failed' && next?.step === r?.step;
+      const repaired = sameName && (next?.status !== 'stopped' || rows.length - 1 - i === steps.length - at);
       if (!repaired) at += 1;
     }
   }
