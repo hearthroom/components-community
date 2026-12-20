@@ -69,6 +69,10 @@ and run every AI turn through it:
   turn's earlier automatic attempts. Seats applied before it in the same turn are
   state.turnCharge (set only when it differs) and the report's 'turn' word. A kept failure
   uses game-core's retryable().stepCharge when given (game-core 1.5.0), else its charge.
+  The same holds when a wait ends, a check finds nothing, a retry is not sent, or credits run
+  out: earlier attempts of the failed step count toward charge, the rest toward turnCharge.
+- While a seat's call is repaired (a failed attempt sent again), the bar and the run log stay
+  on that seat.
 - Pass optional seatModel(state) (sync, returns a name) so the copyable report names the model
   the failed seat ran on (`seat model:`); the chat's model is reported as `chat model:`.
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).

@@ -347,12 +347,13 @@ test('an error marked not sent with an earlier charge shows that charge, not "no
   const ux = createTurnUxCore({ game, autoRetry: 0 });
   await assert.rejects(ux.execute([{ step: 'a' }, { step: 'b' }]));
   const st = ux.getState();
-  assert.deepEqual([st.status, st.charge, st.error.code, st.error.sent], ['failed_charged', 'some', 'HR-SAVE-FULL', false]);
-  assert.ok(sentence(st, TURN_TEXT.en).endsWith(TURN_TEXT.en.charge_some));
+  // 1.9.0: the step was never sent, so it was charged nothing; the earlier steps' charge is
+  // the turn's (turnCharge, and 'turn some' in the report).
+  assert.deepEqual([st.status, st.charge, st.turnCharge, st.error.code, st.error.sent], ['failed_uncharged', 'none', 'some', 'HR-SAVE-FULL', false]);
   const unknown = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: null });
   const ux2 = createTurnUxCore({ game: { ...game, turn: { ...game.turn, run: async () => { throw unknown; } } }, autoRetry: 0 });
   await assert.rejects(ux2.execute([{ step: 'a' }]));
-  assert.equal(ux2.getState().charge, 'unknown');
+  assert.deepEqual([ux2.getState().charge, ux2.getState().turnCharge], ['none', 'unknown']);
 });
 
 test('slots full: the bar offers the save panel and Retry, not another model or Skip, and retries once a slot is freed', async () => {
