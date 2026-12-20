@@ -280,6 +280,7 @@ export function createGame(def, sdk, options = {}) {
   }
   const onVisibilityChange = () => {
     if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose();
+    else if (globalThis.document?.visibilityState === 'visible') saves.forgetReads();
   };
   const cleanupLifecycle = [];
   if (typeof globalThis.addEventListener === 'function' && typeof globalThis.removeEventListener === 'function') {

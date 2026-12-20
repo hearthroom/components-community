@@ -243,7 +243,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   the seat is no longer listed, or this page moved the stream, the seat is read from the
   start. The kept entry proves only itself: entries before it can come back or go without
   the listing saying so (another tab moving the stream, the server undoing a reply rewrite),
-  so every seat is also read in full once what it keeps is a minute old. A read that fails
+  so every seat is also read in full once what it keeps is a minute old, and when the page
+  comes back into view (the minute's clock may stand still while the device sleeps). A read that fails
   still fails the check; nothing kept is returned in place of a read.
 - A read the platform refuses (RATE_LIMITED) waits the time it names and tries again; all
   reads of one check wait on the same clock. Refused for 30 s, the turn stops with error

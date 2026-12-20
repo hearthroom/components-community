@@ -1461,6 +1461,11 @@ export function saveSystem(runtime) {
   // What each seat's record held when last read, for this conversation, this game and this
   // position of the stream only: a stream move on this page lists other entries.
   let seatReads = null;
+  // The minute is counted on a clock that may stand still while the device sleeps; a page that
+  // comes back into view reads every seat afresh.
+  function forgetReads() {
+    seatReads = null;
+  }
   function keptReads(epoch, conversation) {
     const moves = runtime.channel?.moves?.() ?? 0;
     if (seatReads?.epoch !== epoch || seatReads.conversation !== conversation || seatReads.moves !== moves) {
@@ -2352,7 +2357,7 @@ export function saveSystem(runtime) {
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {

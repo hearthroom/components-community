@@ -276,3 +276,44 @@ test('a seat that answers CONTEXT_UNAVAILABLE after it was read is read from the
   assert.equal(refused, true);
   assert.deepEqual(bySeat(now), bySeat(await fullRead(host)));
 });
+
+test('a page that comes back into view reads every seat afresh', async (t) => {
+  fastClock(t);
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  globalThis.document = document;
+  t.after(() => { delete globalThis.document; });
+  const { game, host } = await open({ seeded: 6, seats: 1 });
+  await step(game, 'seat0');
+  await step(game, 'seat0');
+  // Hidden (the device may sleep, and the minute's clock with it), then shown again.
+  document.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  const mark = host.stats.from.length;
+  await step(game, 'seat0');
+  assert.equal(host.stats.from[mark], 0, JSON.stringify(host.stats.from.slice(mark)));
+});
+
+test('reads taken while the stream was moving are not built on afterwards', async (t) => {
+  fastClock(t);
+  const { withChannel } = await import('./support/channel-sdk.mjs');
+  const { channelSystem } = await import('../src/channel.mjs');
+  const f = fixture();
+  const host = withEntries(withChannel(f.sdk, { contexts: [{ id: 'turn' }] }));
+  host.seed('turn', 'seat0', 6);
+  let release;
+  host.sdk.channel.restore = () => new Promise((resolve) => { release = () => resolve({}); });
+  const keys = new Map([['hg-channel', { seq: 0, restore: null }]]);
+  const ch = channelSystem(definition({ channel: { outbox: () => null } }), host.sdk, { active: () => ({ key: 'hg-s0', keys }) });
+  // The count a reader keys on moves when the move starts and again when it ends, so a read
+  // taken in between belongs to neither side.
+  const before = ch.moves();
+  const moving = ch.settle?.() ?? ch.flush({ log: [] });
+  await new Promise((r) => setTimeout(r, 5));
+  const during = ch.moves();
+  release?.();
+  await moving;
+  assert.notEqual(during, before);
+  assert.notEqual(ch.moves(), during);
+});
