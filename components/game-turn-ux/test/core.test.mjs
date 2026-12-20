@@ -98,7 +98,12 @@ test('a failure tells charged, not charged and unknown apart', async () => {
   assert.deepEqual([none.core.getState().status, none.core.getState().charge], ['failed_uncharged', 'none']);
   const some = make({ result: { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 0, settled: true }], charged: 2 } });
   await some.core.execute([{ step: 'a' }, { step: 'b' }]);
-  assert.deepEqual([some.core.getState().status, some.core.getState().charge], ['failed_charged', 'some']);
+  // Step a was applied and charged; the failed step b itself was charged nothing (12-20: a
+  // vote round's fifth seat failed free, and the bar said it was charged).
+  assert.deepEqual([some.core.getState().status, some.core.getState().charge, some.core.getState().turnCharge], ['failed_uncharged', 'none', 'some']);
+  const own = make({ result: { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 1, settled: true }], charged: 3 } });
+  await own.core.execute([{ step: 'a' }, { step: 'b' }]);
+  assert.deepEqual([own.core.getState().status, own.core.getState().charge, own.core.getState().turnCharge], ['failed_charged', 'some', undefined]);
   const unknown = make({ result: { rows: [{ step: 'think', status: 'failed', charged: null, settled: null }], charged: null } });
   await unknown.core.execute([{ step: 'think' }]);
   assert.deepEqual([unknown.core.getState().status, unknown.core.getState().charge], ['failed_charged', 'unknown']);
@@ -323,4 +328,36 @@ test('a kept failure that names context_full comes back after a reload as CONTEX
   assert.deepEqual([st.status, st.error?.key, st.error?.code, st.canRetry, st.canSwitchModel, st.canSkip],
     ['failed_uncharged', 'context_full', 'HR-CONTEXT-FULL', undefined, true, true]);
   core.dispose();
+});
+
+test("an earlier automatic attempt's charge on the failed step still counts; other steps' do not", async () => {
+  const charged = { rows: [{ step: 'b', status: 'failed', charged: 1, settled: true, error: 'failed' }], charged: 1 };
+  const free = { rows: [{ step: 'b', status: 'failed', charged: 0, settled: true, error: 'failed' }], charged: 0 };
+  const first = { rows: [{ step: 'a', status: 'applied', charged: 2, settled: true }, { step: 'b', status: 'failed', charged: 0, settled: true, error: 'failed' }], charged: 2 };
+  for (const [retries, expected] of [[[charged], ['failed_charged', 'some']], [[free], ['failed_uncharged', 'none']]]) {
+    const { game, core, t } = make({ result: first }, { autoRetry: 1 });
+    const queue = [...retries];
+    game.turn.retryable = () => ({ steps: [{ step: 'b' }], error: 'failed', charge: 'some' });
+    game.turn.retry = async () => queue.shift();
+    const running = core.execute([{ step: 'a' }, { step: 'b' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    while (t.q.length) { t.tick(); await new Promise((r) => setTimeout(r, 0)); }
+    await running;
+    await new Promise((r) => setTimeout(r, 0));
+    const st = core.getState();
+    assert.deepEqual([st.status, st.charge], expected, JSON.stringify(st));
+    assert.equal(st.turnCharge ?? st.charge, 'some');
+  }
+});
+
+test("a kept failure uses the failed step's own charge when game-core gives it", () => {
+  for (const [info, expected] of [
+    [{ steps: [{ step: 'b' }], error: 'failed', charge: 'some', stepCharge: 'none' }, ['failed_uncharged', 'none', 'some']],
+    [{ steps: [{ step: 'b' }], error: 'failed', charge: 'some' }, ['failed_charged', 'some', undefined]],
+  ]) {
+    const { game, core } = make({ result: ok });
+    game.turn.retryable = () => info;
+    const st = core.refresh();
+    assert.deepEqual([st.status, st.charge, st.turnCharge], expected);
+  }
 });

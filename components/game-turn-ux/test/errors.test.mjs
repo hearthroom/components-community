@@ -487,3 +487,9 @@ test('a seat whose record is past what the model reads: another model, the save 
   assert.match(sentence(st, TURN_TEXT.en), /longer than the current model can read/);
   ux.dispose();
 });
+
+test("the report tells the failed step's charge from the turn's", () => {
+  const text = errorReport({ key: 'ai_no_action', status: 'failed_uncharged', charge: 'none', turnCharge: 'some' }, { now: new Date(0) });
+  assert.match(text, /outcome: status failed_uncharged, charge none, turn some/);
+  assert.doesNotMatch(errorReport({ key: 'ai_no_action', status: 'failed_charged', charge: 'some' }, { now: new Date(0) }), /turn /);
+});

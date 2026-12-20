@@ -143,7 +143,7 @@ export function errorReport(detail, { prefix = 'HR', version = '', locale = '', 
   const at = (() => { try { return now.toISOString(); } catch { return ''; } })();
   if (at) lines.push(`time: ${at}`);
   if (d.step) lines.push(`step: ${clip(d.step, 64)}${d.actorLabel ? ` (${clip(d.actorLabel, 32)})` : ''}`);
-  const outcome = [d.status && `status ${clip(d.status, 32)}`, d.charge && `charge ${clip(d.charge, 16)}`,
+  const outcome = [d.status && `status ${clip(d.status, 32)}`, d.charge && `charge ${clip(d.charge, 16)}`, d.turnCharge && `turn ${clip(d.turnCharge, 16)}`,
     Number.isSafeInteger(d.attempts) && d.attempts > 0 ? `retries ${d.attempts}` : ''].filter(Boolean).join(', ');
   if (outcome) lines.push(`outcome: ${outcome}`);
   const said = [d.raw && clip(d.raw, 48), d.reason && clip(d.reason, 48), d.rowStatus && `row ${clip(d.rowStatus, 24)}`,
