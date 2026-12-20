@@ -178,7 +178,8 @@ test('forced_tool_missing on every repair stops with the platform reason', async
   assert.equal(calls, 3);
   const last = result.rows.at(-1);
   assert.deepEqual([last.status, last.error, last.reason], ['failed', 'failed', 'forced_tool_missing']);
-  assert.ok(game.turn.retryable());
+  // The kept failure (what a reload shows) keeps the reason the row gave.
+  assert.equal(game.turn.retryable().reason, 'forced_tool_missing');
 });
 
 test("a step's own repair line is sent in place of the generic one", async () => {
@@ -207,7 +208,9 @@ test("a step's own repair line is sent in place of the generic one", async () =>
 });
 
 test('a repair line hook that throws or returns nothing leaves the generic line', async () => {
-  for (const repairHint of [() => { throw new Error('card bug'); }, () => '  ', () => 42]) {
+  for (const hook of [() => { throw new Error('card bug'); }, () => '  ', () => 42]) {
+    let called = 0;
+    const repairHint = (...args) => { called += 1; return hook(...args); };
     const f = fixture();
     const game = await ready(f, definition({ steps: { resolve: { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve', repairHint } } }));
     const sent = [];
@@ -218,6 +221,7 @@ test('a repair line hook that throws or returns nothing leaves the generic line'
       return { callId, status: 'complete', text: '', charged: 1, settled: true, toolCall: sent.length === 1 ? null : { valid: true, name: 'move', args: { by: 1 } } };
     };
     await game.turn.run([{ step: 'resolve' }]);
+    assert.equal(called, 1, 'the hook was asked');
     assert.equal(sent[1].hgRepair, 'No tool call was returned. Call move with valid arguments instead of replying with plain text.');
   }
 });

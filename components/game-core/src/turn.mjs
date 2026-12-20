@@ -226,7 +226,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: Number.isSafeInteger(meta.retryCount) && meta.retryCount > 0 ? meta.retryCount : 1,
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
-      ...(meta.reason === 'context_full' ? { reason: meta.reason } : {}),
+      ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
       channel: meta.channel === 'main' ? 'main' : 'context',
       charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
       ...(['none', 'some', 'unknown'].includes(meta.stepCharge) ? { stepCharge: meta.stepCharge } : {}),
@@ -787,7 +787,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       note(task, { ...row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err),
         ...(reason ? { reason } : {}) });
       if (!applied?.ok) {
-        task.failedAt ??= { offset, error: err, channel: 'context' };
+        // The platform's reason is kept with the failure, so a reload names the same error.
+        task.failedAt ??= { offset, error: err, channel: 'context', ...(reason ? { reason } : {}) };
         return 'blocked';
       }
       return 'done';
