@@ -1257,7 +1257,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch) {
+  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK') {
     const rows = steps.map((item, idx) => {
       const channel = getStep(item.step)?.channel ?? 'context';
       return {
@@ -1266,7 +1266,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         status: 'stopped',
         charged: 0,
         settled: true,
-        error: idx === 0 ? 'NETWORK' : 'previous_step_stopped',
+        error: idx === 0 ? code : 'previous_step_stopped',
       };
     });
     for (const record of rows) emit('turn:step', { ...record });
@@ -1280,7 +1280,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         baseOffset,
         retryCount: retryCount > 0 ? retryCount : 1,
         maxCharge,
-        error: 'NETWORK',
+        error: code,
         channel: rows[0]?.channel ?? 'context',
         charge: 'none',
       };
@@ -1358,14 +1358,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
       if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
-      const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps }) });
+      const { observed: start, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps }), signal: controller.signal });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (controller.signal.aborted) {
         return cancelledRetryResult(steps);
       }
       if (!start) {
         if (transientNetwork) {
-          return transientOfflineResult(steps, runtime.execution, runtime.machine.turn + 1, 0, 1, maxCharge, epoch);
+          return transientOfflineResult(steps, runtime.execution, runtime.machine.turn + 1, 0, 1, maxCharge, epoch, transientCode);
         }
         return lockProgress('progress_unverified', { steps, offset: 0, rows: [] });
       }
@@ -1500,14 +1500,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
       if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
-      const { observed: start, transientNetwork } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }) });
+      const { observed: start, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }), signal: controller.signal });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (myCancel !== cancelToken || controller.signal.aborted) {
         return cancelledRetryResult(saved.steps);
       }
       if (!start) {
         if (transientNetwork) {
-          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, saved.retryCount, maxCharge, epoch);
+          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, saved.retryCount, maxCharge, epoch, transientCode);
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }

@@ -70,11 +70,16 @@ export function channelSystem(def, sdk, slots) {
     setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null });
   }
 
+  // Counts this page's stream moves: a move changes which context entries are listed, so a
+  // reader that kept entries from before must read them again (saves.mjs readContexts).
+  let moved = 0;
+
   async function settleNow() {
     if (!enabled()) return;
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
+    moved += 1;
     try {
       await sdk.channel.restore(current.restore);
     } catch (error) {
@@ -83,6 +88,8 @@ export function channelSystem(def, sdk, slots) {
       if (code(error) !== 'CONTEXT_UNAVAILABLE' || current.restore === null) throw error;
       await sdk.channel.restore(null);
       seq = 0;
+    } finally {
+      moved += 1;
     }
     setMark({ seq, at });
   }
@@ -150,5 +157,5 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full };
+  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
 }
