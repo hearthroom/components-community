@@ -26,19 +26,34 @@ const NO_AUTO_RETRY = new Set(['cancelled', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIM
 // The turn did not run because the game moved on to what the platform already settled: the
 // card plans again from the new state.
 const MOVED_ON = new Set(['cancelled', 'progress_adopted']);
-export const AUTO_RETRY_DEFAULT = Object.freeze({ attempts: 2, delaysMs: Object.freeze([1000, 3000]) });
+export const AUTO_RETRY_DEFAULT = Object.freeze({ attempts: 2, toolAttempts: 0, delaysMs: Object.freeze([1000, 3000]) });
 const AUTO_RETRY_MAX = 5;
 
-/** { attempts, delaysMs } from the card's autoRetry option: a count, an object, or 0 / false to turn it off. */
+/** { attempts, toolAttempts, delaysMs } from the card's autoRetry option: a count, an object, or 0 / false to turn it off.
+ * attempts covers failures another try can get past on its own (upstream errors, timeouts, a
+ * dropped connection). toolAttempts (option toolFailures, default 0) covers an AI that still did
+ * not make a valid move after its repairs: every try is charged, so by default the bar stops and
+ * asks; a card that runs without anyone watching can allow some. */
 export function autoRetryPolicy(option) {
   if (option === undefined || option === null || option === true) return AUTO_RETRY_DEFAULT;
-  if (option === false) return Object.freeze({ attempts: 0, delaysMs: AUTO_RETRY_DEFAULT.delaysMs });
+  if (option === false) return Object.freeze({ attempts: 0, toolAttempts: 0, delaysMs: AUTO_RETRY_DEFAULT.delaysMs });
   const raw = typeof option === 'number' ? { attempts: option } : (object(option) ? option : {});
-  const n = Number(raw.attempts ?? AUTO_RETRY_DEFAULT.attempts);
-  const attempts = Number.isFinite(n) ? Math.min(AUTO_RETRY_MAX, Math.max(0, Math.trunc(n))) : AUTO_RETRY_DEFAULT.attempts;
+  const count = (v, d) => { const n = Number(v ?? d); return Number.isFinite(n) ? Math.min(AUTO_RETRY_MAX, Math.max(0, Math.trunc(n))) : d; };
+  const attempts = count(raw.attempts, AUTO_RETRY_DEFAULT.attempts);
+  const toolAttempts = count(raw.toolFailures, 0);
   const delays = Array.isArray(raw.delaysMs) ? raw.delaysMs.map(Number).filter((ms) => Number.isFinite(ms) && ms >= 0) : [];
-  return Object.freeze({ attempts, delaysMs: Object.freeze(delays.length ? delays : [...AUTO_RETRY_DEFAULT.delaysMs]) });
+  return Object.freeze({ attempts, toolAttempts, delaysMs: Object.freeze(delays.length ? delays : [...AUTO_RETRY_DEFAULT.delaysMs]) });
 }
+
+// The AI answered but did not make a valid move after its repairs: no call, several calls or an
+// undeclared name, the wrong tool, bad arguments, or a move the card refused. game-core 1.6.0
+// marks the row (toolError); with an older game-core the error names it.
+export const TOOL_FAILURE_KEYS = new Set(['ai_no_action', 'ai_bad_action']);
+export function isToolFailure(row) {
+  if (!object(row) || row.status !== 'failed') return false;
+  return typeof row.toolError === 'string' || TOOL_FAILURE_KEYS.has(keyOfRow(row));
+}
+const FAILED = new Set(['failed_uncharged', 'failed_charged']);
 
 const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const freeze = (x) => Object.freeze(x);
@@ -106,7 +121,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // Automatic retries already spent on the current turn; a new turn or a success starts over.
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
-  let autoUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
+  let autoUsed = 0, toolUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
+  // How many times in a row this turn stopped on the bar at the same step.
+  let stops = { turn: 0, step: null, n: 0 };
   // The rows of this turn's earlier automatic attempts, for the failed step's own charge.
   let autoRows = [];
   const keepRows = (result) => { if (Array.isArray(result?.rows)) autoRows.push(...result.rows); };
@@ -178,10 +195,17 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
     if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
+    if (FAILED.has(rest.status)) {
+      const step = error?.step ?? null;
+      if (!FAILED.has(state.status)) {
+        stops = stops.turn === turnNo && stops.step === step ? { ...stops, n: stops.n + 1 } : { turn: turnNo, step, n: 1 };
+      }
+      if (stops.turn === turnNo && stops.step === step && stops.n >= 2) rest.failedStops = stops.n;
+    }
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
-      rest.retryAttempt === state.retryAttempt && error?.key === state.error?.key && error?.step === state.error?.step;
+      rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
     state = freeze({ ...rest, ...(error ? { error } : {}) });
     if (typeof onStatusChange === 'function') { try { onStatusChange(state); } catch { /* card bug */ } }
@@ -229,7 +253,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return; }
     if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code }); return; }
     if (canRetryNow()) {
-      if (autoUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
+      if (autoUsed - toolUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
       const info = retryableInfo();
       set(failedWithEarlier(statusForRetryable({ ...info, error: info?.error || code })));
       return;
@@ -424,8 +448,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // Worth retrying on its own: the turn failed on something another attempt can get past
   // (upstream error, timeout, network, a tool call still missing after repair).
   function autoRetryable(result) {
-    if (!live || autoUsed >= policy.attempts || lockStatus()) return false;
+    if (!live || lockStatus()) return false;
     const row = failingRow(result);
+    if (isToolFailure(row)) return toolUsed < policy.toolAttempts && !(barrier && row.channel === 'main') && canRetryNow();
+    if (autoUsed - toolUsed >= policy.attempts) return false;
     if (!row || (barrier && row.channel === 'main') || LOCKS.has(row.error)) return false;
     const code = typeof row.error === 'string' ? row.error : undefined;
     if (code && (NO_AUTO_RETRY.has(code) || WAIT_CODES.has(code) || TOOL_CODES.has(code))) return false;
@@ -449,10 +475,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     let first = now, checked = false;
     for (;;) {
       const mode = first
-        ? (live && autoUsed < policy.attempts && canRetryNow() ? 'retry' : null)
+        ? (live && autoUsed - toolUsed < policy.attempts && canRetryNow() ? 'retry' : null)
         : (autoRetryable(result) ? 'retry' : !checked && autoCheckable(result) ? 'check' : null);
       if (!mode) break;
-      if (mode === 'retry') autoUsed += 1;
+      if (mode === 'retry') { autoUsed += 1; if (!first && isToolFailure(failingRow(result))) toolUsed += 1; }
       checked = mode === 'check';
       const attempt = autoUsed;
       const steps = mode === 'retry' ? retryStepsOf(retryableInfo()) : (lastSteps ?? []);
@@ -521,6 +547,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     stopTimer();
     turnNo += 1;
     autoUsed = 0;
+    toolUsed = 0;
     autoCharge = 'none';
     autoRows = [];
     thrownChecked = false;

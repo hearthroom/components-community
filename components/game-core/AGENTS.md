@@ -31,6 +31,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   charged (0 when nothing went out, null while one of them is unsettled). An error
   without sent: false may have gone out. A failed model call keeps the platform's
   reason on row.reason (output_limit, forced_tool_missing, service_unavailable).
+- The final failed row of a context step whose AI answered without a valid move (no call,
+  several calls or an undeclared name, the wrong tool, bad arguments, a move the game refused)
+  carries row.toolError: the repair code ('tool_missing' | 'wrong_tool' | 'invalid_tool_args' |
+  'command_rejected') (1.6.0). A later failure of another kind (a timeout after a repair) is
+  named after itself, not after the earlier attempt.
   Throw new turn errors through turnError() in src/errors.mjs; a test checks the list.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.

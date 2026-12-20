@@ -46,6 +46,7 @@ export const TURN_TEXT = Object.freeze({
     e_main_not_sent: "這一步的訊息沒有送出，請再試一次。",
     e_ai_no_action: "AI 這次沒有照遊戲規則行動，可以重試或換模型。",
     e_ai_bad_action: "AI 這次的行動不符合遊戲規則，可以重試或換模型。",
+    e_ai_repeat: "AI 在這一步已經連續 {n} 次沒有照遊戲規則行動，可以換模型再試。",
     e_ai_too_long: "AI 的回應太長，在中途被截斷了，可以重試或換模型。",
     e_ai_failed: "AI 服務這次沒有回應，可以重試或換模型。",
     e_ai_moderated: "這次的回應受到模型服務商的內容規範限制，重試可能得到同樣的結果，可以換模型。",
@@ -111,6 +112,7 @@ export const TURN_TEXT = Object.freeze({
     e_main_not_sent: "这一步的消息没有送出，请再试一次。",
     e_ai_no_action: "AI 这次没有按游戏规则行动，可以重试或换模型。",
     e_ai_bad_action: "AI 这次的行动不符合游戏规则，可以重试或换模型。",
+    e_ai_repeat: "AI 在这一步已经连续 {n} 次没有按游戏规则行动，可以换模型再试。",
     e_ai_too_long: "AI 的回复太长，中途被截断了，可以重试或换模型。",
     e_ai_failed: "AI 服务这次没有响应，可以重试或换模型。",
     e_ai_moderated: "这次的回复受到模型服务商的内容规范限制，重试可能得到同样的结果，可以换模型。",
@@ -176,6 +178,7 @@ export const TURN_TEXT = Object.freeze({
     e_main_not_sent: "This step's message wasn't sent. Try again.",
     e_ai_no_action: "The AI didn't make a move this time. Retry or switch models.",
     e_ai_bad_action: "The AI's move broke the game rules. Retry or switch models.",
+    e_ai_repeat: "The AI has failed this step {n} times in a row. Switch models, or retry.",
     e_ai_too_long: "The AI's reply ran too long and was cut off. Retry or switch models.",
     e_ai_failed: "The AI service didn't respond this time. Retry or switch models.",
     e_ai_moderated: "The model provider's content rules stopped this reply. Retrying may give the same result, so try another model.",
@@ -241,6 +244,7 @@ export const TURN_TEXT = Object.freeze({
     e_main_not_sent: "このステップのメッセージは送信されませんでした。もう一度お試しください。",
     e_ai_no_action: "AI が今回はゲームのルールどおりに行動しませんでした。再試行するか、モデルを変更してください。",
     e_ai_bad_action: "AI の行動がゲームのルールに合いませんでした。再試行するか、モデルを変更してください。",
+    e_ai_repeat: "AI がこのステップで {n} 回続けてルールどおりに行動できませんでした。モデルを変更するか、再試行してください。",
     e_ai_too_long: "AI の返答が長すぎて途中で切れました。再試行するか、モデルを変更してください。",
     e_ai_failed: "AI サービスから今回は応答がありませんでした。再試行するか、モデルを変更してください。",
     e_ai_moderated: "モデル提供元のコンテンツ規約により、この返答は止められました。再試行しても同じ結果になる場合があるため、モデルの変更をお試しください。",
@@ -306,6 +310,7 @@ export const TURN_TEXT = Object.freeze({
     e_main_not_sent: "이 단계의 메시지를 보내지 못했어요. 다시 시도해 주세요.",
     e_ai_no_action: "AI가 이번에는 게임 규칙대로 행동하지 않았어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_bad_action: "AI의 행동이 게임 규칙에 맞지 않았어요. 다시 시도하거나 모델을 바꿔 보세요.",
+    e_ai_repeat: "AI가 이 단계에서 {n}번 연속 게임 규칙대로 행동하지 못했어요. 모델을 바꾸거나 다시 시도해 보세요.",
     e_ai_too_long: "AI의 답변이 너무 길어서 중간에 잘렸어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_failed: "AI 서비스가 이번에는 응답하지 않았어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_moderated: "모델 제공사의 콘텐츠 규정 때문에 이 답변이 멈췄어요. 다시 시도해도 결과가 같을 수 있으니 다른 모델을 써 보세요.",
@@ -358,7 +363,10 @@ export function sentence(state, text) {
   // Nothing of this step was sent; the turns lost after the save are in the record above, so no charge line.
   if (state.error?.key === 'unsaved_progress') return text.e_unsaved_progress;
   // A named failure: its own reason and next step, then what was charged.
-  const reason = (s === 'failed_uncharged' || s === 'failed_charged') && state.error ? text['e_' + state.error.key] : undefined;
+  // The same step failed on the bar again: say how many times, and point to another model.
+  const repeated = state.failedStops >= 2 && ['ai_no_action', 'ai_bad_action'].includes(state.error?.key) && text.e_ai_repeat;
+  const reason = (s === 'failed_uncharged' || s === 'failed_charged') && state.error
+    ? (repeated ? text.e_ai_repeat.replace('{n}', String(state.failedStops)) : text['e_' + state.error.key]) : undefined;
   if (reason) {
     const charge = state.charge === 'none' ? text.charge_none : state.charge === 'some' ? text.charge_some : text.charge_unknown;
     return charge ? reason + (reason.endsWith('。') ? '' : ' ') + charge : reason;

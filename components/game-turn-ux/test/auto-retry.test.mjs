@@ -77,7 +77,14 @@ async function newGame(seed, f) {
 
 test('policy: two attempts after 1 s and 3 s by default; a number, an object or 0 / false', () => {
   assert.deepEqual(autoRetryPolicy(), AUTO_RETRY_DEFAULT);
-  assert.deepEqual({ ...autoRetryPolicy(undefined) }, { attempts: 2, delaysMs: [1000, 3000] });
+  assert.deepEqual({ ...autoRetryPolicy(undefined) }, { attempts: 2, toolAttempts: 0, delaysMs: [1000, 3000] });
+  // 1.10.0: an AI that still made no valid move after its repairs is not retried on its own
+  // unless the card says so (every try is charged).
+  assert.equal(autoRetryPolicy(3).toolAttempts, 0);
+  assert.equal(autoRetryPolicy({ toolFailures: 2 }).toolAttempts, 2);
+  assert.equal(autoRetryPolicy({ toolFailures: 2 }).attempts, 2);
+  assert.equal(autoRetryPolicy({ toolFailures: 99 }).toolAttempts, 5);
+  assert.equal(autoRetryPolicy(false).toolAttempts, 0);
   assert.equal(autoRetryPolicy(0).attempts, 0);
   assert.equal(autoRetryPolicy(false).attempts, 0);
   assert.equal(autoRetryPolicy(3).attempts, 3);
@@ -333,29 +340,35 @@ test('checking a timed-out attempt does not by itself count as a charge', async 
   ux.dispose();
 });
 
-test('a model that finishes without calling the tool is repaired, then retried on its own, and lands once', async () => {
-  const f = fixture();
-  let n = 0;
-  // Complete with no tool call, nothing charged, and no context record on the platform.
-  f.sdk.context.run = async (_id, vars) => {
-    n += 1;
-    if (n <= 2) return { status: 'complete', text: 'I pick seat 3', charged: 0, settled: true, toolCall: null };
-    const callId = f.admit(vars);
-    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'complete', settled: true, charged: 2 });
-    return { ...model(5), callId };
-  };
-  const game = await newGame('auto-no-tool', f);
-  const t = manualTimers();
-  const seen = [];
-  const ux = createTurnUxCore({ game, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (s) => seen.push(s.status) });
-  const { waits } = await drive(ux.execute([{ step: 'resolve' }]), t);
-  assert.equal(n, 3, 'the first call, its repair, then one automatic retry');
-  assert.deepEqual(waits, [1000]);
-  assert.equal(ux.getState().status, 'ready');
-  assert.equal(game.state.value, 5);
-  assert.ok(!seen.includes('needs_reconcile') && !seen.includes('locked'), seen.join(','));
-  ux.dispose();
-});
+// 1.10.0: every try is charged, so an AI still without a valid move after its repairs stops on
+// the bar by default; a card that runs unattended can allow automatic tries (toolFailures).
+for (const [option, calls, status] of [[undefined, 2, 'failed_uncharged'], [{ toolFailures: 1 }, 3, 'ready']]) {
+  test(`a model that finishes without calling the tool is repaired, then ${option ? 'retried on its own when the card allows it' : 'stops on the bar'}`, async () => {
+    const f = fixture();
+    let n = 0;
+    // Complete with no tool call, nothing charged, and no context record on the platform.
+    f.sdk.context.run = async (_id, vars) => {
+      n += 1;
+      if (n <= 2) return { status: 'complete', text: 'I pick seat 3', charged: 0, settled: true, toolCall: null };
+      const callId = f.admit(vars);
+      f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, status: 'complete', settled: true, charged: 2 });
+      return { ...model(5), callId };
+    };
+    const game = await newGame('auto-no-tool', f);
+    const t = manualTimers();
+    const seen = [];
+    const ux = createTurnUxCore({ game, autoRetry: option, setTimer: t.setTimer, clearTimer: t.clearTimer, onStatusChange: (s) => seen.push(s.status) });
+    const { waits } = await drive(ux.execute([{ step: 'resolve' }]), t);
+    assert.equal(n, calls, 'the first call and its repair, then an automatic try only when allowed');
+    assert.deepEqual(waits, option ? [1000] : []);
+    assert.equal(ux.getState().status, status);
+    if (!option) assert.equal(ux.getState().error.key, 'ai_no_action');
+    else assert.equal(game.state.value, 5);
+    assert.ok(!seen.includes('needs_reconcile') && !seen.includes('locked'), seen.join(','));
+    ux.dispose();
+  });
+}
+
 
 // A reply the platform answered with a call id but kept no record of: the outcome is unknown,
 // a check proves it was never admitted, and the step is sent again instead of stopping on
