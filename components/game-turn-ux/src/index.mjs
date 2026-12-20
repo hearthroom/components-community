@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.7.4';
+export const VERSION = '1.8.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -126,7 +126,9 @@ export function createTurnUx(options = {}) {
     if (!state?.error) return '';
     let model = '';
     try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
-    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, model });
+    let seatModel = '';
+    try { seatModel = typeof options.seatModel === 'function' ? String(options.seatModel(state) ?? '') : ''; } catch { /* card bug */ }
+    return errorReport({ ...state.error, status: state.status, charge: state.charge }, { prefix, version: VERSION, locale: lang, model, seatModel });
   }
 
   // Clipboard first; inside a sandboxed frame it may be refused, so fall back to copy-by-selection,

@@ -366,5 +366,8 @@ export function sentence(state, text) {
   if (s === 'failed_charged' && state.charge === 'unknown') return text.failed_unknown;
   if (s === 'insufficient' && state.charge && state.charge !== 'none') return text.insufficient_charged;
   if (s === 'ready') return '';
+  // The bar's own Switch model button opens the picker (for this seat when the card wires it),
+  // so the line does not send the player to the model button above.
+  if (s === 'tool_unsupported' && state.canSwitchModel) return text.e_model_tools;
   return text[s] || '';
 }

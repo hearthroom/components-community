@@ -5,6 +5,7 @@ import { createGame } from '../../game-core/src/index.mjs';
 import { definition, fixture, model, planSteps, tool } from '../../game-core/conformance/fixture.mjs';
 import { createTurnUxCore } from '../src/core.mjs';
 import { createTurnUx } from '../src/index.mjs';
+import { TURN_TEXT } from '../src/copy.mjs';
 
 function defNoFallback() {
   const base = definition();
@@ -235,15 +236,42 @@ test('renderBanner shows Switch model button when sdk.model.openPicker or onSwit
   await ux.execute(planSteps);
 
   assert.equal(ux.getState().status, 'tool_unsupported');
-  assert.equal(ux.getState().canRetry, true);
+  // 12-20: the same model is refused again, so Retry waits until the player has switched.
+  assert.equal(ux.getState().canRetry, undefined);
   assert.equal(ux.getState().canSwitchModel, true);
+  assert.equal(container.findAll((n) => n.dataset?.action === 'retry').length, 0);
   const switchBtn = container.findAll((n) => n.dataset?.action === 'switch-model')[0];
   assert.ok(switchBtn);
   assert.equal(switchBtn.textContent, 'Switch model');
+  assert.equal(container.findAll((n) => n.className === 'hr-turn-text')[0].textContent, TURN_TEXT.en.e_model_tools,
+    'the button opens the picker, so the line does not point at the model button above');
   switchBtn.click();
   await until(() => pickerOpened > 0, 'the model picker');
   assert.equal(pickerOpened, 1);
+  await until(() => ux.getState().canRetry === true, 'Retry after the switch');
+  assert.equal(container.findAll((n) => n.dataset?.action === 'retry').length, 1);
   ux.dispose();
+});
+
+test("a failure report names the seat's model the card gives, and the chat model as the chat model", async () => {
+  const f = fixture();
+  f.sdk.context.run = async () => { throw Object.assign(new Error('Unsupported'), { code: 'MODEL_UNSUPPORTED' }); };
+  f.sdk.model = { get: () => ({ name: 'Chat Model', cost: '1', capabilities: {} }), openPicker: async () => {} };
+  const game = createGame(defNoFallback(), f.sdk, { seed: 'ux-seat-model' });
+  await game.save.restore();
+  assert.equal(game.save.startNew('ux-seat-model'), true);
+  const seen = [];
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', seatModel: (state) => { seen.push(state.error?.step); return 'Seat Model · Lane 2'; } });
+  await ux.execute(planSteps);
+  const report = ux.reportText();
+  assert.match(report, /^seat model: Seat Model · Lane 2$/m);
+  assert.match(report, /^chat model: Chat Model$/m);
+  assert.doesNotMatch(report, /^model: /m);
+  assert.equal(seen.at(-1), planSteps[0].step, 'the card is told which step failed');
+  const plain = createTurnUx({ game, sdk: f.sdk, locale: 'en' });
+  assert.doesNotMatch(plain.reportText(), /seat model/);
+  ux.dispose();
+  plain.dispose();
 });
 
 test('rate_limited countdown transitions to retryable failure when turn is still waiting so auto-driven cards do not stall', async () => {
