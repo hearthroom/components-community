@@ -6,6 +6,7 @@ import { markNotSent, turnError } from './errors.mjs';
 const MODEL_REASONS = new Set(['output_limit', 'forced_tool_missing', 'service_unavailable']);
 
 const MAX_STEPS = 16;
+const REPAIR_HINT_MAX_BYTES = 1000;
 const USER_CANCEL = Symbol('player cancelled');
 const RECONCILE_ATTEMPTS = 2;
 const modelFailures = new Set(['interrupted', 'stopped', 'failed', 'moderated', 'discarded']);
@@ -422,6 +423,20 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return { step, channel, status, charged, settled, ...(error ? { error } : {}), ...(delivery ? { delivery } : {}) };
   }
 
+  // A step's own repair line (step.repairHint) says what this step needs, which the generic line
+  // cannot: which kind, which fields. It is written into the sent vars, so a reload resends the
+  // same words. A hook that throws or returns nothing leaves the generic line.
+  function stepRepairHint(step, input, spec, repairError) {
+    if (typeof step.repairHint !== 'function') return null;
+    try {
+      const hint = buildRepairHint(spec, step.tool ?? null, repairError);
+      const text = step.repairHint(clone(runtime.machine.state), clone(input), { ...clone(spec), ...(hint ? { hint } : {}) });
+      return typeof text === 'string' && text.trim() ? truncateUtf8(text.trim(), REPAIR_HINT_MAX_BYTES) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function note(task, record) {
     task.rows.push(record);
     emit('turn:step', { ...record });
@@ -602,6 +617,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         const idempotencyKey = key(task, offset, attempt);
         const { variables, frame } = await vars(step, item.input, { task, operation: idempotencyKey });
         const activeRepair = repairSpec ?? (task.repairError ? { code: 'command_rejected' } : null);
+        const cardHint = activeRepair ? stepRepairHint(step, item.input, activeRepair, task.repairError) : null;
+        if (cardHint) variables.hgRepair = cardHint;
         operation = {
           channel: 'context', context: step.context, attempt, vars: variables,
           ...(activeRepair ? { repair: activeRepair } : {}),

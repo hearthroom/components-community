@@ -640,3 +640,11 @@ test('AGENTS.md and five-language READMEs default to safe patterns (no args.seat
     assert.equal(body.includes('publicView'), true, `${file} must show publicView`);
   }
 });
+
+test("defineTableStep passes the step's repairHint on to game-core", () => {
+  const repairHint = () => 'Call move with kind "vote".';
+  const step = defineTableStep({ seatId: 'p1', context: 'seat', tool: 'move', purpose: 'act', repairHint });
+  assert.equal(step.repairHint, repairHint);
+  assert.equal('repairHint' in defineTableStep({ seatId: 'p1', context: 'seat', tool: 'move', purpose: 'act' }), false);
+  assert.throws(() => defineTableStep({ seatId: 'p1', context: 'seat', tool: 'move', purpose: 'act', repairHint: 'text' }), /repairHint must be a function/);
+});

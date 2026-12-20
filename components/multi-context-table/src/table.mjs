@@ -1056,6 +1056,7 @@ export function defineTableStep(options) {
     purpose,
     version = 1,
     repair,
+    repairHint,
     selectTable = (s) => s?.table,
     extraVars,
     fallback,
@@ -1078,6 +1079,7 @@ export function defineTableStep(options) {
   }
   assertId(context, 'defineTableStep.context');
   if (typeof purpose !== 'string' || !purpose.trim()) fail('defineTableStep needs a non-empty purpose');
+  if (repairHint !== undefined && typeof repairHint !== 'function') fail('defineTableStep repairHint must be a function');
   if (fallback !== undefined && fallback !== null && typeof fallback !== 'function') {
     fail('defineTableStep fallback must be a function when provided');
   }
@@ -1101,6 +1103,7 @@ export function defineTableStep(options) {
     replay: 'none',
     tableInput: inputMode,
     ...(repair !== undefined ? { repair } : {}),
+    ...(repairHint ? { repairHint } : {}),
     vars(state, input, env) {
       const table = tableOf(state);
       const id = resolveSeatForVars(state, input, table);

@@ -252,7 +252,7 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   no longer locked as progress_unverified. Cancel, a conversation switch or dispose ends the
   wait at once.
 
-## A call the platform failed for a missing tool (1.4.2)
+## Repairs: a call failed for a missing tool, and the step's own line (1.5.0)
 
 - A context call that comes back `failed` with reason `forced_tool_missing` (the platform
   required the step's tool and the model answered without it) is repaired like a complete
@@ -260,6 +260,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   to the step's repair count. Each attempt is charged what it used. With the repairs used up,
   the row keeps status 'failed', error 'failed' and reason 'forced_tool_missing', and the turn
   can be retried.
+- A step may give `repairHint(state, input, spec)`. When a call must be repaired, spec is
+  { code: 'tool_missing' | 'wrong_tool' | 'invalid_tool_args' | 'command_rejected', called?,
+  detail?, hint }, where hint is the generic line. A non-empty string it returns, up to 1000
+  bytes, is sent as vars.hgRepair in place of the generic line, and is kept in the sent vars.
+  A hook that throws or returns no string leaves the generic line.
 
 ## When the server stops answering (1.2.0–1.2.2)
 

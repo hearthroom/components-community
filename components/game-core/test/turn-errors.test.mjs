@@ -180,3 +180,44 @@ test('forced_tool_missing on every repair stops with the platform reason', async
   assert.deepEqual([last.status, last.error, last.reason], ['failed', 'failed', 'forced_tool_missing']);
   assert.ok(game.turn.retryable());
 });
+
+test("a step's own repair line is sent in place of the generic one", async () => {
+  const f = fixture();
+  const seen = [];
+  const game = await ready(f, definition({ steps: { resolve: { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve',
+    repairHint(state, input, spec) {
+      seen.push(spec);
+      return `This round is vote: call move with kind "vote" and target set to a seat number (value is ${state.value}).`;
+    } } } }));
+  const sent = [];
+  f.sdk.context.run = async (_id, vars) => {
+    sent.push(vars);
+    const callId = f.admit(vars);
+    const failed = sent.length === 1;
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status: failed ? 'failed' : 'complete', settled: true, charged: 1 });
+    return failed
+      ? { callId, status: 'failed', text: '', charged: 1, settled: true, toolCall: null, reasonCode: 'forced_tool_missing' }
+      : { callId, status: 'complete', text: '', charged: 1, settled: true, toolCall: { valid: true, name: 'move', args: { by: 1 } } };
+  };
+  const result = await game.turn.run([{ step: 'resolve' }]);
+  assert.equal(result.rows.at(-1).status, 'applied');
+  assert.equal(sent[0].hgRepair, undefined);
+  assert.equal(sent[1].hgRepair, 'This round is vote: call move with kind "vote" and target set to a seat number (value is 0).');
+  assert.deepEqual(seen, [{ code: 'tool_missing', hint: 'No tool call was returned. Call move with valid arguments instead of replying with plain text.' }]);
+});
+
+test('a repair line hook that throws or returns nothing leaves the generic line', async () => {
+  for (const repairHint of [() => { throw new Error('card bug'); }, () => '  ', () => 42]) {
+    const f = fixture();
+    const game = await ready(f, definition({ steps: { resolve: { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve', repairHint } } }));
+    const sent = [];
+    f.sdk.context.run = async (_id, vars) => {
+      sent.push(vars);
+      const callId = f.admit(vars);
+      f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status: 'complete', settled: true, charged: 1 });
+      return { callId, status: 'complete', text: '', charged: 1, settled: true, toolCall: sent.length === 1 ? null : { valid: true, name: 'move', args: { by: 1 } } };
+    };
+    await game.turn.run([{ step: 'resolve' }]);
+    assert.equal(sent[1].hgRepair, 'No tool call was returned. Call move with valid arguments instead of replying with plain text.');
+  }
+});

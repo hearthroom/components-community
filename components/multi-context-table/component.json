@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 28392,
-      "sha256": "88e5f33448ad0ff805d82d75f26fc913f998380f25b82d386699aff342529530",
+      "bytes": 28516,
+      "sha256": "6f907c9d607841612f238b600df7fdfdb6a0c16cfe95608c047cb32a4b53431c",
       "license": "MIT"
     }
   ],
@@ -53,5 +53,5 @@
     "zh-Hans": "多 AI 独立记忆",
     "zh-Hant": "多 AI 獨立記憶"
   },
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
