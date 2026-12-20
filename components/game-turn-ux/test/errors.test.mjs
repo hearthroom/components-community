@@ -537,7 +537,7 @@ test('a repair refused before sending keeps the charge of the first attempt', as
   const ux = createTurnUxCore({ game, autoRetry: 0 });
   const thrown = await ux.execute([{ step: 'resolve', actorLabel: 'Seat 1' }]).then(() => null, (e) => e);
   assert.equal(calls, 1);
-  assert.deepEqual([thrown?.sent, thrown?.charged, thrown?.step, thrown?.stepCharge], [false, 2, 'resolve', 'some']);
+  assert.deepEqual([thrown?.sent, thrown?.charged, thrown?.step, thrown?.stepIndex, thrown?.stepCharge], [false, 2, 'resolve', 0, 'some']);
   const st = ux.getState();
   assert.deepEqual([st.status, st.charge], ['failed_charged', 'some']);
 });

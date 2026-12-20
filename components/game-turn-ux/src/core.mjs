@@ -162,7 +162,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   }
   function rememberThrown(error, steps) {
     // game-core 1.5.1 names the step a not-sent error stopped at; otherwise the first step run.
-    const at = typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
+    const byIndex = Number.isSafeInteger(error?.stepIndex) && steps?.[error.stepIndex]?.step === error?.step ? error.stepIndex : -1;
+    const at = byIndex >= 0 ? byIndex
+      : typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
     failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
       ...(error?.sent === false ? { sent: false } : {}),
@@ -365,9 +367,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const [i, r] of rows.entries()) {
       log.push(freeze({ turn, step: String(r?.step ?? ''), actorLabel: labelOf(steps, at), status: String(r?.status ?? 'unknown') }));
       // A failed row followed by another attempt of the same step was repaired: same seat. The
-      // rows a stopped turn adds for the steps after it (previous_step_stopped) are not attempts.
+      // stopped rows a stopped turn adds for the steps after it (previous_step_stopped,
+      // cancelled) are not attempts.
       const next = rows[i + 1];
-      const repaired = r?.status === 'failed' && next?.step === r?.step && next?.error !== 'previous_step_stopped';
+      const repaired = r?.status === 'failed' && next?.step === r?.step && next?.status !== 'stopped';
       if (!repaired) at += 1;
     }
   }

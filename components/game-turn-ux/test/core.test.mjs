@@ -423,3 +423,17 @@ test('after a final failure, the stopped steps of the same name keep their own s
   await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
   assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 2', 'Seat 3']);
 });
+
+test('cancelled rows after a final failure keep their own seats; a not-sent seat is named by its place', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 0, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'cancelled' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'cancelled' }], charged: 0 };
+  const seats = [{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }];
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute(seats);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 2', 'Seat 3']);
+  const err = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: 2, step: 'resolve', stepIndex: 2, stepCharge: 'none' });
+  const thrown = make({ throws: err }, { autoRetry: 0 });
+  await assert.rejects(thrown.core.execute(seats));
+  assert.equal(thrown.core.getState().error.actorLabel, 'Seat 3');
+});

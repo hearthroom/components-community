@@ -965,7 +965,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const step = task.steps[task.offset]?.step;
     if (!step) return null;
     const own = (Array.isArray(task.rows) ? task.rows : []).some((r) => r?.step === step);
-    return { step, stepCharge: own ? stepChargeOf(task, task.offset) : 'none' };
+    // stepIndex: its place among the steps this run was given (seats may share a step name).
+    return { step, stepIndex: task.offset, stepCharge: own ? stepChargeOf(task, task.offset) : 'none' };
   }
 
   function retryChargeOf(task) {

@@ -271,7 +271,7 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   (game-turn-ux 1.9.0 shows that one).
 - An error thrown with sent: false (1.5.1) also names the step it stopped at (err.step) and
   what that step's own earlier attempts were charged (err.stepCharge: 'none' when nothing of
-  it went out). err.charged stays the whole turn so far.
+  it went out), with err.stepIndex, its place among the steps the run was given. err.charged stays the whole turn so far.
 
 ## When the server stops answering (1.2.0–1.2.2)
 
