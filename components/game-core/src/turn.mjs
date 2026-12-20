@@ -554,7 +554,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (error?.message !== 'Conversation changed' && error?.name !== 'AbortError') {
         console.error('[game-core] Turn not sent: saving it before sending failed.', error?.code ?? '', error?.message ?? error);
       }
-      throw markNotSent(error, chargedSoFar(task));
+      throw markNotSent(error, chargedSoFar(task), notSentStep(task));
     }
   }
 
@@ -959,6 +959,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return 'unknown';
   }
 
+  // The step a not-sent error stopped at, with its own earlier attempts' charge ('none' when it
+  // had none: nothing of it went out).
+  function notSentStep(task) {
+    const step = task.steps[task.offset]?.step;
+    if (!step) return null;
+    const own = (Array.isArray(task.rows) ? task.rows : []).some((r) => r?.step === step);
+    return { step, stepCharge: own ? stepChargeOf(task, task.offset) : 'none' };
+  }
+
   function retryChargeOf(task) {
     const rows = Array.isArray(task.rows) ? task.rows : [];
     if (task.spent > 0 || rows.some((r) => Number.isFinite(r?.charged) && r.charged > 0)) return 'some';
@@ -1146,7 +1155,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     // Nothing of this turn happened yet: the caller sees the error with sent: false.
     if (!task.rows.length && !task.admitted) {
-      markNotSent(error, chargedSoFar(task));
+      markNotSent(error, chargedSoFar(task), notSentStep(task));
       return null;
     }
     task.inFlight = null;
@@ -1237,7 +1246,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     try {
       await openBatch(task, epoch);
     } catch (error) {
-      throw markNotSent(error, chargedSoFar(task));
+      throw markNotSent(error, chargedSoFar(task), notSentStep(task));
     }
     runtime.machine.turn = task.turn;
     try {

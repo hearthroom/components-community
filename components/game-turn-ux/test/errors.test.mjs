@@ -504,3 +504,40 @@ test("the report tells the failed step's charge from the turn's", () => {
   assert.match(text, /outcome: status failed_uncharged, charge none, turn some/);
   assert.doesNotMatch(errorReport({ key: 'ai_no_action', status: 'failed_charged', charge: 'some' }, { now: new Date(0) }), /turn /);
 });
+
+// Review of 1.9.0, with real game-core: the first call fails as forced_tool_missing and is
+// charged 2; before the repair goes out, the save has no room left, so the repair is not sent.
+// The step was charged, and the bar must say so.
+test('a repair refused before sending keeps the charge of the first attempt', async () => {
+  const { noise } = await import('../../game-core/test/stored-noise.mjs');
+  const MB = 1024 * 1024;
+  const bytesOf = (v) => new TextEncoder().encode(JSON.stringify(v) ?? '').length;
+  const limits = { maxKeys: 10, maxValueBytes: MB, maxTotalBytes: MB };
+  const f = fixture();
+  const set = f.sdk.save.set;
+  f.sdk.save.limits = () => ({ ...limits });
+  f.sdk.save.set = async (key, value) => {
+    let others = 0;
+    for (const [k, v] of f.stored) if (k !== key) others += bytesOf(v);
+    if (others + bytesOf(value) > limits.maxTotalBytes) throw Object.assign(new Error('save quota exceeded'), { code: 'INVALID_ARGS' });
+    return set(key, value);
+  };
+  const base = definition();
+  const game = createGame({ ...base, steps: { ...base.steps, resolve: { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve' } } }, f.sdk, { seed: 's' });
+  await game.save.restore();
+  game.save.startNew('s');
+  let calls = 0;
+  f.sdk.context.run = async (_id, vars) => {
+    calls += 1;
+    const callId = f.admit(vars);
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.length + 1, callId, settled: true, status: 'failed', charged: 2 });
+    f.stored.set('notes', noise(MB - 2000, 5)); // something else the card keeps fills the room
+    return { callId, status: 'failed', text: '', charged: 2, settled: true, toolCall: null, reasonCode: 'forced_tool_missing' };
+  };
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  const thrown = await ux.execute([{ step: 'resolve', actorLabel: 'Seat 1' }]).then(() => null, (e) => e);
+  assert.equal(calls, 1);
+  assert.deepEqual([thrown?.sent, thrown?.charged, thrown?.step, thrown?.stepCharge], [false, 2, 'resolve', 'some']);
+  const st = ux.getState();
+  assert.deepEqual([st.status, st.charge], ['failed_charged', 'some']);
+});

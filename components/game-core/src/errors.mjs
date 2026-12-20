@@ -30,9 +30,12 @@ export function turnError(code, message, data) {
 
 // sent: false means this call never reached the model; charged is what earlier steps of the
 // same turn were charged (0 when nothing was sent at all, null when not known).
-export function markNotSent(error, charged = 0) {
+export function markNotSent(error, charged = 0, step = null) {
   if (!error || typeof error !== 'object' || Object.isFrozen(error)) return error;
   if (error.sent === undefined) error.sent = false;
   if (error.charged === undefined) error.charged = charged;
+  // charged covers the whole turn; step names the step that was not sent, and stepCharge what
+  // its own earlier attempts (a failed call before a repair) were charged.
+  if (step && error.step === undefined) Object.assign(error, step);
   return error;
 }
