@@ -6,6 +6,7 @@ import { markNotSent, turnError } from './errors.mjs';
 const MODEL_REASONS = new Set(['output_limit', 'forced_tool_missing', 'service_unavailable']);
 
 const MAX_STEPS = 16;
+const REPAIR_HINT_MAX_BYTES = 1000;
 const USER_CANCEL = Symbol('player cancelled');
 const RECONCILE_ATTEMPTS = 2;
 const modelFailures = new Set(['interrupted', 'stopped', 'failed', 'moderated', 'discarded']);
@@ -17,6 +18,11 @@ const deniedBeforeSend = new Set(['UNAUTHORIZED', 'INVALID_ARGS', 'NOT_SUPPORTED
 const TRANSIENT = new Set(['NETWORK', 'RATE_LIMITED']);
 const admissionRefusals = new Set(['INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'PAUSED', 'RATE_LIMITED',
   'BUSY', 'CONFLICT', 'INVALID_ARGS', 'NOT_SUPPORTED', 'CONTEXT_UNAVAILABLE', 'MODEL_UNSUPPORTED', 'BATCH_CLOSED']);
+
+function platformReason(response) {
+  return MODEL_REASONS.has(response.reasonCode) ? response.reasonCode
+    : MODEL_REASONS.has(response.reason) ? response.reason : null;
+}
 
 function repairCount(step) {
   return Number.isFinite(step.repair) ? Math.min(2, Math.max(0, Math.trunc(step.repair))) : 1;
@@ -220,9 +226,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       retryCount: Number.isSafeInteger(meta.retryCount) && meta.retryCount > 0 ? meta.retryCount : 1,
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
-      ...(meta.reason === 'context_full' ? { reason: meta.reason } : {}),
+      ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
       channel: meta.channel === 'main' ? 'main' : 'context',
       charge: meta.charge === 'none' || meta.charge === 'some' || meta.charge === 'unknown' ? meta.charge : 'unknown',
+      ...(['none', 'some', 'unknown'].includes(meta.stepCharge) ? { stepCharge: meta.stepCharge } : {}),
     };
   }
   function exportRetryable() {
@@ -239,6 +246,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
+      ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
     });
   }
   function retryable() {
@@ -253,6 +261,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(saved.reason ? { reason: saved.reason } : {}),
       channel: saved.channel,
       charge: saved.charge ?? 'unknown',
+      ...(saved.stepCharge ? { stepCharge: saved.stepCharge } : {}),
     });
   }
   runtime.clearRetryable = clearRetryable;
@@ -415,6 +424,20 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const delivery = channel === 'main' && error === 'main_not_sent' ? 'not_sent' :
       channel === 'main' && status === 'unknown' ? 'unknown' : undefined;
     return { step, channel, status, charged, settled, ...(error ? { error } : {}), ...(delivery ? { delivery } : {}) };
+  }
+
+  // A step's own repair line (step.repairHint) says what this step needs, which the generic line
+  // cannot: which kind, which fields. It is written into the sent vars, so a reload resends the
+  // same words. A hook that throws or returns nothing leaves the generic line.
+  function stepRepairHint(step, input, spec, repairError) {
+    if (typeof step.repairHint !== 'function') return null;
+    try {
+      const hint = buildRepairHint(spec, step.tool ?? null, repairError);
+      const text = step.repairHint(clone(runtime.machine.state), clone(input), { ...clone(spec), ...(hint ? { hint } : {}) });
+      return typeof text === 'string' && text.trim() ? truncateUtf8(text.trim(), REPAIR_HINT_MAX_BYTES) : null;
+    } catch {
+      return null;
+    }
   }
 
   function note(task, record) {
@@ -597,6 +620,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         const idempotencyKey = key(task, offset, attempt);
         const { variables, frame } = await vars(step, item.input, { task, operation: idempotencyKey });
         const activeRepair = repairSpec ?? (task.repairError ? { code: 'command_rejected' } : null);
+        const cardHint = activeRepair ? stepRepairHint(step, item.input, activeRepair, task.repairError) : null;
+        if (cardHint) variables.hgRepair = cardHint;
         operation = {
           channel: 'context', context: step.context, attempt, vars: variables,
           ...(activeRepair ? { repair: activeRepair } : {}),
@@ -738,6 +763,19 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           if (!task.compact) await persist(task, epoch);
           continue;
         }
+      } else if (response.status === 'failed' && platformReason(response) === 'forced_tool_missing') {
+        // The platform required the tool and the model answered without it: the same as a
+        // complete reply with no tool call, so the step is sent again with the repair hint.
+        // Repairs used up, the row keeps the platform's failure and reason.
+        repairSpec = { code: 'tool_missing' };
+        task.repairError = 'tool_missing';
+        task.attempt = attempt + 1;
+        if (!pendingOperation && attempt < repairs && !signal.aborted) {
+          note(task, { ...row(task, offset, 'failed', response.charged, true, 'failed'), reason: 'forced_tool_missing' });
+          if (!task.compact) await persist(task, epoch);
+          continue;
+        }
+        task.repairError = null;
       } else if (!modelFailures.has(response.status)) {
         task.inFlight = operation;
         task.spent -= response.charged;
@@ -745,12 +783,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const applied = fallback(step, item);
       const err = applied?.error ?? task.repairError ?? response.status;
-      const reason = MODEL_REASONS.has(response.reasonCode) ? response.reasonCode
-        : MODEL_REASONS.has(response.reason) ? response.reason : null;
+      const reason = platformReason(response);
       note(task, { ...row(task, offset, applied?.ok ? 'fallback' : 'failed', response.charged, true, err),
         ...(reason ? { reason } : {}) });
       if (!applied?.ok) {
-        task.failedAt ??= { offset, error: err, channel: 'context' };
+        // The platform's reason is kept with the failure, so a reload names the same error.
+        task.failedAt ??= { offset, error: err, channel: 'context', ...(reason ? { reason } : {}) };
         return 'blocked';
       }
       return 'done';
@@ -910,6 +948,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return 'unknown';
   }
 
+  // The failed step's own charge: a turn of several seats charges the seats applied before it,
+  // which is not a charge of the step that failed. A step that repeats in the turn counts all
+  // of its rows, which can only say more was charged.
+  function stepChargeOf(task, offset) {
+    const step = task.steps[offset]?.step;
+    const rows = (Array.isArray(task.rows) ? task.rows : []).filter((r) => r?.step === step);
+    if (rows.some((r) => Number.isFinite(r.charged) && r.charged > 0)) return 'some';
+    if (rows.length > 0 && rows.every((r) => r.charged === 0 && r.settled === true)) return 'none';
+    return 'unknown';
+  }
+
   function retryChargeOf(task) {
     const rows = Array.isArray(task.rows) ? task.rows : [];
     if (task.spent > 0 || rows.some((r) => Number.isFinite(r?.charged) && r.charged > 0)) return 'some';
@@ -938,6 +987,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
       channel: task.failedAt.channel ?? getStep(remaining[0].step)?.channel ?? 'context',
       charge: retryChargeOf(task),
+      stepCharge: stepChargeOf(task, start),
     };
   }
 
