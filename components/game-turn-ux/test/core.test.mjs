@@ -414,3 +414,12 @@ test('the bar and the log stay on a seat while its call is repaired', async () =
   assert.equal(labels.indexOf('Seat 2'), labels.lastIndexOf('Seat 1') + 1, JSON.stringify(labels));
   assert.deepEqual(core.getRunLog().map((r) => [r.step, r.actorLabel]), [['a', 'Seat 1'], ['a', 'Seat 1'], ['b', 'Seat 2']]);
 });
+
+test('after a final failure, the stopped steps of the same name keep their own seats in the log', async () => {
+  const result = { rows: [{ step: 'resolve', status: 'failed', charged: 0, settled: true, error: 'failed' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' },
+    { step: 'resolve', status: 'stopped', charged: 0, settled: true, error: 'previous_step_stopped' }], charged: 0 };
+  const { core } = make({ result }, { autoRetry: 0 });
+  await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
+  assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 2', 'Seat 3']);
+});

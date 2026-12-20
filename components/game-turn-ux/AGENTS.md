@@ -71,6 +71,8 @@ and run every AI turn through it:
   uses game-core's retryable().stepCharge when given (game-core 1.5.0), else its charge.
   The same holds when a wait ends, a check finds nothing, a retry is not sent, or credits run
   out: earlier attempts of the failed step count toward charge, the rest toward turnCharge.
+  A step not sent is judged by err.stepCharge (game-core 1.5.1: its own earlier attempts, e.g.
+  a charged first call before a refused repair); without it, by err.charged (the turn so far).
 - While a seat's call is repaired (a failed attempt sent again), the bar and the run log stay
   on that seat.
 - Pass optional seatModel(state) (sync, returns a name) so the copyable report names the model

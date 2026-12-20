@@ -347,13 +347,23 @@ test('an error marked not sent with an earlier charge shows that charge, not "no
   const ux = createTurnUxCore({ game, autoRetry: 0 });
   await assert.rejects(ux.execute([{ step: 'a' }, { step: 'b' }]));
   const st = ux.getState();
-  // 1.9.0: the step was never sent, so it was charged nothing; the earlier steps' charge is
-  // the turn's (turnCharge, and 'turn some' in the report).
-  assert.deepEqual([st.status, st.charge, st.turnCharge, st.error.code, st.error.sent], ['failed_uncharged', 'none', 'some', 'HR-SAVE-FULL', false]);
+  // Without err.stepCharge the turn's charge is all that is known: it may be this step's.
+  assert.deepEqual([st.status, st.charge, st.error.code, st.error.sent], ['failed_charged', 'some', 'HR-SAVE-FULL', false]);
+  assert.ok(sentence(st, TURN_TEXT.en).endsWith(TURN_TEXT.en.charge_some));
   const unknown = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: null });
   const ux2 = createTurnUxCore({ game: { ...game, turn: { ...game.turn, run: async () => { throw unknown; } } }, autoRetry: 0 });
   await assert.rejects(ux2.execute([{ step: 'a' }]));
-  assert.deepEqual([ux2.getState().charge, ux2.getState().turnCharge], ['none', 'unknown']);
+  assert.equal(ux2.getState().charge, 'unknown');
+  // game-core 1.5.1 names the step and its own charge: a seat refused before its first send
+  // after other seats were charged was charged nothing itself; one refused before its repair
+  // keeps the charge of its first attempt.
+  for (const [stepCharge, expected] of [['none', ['failed_uncharged', 'none', 'some', 'Seat 2']], ['some', ['failed_charged', 'some', undefined, 'Seat 2']]]) {
+    const err = Object.assign(new Error('x'), { code: 'save_over_budget', sent: false, charged: 2, step: 'b', stepCharge });
+    const ux3 = createTurnUxCore({ game: { ...game, turn: { ...game.turn, run: async () => { throw err; } } }, autoRetry: 0 });
+    await assert.rejects(ux3.execute([{ step: 'a', actorLabel: 'Seat 1' }, { step: 'b', actorLabel: 'Seat 2' }]));
+    const s3 = ux3.getState();
+    assert.deepEqual([s3.status, s3.charge, s3.turnCharge, s3.error.actorLabel], expected);
+  }
 });
 
 test('slots full: the bar offers the save panel and Retry, not another model or Skip, and retries once a slot is freed', async () => {
