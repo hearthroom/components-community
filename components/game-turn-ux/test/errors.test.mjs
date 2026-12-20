@@ -233,7 +233,7 @@ test('the report names the failure without game content', () => {
     'outcome: status failed_uncharged, charge none, retries 2',
     'error: save_over_budget, not sent',
     'exception: Error: Pending turn exceeds the storage budget secret line two',
-    'model: Model A',
+    'chat model: Model A',
     'component: game-turn-ux 1.4.0, en',
   ].join('\n'));
   assert.equal(clip('x'.repeat(500)).length, 160);
@@ -309,7 +309,7 @@ test('the bar shows the code, and the details hold the report with a copy button
   assert.equal(details.children[0].textContent, 'Error code HR-AI-UNAVAILABLE');
   assert.ok(report.textContent.startsWith('HR-AI-UNAVAILABLE\n'));
   assert.match(report.textContent, /step: resolve \(Seat 1\)/);
-  assert.match(report.textContent, /model: Model B/);
+  assert.match(report.textContent, /chat model: Model B/);
   // One reportText() call: two calls a millisecond apart carry different times.
   const fresh = ux.reportText();
   assert.equal(fresh, report.textContent.replace(/time: .*/, fresh.match(/time: .*/)[0]));

@@ -62,6 +62,11 @@ and run every AI turn through it:
   also show a Switch model button (for example calling roster.pickModel(seatId) from
   community/ai-player-roster; or it appears automatically when sdk.model.openPicker is
   available on the host).
+- A model that cannot do the step (MODEL_UNSUPPORTED, the platform's "unsupported" refusal,
+  HR-MODEL-TOOLS) is refused again on the same model: the bar shows Switch model and no
+  Retry; once the picker has closed, Retry appears.
+- Pass optional seatModel(state) (sync, returns a name) so the copyable report names the model
+  the failed seat ran on (`seat model:`); the chat's model is reported as `chat model:`.
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
   HR-CONTEXT-FULL (game-core reason context_full: a channel-history seat is past what the

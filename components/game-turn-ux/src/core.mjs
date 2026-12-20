@@ -100,6 +100,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   let autoUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
   // What the last failure was, for state.error: the failing row or the thrown error, and its steps.
   let failure = null;
+  // A model that cannot do this step is refused again: Retry waits until the player has switched.
+  let modelPicked = false;
   const log = [], offs = [];
 
   // The table key and report fields for a failure status. `errorKey` from the caller wins;
@@ -144,6 +146,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const { errorKey: _key, ...rest } = next;
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
+    if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
@@ -242,7 +245,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const reason = typeof info?.reason === 'string' ? info.reason : undefined;
     failure = { key: keyOfRow({ error: code, reason }), step: steps[0]?.step, actorLabel: steps[0]?.actorLabel, raw: code };
     if (code === 'INSUFFICIENT') return { status: 'insufficient', code, ...retryFlags() };
-    if (TOOL_CODES.has(code)) return { status: 'tool_unsupported', code, ...retryFlags() };
+    if (TOOL_CODES.has(code)) { modelPicked = false; return { status: 'tool_unsupported', code, ...retryFlags() }; }
     if (info?.charge === 'none' && code !== 'confirmation_required') {
       return { status: 'failed_uncharged', charge: 'none', code, ...retryFlags() };
     }
@@ -269,7 +272,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const code = typeof row.error === 'string' ? row.error : undefined;
     if (MOVED_ON.has(code)) { lastSteps = null; return set({ status: 'ready' }); }
     if (code === 'INSUFFICIENT') return set({ status: 'insufficient', code, ...(earlier !== 'none' ? { charge: earlier } : {}), ...retryFlags() });
-    if (TOOL_CODES.has(code)) return set({ status: 'tool_unsupported', code, ...retryFlags() });
+    if (TOOL_CODES.has(code)) { modelPicked = false; return set({ status: 'tool_unsupported', code, ...retryFlags() }); }
     if (WAIT_CODES.has(code)) {
       autoCharge = heavierCharge(autoCharge, chargeOf(result));
       const s = Number(row.retryAfter);
@@ -568,15 +571,16 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   /** Opens the card's model switcher or the platform model picker when available. */
   async function switchModel() {
     if (!live || running || skipping) return false;
-    if (typeof onSwitchModel === 'function') {
-      await onSwitchModel(state);
-      return true;
+    const before = state;
+    if (typeof onSwitchModel === 'function') await onSwitchModel(state);
+    else if (typeof sdk?.model?.openPicker === 'function') await sdk.model.openPicker();
+    else return false;
+    // The picker has closed: Retry now tries the step on what the player chose.
+    if (live && state === before && state.status === 'tool_unsupported') {
+      modelPicked = true;
+      set({ status: 'tool_unsupported', code: state.code, ...retryFlags() });
     }
-    if (typeof sdk?.model?.openPicker === 'function') {
-      await sdk.model.openPicker();
-      return true;
-    }
-    return false;
+    return true;
   }
 
   /** Only from the player's click: delegates skipping a failed turn to the card's onSkip hook. */

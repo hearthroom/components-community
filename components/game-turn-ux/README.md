@@ -57,6 +57,7 @@ Creates the turn status controller and returns a frozen object.
 | `barrier` | No | `false` | Set `true` when paired with `community/game-barrier` so lock and startup checks are not duplicated |
 | `onStatusChange(state)` | No | — | Called whenever status changes, useful for enabling or disabling your primary button |
 | `onSwitchModel(state)` | No | — | Called when the player clicks "Switch model" (e.g. `roster.pickModel(seatId)` from `community/ai-player-roster`) |
+| `seatModel(state)` | No | — | Returns the name of the model the failed step's seat runs on (for example from the roster's seat). The copyable report shows it as `seat model:`; the chat's own model is `chat model:` |
 | `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
 | `onOpenSlots()` | No | — | With save slots: when one slot or none is left, the status bar says so between turns with a "View saves" button that calls this; open your save panel here. A turn stopped because every slot is taken shows the same button |
 | `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own |
