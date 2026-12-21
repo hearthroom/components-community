@@ -412,6 +412,22 @@ test('save over budget: no other model and no Retry, but Skip and the save panel
   ux.dispose();
 });
 
+test('a full save after the step may have gone out: Continue and the save panel, never Skip', async () => {
+  const f = fixture();
+  const game = await newGame(f);
+  const ux = createTurnUx({ game, sdk: f.sdk, locale: 'en', autoRetry: 0, barrier: true, dismissible: false,
+    onSkip: () => {}, onSwitchModel: () => {}, onOpenSlots: () => {} });
+  const dom = fakeDom();
+  ux.renderBanner(dom.container);
+  game.turn.run = async () => { throw Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS' }); };
+  await ux.execute([{ step: 'resolve' }]).catch(() => {});
+  assert.equal(ux.getState().error?.key, 'save_full');
+  const buttons = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children ?? [];
+  assert.deepEqual(buttons.map((b) => b.dataset.action), ['recheck', 'open-slots']);
+  assert.equal(buttons[0].textContent, 'Continue');
+  ux.dispose();
+});
+
 test('a save that did not go through before the send: Retry, no other model', async () => {
   const f = fixture();
   const game = await newGame(f);

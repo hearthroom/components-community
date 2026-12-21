@@ -504,7 +504,15 @@ test('a turn that threw after its call may have gone out offers a check and keep
   await core.execute([{ step: 'think' }]).catch(() => {});
   const st = core.getState();
   assert.deepEqual([st.status, st.charge, st.error.key, st.canSkip, st.canRecheck], ['failed_charged', 'unknown', 'save_full', undefined, true]);
-  assert.equal(sentence(st, TURN_TEXT.en).startsWith(TURN_TEXT.en.e_save_full), true, 'the full save is still named');
+  for (const [locale, text] of Object.entries(TURN_TEXT)) {
+    assert.equal(sentence(st, text), text.failed_recheck_full, `${locale}: the full save is named, never as not sent`);
+  }
+  // A refusal of its own keeps its line and its next step.
+  const out = make({ throws: Object.assign(new Error('signed out'), { code: 'UNAUTHORIZED' }) }, { autoRetry: 0, onSkip: () => true });
+  await out.core.execute([{ step: 'think' }]).catch(() => {});
+  const so = out.core.getState();
+  assert.equal(so.canRecheck, true);
+  assert.equal(sentence(so, TURN_TEXT.en).startsWith(TURN_TEXT.en.e_signed_out), true);
   // Refused before sending: the outcome is known, Skip stays.
   const before = make({ throws: Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS', sent: false, charged: 0 }) }, { autoRetry: 0, onSkip: () => true });
   await before.core.execute([{ step: 'think' }]).catch(() => {});

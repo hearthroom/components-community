@@ -1,3 +1,4 @@
+import { TURN_ERRORS } from './errors.mjs';
 // Status-line wording per locale. Placeholders from the UI spec (ui.md §5.2), pending
 // the copywriter's signed five-language version. {actor} and {n} are data.
 // No amounts, limits or "free" anywhere: the host record is the only place for money.
@@ -22,7 +23,9 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '這一步沒有送出，沒有扣積分。可以重試；一直不行請重新整理頁面。',
     failed_charged: '這一步沒有完成，可在上方「紀錄」查看。',
     failed_unknown: '這一步沒有完成，結果可在上方「紀錄」確認。',
-    failed_recheck: '這一步可能已經完成，結果還沒確認。下一步送出前會先核對，重新整理頁面也會再確認一次。',
+    failed_recheck: '這一步可能已經送出，結果還沒確認。遊戲送出下一步前會先核對。',
+    failed_recheck_full: '存檔空間滿了，這一步可能已經送出，結果還沒確認。清出空間後，遊戲送出下一步前會先核對。',
+    proceed: '繼續',
     e_save_full: "存檔空間滿了，這一步沒有送出。",
     e_save_write: "進度暫時存不進去，這一步沒有送出，請稍後再試一次。",
     e_insufficient: "積分不足，這一步沒有開始。",
@@ -89,7 +92,9 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '这一步没有送出，没有扣积分。可以重试；一直不行请刷新页面。',
     failed_charged: '这一步没有完成，可在上方“记录”查看。',
     failed_unknown: '这一步没有完成，结果可在上方“记录”确认。',
-    failed_recheck: '这一步可能已经完成，结果还没确认。下一步发出前会先核对，刷新页面也会再确认一次。',
+    failed_recheck: '这一步可能已经送出，结果还没确认。游戏送出下一步前会先核对。',
+    failed_recheck_full: '存档空间满了，这一步可能已经送出，结果还没确认。清出空间后，游戏送出下一步前会先核对。',
+    proceed: '继续',
     e_save_full: "存档空间满了，这一步没有送出。",
     e_save_write: "进度暂时存不进去，这一步没有送出，请稍后再试一次。",
     e_insufficient: "积分不足，这一步没有开始。",
@@ -156,7 +161,9 @@ export const TURN_TEXT = Object.freeze({
     not_sent: "This step wasn't sent. Nothing was charged. Try again, or reload the page if it keeps happening.",
     failed_charged: "This step didn't finish. See Records above.",
     failed_unknown: "This step didn't finish. Check Records above for the outcome.",
-    failed_recheck: "This step may have gone through, but its result isn't confirmed yet. The game checks before it sends the next step, and reloading the page checks again.",
+    failed_recheck: "This step may have gone through, but its result isn't confirmed yet. The game checks before it sends the next step.",
+    failed_recheck_full: "Save storage is full, and this step may have gone through. Once there's room, the game checks before it sends the next step.",
+    proceed: 'Continue',
     e_save_full: "Save storage is full, so this step wasn't sent.",
     e_save_write: "Progress couldn't be saved just now, so this step wasn't sent. Try again in a moment.",
     e_insufficient: "Not enough credits, so this step didn't start.",
@@ -223,7 +230,9 @@ export const TURN_TEXT = Object.freeze({
     not_sent: 'このステップは送信されませんでした。ポイントは減っていません。再試行し、続く場合はページを再読み込みしてください。',
     failed_charged: 'このステップは完了しませんでした。上の「履歴」で確認できます。',
     failed_unknown: 'このステップは完了しませんでした。結果は上の「履歴」で確認できます。',
-    failed_recheck: 'このステップは完了している可能性がありますが、結果はまだ確認できていません。次のステップを送る前に確認し、ページを再読み込みしたときにも確認します。',
+    failed_recheck: 'このステップは送信済みの可能性がありますが、結果はまだ確認できていません。ゲームは次のステップを送る前に確認します。',
+    failed_recheck_full: 'セーブの容量がいっぱいです。このステップは送信済みの可能性があります。空きができたら、ゲームは次のステップを送る前に確認します。',
+    proceed: '続ける',
     e_save_full: "セーブの容量がいっぱいのため、このステップは送信されませんでした。",
     e_save_write: "進行を保存できなかったため、このステップは送信されませんでした。しばらくしてからもう一度お試しください。",
     e_insufficient: "ポイントが足りないため、このステップは始まっていません。",
@@ -290,7 +299,9 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '이 단계는 보내지 않았어요. 포인트는 차감되지 않았어요. 다시 시도하고, 계속되면 페이지를 새로고침하세요.',
     failed_charged: '이 단계를 끝내지 못했어요. 위의 ‘기록’에서 확인하세요.',
     failed_unknown: '이 단계를 끝내지 못했어요. 결과는 위의 ‘기록’에서 확인하세요.',
-    failed_recheck: '이 단계는 이미 끝났을 수도 있지만 결과를 아직 확인하지 못했어요. 다음 단계를 보내기 전에 먼저 확인하고, 페이지를 새로고침할 때도 다시 확인해요.',
+    failed_recheck: '이 단계는 이미 보내졌을 수도 있지만 결과를 아직 확인하지 못했어요. 게임이 다음 단계를 보내기 전에 먼저 확인해요.',
+    failed_recheck_full: '저장 공간이 가득 찼고, 이 단계는 이미 보내졌을 수도 있어요. 공간이 생기면 게임이 다음 단계를 보내기 전에 먼저 확인해요.',
+    proceed: '계속하기',
     e_save_full: "저장 공간이 가득 차서 이 단계는 보내지 않았어요.",
     e_save_write: "진행을 저장하지 못해서 이 단계는 보내지 않았어요. 잠시 후 다시 시도해 주세요.",
     e_insufficient: "포인트가 부족해서 이 단계를 시작하지 않았어요.",
@@ -367,9 +378,13 @@ export function sentence(state, text) {
   if (s === 'needs_reconcile' && state.error?.key === 'network') return text.reconcile_network;
   // Nothing of this step was sent; the turns lost after the save are in the record above, so no charge line.
   if (state.error?.key === 'unsaved_progress') return text.e_unsaved_progress;
-  // The step may have gone through and nothing is left to confirm or retry: say so, and how to
-  // check. A failure with a reason of its own (a full save) keeps that reason.
-  if (state.canRecheck && ['result_unknown', 'network'].includes(state.error?.key)) return text.failed_recheck;
+  // The step may have gone through and nothing is left to confirm or retry. A reason that says
+  // the step was not sent would be wrong here, so it gives way to this line; a full save keeps
+  // its storage note. A refusal of its own (signed out) keeps its line and its next step.
+  if (state.canRecheck) {
+    if (state.error?.key === 'save_full') return text.failed_recheck_full;
+    if (!state.error || ['unknown', 'before', 'card'].includes(TURN_ERRORS[state.error.key]?.kind)) return text.failed_recheck;
+  }
   // A named failure: its own reason and next step, then what was charged.
   // The same step failed on the bar again: say how many times, and point to another model.
   const repeated = state.failedStops >= 2 && ['ai_no_action', 'ai_bad_action'].includes(state.error?.key) && text.e_ai_repeat;
