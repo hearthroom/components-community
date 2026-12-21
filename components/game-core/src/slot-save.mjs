@@ -122,16 +122,19 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     };
     if (value === GONE) slot.keys.delete(key); else slot.keys.set(key, value);
     let started;
+    let written;
     try {
       const target = slot.key ?? store.freeKey();
       if (!target) throw Object.assign(new Error('No free save slot'), { code: 'slots_full' });
       started = store.write(target, header(slot), body(slot));
       slot.key = target;
+      // The stream mark as this write encoded it: the stream layer learns which of its marks are stored.
+      written = slot.keys.get(CHANNEL_MARK);
     } catch (error) {
       undo();
       return Promise.reject(error);
     }
-    const done = started.then((written) => { onWrite?.(written); }, (error) => { undo(); throw error; });
+    const done = started.then((result) => { onWrite?.({ ...result, mark: written }); }, (error) => { undo(); throw error; });
     queue = done.catch(() => {});
     return done;
   }

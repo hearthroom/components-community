@@ -607,16 +607,6 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  // A turn that starts the stream over writes the slot first, so a reload after the move still
-  // finds it owed. A compact turn journals no step before sending: it writes what it has played
-  // as a finished journal, as a turn that stopped there would.
-  async function persistMove(task, epoch) {
-    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-    if (!task.compact) return persist(task, epoch);
-    syncTaskState(task);
-    await saves.writePending({ ...task, inFlight: null, completed: true });
-  }
-
   // Takes the seats' anchors again after this turn moved the stream itself. The main history
   // must still be the one the turn began on; a read that fails stops the step unsent.
   async function reanchorSeats(task) {
@@ -646,7 +636,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // Nothing was sent if that write fails: the step stops like a refused call, to retry.
         const movesBefore = runtime.channel?.moves() ?? 0;
         try {
-          await runtime.channel?.flush(clone(runtime.machine.state), { persist: () => persistMove(task, epoch) });
+          await runtime.channel?.flush(clone(runtime.machine.state));
           // The write moved the stream (a move a load still owed, or the stream started over):
           // the seats' calls on the line it left are no longer listed, so the turn goes on from
           // the seat entries listed now, read before anything is sent.

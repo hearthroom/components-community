@@ -29,6 +29,7 @@
 export const CHANNEL_MARK = 'hg-channel';
 const APPEND_MAX = 64;
 const code = (error) => error?.code ?? error?.error;
+const gOf = (row) => row?.commands?.at(-1)?.g ?? row?.machine?.g ?? row?.frame?.machine?.g ?? 0;
 
 const anchorOf = (row) => (row && typeof row.key === 'string' && Number.isSafeInteger(row.seq) && row.seq >= 0
   ? { key: row.key, seq: row.seq, callId: typeof row.callId === 'string' ? row.callId : null } : null);
@@ -161,10 +162,13 @@ export function channelSystem(def, sdk, slots) {
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
-    let expect = current.expect ?? null;
+    let expect = expectOf(current);
     // The move leaves the calls on the line the head is on: the game's own paid progress must
     // be all there is on it (begin refuses otherwise, and the move stays owed).
     const before = moveHooks ? await moveHooks.begin() : null;
+    // The slot says the move is owed before it is made, so a reload in between makes it again
+    // (a load or a new game already wrote it with the game it starts).
+    if (moveHooks?.persist && slots?.active()?.key && stored !== slots.active().keys.get(CHANNEL_MARK)) await moveHooks.persist();
     moved += 1;
     try {
       await sdk.channel.restore(current.restore);
@@ -182,6 +186,40 @@ export function channelSystem(def, sdk, slots) {
     // it again, which ends on the same line.
     if (moveHooks) await moveHooks.finish(before, expect);
     setMark({ seq, at });
+    // No call goes out on the new line until the slot no longer owes the move: a reload that
+    // still found it owed would make it again and drop that call. flush() writes it first.
+    unsaved = true;
+    try { await saveMark(); } catch { /* written before the next call */ }
+  }
+
+  let unsaved = false;
+  // The mark the slot's last write stored (by identity: setMark always makes a new one).
+  let stored = null;
+  async function saveMark() {
+    if (moveHooks?.persist && slots?.active()?.key) await moveHooks.persist();
+    unsaved = false;
+  }
+
+  const expectOf = (current) => current.expect ?? legacyExpect(current.restore);
+
+  // A move owed by a save written before 1.7.0 names its checkpoint only: where the seats end
+  // is read from the saved copy that holds that checkpoint (its newest position).
+  function legacyExpect(token) {
+    if (token === null) return 'empty';
+    if (typeof token !== 'string' || !slots?.store?.list) return null;
+    try {
+      for (const row of slots.store.list()) {
+        if (row.key === slots.active()?.key || row.legacy || row.newer) continue;
+        const copy = readMark(slots.channelMark(row.key));
+        if (copy.token !== token) continue;
+        if (copy.seats) return copy.seats;
+        const saved = slots.savedGame(row.key);
+        const newest = [saved.record, ...saved.tasks].filter((r) => Array.isArray(r?.position?.contexts))
+          .sort((a, b) => gOf(b) - gOf(a))[0];
+        return anchorsOf(newest?.position.contexts ?? null);
+      }
+    } catch { /* unreadable: the move is refused, as before */ }
+    return null;
   }
 
   /** Make the stream move a load or a new game owes. */
@@ -189,12 +227,12 @@ export function channelSystem(def, sdk, slots) {
     return enabled() ? serial(settleNow) : Promise.resolve();
   }
 
-  /** Write the game's events the stream does not hold yet. Before every context call.
-   * persist writes the slot: a stream started over here is owed in the save before it is made. */
-  function flush(state, { persist } = {}) {
+  /** Write the game's events the stream does not hold yet. Before every context call. */
+  function flush(state) {
     if (!enabled()) return Promise.resolve();
     return serial(async () => {
       await settleNow();
+      if (unsaved) await saveMark();
       let { seq, at } = mark();
       let out = def.channel.outbox(state, seq, at);
       if (!out) return;
@@ -202,7 +240,6 @@ export function channelSystem(def, sdk, slots) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
         setMark({ seq: 0, restore: null, expect: 'empty', ...leaving() });
-        if (persist) await persist();
         await settleNow();
         seq = 0;
         out = def.channel.outbox(state, 0);
@@ -224,8 +261,9 @@ export function channelSystem(def, sdk, slots) {
       const { token } = await sdk.channel.checkpoint();
       if (typeof token !== 'string') return null;
       const { seq, at } = mark();
-      // Read after the move above: the anchors are the ones on the line this checkpoint pins.
-      const seats = anchorsOf(moveHooks?.seats?.() ?? null);
+      // Read from the seats' lists after the pin, so calls the game made outside its turns
+      // (game.ai.call, narration) are counted: loading the copy brings the seats back here.
+      const seats = anchorsOf(moveHooks?.seatsNow ? await moveHooks.seatsNow() : null);
       return { seq, ...(at ? { at } : {}), token, ...(seats ? { seats } : {}) };
     });
   }
@@ -253,11 +291,12 @@ export function channelSystem(def, sdk, slots) {
 
   return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved,
     bindMoves(hooks) { moveHooks = hooks; }, leftBehind, recordMoved,
+    written(value) { if (value !== undefined) stored = value; },
     /** The move the stream still owes and where it puts the seats, or null. */
     owed() {
       if (!enabled()) return null;
       const current = mark();
       return Object.hasOwn(current, 'restore')
-        ? { restore: current.restore, expect: current.expect ?? null, from: current.from ?? null } : null;
+        ? { restore: current.restore, expect: expectOf(current), from: current.from ?? null } : null;
     } };
 }

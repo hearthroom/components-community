@@ -1559,8 +1559,10 @@ export function saveSystem(runtime) {
   // write): an anchor on the line the move leaves still matches when the seat's list now ends
   // where the move puts it.
   function movedAsOwed(owed, now, anchor) {
-    if (!owed?.expect || !owed.from) return false;
-    const left = owed.from.find((row) => row.key === anchor.key);
+    // A move owed by a save before 1.7.0 does not name the anchors it leaves: the game's own.
+    const from = owed?.from ?? statePosition?.contexts ?? null;
+    if (!owed?.expect || !from) return false;
+    const left = from.find((row) => row.key === anchor.key);
     if (!left || left.seq !== anchor.seq || (left.callId ?? null) !== (anchor.callId ?? null)) return false;
     const expected = owed.expect === 'empty' ? null : owed.expect.find((row) => row.key === anchor.key) ?? null;
     const last = now.contexts.find((scope) => contextKey(scope) === anchor.key)?.entries.at(-1);
@@ -1607,10 +1609,15 @@ export function saveSystem(runtime) {
     const anchorOf = (key) => statePosition.contexts.find((row) => row.key === key) ?? { seq: 0, callId: null };
     const keys = new Set([...statePosition.contexts.map((row) => row.key), ...after.contexts.map(contextKey)]);
     const changed = new Set();
+    const listedIn = (observed, { key, seq, callId }) => observed.contexts.some((scope) => contextKey(scope) === key &&
+      scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId)));
     for (const key of keys) {
       const was = anchorOf(key);
       const now = lastAnchor(after, key);
-      if (was.seq === now.seq && (was.callId ?? null) === now.callId) continue;
+      const prior = before ? lastAnchor(before, key) : was;
+      // A seat the move did not touch (its list ends where it did before), whose game anchor is
+      // still listed: calls made outside turns may have moved its end past the game's anchor.
+      if (prior.seq === now.seq && (prior.callId ?? null) === now.callId && (was.seq === 0 || listedIn(after, { key, ...was }))) continue;
       const expected = expect === 'empty' ? { seq: 0, callId: null }
         : Array.isArray(expect) ? expect.find((row) => row.key === key) ?? { seq: 0, callId: null } : null;
       if (!expected || expected.seq !== now.seq || (expected.seq > 0 && expected.callId && expected.callId !== now.callId)) {
@@ -2446,7 +2453,20 @@ export function saveSystem(runtime) {
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew,
-    streamMoves: { begin: beginStreamMove, finish: finishStreamMove, seats: () => clone(statePosition?.contexts ?? []) }, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
+    streamMoves: { begin: beginStreamMove, finish: finishStreamMove, seats: () => clone(statePosition?.contexts ?? []),
+      // Where each seat's list ends now, read from the platform.
+      async seatsNow() {
+        const observed = await capture();
+        if (!observed) throw Object.assign(new Error('Seat history unavailable'), { code: 'NETWORK' });
+        return observed.contexts.map((scope) => ({ key: contextKey(scope), ...lastAnchor(observed, contextKey(scope)) }));
+      },
+      // Writes the game as it stands with the stream mark (a checkpoint, through the paid-progress
+      // guard): before a move, the mark owing it; after it, the game's new anchors and the
+      // settled mark in one write.
+      async persist() {
+        const saved = await checkpoint();
+        if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
+      } }, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

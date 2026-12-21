@@ -194,13 +194,18 @@ contexts declare history from the card stream remember through the platform.
   The game moves its own seat anchors with it: before the move, no turn of the page may be
   unsettled and the seats may hold no paid progress the game does not know; after it,
   every seat whose list changed must end where the move puts it (empty for a new stream,
-  or the anchors the saved copy recorded with its checkpoint; a copy from before 1.7.0
-  uses its newest position). Otherwise the move stays owed and the turn is held as newer
-  progress, as before. The paid calls a move left behind are kept with the slot (key
-  hg-channel, moved), so another save that still names one is not taken for progress the
-  game would lose; a call a later move brings back is listed and guarded again. A stream
-  started over inside a turn (a new match) is written to the slot first. A page that went
-  away after the move and before its next write finishes it on reload.
+  or where the seats' lists ended when the copy was saved, read from the platform, so
+  calls outside turns such as game.ai.call count; a copy from before 1.7.0 uses its newest
+  position). Otherwise the move stays owed and the turn is held as newer progress, as
+  before. The paid calls a move left behind are kept with the slot (key hg-channel,
+  moved), so another save that still names one is not taken for progress the game would
+  lose; a call a later move brings back is listed and guarded again. The slot owes the
+  move before it is made, and is written with the move made before any call goes out on
+  the new line: a page that went away in between makes the move again on reload, and one
+  that went away after a call does not make it over that call. Each move costs one save
+  write (two when the stream starts over inside a turn, call or narration). A move a
+  1.6.x slot still owes carries no expected anchors: they are read from the saved copy
+  that holds its checkpoint, and the game's own anchors stand for where it left.
   Residual race until the platform answers a move with its own receipt: a paid call
   another page makes between this page's check and the move is dropped with the line
   (it was charged); a call made after the move is not taken as the game's and holds the

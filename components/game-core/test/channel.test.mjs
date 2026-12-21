@@ -184,9 +184,9 @@ test('a load that cannot move the stream yet owes it, and the next turn settles 
   assert.equal(markIn(f).restore, markIn(f, 'hg-s3').token, 'the owed move is written with the loaded game');
   await turn(game);
   assert.equal(inputs(host).length, 3, 'the replaced turn is not in the seat history');
-  assert.equal(Object.hasOwn(markIn(f), 'restore'), true, 'not written again until the next save');
-  await game.save.checkpoint();
-  assert.equal(Object.hasOwn(markIn(f), 'restore'), false);
+  // Intentional change in 1.7.0: the move is written as made before the seat's call goes out,
+  // so a reload cannot make it again over that call.
+  assert.equal(Object.hasOwn(markIn(f), 'restore'), false, 'written as made before the call');
 });
 
 // The seat's entries are listed as on the server: a stream move drops the calls on the branch
@@ -231,12 +231,13 @@ test('a paid call another page made is not dropped by this page loading a save',
   await sdk.context.run('turn', { value: 0, hg: { operation: 'hg:fixture-game:other-page:9:0', execution: 'other-page' } }, {});
   const listed = host.entries('turn').length;
   const restores = host.stats.restores;
-  await game.slots.load('hg-s3').catch(() => {});
+  const loaded = await game.slots.load('hg-s3').then(() => 'loaded', (error) => error?.code ?? error?.message);
+  assert.notEqual(loaded, 'loaded', 'the load is refused');
   assert.equal(host.stats.restores, restores, 'the stream is not moved');
   assert.equal(host.entries('turn').length, listed, 'the other page\'s call is still on the stream');
   const result = await (async () => game.turn.run(await game.turn.plan(planSteps)))().catch((error) => ({ error }));
   assert.equal(host.stats.restores, restores, 'nor by the next turn');
-  assert.notEqual(result.rows?.[0]?.status, 'applied', 'this page does not play on as if the other page\'s call were gone');
+  assert.equal(result.error?.code, 'not_ready', 'this page does not play on as if the other page\'s call were gone');
 });
 
 test('a load while a seat call is out is refused; after it settles the load moves the stream', async () => {
@@ -281,6 +282,74 @@ test('a reload right after a load moved the stream finishes the move and plays o
   assert.equal(again.turn.pending(), null);
   assert.equal(host.entries('turn').length, 6);
   await turn(again);
+});
+
+test('a reload after a paid turn on the moved line does not move the stream again', async () => {
+  const { f, sdk, game, host } = await start({ entries: true });
+  await turn(game);
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  await turn(game);
+  await game.slots.load('hg-s3');
+  // The page goes away right after the seat's call is sent: the slot is what it was then.
+  let atCall = null;
+  const run = sdk.context.run;
+  sdk.context.run = async function (...args) { atCall ??= f.stored.get("hg-s0"); return run.apply(this, args); };
+  await turn(game);
+  sdk.context.run = run;
+  assert.equal(Object.hasOwn(decodeSlot(atCall).body.keys['hg-channel'], 'restore'), false, 'the move is written as made before the call');
+  f.stored.set('hg-s0', atCall);
+  const restores = host.stats.restores;
+  const listed = host.entries('turn').length;
+  const seqs = host.entries('turn').map((e) => e.seq);
+  const again = createGame(channelDefinition(), sdk, { seed: 'other', slots: true });
+  assert.equal(await again.save.restore(), true);
+  // What the reload makes of that call is what it makes of any turn whose page went away
+  // after sending it; the move is not made again over it.
+  await again.turn.run(await again.turn.plan(planSteps));
+  assert.equal(host.stats.restores, restores, 'the stream is not moved again');
+  assert.deepEqual(host.entries('turn').slice(0, listed).map((e) => e.seq), seqs, 'the call made before the reload stays listed');
+});
+
+test('a copy saved after a direct seat call loads and plays on', async () => {
+  const { game, host } = await start({ entries: true });
+  await turn(game);
+  await game.ai.call('resolve', null);
+  await game.slots.saveAs('hg-s3');
+  const listed = host.entries('turn').length;
+  await turn(game);
+  await game.slots.load('hg-s3');
+  assert.equal(host.entries('turn').length, listed, 'the seat is back where the copy was saved');
+  await turn(game);
+  assert.equal(game.turn.pending(), null);
+  await game.slots.load('hg-s3');
+  await turn(game);
+});
+
+test('a move a 1.6 save still owes after making it plays on', async () => {
+  const { f, sdk, game, host } = await start({ entries: true });
+  await turn(game);
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  await turn(game);
+  host.busyOnRestore = 1;
+  await game.slots.load('hg-s3');
+  // 1.6 made the move without writing the slot after it, and recorded no anchors.
+  await sdk.channel.restore(markIn(f, 'hg-s3').token);
+  const strip = (key, drop) => {
+    const slot = decodeSlot(f.stored.get(key));
+    for (const field of drop) delete slot.body.keys['hg-channel'][field];
+    f.stored.set(key, encodeSlot(slot.header, slot.body));
+  };
+  strip('hg-s0', ['expect', 'from', 'seats', 'moved']);
+  strip('hg-s3', ['seats']);
+  const again = createGame(channelDefinition(), sdk, { seed: 'other', slots: true });
+  assert.equal(await again.save.restore(), true);
+  await turn(again);
+  assert.equal(again.turn.pending(), null);
+  await again.slots.load('hg-s3');
+  await turn(again);
+  assert.equal(again.save.startNew(), true);
 });
 
 test('loading an earlier save, then a later one, then the earlier again plays on each time', async () => {
