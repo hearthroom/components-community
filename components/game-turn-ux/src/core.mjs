@@ -194,7 +194,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       : typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
     failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
-      ...(error?.sent === false ? { sent: false } : {}),
+      ...(error?.sent === false ? { sent: false } : {}), thrown: true,
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
   }
 
@@ -205,9 +205,14 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
     if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
-    if (FAILED.has(rest.status) && rest.charge === 'unknown') {
-      // The step may have gone through: skipping would put the card's move over one the AI may
-      // have made. With nothing left to confirm or retry, checking again is the way on.
+    const own = error && failure && failure.key === error.key ? failure : null;
+    // The step itself may have gone through: its row is unknown, or the turn threw after a send
+    // that may have happened with its charge unknown. A failure whose outcome is known keeps
+    // Skip even when only its charge is unknown.
+    const maybeSent = own && (own.rowStatus === 'unknown' || (own.thrown && own.sent !== false && rest.charge === 'unknown'));
+    if (FAILED.has(rest.status) && maybeSent) {
+      // Skipping would put the card's move over one the AI may have made. With nothing left to
+      // confirm or retry, going on lets the next turn check the seats before it sends.
       delete rest.canSkip;
       if (!rest.canRetry && !lockStatus() && !ownsPending(pendingInfo())) rest.canRecheck = true;
     }

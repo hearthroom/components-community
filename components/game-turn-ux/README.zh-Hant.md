@@ -74,6 +74,7 @@ playButton.onclick = async () => {
 | `retry()` | 呼叫 `game.turn.retry()` 在同一回合安全重試失敗步驟 |
 | `switchModel()` | 執行 `onSwitchModel(state)` 或開啟平台模型選單 |
 | `skip()` | 於失敗狀態呼叫 `onSkip(state)`；除非回傳 `false`，執行後自動收起失敗條 |
+| `recheck()` | 只在結果不明的步驟有效（`state.canRecheck`）。遊戲還保留著的那一步會被確認；保留的失敗回合會改顯示「重試」。其他情況，狀態條回到 `ready`，由卡片照常開始下一回合，game-core 送出前會先核對座位。結果不明的步驟不提供「跳過」 |
 | `reconcile()` | 連線核對上一輪尚未確認的進度（僅在玩家按下「核對進度」時呼叫） |
 | `refresh()` | 依本機遊戲狀態重算目前狀態條，不主動發網路請求 |
 | `setInvalid(message?)`、`clearInvalid()` | 顯示或清除卡片自訂的輸入未完成提示 |

@@ -74,6 +74,7 @@ playButton.onclick = async () => {
 | `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
 | `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |
 | `skip()` | 失敗状態で `onSkip(state)` を呼び出し、`false` 以外ならバーを閉じます |
+| `recheck()` | 結果が不明なステップ（`state.canRecheck`）でのみ動作します。ゲームが保持しているステップは確認され、保持された失敗ターンでは「再試行」を表示します。それ以外はバーを `ready` に戻すので、カードはいつもどおり次のターンを始めてください。game-core は送信前に席を確認します。結果が不明なステップでは「スキップ」を出しません |
 | `reconcile()` | 未確認ステップを照合（「進行を確認」ボタン押下時のみ通信） |
 | `refresh()` | ローカル状態から再計算（通信は行いません） |
 | `setInvalid(message?)`、`clearInvalid()` | カード独自の入力不足メッセージを表示・解除 |

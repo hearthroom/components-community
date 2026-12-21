@@ -482,6 +482,35 @@ test('a check on an unknown result confirms a step the game now holds', async ()
   assert.ok(game.calls.some(([name]) => name === 'resume'), 'the step is confirmed, not sent again');
 });
 
+test('a failure whose result is known keeps Skip even when its charge is unknown', async () => {
+  // A main reply that arrived with a move the game refused, and a seat failure after an earlier
+  // attempt whose answer was lost: the step's own outcome is known, only the charge is not.
+  for (const row of [
+    { step: 'think', channel: 'main', status: 'failed', charged: null, settled: null, error: 'invalid_move' },
+    { step: 'think', channel: 'context', status: 'failed', charged: null, settled: null, error: 'model_failed' },
+  ]) {
+    const { core } = make({ result: { rows: [row], charged: null } }, { autoRetry: 0, onSkip: () => true });
+    await core.execute([{ step: 'think' }]);
+    const st = core.getState();
+    assert.equal(st.charge, 'unknown', row.channel);
+    assert.equal(st.canSkip, true, row.channel);
+    assert.equal(st.canRecheck, undefined, row.channel);
+  }
+});
+
+test('a turn that threw after its call may have gone out offers a check and keeps its own reason', async () => {
+  const full = Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS' });
+  const { core } = make({ throws: full }, { autoRetry: 0, onSkip: () => true });
+  await core.execute([{ step: 'think' }]).catch(() => {});
+  const st = core.getState();
+  assert.deepEqual([st.status, st.charge, st.error.key, st.canSkip, st.canRecheck], ['failed_charged', 'unknown', 'save_full', undefined, true]);
+  assert.equal(sentence(st, TURN_TEXT.en).startsWith(TURN_TEXT.en.e_save_full), true, 'the full save is still named');
+  // Refused before sending: the outcome is known, Skip stays.
+  const before = make({ throws: Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS', sent: false, charged: 0 }) }, { autoRetry: 0, onSkip: () => true });
+  await before.core.execute([{ step: 'think' }]).catch(() => {});
+  assert.equal(before.core.getState().canRecheck, undefined);
+});
+
 test('a known failure keeps Skip and offers no check', async () => {
   const known = make({ result: stopped('LIMIT_REACHED') }, { autoRetry: 0, onSkip: () => true });
   await known.core.execute([{ step: 'think' }]);
