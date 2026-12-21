@@ -22,6 +22,7 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '這一步沒有送出，沒有扣積分。可以重試；一直不行請重新整理頁面。',
     failed_charged: '這一步沒有完成，可在上方「紀錄」查看。',
     failed_unknown: '這一步沒有完成，結果可在上方「紀錄」確認。',
+    failed_recheck: '這一步可能已經完成，結果還沒確認。按「核對進度」或重新整理頁面，會再確認一次。',
     e_save_full: "存檔空間滿了，這一步沒有送出。",
     e_save_write: "進度暫時存不進去，這一步沒有送出，請稍後再試一次。",
     e_insufficient: "積分不足，這一步沒有開始。",
@@ -88,6 +89,7 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '这一步没有送出，没有扣积分。可以重试；一直不行请刷新页面。',
     failed_charged: '这一步没有完成，可在上方“记录”查看。',
     failed_unknown: '这一步没有完成，结果可在上方“记录”确认。',
+    failed_recheck: '这一步可能已经完成，结果还没确认。点“核对进度”或刷新页面，会再确认一次。',
     e_save_full: "存档空间满了，这一步没有送出。",
     e_save_write: "进度暂时存不进去，这一步没有送出，请稍后再试一次。",
     e_insufficient: "积分不足，这一步没有开始。",
@@ -154,6 +156,7 @@ export const TURN_TEXT = Object.freeze({
     not_sent: "This step wasn't sent. Nothing was charged. Try again, or reload the page if it keeps happening.",
     failed_charged: "This step didn't finish. See Records above.",
     failed_unknown: "This step didn't finish. Check Records above for the outcome.",
+    failed_recheck: "This step may have gone through, but its result isn't confirmed yet. Check progress or reload the page to check again.",
     e_save_full: "Save storage is full, so this step wasn't sent.",
     e_save_write: "Progress couldn't be saved just now, so this step wasn't sent. Try again in a moment.",
     e_insufficient: "Not enough credits, so this step didn't start.",
@@ -220,6 +223,7 @@ export const TURN_TEXT = Object.freeze({
     not_sent: 'このステップは送信されませんでした。ポイントは減っていません。再試行し、続く場合はページを再読み込みしてください。',
     failed_charged: 'このステップは完了しませんでした。上の「履歴」で確認できます。',
     failed_unknown: 'このステップは完了しませんでした。結果は上の「履歴」で確認できます。',
+    failed_recheck: 'このステップは完了している可能性がありますが、結果はまだ確認できていません。「進行を確認」を押すか、ページを再読み込みすると、もう一度確認します。',
     e_save_full: "セーブの容量がいっぱいのため、このステップは送信されませんでした。",
     e_save_write: "進行を保存できなかったため、このステップは送信されませんでした。しばらくしてからもう一度お試しください。",
     e_insufficient: "ポイントが足りないため、このステップは始まっていません。",
@@ -286,6 +290,7 @@ export const TURN_TEXT = Object.freeze({
     not_sent: '이 단계는 보내지 않았어요. 포인트는 차감되지 않았어요. 다시 시도하고, 계속되면 페이지를 새로고침하세요.',
     failed_charged: '이 단계를 끝내지 못했어요. 위의 ‘기록’에서 확인하세요.',
     failed_unknown: '이 단계를 끝내지 못했어요. 결과는 위의 ‘기록’에서 확인하세요.',
+    failed_recheck: '이 단계는 이미 끝났을 수도 있지만 결과를 아직 확인하지 못했어요. ‘진행 확인’을 누르거나 페이지를 새로고침하면 다시 확인해요.',
     e_save_full: "저장 공간이 가득 차서 이 단계는 보내지 않았어요.",
     e_save_write: "진행을 저장하지 못해서 이 단계는 보내지 않았어요. 잠시 후 다시 시도해 주세요.",
     e_insufficient: "포인트가 부족해서 이 단계를 시작하지 않았어요.",
@@ -362,6 +367,8 @@ export function sentence(state, text) {
   if (s === 'needs_reconcile' && state.error?.key === 'network') return text.reconcile_network;
   // Nothing of this step was sent; the turns lost after the save are in the record above, so no charge line.
   if (state.error?.key === 'unsaved_progress') return text.e_unsaved_progress;
+  // The step may have gone through and nothing is left to confirm or retry: say so, and how to check.
+  if (state.canRecheck) return text.failed_recheck;
   // A named failure: its own reason and next step, then what was charged.
   // The same step failed on the bar again: say how many times, and point to another model.
   const repeated = state.failedStops >= 2 && ['ai_no_action', 'ai_bad_action'].includes(state.error?.key) && text.e_ai_repeat;

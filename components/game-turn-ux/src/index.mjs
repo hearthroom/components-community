@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -240,6 +240,8 @@ export function createTurnUx(options = {}) {
         // Paid turns past the save are gone: going on from the save is the only way forward.
         const fromSave = key === 'unsaved_progress';
         if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
+        // The result is unknown and there is nothing to confirm or retry: check again first.
+        if (state.canRecheck) action.append(makeBtn(text.reconcile, 'recheck', false, () => { core.recheck().catch(() => {}); }));
         // Past the model's input: another model is the way on, the save panel the way to start over.
         if (contextFull && state.canSwitchModel) {
           action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));

@@ -205,12 +205,19 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
     if (rest.status === 'tool_unsupported' && !modelPicked) delete rest.canRetry;
+    if (FAILED.has(rest.status) && rest.charge === 'unknown') {
+      // The step may have gone through: skipping would put the card's move over one the AI may
+      // have made. With nothing left to confirm or retry, checking again is the way on.
+      delete rest.canSkip;
+      if (!rest.canRetry && !lockStatus() && !ownsPending(pendingInfo())) rest.canRecheck = true;
+    }
     if (FAILED.has(rest.status) && streak.n >= 2 && error && TOOL_FAILURE_KEYS.has(error.key) && streak.id === stopId(error.step)) {
       rest.failedStops = streak.n;
     }
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
+      rest.canRecheck === state.canRecheck &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
     state = freeze({ ...rest, ...(error ? { error } : {}) });
@@ -654,6 +661,21 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return result;
   }
 
+  /** Only from the player's click, on a step whose result is unknown and that the game neither
+   * holds to confirm nor keeps to retry: checks again what the game holds. A step to confirm is
+   * confirmed, a kept failed turn shows its Retry; otherwise the step was not applied, and the
+   * card plans its next turn from the game as it stands. */
+  async function recheck() {
+    if (!live || running || skipping || !state.canRecheck) return null;
+    if (ownsPending(pendingInfo())) return reconcile();
+    const info = retryableInfo();
+    if (canRetryNow() && info) { set(statusForRetryable(info)); return null; }
+    lastSteps = null;
+    set({ status: 'ready' });
+    refresh();
+    return null;
+  }
+
   /** Only from the player's click, after paid turns past the save could not be brought back:
    * the game goes on from the save and the stopped steps run again from there. */
   async function continueFromSave() {
@@ -692,7 +714,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   async function skip() {
     if (!live || running || skipping || lockStatus() || ownsPending(pendingInfo())) return false;
     if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
-    if (typeof onSkip !== 'function') return false;
+    if (typeof onSkip !== 'function' || !state.canSkip) return false;
     skipping = true;
     const snapshot = state;
     try {
@@ -752,5 +774,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, retry, reconcile, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }

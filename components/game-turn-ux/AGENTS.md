@@ -90,6 +90,13 @@ and run every AI turn through it:
   the failed seat ran on (`seat model:`); the chat's model is reported as `chat model:`.
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
+  A step whose result is unknown (state.charge 'unknown') never shows Skip and skip() does
+  nothing: it may have gone through, and the card's move would replace the AI's (1.11.0).
+  When such a step has nothing left to confirm or retry, state.canRecheck shows Check
+  progress (core.recheck()), and the line says the step may have gone through and that
+  Check progress or reloading the page checks again (failed_recheck). A step the game now
+  holds is confirmed; otherwise the bar returns to ready and the game's next turn reads
+  the seats again before it sends anything.
   HR-CONTEXT-FULL (game-core reason context_full: a channel-history seat is past what the
   model reads) shows Switch model, View saves (onOpenSlots) and Skip, never Retry.
   HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
