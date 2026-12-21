@@ -447,3 +447,81 @@ test('a repair stopped before sending stays on its seat in the log', async () =>
   await core.execute([{ step: 'resolve', actorLabel: 'Seat 1' }, { step: 'resolve', actorLabel: 'Seat 2' }, { step: 'resolve', actorLabel: 'Seat 3' }]);
   assert.deepEqual(core.getRunLog().map((r) => r.actorLabel), ['Seat 1', 'Seat 1', 'Seat 2', 'Seat 3']);
 });
+
+// 1.11.0: a step whose result is unknown may have gone through, so Skip would put the card's
+// move over the AI's. With nothing left to confirm or retry, the bar offers to check again.
+test('an unknown result with nothing to confirm or retry offers a check, never Skip', async () => {
+  const unknown = { rows: [{ step: 'think', channel: 'context', status: 'unknown', charged: null, settled: null, error: 'confirmation_unavailable' }], charged: null };
+  const { core, game } = make({ result: unknown }, { autoRetry: 0, onSkip: () => true, onSwitchModel: () => {} });
+  await core.execute([{ step: 'think' }]);
+  let st = core.getState();
+  assert.deepEqual([st.status, st.charge, st.error.key, st.canRetry, st.canSkip, st.canRecheck, st.canSwitchModel],
+    ['failed_charged', 'unknown', 'result_unknown', undefined, undefined, true, true]);
+  assert.equal(await core.skip(), false, 'skip() does nothing either');
+  for (const [locale, text] of Object.entries(TURN_TEXT)) {
+    assert.equal(sentence(st, text), text.failed_recheck, `${locale}: the step may have gone through, and how to check`);
+  }
+  // Nothing was found to confirm: the step was not applied and the card goes on from the game as it stands.
+  assert.equal(await core.recheck(), null);
+  st = core.getState();
+  assert.equal(st.status, 'ready');
+  assert.equal(game.calls.filter(([name]) => name === 'run').length, 1, 'the check sends nothing');
+});
+
+test('a check on an unknown result confirms a step the game now holds', async () => {
+  let pending = null;
+  const unknown = { rows: [{ step: 'think', channel: 'context', status: 'unknown', charged: null, settled: null, error: 'NETWORK' }], charged: null };
+  const { core, game } = make({ pending: () => pending, result: unknown }, { autoRetry: 0 });
+  await core.execute([{ step: 'think' }]);
+  assert.equal(core.getState().canRecheck, true);
+  pending = { step: 'think', channel: 'context', state: 'in-flight' };
+  game.resumeResult = ok;
+  const checked = core.recheck();
+  pending = null;
+  await checked;
+  assert.ok(game.calls.some(([name]) => name === 'resume'), 'the step is confirmed, not sent again');
+});
+
+test('a failure whose result is known keeps Skip even when its charge is unknown', async () => {
+  // A main reply that arrived with a move the game refused, and a seat failure after an earlier
+  // attempt whose answer was lost: the step's own outcome is known, only the charge is not.
+  for (const row of [
+    { step: 'think', channel: 'main', status: 'failed', charged: null, settled: null, error: 'invalid_move' },
+    { step: 'think', channel: 'context', status: 'failed', charged: null, settled: null, error: 'model_failed' },
+  ]) {
+    const { core } = make({ result: { rows: [row], charged: null } }, { autoRetry: 0, onSkip: () => true });
+    await core.execute([{ step: 'think' }]);
+    const st = core.getState();
+    assert.equal(st.charge, 'unknown', row.channel);
+    assert.equal(st.canSkip, true, row.channel);
+    assert.equal(st.canRecheck, undefined, row.channel);
+  }
+});
+
+test('a turn that threw after its call may have gone out offers a check and keeps its own reason', async () => {
+  const full = Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS' });
+  const { core } = make({ throws: full }, { autoRetry: 0, onSkip: () => true });
+  await core.execute([{ step: 'think' }]).catch(() => {});
+  const st = core.getState();
+  assert.deepEqual([st.status, st.charge, st.error.key, st.canSkip, st.canRecheck], ['failed_charged', 'unknown', 'save_full', undefined, true]);
+  for (const [locale, text] of Object.entries(TURN_TEXT)) {
+    assert.equal(sentence(st, text), text.failed_recheck_full, `${locale}: the full save is named, never as not sent`);
+  }
+  // A refusal of its own keeps its line and its next step.
+  const out = make({ throws: Object.assign(new Error('signed out'), { code: 'UNAUTHORIZED' }) }, { autoRetry: 0, onSkip: () => true });
+  await out.core.execute([{ step: 'think' }]).catch(() => {});
+  const so = out.core.getState();
+  assert.equal(so.canRecheck, true);
+  assert.equal(sentence(so, TURN_TEXT.en).startsWith(TURN_TEXT.en.e_signed_out), true);
+  // Refused before sending: the outcome is known, Skip stays.
+  const before = make({ throws: Object.assign(new Error('Save value is too large'), { code: 'INVALID_ARGS', sent: false, charged: 0 }) }, { autoRetry: 0, onSkip: () => true });
+  await before.core.execute([{ step: 'think' }]).catch(() => {});
+  assert.equal(before.core.getState().canRecheck, undefined);
+});
+
+test('a known failure keeps Skip and offers no check', async () => {
+  const known = make({ result: stopped('LIMIT_REACHED') }, { autoRetry: 0, onSkip: () => true });
+  await known.core.execute([{ step: 'think' }]);
+  assert.equal(known.core.getState().canSkip, true);
+  assert.equal(known.core.getState().canRecheck, undefined);
+});

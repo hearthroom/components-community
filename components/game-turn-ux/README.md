@@ -75,6 +75,7 @@ Creates the turn status controller and returns a frozen object.
 | `retry()` | Retries the failed tail on the same turn via `game.turn.retry()` |
 | `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
 | `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
+| `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
 | `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |

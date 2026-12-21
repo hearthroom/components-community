@@ -74,6 +74,7 @@ playButton.onclick = async () => {
 | `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
 | `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |
 | `skip()` | 실패 상태에서 `onSkip(state)`를 호출하고 `false`가 아니면 표시줄을 닫아요 |
+| `recheck()` | 결과를 알 수 없는 단계(`state.canRecheck`)에서만 동작해요. 게임이 갖고 있는 단계는 확인하고, 보관된 실패 턴에서는 “다시 시도”를 보여 줘요. 그 밖의 경우에는 표시줄을 `ready`로 되돌리니, 카드는 평소처럼 다음 턴을 시작하면 돼요. game-core는 보내기 전에 좌석을 먼저 확인해요. 결과를 알 수 없는 단계에는 “건너뛰기”를 띄우지 않아요 |
 | `reconcile()` | 미확인 단계를 네트워크로 확인(“진행 확인” 버튼을 눌렀을 때만 호출) |
 | `refresh()` | 네트워크 요청 없이 로컬 게임 상태로 표시줄을 다시 계산해요 |
 | `setInvalid(message?)`, `clearInvalid()` | 카드 자체 입력 부족 안내 표시 또는 해제 |

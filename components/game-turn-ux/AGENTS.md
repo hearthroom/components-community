@@ -90,6 +90,18 @@ and run every AI turn through it:
   the failed seat ran on (`seat model:`); the chat's model is reported as `chat model:`.
 - Pass optional onSkip(state) to also show a Skip button in failure states (state.canSkip).
   Without onSkip, no Skip button is rendered and the bar keeps Retry / Switch model only.
+  A step that may have gone through never shows Skip, and skip() does nothing: the card's
+  move would replace the AI's (1.11.0). That is a failed row whose own status is unknown, or
+  a turn that threw after its call may have gone out (not err.sent === false) with its
+  charge unknown. A failure whose outcome is known keeps Skip even when its charge is
+  unknown. When such a step has nothing left to confirm or retry, state.canRecheck shows
+  Continue (text.proceed, core.recheck()). The line says the step may have gone through and
+  that the game checks before it sends the next step (failed_recheck). A reason that would
+  say the step was not sent gives way to it; a full save says so too (failed_recheck_full);
+  a refusal of its own such as signed_out keeps its line. The line does not point to a
+  reload: after one, game-core 1.6.0 rebuilds the step as no record with Retry and Skip. A step the game holds is confirmed; a kept failure shows Retry;
+  otherwise the bar returns to ready, and the card starts its next turn as it does after
+  any ready (game-core reads the seats before it sends anything).
   HR-CONTEXT-FULL (game-core reason context_full: a channel-history seat is past what the
   model reads) shows Switch model, View saves (onOpenSlots) and Skip, never Retry.
   HR-SLOTS-FULL (every save slot taken) shows View saves (onOpenSlots) and Retry, no
@@ -97,7 +109,8 @@ and run every AI turn through it:
   HR-SAVE-WRITE, HR-SAVE-OFF, HR-SLOT-BUSY, HR-SLOT-UNREADABLE) shows Switch model.
   HR-SAVE-FULL shows no Retry (the same step does not fit again), but View saves
   (onOpenSlots) and Skip (onSkip) when given, so a bar with dismissible: false still has a
-  way on (1.6.1).
+  way on (1.6.1). When the full save was hit after the step may have gone through, Continue
+  replaces Skip (1.11.0, below).
   The component never applies a fallback move on its own: your onSkip handler decides how
   to advance or substitute the failed seat, and returning false keeps the failure banner
   open. skip() guards against re-entrancy and refuses to run while needs_reconcile or

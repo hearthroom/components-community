@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -229,9 +229,10 @@ export function createTurnUx(options = {}) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
         // Saving is what failed: another model cannot help. With every slot taken, the way out
-        // is the save panel. With no room for this step, Skip still shows: the card's own move is
-        // usually smaller than the step that did not fit, and the game must not stop with no
-        // button (if it still does not fit, the same notice comes back and nothing is charged).
+        // is the save panel. With no room for this step, Skip still shows when the step was not
+        // sent: the card's own move is usually smaller than the step that did not fit, and the
+        // game must not stop with no button. When the step may have gone through (canRecheck),
+        // Continue shows instead of Skip.
         const key = state.error?.key;
         const slotsFull = key === 'slots_full';
         const saving = SAVE_KEYS.has(key);
@@ -240,6 +241,9 @@ export function createTurnUx(options = {}) {
         // Paid turns past the save are gone: going on from the save is the only way forward.
         const fromSave = key === 'unsaved_progress';
         if (fromSave) action.append(makeBtn(text.continueFromSave, 'continue-from-save', false, () => { core.continueFromSave().catch(() => {}); }));
+        // The step may have gone through and nothing is left to confirm or retry: going on lets
+        // the next turn check first (recheck() confirms a step the game still holds).
+        if (state.canRecheck) action.append(makeBtn(text.proceed, 'recheck', false, () => { core.recheck().catch(() => {}); }));
         // Past the model's input: another model is the way on, the save panel the way to start over.
         if (contextFull && state.canSwitchModel) {
           action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
