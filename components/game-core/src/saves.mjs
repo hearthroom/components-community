@@ -1,5 +1,6 @@
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
+import { CHANNEL_MARK } from './channel.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
 import { LEGACY_LIMITS, shareFor } from './save-limits.mjs';
 
@@ -1550,9 +1551,23 @@ export function saveSystem(runtime) {
 
   function contextAnchorsMatch(old, now) {
     const owed = runtime.channel?.owed?.() ?? null;
+    const landed = runtime.channel?.landed?.() ?? null;
     return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
       contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )) || movedAsOwed(owed, now, { key, seq, callId }));
+    )) || movedAsOwed(owed, now, { key, seq, callId }) || landedFrom(landed, now, { key, seq, callId }));
+  }
+
+  // The last move this page made, stored with the mark before any call on the new line: an
+  // anchor it left (the slot's saved game names it until its next write) stands for where it
+  // put the seat, while that is still listed. Calls after it are checked as any others are.
+  function landedFrom(landed, now, anchor) {
+    if (!landed) return false;
+    const left = landed.from.find((row) => row.key === anchor.key);
+    if (!left || left.seq !== anchor.seq || (left.callId ?? null) !== (anchor.callId ?? null)) return false;
+    const expected = landed.expect === 'empty' ? null : landed.expect.find((row) => row.key === anchor.key) ?? null;
+    if (!expected || expected.seq === 0) return true;
+    return now.contexts.some((scope) => contextKey(scope) === anchor.key &&
+      scope.entries.some((entry) => entry.seq === expected.seq && (!expected.callId || entry.callId === expected.callId)));
   }
 
   // A stream move the game owes may already be made (the page went away before its next
@@ -2460,10 +2475,21 @@ export function saveSystem(runtime) {
         if (!observed) throw Object.assign(new Error('Seat history unavailable'), { code: 'NETWORK' });
         return observed.contexts.map((scope) => ({ key: contextKey(scope), ...lastAnchor(observed, contextKey(scope)) }));
       },
-      // Writes the game as it stands with the stream mark (a checkpoint, through the paid-progress
-      // guard): before a move, the mark owing it; after it, the game's new anchors and the
-      // settled mark in one write.
+      // Writes the slot with its stream mark, outside a turn: before a move, the mark owing it;
+      // after it, the move made, before any call on the new line. The mark alone (one write)
+      // when the slot already holds the game's known paid progress; otherwise a checkpoint.
       async persist() {
+        let markOnly = true;
+        try {
+          guardPaid(statePosition, undefined, statePosition);
+          await guardBundle(journals(), index().entries, statePosition, true);
+        } catch {
+          markOnly = false;
+        }
+        if (markOnly) {
+          await set(CHANNEL_MARK, runtime.slots.active().keys.get(CHANNEL_MARK), statePosition, undefined, { source: statePosition });
+          return;
+        }
         const saved = await checkpoint();
         if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
       } }, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),

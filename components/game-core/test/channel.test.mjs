@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame } from '../src/index.mjs';
 import { decodeSlot, encodeSlot } from '../src/slot-codec.mjs';
-import { definition, fixture, planSteps } from '../conformance/fixture.mjs';
+import { definition, fixture, model, planSteps } from '../conformance/fixture.mjs';
 import { withChannel } from './support/channel-sdk.mjs';
 import { channelSystem } from '../src/channel.mjs';
 
@@ -566,4 +566,117 @@ test('a turn stopped for context_full keeps the reason in retryable(), also afte
   assert.equal(await again.save.restore(), true);
   assert.equal(again.turn.retryable()?.error, 'LIMIT_REACHED');
   assert.equal(again.turn.retryable()?.reason, 'context_full');
+});
+
+// A seat whose answers the test sets: by(n) is the move the nth call answers.
+function scripted(def = channelDefinition()) {
+  const f = fixture();
+  const ctl = { runs: 0, by: () => 2 };
+  f.sdk.context.run = async (id, vars, opts) => { ctl.runs += 1; f.calls.push(['run', id, vars, opts]); return model(ctl.by(ctl.runs)); };
+  const sdk = withChannel(f.sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], entries: true });
+  const make = () => createGame(def, sdk, { seed: 'seed', slots: true });
+  return { f, sdk, ctl, make, host: sdk.channelHost };
+}
+const statuses = async (game, steps = planSteps) => {
+  try { return (await game.turn.run(await game.turn.plan(steps))).rows.map((row) => row.status); } catch (error) { return error.code; }
+};
+const owedIn = (stored) => Object.hasOwn(decodeSlot(stored).body.keys['hg-channel'] ?? {}, 'restore');
+// Fails the first slot write that would store the stream move as made.
+function failWriteAfterMove(f) {
+  const set = f.sdk.save.set;
+  const gate = { armed: false, failed: 0 };
+  f.sdk.save.set = async (key, value) => {
+    const mark = decodeSlot(value).body.keys['hg-channel'];
+    if (gate.armed && mark?.landed && !Object.hasOwn(mark, 'restore')) {
+      gate.armed = false;
+      gate.failed += 1;
+      throw Object.assign(new Error('save down'), { code: 'NETWORK' });
+    }
+    return set(key, value);
+  };
+  return gate;
+}
+// The slot as stored each time a seat call goes out.
+function slotAtCalls(f, sdk) {
+  const seen = [];
+  const run = sdk.context.run;
+  sdk.context.run = async function (...args) { seen.push(f.stored.get('hg-s0')); return run.apply(this, args); };
+  return seen;
+}
+
+for (const via of ['turn', 'game.ai.call']) {
+  test(`a stream started over by ${via} sends nothing while the slot still owes the move`, async () => {
+    const { f, sdk, make, host } = scripted();
+    const game = make();
+    await game.save.restore();
+    game.save.startNew();
+    await turn(game);
+    await turn(game);
+    await game.save.checkpoint();
+    game.dispatch('rematch', {});
+    game.dispatch('note', { text: 'n1' });
+    const gate = failWriteAfterMove(f);
+    const atCalls = slotAtCalls(f, sdk);
+    gate.armed = true;
+    if (via === 'turn') await statuses(game); else await game.ai.call('resolve', null).catch(() => null);
+    assert.equal(gate.failed, 1, 'the write after the move failed once');
+    assert.deepEqual(atCalls.map(owedIn), atCalls.map(() => false), 'no call went out while the slot owed the move');
+    // The page goes away right after its last call: a reload does not move the stream over it.
+    const listed = host.entries('turn').map((e) => e.seq);
+    if (atCalls.length) f.stored.set('hg-s0', atCalls.at(-1));
+    const restores = host.stats.restores;
+    const again = make();
+    assert.equal(await again.save.restore(), true);
+    await statuses(again);
+    assert.equal(host.stats.restores, restores, 'the stream is not moved again');
+    assert.deepEqual(host.entries('turn').slice(0, listed.length).map((e) => e.seq), listed);
+  });
+}
+
+test('a load whose move the next turn makes keeps that turn\'s journal when its step is paid and adds no command', async () => {
+  const base = channelDefinition();
+  const { fallback: _none, ...resolve } = base.steps.resolve;
+  const { f, ctl, make, host } = scripted({ ...base, steps: { ...base.steps, resolve } });
+  const game = make();
+  await game.save.restore();
+  game.save.startNew();
+  await turn(game);
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  await turn(game);
+  host.busyOnRestore = 2;
+  await game.slots.load('hg-s3');
+  ctl.by = () => 0;
+  assert.equal((await statuses(game)).every((status) => status === 'failed'), true);
+  ctl.by = () => 2;
+  const again = make();
+  assert.equal(await again.save.restore(), true);
+  assert.deepEqual(await statuses(again), ['applied'], 'the slot kept the paid turn');
+  assert.deepEqual(await statuses(again), ['applied']);
+  void f;
+});
+
+test('a load costs one slot write more than 1.6.x, a new match inside a turn two', async () => {
+  const { f, make, host } = scripted();
+  const game = make();
+  await game.save.restore();
+  game.save.startNew();
+  await turn(game);
+  await turn(game);
+  await game.slots.saveAs('hg-s3');
+  await turn(game);
+  let writes = f.writes.length;
+  let restores = host.stats.restores;
+  await game.slots.load('hg-s3');
+  assert.equal(host.stats.restores - restores, 1);
+  // The game and its dropped journals, as in 1.6.x, then the move made.
+  assert.equal(f.writes.length - writes, 3, 'a load');
+  game.dispatch('rematch', {});
+  game.dispatch('note', { text: 'n1' });
+  writes = f.writes.length;
+  restores = host.stats.restores;
+  await turn(game);
+  assert.equal(host.stats.restores - restores, 1);
+  // The turn's journal owing the move, then with the move made (1.6.x wrote neither).
+  assert.equal(f.writes.length - writes, 2, 'a new match inside a turn');
 });

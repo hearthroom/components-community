@@ -22,6 +22,9 @@
 //   page's own moves left behind (request seqs from..to), so the paid-progress guard does
 //   not take a save that still names one for progress the game would lose. A move that
 //   brings a call back lists it again, and a listed call is never left behind.
+// - landed: { expect, from }, the last move this page made: where it put the seats and the
+//   game's anchors it left. The slot's saved game may still name those anchors until its
+//   next write; they stand for where the move put the seats.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -56,9 +59,16 @@ function readMark(value) {
   const seats = anchorsOf(value?.seats);
   const from = anchorsOf(value?.from);
   const moved = readMoved(value?.moved);
+  const landed = readLanded(value?.landed);
   const owed = Object.hasOwn(restore, 'restore');
   return { seq, token, ...at, ...restore, ...(owed && expect ? { expect } : {}), ...(owed && from ? { from } : {}),
-    ...(seats ? { seats } : {}), ...(moved ? { moved } : {}) };
+    ...(seats ? { seats } : {}), ...(moved ? { moved } : {}), ...(landed ? { landed } : {}) };
+}
+
+function readLanded(value) {
+  const expect = value?.expect === 'empty' ? 'empty' : anchorsOf(value?.expect);
+  const from = anchorsOf(value?.from);
+  return expect && from ? { expect, from } : null;
 }
 
 // Request seqs as sorted, merged [from, to] ranges per seat.
@@ -101,11 +111,14 @@ export function channelSystem(def, sdk, slots) {
   function setMark(next) {
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    const { seq, token, at, moved: _moved, ...rest } = next;
+    const { seq, token, at, moved: _moved, landed: _landed, ...rest } = next;
     // What this conversation's moves left behind stays with its slot, whatever game it plays.
     const moved = Object.hasOwn(next, 'moved') ? next.moved : mark().moved;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest,
-      ...(moved ? { moved } : {}) });
+    const landed = Object.hasOwn(next, 'landed') ? next.landed : mark().landed;
+    const value = { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest,
+      ...(moved ? { moved } : {}), ...(landed ? { landed } : {}) };
+    if (landing) sinceLanding.add(value);
+    active.keys.set(CHANNEL_MARK, value);
   }
 
   function leaving() {
@@ -163,12 +176,14 @@ export function channelSystem(def, sdk, slots) {
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
     let expect = expectOf(current);
+    // The game's anchors the move leaves (a 1.6.x mark does not name them: the game's own).
+    const from = current.from ?? anchorsOf(moveHooks?.seats?.() ?? null) ?? [];
     // The move leaves the calls on the line the head is on: the game's own paid progress must
     // be all there is on it (begin refuses otherwise, and the move stays owed).
     const before = moveHooks ? await moveHooks.begin() : null;
     // The slot says the move is owed before it is made, so a reload in between makes it again
     // (a load or a new game already wrote it with the game it starts).
-    if (moveHooks?.persist && slots?.active()?.key && stored !== slots.active().keys.get(CHANNEL_MARK)) await moveHooks.persist();
+    if (stored !== slots.active()?.keys.get(CHANNEL_MARK)) await saveMark();
     moved += 1;
     try {
       await sdk.channel.restore(current.restore);
@@ -185,28 +200,47 @@ export function channelSystem(def, sdk, slots) {
     // Until the seats are read on the new line the move stays owed: a reload in between makes
     // it again, which ends on the same line.
     if (moveHooks) await moveHooks.finish(before, expect);
-    setMark({ seq, at });
+    landing = true;
+    sinceLanding = new WeakSet();
+    setMark({ seq, at, landed: { expect, from } });
     // No call goes out on the new line until the slot no longer owes the move: a reload that
-    // still found it owed would make it again and drop that call. flush() writes it first.
-    unsaved = true;
-    try { await saveMark(); } catch { /* written before the next call */ }
+    // still found it owed would make it again and drop that call. ready() writes it first.
+    try { await saveMark(); } catch { /* ready() writes it before the next call */ }
   }
 
-  let unsaved = false;
   // The mark the slot's last write stored (by identity: setMark always makes a new one).
   let stored = null;
+  // A move this page made that no slot write has stored yet: the marks set since it.
+  let landing = false;
+  let sinceLanding = new WeakSet();
+  // Writes the slot with the stream mark in it. Throws when it is not stored. Inside a turn the
+  // turn writes its journal (flush's persist); otherwise the save layer writes what it must.
+  let writer = null;
   async function saveMark() {
-    if (moveHooks?.persist && slots?.active()?.key) await moveHooks.persist();
-    unsaved = false;
+    if (!slots?.active()?.key) return;
+    if (writer) await writer();
+    else if (moveHooks?.persist) await moveHooks.persist();
+  }
+
+  // Settles an owed move, and stores the mark when a move this page made is not stored yet:
+  // nothing is sent on the stream (append, or a seat call after) before that.
+  async function ready() {
+    await settleNow();
+    if (landing) await saveMark();
   }
 
   const expectOf = (current) => current.expect ?? legacyExpect(current.restore);
+  const legacyMemo = new Map();
 
   // A move owed by a save written before 1.7.0 names its checkpoint only: where the seats end
   // is read from the saved copy that holds that checkpoint (its newest position).
   function legacyExpect(token) {
     if (token === null) return 'empty';
     if (typeof token !== 'string' || !slots?.store?.list) return null;
+    if (!legacyMemo.has(token)) legacyMemo.set(token, readLegacyExpect(token));
+    return legacyMemo.get(token);
+  }
+  function readLegacyExpect(token) {
     try {
       for (const row of slots.store.list()) {
         if (row.key === slots.active()?.key || row.legacy || row.newer) continue;
@@ -227,12 +261,19 @@ export function channelSystem(def, sdk, slots) {
     return enabled() ? serial(settleNow) : Promise.resolve();
   }
 
-  /** Write the game's events the stream does not hold yet. Before every context call. */
-  function flush(state) {
+  /** Write the game's events the stream does not hold yet. Before every context call.
+   * persist: how a running turn writes the slot (its journal), for a move made here. */
+  function flush(state, { persist } = {}) {
     if (!enabled()) return Promise.resolve();
     return serial(async () => {
-      await settleNow();
-      if (unsaved) await saveMark();
+      writer = persist ?? null;
+      try { await flushNow(state); } finally { writer = null; }
+    });
+  }
+
+  async function flushNow(state) {
+    {
+      await ready();
       let { seq, at } = mark();
       let out = def.channel.outbox(state, seq, at);
       if (!out) return;
@@ -240,7 +281,7 @@ export function channelSystem(def, sdk, slots) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
         setMark({ seq: 0, restore: null, expect: 'empty', ...leaving() });
-        await settleNow();
+        await ready();
         seq = 0;
         out = def.channel.outbox(state, 0);
       }
@@ -250,14 +291,14 @@ export function channelSystem(def, sdk, slots) {
         setMark({ seq: out.seqs[end - 1], at: out.ids?.[end - 1] });
       }
       setMark({ seq: out.through, at: out.tail });
-    });
+    }
   }
 
   /** The checkpoint a saved copy carries; null when the stream is off. */
   function checkpoint() {
     if (!enabled()) return Promise.resolve(null);
     return serial(async () => {
-      await settleNow();
+      await ready();
       const { token } = await sdk.channel.checkpoint();
       if (typeof token !== 'string') return null;
       const { seq, at } = mark();
@@ -291,7 +332,13 @@ export function channelSystem(def, sdk, slots) {
 
   return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved,
     bindMoves(hooks) { moveHooks = hooks; }, leftBehind, recordMoved,
-    written(value) { if (value !== undefined) stored = value; },
+    written(value) {
+      if (value === undefined) return;
+      stored = value;
+      if (landing && sinceLanding.has(value)) landing = false;
+    },
+    /** The last move this page made: where it put the seats and the anchors it left. */
+    landed() { return enabled() ? mark().landed ?? null : null; },
     /** The move the stream still owes and where it puts the seats, or null. */
     owed() {
       if (!enabled()) return null;

@@ -200,12 +200,17 @@ contexts declare history from the card stream remember through the platform.
   before. The paid calls a move left behind are kept with the slot (key hg-channel,
   moved), so another save that still names one is not taken for progress the game would
   lose; a call a later move brings back is listed and guarded again. The slot owes the
-  move before it is made, and is written with the move made before any call goes out on
-  the new line: a page that went away in between makes the move again on reload, and one
-  that went away after a call does not make it over that call. Each move costs one save
-  write (two when the stream starts over inside a turn, call or narration). A move a
-  1.6.x slot still owes carries no expected anchors: they are read from the saved copy
-  that holds its checkpoint, and the game's own anchors stand for where it left.
+  move before it is made, and is written with the move made (the mark's landed: where the
+  move put the seats and the game's anchors it left, which stand for the new ones until
+  the saved game is written again) before anything goes out on the new line; if that
+  write fails, the step stops unsent. A page that went away in between makes the move
+  again on reload, and one that went away after a call does not make it over that call.
+  Inside a turn both writes are the turn's journal; outside one, the mark alone, or a
+  checkpoint when the slot does not yet hold the game's paid progress. Against 1.6.x a
+  load costs 3 slot writes instead of 2, and a new match inside a turn 2 instead of 0.
+  A move a 1.6.x slot still owes carries no expected anchors: they are read from the
+  saved copy that holds its checkpoint, and the game's own anchors stand for where it
+  left.
   Residual race until the platform answers a move with its own receipt: a paid call
   another page makes between this page's check and the move is dropped with the line
   (it was charged); a call made after the move is not taken as the game's and holds the
