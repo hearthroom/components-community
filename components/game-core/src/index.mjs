@@ -147,6 +147,7 @@ export function createGame(def, sdk, options = {}) {
   const channel = channelSystem(def, sdk, slots);
   runtime.channel = channel;
   const saves = saveSystem(runtime);
+  channel.bindMoves(saves.streamMoves);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
   runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
@@ -164,6 +165,7 @@ export function createGame(def, sdk, options = {}) {
   function checkKey(key) {
     if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Not a save slot');
   }
+  const gOf = (row) => row?.commands?.at(-1)?.g ?? row?.machine?.g ?? row?.frame?.machine?.g ?? 0;
   function readyToSwitch() {
     if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
     if (!saves.canSwitch()) throw turnError('not_ready', 'Restore the game first');
@@ -243,8 +245,13 @@ export function createGame(def, sdk, options = {}) {
       slots.checkPlayable(key);
       let saved;
       try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
+      // Where the saved game's seats ended, for a save whose mark does not record it: its newest
+      // checkpoint or the turns it played after.
+      const newest = [saved.record, ...saved.tasks].filter((row) => Array.isArray(row?.position?.contexts))
+        .sort((a, b) => gOf(b) - gOf(a))[0];
+      const seats = newest?.position.contexts ?? null;
       await saves.adoptSlot(saved);
-      channel.owe(saved.channel);
+      channel.owe(saved.channel, seats);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
       await replacePlaying();

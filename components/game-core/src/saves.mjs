@@ -550,6 +550,8 @@ export function saveSystem(runtime) {
     let known = paidByConversation.get(position.conversation);
     if (!known) paidByConversation.set(position.conversation, known = new Map());
     for (const cursor of position.paid) {
+      // A call this page's own stream move left behind is not progress the game can lose.
+      if (runtime.channel?.leftBehind?.(position.conversation, cursor.key, cursor.seq)) continue;
       const identity = canonical([cursor.key, cursor.seq, cursor.callId]);
       const before = known.get(identity);
       if (!before || (cursor.settled && !before.settled)) known.set(identity, cursor);
@@ -1523,6 +1525,13 @@ export function saveSystem(runtime) {
     };
     const observed = { position, history, contexts, contextRead: context };
     if (epoch === runtime.epoch) {
+      if (context && runtime.channel?.mark?.().moved) {
+        // A call the seats list is on the line they play, whatever an earlier move left behind.
+        const listed = seqsByKey(paidCursors(contexts));
+        const back = Object.fromEntries(Object.entries(listed).filter(([key, seqs]) => (
+          [...seqs].some((seq) => runtime.channel.leftBehind(identity.conversation, key, seq)))));
+        if (Object.keys(back).length) runtime.channel.recordMoved(identity.conversation, {}, asArrays(back));
+      }
       if (context) {
         const paid = paidCursors(contexts);
         position.paid = latestPaid(paid);
@@ -1540,9 +1549,89 @@ export function saveSystem(runtime) {
   }
 
   function contextAnchorsMatch(old, now) {
+    const owed = runtime.channel?.owed?.() ?? null;
     return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
       contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )));
+    )) || movedAsOwed(owed, now, { key, seq, callId }));
+  }
+
+  // A stream move the game owes may already be made (the page went away before its next
+  // write): an anchor on the line the move leaves still matches when the seat's list now ends
+  // where the move puts it.
+  function movedAsOwed(owed, now, anchor) {
+    if (!owed?.expect || !owed.from) return false;
+    const left = owed.from.find((row) => row.key === anchor.key);
+    if (!left || left.seq !== anchor.seq || (left.callId ?? null) !== (anchor.callId ?? null)) return false;
+    const expected = owed.expect === 'empty' ? null : owed.expect.find((row) => row.key === anchor.key) ?? null;
+    const last = now.contexts.find((scope) => contextKey(scope) === anchor.key)?.entries.at(-1);
+    if (!expected || expected.seq === 0) return !last;
+    return Boolean(last && last.seq === expected.seq && (!expected.callId || last.callId === expected.callId));
+  }
+
+  const lastAnchor = (observed, key) => {
+    const last = observed.contexts.find((scope) => contextKey(scope) === key)?.entries.at(-1);
+    return last ? { seq: last.seq, callId: last.callId ?? null } : { seq: 0, callId: null };
+  };
+  const seqsByKey = (cursors) => {
+    const out = {};
+    for (const cursor of cursors) (out[cursor.key] ??= new Set()).add(cursor.seq);
+    return out;
+  };
+  const asArrays = (sets) => Object.fromEntries(Object.entries(sets).map(([key, set]) => [key, [...set]]));
+
+  /** Before the game moves the card stream: no turn of this page may be unsettled, and the
+   * game's own paid progress must be all there is on the seats' current line. */
+  async function beginStreamMove() {
+    const pending = runtime.capabilities().saves && currentPosition ? currentJournal(currentPosition) : null;
+    // Inside this page's own turn its journal is written before a move the turn makes (no call
+    // of it is out then); any other unsettled journal, or a call still out, waits.
+    if (pending && !pending.completed && (pending.inFlight || !runtime.busy)) throw turnError('BUSY', 'A turn has not settled');
+    const before = await capture();
+    if (!before) throw Object.assign(new Error('Seat history unavailable'), { code: 'NETWORK' });
+    if ((statePosition && !hasVerifiedAnchors(statePosition)) || paidConflict(representedPosition(before.position))) {
+      throw Object.assign(new Error('The seats have progress this game does not hold'), { code: 'newer_progress' });
+    }
+    return before;
+  }
+
+  /** After the move: every seat whose list changed must end where the move puts it (expect:
+   * 'empty', or the anchors the saved copy recorded); then the game's anchors and paid cursors
+   * follow the new line, and the paid calls it left behind are recorded with the slot. */
+  async function finishStreamMove(before, expect) {
+    const after = await capture();
+    if (!after) throw Object.assign(new Error('Seat history unavailable'), { code: 'NETWORK' });
+    const conversation = after.position.conversation;
+    // A game that has not taken a position here yet holds no seat anchors to move.
+    if (!statePosition) return;
+    if (statePosition.conversation !== conversation) throw turnError('conversation_changed', 'Conversation changed');
+    const anchorOf = (key) => statePosition.contexts.find((row) => row.key === key) ?? { seq: 0, callId: null };
+    const keys = new Set([...statePosition.contexts.map((row) => row.key), ...after.contexts.map(contextKey)]);
+    const changed = new Set();
+    for (const key of keys) {
+      const was = anchorOf(key);
+      const now = lastAnchor(after, key);
+      if (was.seq === now.seq && (was.callId ?? null) === now.callId) continue;
+      const expected = expect === 'empty' ? { seq: 0, callId: null }
+        : Array.isArray(expect) ? expect.find((row) => row.key === key) ?? { seq: 0, callId: null } : null;
+      if (!expected || expected.seq !== now.seq || (expected.seq > 0 && expected.callId && expected.callId !== now.callId)) {
+        throw Object.assign(new Error('The seats are not where the move puts them'), { code: 'newer_progress' });
+      }
+      changed.add(key);
+    }
+    if (!changed.size) return;
+    const listed = seqsByKey(paidCursors(after.contexts));
+    const known = paidByConversation.get(conversation);
+    const left = {};
+    for (const cursor of [...(known?.values() ?? []), ...paidCursors(before?.contexts ?? [])]) {
+      if (changed.has(cursor.key) && !listed[cursor.key]?.has(cursor.seq)) (left[cursor.key] ??= new Set()).add(cursor.seq);
+    }
+    runtime.channel.recordMoved(conversation, asArrays(left), asArrays(listed));
+    for (const [identity, cursor] of [...(known ?? [])]) if (left[cursor.key]?.has(cursor.seq)) known.delete(identity);
+    const contexts = [...keys].filter((key) => changed.has(key) || statePosition.contexts.some((row) => row.key === key))
+      .map((key) => (changed.has(key) ? { key, ...lastAnchor(after, key) } : clone(statePosition.contexts.find((row) => row.key === key))));
+    const newPaid = latestPaid(paidCursors(after.contexts)).filter((cursor) => changed.has(cursor.key));
+    const paid = [...(statePosition.paid ?? []).filter((cursor) => !changed.has(cursor.key)), ...newPaid];
+    adoptPosition({ ...statePosition, contexts, paid });
   }
 
   function positionMatches(old, now) {
@@ -2356,7 +2445,8 @@ export function saveSystem(runtime) {
     api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
-    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
+    adoptSlot, startNewGame: startNew,
+    streamMoves: { begin: beginStreamMove, finish: finishStreamMove, seats: () => clone(statePosition?.contexts ?? []) }, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

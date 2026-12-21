@@ -336,7 +336,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -539,7 +539,7 @@
     },
     {
       "id": "community/game-turn-ux",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "kind": "ui",
       "engine": "none",
       "title": {

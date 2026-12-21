@@ -9,9 +9,12 @@
 // - its history is its own calls on the current chain (calls on another branch are gone);
 // - the whole request (preset overhead, history, input) must fit contextBudget, or the run
 //   is refused before spending with LIMIT_REACHED, as the stage reports context_over_capacity;
-// - unpin and moving the head drop what no pointer reaches (live() counts what is kept).
+// - unpin and moving the head drop what no pointer reaches (live() counts what is kept);
+// - with { entries: true }, sdk.context.list of a stream context lists its calls on the
+//   current chain as entries (a user row and an assistant row, seqs never reused), so a call
+//   on a branch the head left is gone from the list, as on the server.
 //
-// withChannel(sdk, { contexts, tokens, overhead, onRun }) returns a copy of sdk whose
+// withChannel(sdk, { contexts, tokens, overhead, entries }) returns a copy of sdk whose
 // capabilities() adds channels, with sdk.channel, and whose context.run applies the above
 // before calling the original run (which plays the model) for contexts declared on the stream.
 
@@ -132,14 +135,26 @@ export function createChannelHost() {
     return { history, input };
   }
 
-  function record(decl, instance, input, reply) {
-    const node = { id: nextId++, parent: head, type: 'call', context: decl.id, instance, input, reply };
+  let nextSeq = 1;
+  function record(decl, instance, input, reply, call = {}) {
+    const seq = nextSeq;
+    nextSeq += 2;
+    const node = { id: nextId++, parent: head, type: 'call', context: decl.id, instance, input, reply, seq, ...call };
     nodes.set(node.id, node);
     head = node.id;
+    return node;
+  }
+
+  /** The entries the platform lists for a context instance: its calls on the current chain. */
+  function entries(context, instance = '') {
+    return chain().filter((n) => n.type === 'call' && n.context === context && n.instance === instance).flatMap((n) => [
+      { role: 'user', seq: n.seq, callId: n.callId, vars: structuredClone(n.vars ?? {}) },
+      { role: 'assistant', seq: n.seq + 1, callId: n.callId, status: 'complete', settled: true, charged: n.charged ?? 0 },
+    ]);
   }
 
   const host = {
-    channel, prepare, record, stats, busyOnRestore: 0,
+    channel, prepare, record, entries, stats, busyOnRestore: 0,
     live: () => nodes.size,
     checkpoints: () => pins.length,
     /** The prompt rows a context instance has on the current chain (for assertions). */
@@ -150,7 +165,7 @@ export function createChannelHost() {
   return host;
 }
 
-export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead = 0, host = createChannelHost() } = {}) {
+export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead = 0, host = createChannelHost(), entries = false } = {}) {
   const declared = new Map(contexts.map((c) => [c.id, c]));
   const run = sdk.context.run.bind(sdk.context);
   const wrapped = Object.create(sdk);
@@ -165,7 +180,15 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const onStream = (id) => declared.get(id)?.history?.from === 'channel' ? declared.get(id) : null;
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
-  wrapped.context = Object.assign(Object.create(sdk.context), {
+  const list = sdk.context.list?.bind(sdk.context);
+  const listed = entries ? {
+    async list(id, opts = {}) {
+      if (!onStream(id)) return list(id, opts);
+      const after = opts.afterSeq ?? 0;
+      return { entries: host.entries(id, opts.instance ?? '').filter((e) => e.seq > after), nextAfterSeq: 0 };
+    },
+  } : {};
+  wrapped.context = Object.assign(Object.create(sdk.context), listed, {
     async quote(id, vars, opts = {}) {
       const decl = onStream(id);
       if (decl && !fits(decl, opts?.instance ?? '', vars).ok) { host.stats.refusedQuotes += 1; throw fail('LIMIT_REACHED', 'context_over_capacity'); }
@@ -193,7 +216,9 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       const response = await run(id, vars, opts);
       if (response?.status === 'complete') {
         const reply = response.text || JSON.stringify(response.toolCall?.args ?? null);
-        host.record(decl, instance, input, reply);
+        const callId = entries ? `call-${host.stats.calls = (host.stats.calls ?? 0) + 1}` : undefined;
+        host.record(decl, instance, input, reply, entries ? { callId, vars: structuredClone(vars ?? {}), charged: response.charged } : {});
+        if (entries) return { ...response, callId };
       }
       return response;
     },

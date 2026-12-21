@@ -13,6 +13,15 @@
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
 //   stream), done before the next write so a reload in between still makes it.
+// - expect: with restore, what the seats' lists end with once the move is made: 'empty' for a
+//   new stream, or the seat anchors the saved copy recorded with its checkpoint (seats);
+// - from: with restore, the game's seat anchors on the line the move leaves; a save written
+//   between the move and the next write still names them, and is the game's own;
+// - seats: in a saved copy, the seat anchors (the last entry of each seat) at its checkpoint;
+// - moved: { conversation, seats: { [seat key]: [[from, to], ...] } }, the paid calls this
+//   page's own moves left behind (request seqs from..to), so the paid-progress guard does
+//   not take a save that still names one for progress the game would lose. A move that
+//   brings a call back lists it again, and a listed call is never left behind.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -21,16 +30,59 @@ export const CHANNEL_MARK = 'hg-channel';
 const APPEND_MAX = 64;
 const code = (error) => error?.code ?? error?.error;
 
+const anchorOf = (row) => (row && typeof row.key === 'string' && Number.isSafeInteger(row.seq) && row.seq >= 0
+  ? { key: row.key, seq: row.seq, callId: typeof row.callId === 'string' ? row.callId : null } : null);
+const anchorsOf = (rows) => (Array.isArray(rows) ? rows.map(anchorOf).filter(Boolean) : null);
+
+function readMoved(value) {
+  if (!value || typeof value.conversation !== 'string' || !value.seats || typeof value.seats !== 'object') return null;
+  const seats = {};
+  for (const [key, ranges] of Object.entries(value.seats)) {
+    if (!Array.isArray(ranges)) continue;
+    const kept = ranges.filter((r) => Array.isArray(r) && Number.isSafeInteger(r[0]) && Number.isSafeInteger(r[1]) && r[0] <= r[1]);
+    if (kept.length) seats[key] = kept.map(([a, b]) => [a, b]);
+  }
+  return { conversation: value.conversation, seats };
+}
+
 function readMark(value) {
   const seq = Number.isSafeInteger(value?.seq) && value.seq >= 0 ? value.seq : 0;
   const token = typeof value?.token === 'string' ? value.token : null;
   const at = seq > 0 && typeof value?.at === 'string' ? { at: value.at } : {};
   const restore = value && Object.hasOwn(value, 'restore') && (value.restore === null || typeof value.restore === 'string')
     ? { restore: value.restore } : {};
-  return { seq, token, ...at, ...restore };
+  const expect = restore.restore === null || value?.expect === 'empty' ? 'empty' : anchorsOf(value?.expect);
+  const seats = anchorsOf(value?.seats);
+  const from = anchorsOf(value?.from);
+  const moved = readMoved(value?.moved);
+  const owed = Object.hasOwn(restore, 'restore');
+  return { seq, token, ...at, ...restore, ...(owed && expect ? { expect } : {}), ...(owed && from ? { from } : {}),
+    ...(seats ? { seats } : {}), ...(moved ? { moved } : {}) };
+}
+
+// Request seqs as sorted, merged [from, to] ranges per seat.
+function addSeqs(ranges = [], seqs) {
+  const all = [...ranges.map((r) => [...r]), ...seqs.map((n) => [n, n])].sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const r of all) {
+    const last = out.at(-1);
+    if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]); else out.push(r);
+  }
+  return out;
+}
+function dropSeqs(ranges = [], seqs) {
+  let out = ranges.map((r) => [...r]);
+  for (const n of seqs) {
+    out = out.flatMap(([a, b]) => (n < a || n > b ? [[a, b]] : [...(a < n ? [[a, n - 1]] : []), ...(n < b ? [[n + 1, b]] : [])]));
+  }
+  return out;
 }
 
 export function channelSystem(def, sdk, slots) {
+  // { begin, finish } from the save layer: begin checks the game may move the stream and reads
+  // the seats; finish reads them again and moves the game's seat anchors to the new line, or
+  // refuses when the seats are not where the move puts them (the move then stays owed).
+  let moveHooks = null;
   /** On only with a channel definition, save slots, and a host that has the stream. */
   function enabled() {
     if (!def.channel || typeof def.channel.outbox !== 'function' || !slots) return false;
@@ -48,8 +100,33 @@ export function channelSystem(def, sdk, slots) {
   function setMark(next) {
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    const { seq, token, at, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest });
+    const { seq, token, at, moved: _moved, ...rest } = next;
+    // What this conversation's moves left behind stays with its slot, whatever game it plays.
+    const moved = Object.hasOwn(next, 'moved') ? next.moved : mark().moved;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest,
+      ...(moved ? { moved } : {}) });
+  }
+
+  function leaving() {
+    const anchors = anchorsOf(moveHooks?.seats?.() ?? null);
+    return anchors ? { from: anchors } : {};
+  }
+
+  /** Whether a paid call (seat key, request seq) of this conversation was left behind by a move. */
+  function leftBehind(conversation, key, seq) {
+    const moved = mark().moved;
+    if (!moved || moved.conversation !== conversation) return false;
+    return (moved.seats[key] ?? []).some(([a, b]) => seq >= a && seq <= b);
+  }
+
+  /** Record the paid calls a move left behind, and the ones it lists again. */
+  function recordMoved(conversation, left, listed) {
+    const current = mark().moved;
+    const seats = current?.conversation === conversation ? structuredClone(current.seats) : {};
+    for (const [key, seqs] of Object.entries(listed)) if (seats[key]) seats[key] = dropSeqs(seats[key], seqs);
+    for (const [key, seqs] of Object.entries(left)) seats[key] = addSeqs(seats[key], seqs);
+    for (const key of Object.keys(seats)) if (!seats[key].length) delete seats[key];
+    setMark({ ...mark(), moved: { conversation, seats } });
   }
 
   // One stream move at a time: two calls flushing together would both write the same events,
@@ -61,13 +138,18 @@ export function channelSystem(def, sdk, slots) {
     return next;
   }
 
-  /** Make the stream owe a move: a load restores the save's checkpoint, a new game starts empty. */
-  function owe(saved) {
+  /** Make the stream owe a move: a load restores the save's checkpoint, a new game starts empty.
+   * seats: the saved game's seat anchors when its mark does not carry them (a save from
+   * before they were recorded). */
+  function owe(saved, seats = null) {
     if (!slots?.active()) return;
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
-    setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null });
+    const expect = from.seats ?? anchorsOf(seats);
+    const left = leaving();
+    setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token, ...(expect ? { expect } : {}), ...left }
+      : { seq: 0, restore: null, expect: 'empty', ...left });
   }
 
   // Counts this page's stream moves: a move changes which context entries are listed, so a
@@ -79,6 +161,10 @@ export function channelSystem(def, sdk, slots) {
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
+    let expect = current.expect ?? null;
+    // The move leaves the calls on the line the head is on: the game's own paid progress must
+    // be all there is on it (begin refuses otherwise, and the move stays owed).
+    const before = moveHooks ? await moveHooks.begin() : null;
     moved += 1;
     try {
       await sdk.channel.restore(current.restore);
@@ -88,9 +174,13 @@ export function channelSystem(def, sdk, slots) {
       if (code(error) !== 'CONTEXT_UNAVAILABLE' || current.restore === null) throw error;
       await sdk.channel.restore(null);
       seq = 0;
+      expect = 'empty';
     } finally {
       moved += 1;
     }
+    // Until the seats are read on the new line the move stays owed: a reload in between makes
+    // it again, which ends on the same line.
+    if (moveHooks) await moveHooks.finish(before, expect);
     setMark({ seq, at });
   }
 
@@ -99,8 +189,9 @@ export function channelSystem(def, sdk, slots) {
     return enabled() ? serial(settleNow) : Promise.resolve();
   }
 
-  /** Write the game's events the stream does not hold yet. Before every context call. */
-  function flush(state) {
+  /** Write the game's events the stream does not hold yet. Before every context call.
+   * persist writes the slot: a stream started over here is owed in the save before it is made. */
+  function flush(state, { persist } = {}) {
     if (!enabled()) return Promise.resolve();
     return serial(async () => {
       await settleNow();
@@ -110,7 +201,8 @@ export function channelSystem(def, sdk, slots) {
       if (out.through < seq || out.stale === true) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
-        setMark({ seq: 0, restore: null });
+        setMark({ seq: 0, restore: null, expect: 'empty', ...leaving() });
+        if (persist) await persist();
         await settleNow();
         seq = 0;
         out = def.channel.outbox(state, 0);
@@ -132,7 +224,9 @@ export function channelSystem(def, sdk, slots) {
       const { token } = await sdk.channel.checkpoint();
       if (typeof token !== 'string') return null;
       const { seq, at } = mark();
-      return { seq, ...(at ? { at } : {}), token };
+      // Read after the move above: the anchors are the ones on the line this checkpoint pins.
+      const seats = anchorsOf(moveHooks?.seats?.() ?? null);
+      return { seq, ...(at ? { at } : {}), token, ...(seats ? { seats } : {}) };
     });
   }
 
@@ -157,5 +251,13 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
+  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved,
+    bindMoves(hooks) { moveHooks = hooks; }, leftBehind, recordMoved,
+    /** The move the stream still owes and where it puts the seats, or null. */
+    owed() {
+      if (!enabled()) return null;
+      const current = mark();
+      return Object.hasOwn(current, 'restore')
+        ? { restore: current.restore, expect: current.expect ?? null, from: current.from ?? null } : null;
+    } };
 }

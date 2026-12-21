@@ -189,7 +189,22 @@ contexts declare history from the card stream remember through the platform.
   it is gone, another chat's save or one pushed past 16 pins, the stream starts
   empty and the game's kept record is written again); startNew starts an empty
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
-  is kept in the slot and made before the next call.
+  is kept in the slot and made before the next turn takes its position.
+- A stream move drops the seats' calls on the line it leaves from their lists (1.7.0).
+  The game moves its own seat anchors with it: before the move, no turn of the page may be
+  unsettled and the seats may hold no paid progress the game does not know; after it,
+  every seat whose list changed must end where the move puts it (empty for a new stream,
+  or the anchors the saved copy recorded with its checkpoint; a copy from before 1.7.0
+  uses its newest position). Otherwise the move stays owed and the turn is held as newer
+  progress, as before. The paid calls a move left behind are kept with the slot (key
+  hg-channel, moved), so another save that still names one is not taken for progress the
+  game would lose; a call a later move brings back is listed and guarded again. A stream
+  started over inside a turn (a new match) is written to the slot first. A page that went
+  away after the move and before its next write finishes it on reload.
+  Residual race until the platform answers a move with its own receipt: a paid call
+  another page makes between this page's check and the move is dropped with the line
+  (it was charged); a call made after the move is not taken as the game's and holds the
+  turn.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,

@@ -607,6 +607,27 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
+  // A turn that starts the stream over writes the slot first, so a reload after the move still
+  // finds it owed. A compact turn journals no step before sending: it writes what it has played
+  // as a finished journal, as a turn that stopped there would.
+  async function persistMove(task, epoch) {
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    if (!task.compact) return persist(task, epoch);
+    syncTaskState(task);
+    await saves.writePending({ ...task, inFlight: null, completed: true });
+  }
+
+  // Takes the seats' anchors again after this turn moved the stream itself. The main history
+  // must still be the one the turn began on; a read that fails stops the step unsent.
+  async function reanchorSeats(task) {
+    const fresh = await saves.capture({ scopes: taskScopes(task) });
+    if (!fresh) throw Object.assign(new Error('Seat history unavailable'), { code: 'NETWORK' });
+    if (!saves.positionMatches({ ...task.position, contexts: [] }, fresh)) {
+      throw turnError('conversation_changed', 'Conversation changed');
+    }
+    task.position = saves.representedPosition(fresh.position);
+  }
+
   async function contextStep(task, step, item, offset, epoch, pendingOperation = null) {
     const signal = controller.signal;
     const repairs = pendingOperation?.attempt ?? repairCount(step);
@@ -623,10 +644,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (signal.aborted) return 'stopped';
         // Seats that hear the card stream get what the game recorded since their last call.
         // Nothing was sent if that write fails: the step stops like a refused call, to retry.
+        const movesBefore = runtime.channel?.moves() ?? 0;
         try {
-          await runtime.channel?.flush(clone(runtime.machine.state));
+          await runtime.channel?.flush(clone(runtime.machine.state), { persist: () => persistMove(task, epoch) });
+          // The write moved the stream (a move a load still owed, or the stream started over):
+          // the seats' calls on the line it left are no longer listed, so the turn goes on from
+          // the seat entries listed now, read before anything is sent.
+          if ((runtime.channel?.moves() ?? 0) !== movesBefore && epoch === runtime.epoch) await reanchorSeats(task);
         } catch (error) {
           if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+          if (error?.code === 'conversation_changed') throw error;
           const err = code(error) ?? 'NETWORK';
           task.failedAt ??= { offset, error: err, channel: 'context' };
           note(task, { ...row(task, offset, 'stopped', 0, true, err), ...waitHint(error) });
@@ -1132,6 +1159,18 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return clone(runtime.progressLock);
   }
 
+  // A stream move a load or a new game still owes is made before the turn takes its position,
+  // so the seats' anchors are on the line the turn plays. If it cannot be made now, the first
+  // stream write of the turn makes it (and takes the anchors again), or stops the step unsent.
+  async function settleStream(epoch, start, scopes) {
+    if (!runtime.channel?.owed?.()) return start;
+    try { await runtime.channel.settle(); } catch { /* still owed in the slot */ }
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    const now = await saves.capture({ scopes });
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+    return now && saves.positionMatches({ ...start.position, contexts: [] }, now) ? now : null;
+  }
+
   async function captureAgainIfUnavailable(epoch, scopes) {
     const position = await saves.capture({ scopes });
     if (position || epoch !== runtime.epoch) return position;
@@ -1442,7 +1481,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
       if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
-      const { observed: start, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps }), signal: controller.signal });
+      const { observed: taken, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps }), signal: controller.signal });
+      let start = taken;
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (controller.signal.aborted) {
         return cancelledRetryResult(steps);
@@ -1460,6 +1500,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
         await saves.clearPending(start.position);
       }
+      start = await settleStream(epoch, start, taskScopes({ steps }));
+      if (!start) return lockProgress('progress_unverified', { steps: steps, offset: 0, rows: [] });
       const position = saves.representedPosition(start.position);
       const frame = await saves.turnFrame(position);
       const task = {
@@ -1584,7 +1626,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
       if (runtime.slots && !runtime.slots.canWrite()) throw turnError('slots_full', 'No free save slot');
-      const { observed: start, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }), signal: controller.signal });
+      const { observed: taken, transientNetwork, transientCode } = await saves.captureOutcome({ scopes: taskScopes({ steps: saved.steps }), signal: controller.signal });
+      let start = taken;
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (myCancel !== cancelToken || controller.signal.aborted) {
         return cancelledRetryResult(saved.steps);
@@ -1601,6 +1644,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
         await saves.clearPending(start.position);
       }
+      start = await settleStream(epoch, start, taskScopes({ steps: saved.steps }));
+      if (!start) return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       const position = saves.representedPosition(start.position);
       const frame = await saves.turnFrame(position);
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
