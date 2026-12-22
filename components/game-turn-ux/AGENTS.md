@@ -160,8 +160,9 @@ the keys. Failed panel actions show their own sentence and an HR- code.
 
 ## A locked game (1.14.0)
 
-- state.otherSaves is set with { slots: true }: true when the player has a save made on purpose in
-  another slot. The bar then says to load it and shows View saves (onOpenSlots); false: it says to
+- state.otherSaves is set with { slots: true } and game-core 1.10.0 (game.slots.replacesLocked);
+  with an older one the bar only asks for a reload. True: the player has a save made on purpose in
+  another slot, and the bar says to load it and shows View saves (onOpenSlots). False: it says to
   start a new game, with no button, so keep your own New game button in reach.
 - A New game button the player presses calls game.slots.startNew(); game.save.startNew() does
   nothing on a locked game.

@@ -193,8 +193,9 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   game and plays on: those calls count as spent, nothing is sent and nothing is charged again.
 - Loading the slot being played (current: true) changes nothing, here too: its progress since the
   last copy is lost. Let the player save a copy now and then (saveAs).
-- It works in the first two minutes after the page opened, also once game.locked is set (1.10.0:
-  the lock is lifted; 1.9.4 needs a reload first). Later, what this page has not seen may be
+- It works in the first two minutes after the page opened, also once game.locked is set (1.10.0,
+  game.slots.replacesLocked: the lock is lifted; 1.9.4 needs a reload first). A page that locked and
+  then went to another conversation has to be reloaded there. Later, what this page has not seen may be
   another tab's progress: not_ready with err.data.reload true. Tell the player to reload once more
   and to load or start over right away.
 - A turn played while the calls are read is kept: another save or a new game rejects with BUSY.

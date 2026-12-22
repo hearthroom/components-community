@@ -320,10 +320,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return LOCKS.has(reason) ? reason : null;
   }
 
-  // With save slots, what the player can do about a lock: load a save made on purpose (otherSaves),
-  // else start a new game. Other conversations' autosaves are other games, so they do not count.
+  // What the player can do about a lock where the game can be replaced (game-core 1.10.0): load a
+  // save made on purpose (otherSaves), else start a new game. Other conversations' autosaves are
+  // other games, so they do not count.
   function lockedState(code) {
-    if (typeof game.slots?.list !== 'function') return { status: 'locked', code };
+    if (game.slots?.replacesLocked !== true) return { status: 'locked', code };
     let otherSaves = false;
     try { otherSaves = game.slots.list().some((row) => !row.current && !row.legacy && !row.newer && !row.unsettled && !row.conversation); } catch { /* host gone */ }
     return { status: 'locked', code, otherSaves };

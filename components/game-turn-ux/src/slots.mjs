@@ -264,6 +264,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
     }
     if (failure) {
       let { key, sentence } = slotFailure(failure);
+      if (key === 'not_ready' && game.locked) sentence = 'failReload';
       if (key === 'slots_full' && doing === 'new') {
         sentence = usage && usage.legacyKeys > 0 && usage.usedKeys === usage.legacyKeys ? 'legacyFull' : 'fullNew';
       }
@@ -370,7 +371,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       foot.className = 'hr-slots-foot';
       foot.append(button(text.saveNew, 'save-new', false, () => act(saveFirst), !playing || free === 0 || Boolean(game.locked)),
         button(text.newGame, 'new-game', true, () => {
-          if (playing) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(startNew);
+          if (playing || game.locked) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(startNew);
         }));
       root.append(foot);
     }
@@ -384,7 +385,9 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
     if (!asking) returnTo = null;
   }
 
-  const stops = [game.on('slots:change', () => { if (!working) paint(); }), game.on('state:change', () => { if (!working && !asking) paint(); })];
+  const stops = [game.on('slots:change', () => { if (!working) paint(); }), game.on('state:change', () => { if (!working && !asking) paint(); }),
+    // A lock takes saving away, also from a question already asked.
+    game.on('turn:needs-attention', () => { if (!working) paint(); })];
   paint();
   return () => { for (const stop of stops) stop?.(); root.remove(); };
 }

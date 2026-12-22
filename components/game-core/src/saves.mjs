@@ -2234,21 +2234,24 @@ export function saveSystem(runtime) {
    * is still running. */
   async function passOver() {
     if (runtime.busy) return null;
+    const reload = () => turnError('not_ready', 'Reload the page, then load a save or start a new game', { reload: true });
+    if (runtime.progressLock && !justOpened()) throw reload();
     const { epoch, turns } = runtime;
     const same = () => epoch === runtime.epoch && turns === runtime.turns;
     const now = await capture({ context: true, overtaken: () => !same() });
     if (!same()) throw turnError('BUSY', 'The game went on while the conversation was read');
     if (!now?.contextRead) return null;
     const { conversation } = now.position;
+    // A locked page keeps the slot of the conversation it locked in, also once the player has gone
+    // to another one: replacing the game would write over the save left behind.
+    if (runtime.progressLock && runtime.slots?.active()?.conversation !== conversation) throw reload();
     const held = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
       .filter((position) => position?.conversation === conversation);
     const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...held.map((position) => position.mainReceipt)].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
     const represented = representedPosition(now.position);
     const blocked = Boolean(runtime.progressLock || stateBehind() || paidConflict(represented));
     if (!blocked && !gone.length) return null;
-    if (blocked && !justOpened()) {
-      throw turnError('not_ready', 'Reload the page, then load a save or start a new game', { reload: true });
-    }
+    if (blocked && !justOpened()) throw reload();
     // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
     if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
       throw turnError('slot_busy', 'This conversation has a call that has not settled');

@@ -210,6 +210,79 @@ test('a turn waiting for its result on this page is not given up: slot_busy, and
   await playsOn(p, game, 10);
 });
 
+/** Locks the page as one whose calls could not be checked; returns how to make them readable again. */
+async function lockUnread(tab, game) {
+  const { list } = tab.sdk.context;
+  tab.sdk.context.list = async () => ({ contexts: 'not a list' });
+  await game.turn.run(step);
+  assert.equal(game.locked, 'progress_unverified');
+  return () => { tab.sdk.context.list = list; };
+}
+const askReload = (error) => error.code === 'not_ready' && error.data?.reload === true;
+
+for (const name of Object.keys(replace)) test(`locked, and the player went to another conversation: ${name} there touches neither game`, async () => {
+  const a = platform({ id: 'A' });
+  const [first, begunA] = await a.begin();
+  await begunA.slots.saveAs(COPY);
+  await begunA.turn.run(step);
+  await begunA.save.checkpoint();
+  first.close();
+  const b = platform({ id: 'B', disk: a.disk });
+  const [second, begunB] = await b.begin();
+  await begunB.turn.run(step);
+  await begunB.turn.run(step);
+  await begunB.save.checkpoint();
+  const keyB = begunB.slots.list().find((row) => row.current).key;
+  second.close();
+  const tab = a.open();
+  const game = await a.play(tab);
+  (await lockUnread(tab, game))();
+  Object.assign(a.transcript, structuredClone(b.transcript));
+  tab.f.emit('conversation:switch', { conversationId: 'B' });
+  await sleep(20);
+  await assert.rejects(replace[name].run(game), askReload);
+  assert.deepEqual([a.saved(PLAYING), b.saved(keyB)], [6, 9]);
+  assert.ok(game.locked);
+});
+
+test('locked for long and the calls still cannot be read: the refusal asks for a reload', async (t) => {
+  const p = platform();
+  const [, first] = await p.begin();
+  await first.slots.saveAs(COPY);
+  const tab = p.open();
+  const game = await p.play(tab);
+  await lockUnread(tab, game);
+  const { now } = Date;
+  t.mock.method(Date, 'now', () => now() + 121_000);
+  for (const { run } of Object.values(replace)) await assert.rejects(run(game), askReload);
+});
+
+test('a new game refused for its seed leaves a locked game locked', async () => {
+  const p = platform();
+  await p.begin();
+  const tab = p.open();
+  const game = await p.play(tab);
+  (await lockUnread(tab, game))();
+  assert.equal(await codeOf(game.slots.startNew({ seed: 7 })), 'not_ready');
+  assert.deepEqual([game.locked, game.state.value], ['progress_unverified', 3]);
+});
+
+for (const locked of [true, false]) test(`known limitation, older than 1.10.0: a new game ${locked ? 'from a locked page ' : ''}that could not be written and has played on: a reload goes back to the game before it`, async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  if (locked) (await lockUnread(tab, game))();
+  const { set } = tab.sdk.save;
+  let failed = false;
+  tab.sdk.save.set = async (key, value) => {
+    if (key === PLAYING && !failed) { failed = true; throw offline(); }
+    return set(key, value);
+  };
+  assert.equal(await codeOf(game.slots.startNew()), 'save_unavailable');
+  assert.deepEqual([game.locked, game.state.value], [null, 0], 'the new game is on screen');
+  tab.close();
+  assert.equal((await reopen(p)).state.value, 3);
+});
+
 for (const name of Object.keys(replace)) test(`locked because the calls could not be checked, and they can be again: ${name} plays on`, async () => {
   const p = platform();
   const [, first] = await p.begin();

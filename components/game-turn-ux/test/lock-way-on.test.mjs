@@ -98,7 +98,7 @@ test('without onOpenSlots the text still names the save, with no button', async 
 
 test('only saves the player can load and made on purpose count', () => {
   const rows = [{ key: 'a', current: true }, { key: 'b', conversation: 'B' }, { key: 'c', newer: true }, { key: 'd', unsettled: true }, { key: 'legacy', legacy: true }];
-  const state = (list) => createTurnUx({ locale: 'en', game: { locked: 'newer_progress', on: () => () => {}, slots: { list },
+  const state = (list) => createTurnUx({ locale: 'en', game: { locked: 'newer_progress', on: () => () => {}, slots: { list, replacesLocked: true },
     turn: { run: async () => {}, pending: () => null, retryable: () => null } } }).getState().otherSaves;
   assert.equal(state(() => rows), false);
   assert.equal(state(() => [...rows, { key: 'e' }]), true);
@@ -152,6 +152,66 @@ for (const what of ['load', 'new-game']) {
     assert.equal(find(saves, 'save-then').length, 1);
   });
 }
+
+test('a game-core that cannot replace a locked game: the bar only asks for a reload, and so does the panel', async () => {
+  const { game, bar, saves, ux } = await lost();
+  ux.dispose();
+  const { replacesLocked, ...slots } = game.slots;
+  assert.equal(replacesLocked, true);
+  const refused = async () => { throw Object.assign(new Error('Restore the game first'), { code: 'not_ready' }); };
+  const older = createTurnUx({ game: { ...game, locked: game.locked, slots: { ...slots, load: refused, startNew: refused } }, locale: 'zh-Hant', onOpenSlots() {} });
+  bar.replaceChildren();
+  older.renderBanner(bar);
+  assert.deepEqual([text(bar, 'hr-turn-text'), find(bar, 'open-slots').length], [ZH.newer_progress, 0]);
+  older.renderSlots(saves);
+  loadCopy(saves);
+  find(saves, 'confirm')[0].click();
+  await until(() => text(saves, 'hr-slots-error'));
+  assert.equal(text(saves, 'hr-slots-error'), ZH.failReload);
+});
+
+test('locked before anything was saved: a new game is asked about, as the game on screen would be lost', async () => {
+  const p = platform();
+  const tab = p.open();
+  const game = await p.play(tab);
+  game.save.startNew();
+  game.dispatch('move', { by: 5 });
+  const { list } = tab.sdk.context;
+  tab.sdk.context.list = async () => ({ contexts: 'not a list' });
+  await game.turn.run(step);
+  tab.sdk.context.list = list;
+  assert.ok(game.locked);
+  const { container } = page();
+  createTurnUx({ game, sdk: tab.sdk, locale: 'zh-Hant' }).renderSlots(container);
+  find(container, 'new-game')[0].click();
+  await sleep(20);
+  assert.equal(game.state.value, 5);
+  assert.deepEqual(['confirm', 'cancel'].map((a) => find(container, a)[0]?.textContent), ['開新局', '取消']);
+  find(container, 'confirm')[0].click();
+  await until(() => !game.locked);
+  assert.equal(game.state.value, 0);
+});
+
+for (const asked of [false, true]) test(`the game locks while the panel is open${asked ? ' with a question' : ''}: what cannot work any more goes`, async () => {
+  const { game, ux, saves } = await lost({ locked: false });
+  ux.renderSlots(saves);
+  if (asked) { loadCopy(saves); assert.equal(find(saves, 'save-then').length, 1); }
+  await game.turn.run([step].flat());
+  assert.ok(game.locked);
+  if (!asked) { assert.equal(find(saves, 'save-new')[0].disabled, true); return; }
+  assert.equal(find(saves, 'save-then').length, 0);
+  assert.equal(saves.ownerDocument.activeElement.dataset.action, 'cancel');
+});
+
+test('a save that lands after the lock is offered', () => {
+  const on = new Map(), rows = [{ key: 'a', current: true }];
+  const ux = createTurnUx({ locale: 'en', game: { locked: 'newer_progress', on: (type, run) => { on.set(type, run); return () => {}; },
+    slots: { list: () => rows, replacesLocked: true }, turn: { run: async () => {}, pending: () => null, retryable: () => null } } });
+  assert.equal(ux.getState().otherSaves, false);
+  rows.push({ key: 'b' });
+  on.get('slots:change')();
+  assert.equal(ux.getState().otherSaves, true);
+});
 
 test('five languages have every new sentence, and the waiting one names the button beside it', () => {
   for (const lang of LANGS) {
