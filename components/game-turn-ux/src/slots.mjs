@@ -83,7 +83,8 @@ const FAILURES = Object.freeze({
 });
 const TOO_LARGE = /save value is too large|save quota exceeded/i;
 // The stage refuses a new key once the card holds as many as it allows: a slot must go first.
-const TOO_MANY = /too many save keys/i;
+// The website says so in its own words when another page or device filled the store first.
+const TOO_MANY = /too many save keys|saves are full/i;
 
 /** { key, sentence } for an error a game.slots call rejected with. */
 export function slotFailure(error) {

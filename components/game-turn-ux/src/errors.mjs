@@ -98,13 +98,17 @@ const BY_CODE = Object.freeze({
 export const KNOWN_CODES = Object.freeze(Object.keys(BY_CODE));
 
 // The SDK reports a full save slot as INVALID_ARGS with these messages (no code of its own yet).
-const SAVE_FULL_MESSAGE = /save value is too large|too many save keys|save quota exceeded/i;
+const SAVE_FULL_MESSAGE = /save value is too large|too many save keys|save quota exceeded|saves are full/i;
+// Of those, the store itself is full: deleting a save helps. The website's message ("saves are
+// full: 10 keys or 1 MB in total") does not tell keys from space.
+const STORE_FULL_MESSAGE = /too many save keys|saves are full/i;
 
 /** Table key for an error thrown by game.turn.run()/retry(). */
 export function keyOfThrown(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
   const sent = error?.sent === false ? false : undefined;
   if (code === 'capability_missing') return error?.data?.capability === 'saves' ? 'saves_missing' : 'contexts_missing';
+  if (code === 'INVALID_ARGS' && sent === false && STORE_FULL_MESSAGE.test(String(error?.message ?? ''))) return 'slots_full';
   if (code === 'INVALID_ARGS' && SAVE_FULL_MESSAGE.test(String(error?.message ?? ''))) return 'save_full';
   if (sent === false) {
     if (BY_CODE[code] && TURN_ERRORS[BY_CODE[code]].kind === 'before') return BY_CODE[code];
