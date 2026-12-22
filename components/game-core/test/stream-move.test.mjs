@@ -455,6 +455,28 @@ test('known limitation: another page starts a new game while this one is still r
   assert.equal(p.ops.size, p.sends, 'nothing is charged twice');
 });
 
+test('the listing after a load never answers: the next turn waits no longer than its limit', async (t) => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  await a.slots.saveAs('hg-s4');
+  const held = readsAfterMove(p, A, { hold: true });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turn = () => new Promise((resolve) => { setImmediate(resolve); });
+  const loading = a.slots.load('hg-s4');
+  for (let i = 0; !held.count && i < 500; i++) await turn();
+  assert.ok(held.count);
+  const sent = p.sends;
+  let done = null;
+  void loading.then(() => a.turn.run(step)).then((result) => { done = rows(result); }, (error) => { done = error.code; });
+  for (let i = 0; i < 50; i++) await turn();
+  assert.equal(done, null, 'it waits for a slow answer');
+  for (let i = 0; !done && i < 60; i++) { t.mock.timers.tick(1000); for (let j = 0; j < 20; j++) await turn(); }
+  t.mock.timers.reset();
+  assert.deepEqual(done, applied);
+  assert.equal(p.sends, sent + 1);
+  held.release();
+});
+
 test('the stand-in drops a direct call whose answer was lost once the stream has moved on', async () => {
   const p = streamPlatform();
   const [A] = await ahead(p);

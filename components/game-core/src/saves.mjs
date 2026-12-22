@@ -129,6 +129,9 @@ function settledPrefix(entries) {
 // RATE_LIMITED, and the turn is stopped to be tried again instead of being locked.
 const READ_WAIT_MAX_MS = 30_000;
 const READ_WAIT_DEFAULT_MS = 1_000;
+// How long one reading of the listing may take in all. A single request gives up after 30 s on the
+// stage; a shorter limit than that would refuse a slow answer that was still coming.
+const LISTING_MAX_MS = 45_000;
 
 function readGate(signals) {
   return { until: 0, since: 0, signals: signals.filter(Boolean) };
@@ -693,11 +696,18 @@ export function saveSystem(runtime) {
     return Object.assign(new Error('The complete save would replace known paid progress'), { code: 'newer_progress' });
   }
 
-  function knownConversations() {
-    return new Set([
+  /** The conversations whose progress a write must not lose. Without slots every conversation's
+   * saves share one set of keys, so that is each one known. A slot holds one game: only what is
+   * in it, or belongs in it, can be written over. */
+  function conversationsToKeep(position, entries) {
+    const known = new Set([
       ...paidByConversation.keys(),
       ...[...mainByConversation].filter(([, main]) => main.receipt).map(([id]) => id),
     ]);
+    if (!runtime.slots) return known;
+    const held = new Set([position.conversation, ...entries.map((entry) => entry.conversation),
+      ...journals().map((task) => task.position?.conversation)]);
+    return new Set([...known].filter((conversation) => held.has(conversation)));
   }
 
   function coversKnownProgress(position, conversation) {
@@ -748,7 +758,7 @@ export function saveSystem(runtime) {
       retainedRoutes.add(task.position.conversation);
     }
 
-    for (const conversation of knownConversations()) {
+    for (const conversation of conversationsToKeep(position, previousEntries)) {
       if (retainedRoutes.has(conversation) || await savedProgress(entries, conversation)) continue;
       if (checkpoint && await savedProgress(previousEntries, conversation)) {
         throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
@@ -824,7 +834,7 @@ export function saveSystem(runtime) {
       retainedRoutes.add(task.position.conversation);
     }
 
-    for (const conversation of knownConversations()) {
+    for (const conversation of conversationsToKeep(position, previousEntries)) {
       if (retainedRoutes.has(conversation)) continue;
       const covered = entries.some((entry) => entry.conversation === conversation &&
         entry.position && coversKnownProgress(entry.position, conversation));
@@ -1567,10 +1577,14 @@ export function saveSystem(runtime) {
     // Whoever plays another game or conversation next would wait for this: it ends at once then,
     // and asks nothing more, as the page's route is the other conversation's by now.
     const { signal } = epochWaitController;
-    let stop;
-    const left = new Promise((_, reject) => { stop = () => reject(abortError()); });
+    let stop; let timer; let over = false;
+    const left = new Promise((_, reject) => {
+      stop = () => { over = true; reject(abortError()); };
+      timer = setTimeout(() => { over = true; reject(Object.assign(new Error('The calls of this conversation took too long to read'), { code: 'NETWORK' })); }, LISTING_MAX_MS);
+      timer?.unref?.();
+    });
     signal.addEventListener('abort', stop, { once: true });
-    const asking = (read) => (...args) => { if (signal.aborted) throw abortError(); return read(...args); };
+    const asking = (read) => (...args) => { if (over) throw abortError(); return read(...args); };
     const read = async () => {
       const readable = sdk.context?.instances && sdk.context.list;
       const contexts = readable ? await readContexts({ capabilities: () => sdk.capabilities?.() ?? {},
@@ -1579,7 +1593,7 @@ export function saveSystem(runtime) {
       if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
       return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
     };
-    try { return await Promise.race([read(), left]); } finally { signal.removeEventListener('abort', stop); }
+    try { return await Promise.race([read(), left]); } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
   }
 
   function positionMatches(old, now) {
@@ -1672,7 +1686,7 @@ export function saveSystem(runtime) {
         observeStoredProgress(records, old.entries);
         const protectedSlots = new Set(records.filter((task) => !task.completed &&
           (!completion || !sameConversation(task, now.position))).map((task) => task.slot));
-        for (const conversation of knownConversations()) {
+        for (const conversation of conversationsToKeep(position, old.entries)) {
           if (position.conversation === conversation && coversKnownProgress(position, conversation)) continue;
           if (records.some(task => task.position.conversation === conversation &&
               !paidConflict(task.position, task.inFlight) && includesMain(task.position, mainByConversation.get(conversation)))) continue;

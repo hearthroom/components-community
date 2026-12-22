@@ -124,6 +124,8 @@ for (const options of caps) test(`cancelled after any save or right after the ca
     A.hang = true;
     A.sdk.context.run = (...args) => { const call = run(...args); cancel('call'); return call; };
     const turn = a.turn.run(step, options).catch(() => null);
+    // The first two points always come; after them, a point that does not come was the last.
+    for (let i = 0; !at && i < (points < 2 ? 2000 : 12); i++) await sleep(5);
     await Promise.race([turn, sleep(60)]);
     if (!at) break;
     points++;
