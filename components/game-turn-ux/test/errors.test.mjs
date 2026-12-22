@@ -129,7 +129,7 @@ const EXPECTED = {
   invalid_main_text: 'CARD-ERROR', send_failed: 'UNKNOWN', main_not_sent: 'MSG-NOT-SENT',
   forced_tool_missing: 'AI-NO-MOVE', tool_missing: 'AI-NO-MOVE', wrong_tool: 'AI-BAD-MOVE', invalid_tool_args: 'AI-BAD-MOVE',
   command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
-  interrupted: 'AI-FAILED', discarded: 'AI-FAILED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
+  interrupted: 'AI-CUT-OFF', stopped: 'AI-STOPPED', discarded: 'AI-DROPPED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
   confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
   newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED', context_full: 'CONTEXT-FULL',
 };
@@ -149,7 +149,8 @@ test('every known code maps to its named code, and the list is complete', () => 
   }
   assert.equal(keyOfRow({ status: 'unknown', error: 'newer_progress' }), 'newer_progress');
   assert.equal(keyOfRow({ status: 'unknown', error: 'progress_unverified' }), 'progress_unverified');
-  assert.equal(errorCode(keyOfRow({ status: 'failed', error: 'something new' })), 'HR-AI-FAILED', 'falls back to the row status');
+  assert.equal(errorCode(keyOfRow({ status: 'failed', error: 'something new' })), 'HR-OTHER', 'a cause nobody reported is not guessed');
+  assert.equal(errorCode(keyOfRow({ status: 'failed' })), 'HR-AI-FAILED', 'the status alone still names it');
   assert.equal(errorCode(keyOfRow({ error: 'something new' })), 'HR-OTHER');
   assert.equal(new Set(Object.values(TURN_ERRORS).map((e) => e.id)).size, Object.keys(TURN_ERRORS).length, 'ids are unique');
 });

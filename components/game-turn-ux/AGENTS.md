@@ -46,6 +46,12 @@ and run every AI turn through it:
   game.turn.resume(), once per send and without using up an attempt, so a turn that runs
   out of attempts ends on Retry, not on the check-progress button. Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
+  A call the player stopped from the platform's AI call panel (HR-AI-STOPPED) is never sent
+  again on its own, after a reload included: only Retry sends it (1.12.0).
+- What the bar says about a failed call is only what the platform reported (1.12.0):
+  HR-AI-CUT-OFF when part of a reply had arrived, HR-AI-FAILED when nothing had (the platform
+  does not say whether that was a timeout), HR-AI-DROPPED when the chat changed and the reply
+  was not used. An error code the table does not know is HR-OTHER, never a guessed cause.
 - A thrown game.turn.run()/retry() counts as not sent only when game-core marks it
   (err.sent === false, game-core 1.0.12 or later; err.charged is what earlier steps of
   the turn were charged). Then the bar names the cause (HR-SAVE-FULL, HR-AI-OFF, ...)

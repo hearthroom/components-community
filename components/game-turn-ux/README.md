@@ -104,20 +104,23 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-NOT-SENT` | Stopped before sending for another reason | Yes |
 | `HR-NO-CREDITS` | Not enough credits | Yes |
 | `HR-STEP-COST` | The step costs more than the card's per-turn setting | No |
-| `HR-CHATS-FULL` | The platform's saved chats are full | Yes |
+| `HR-CHATS-FULL` | This chat has no room for more AI characters or history | Yes |
 | `HR-CONTEXT-FULL` | An AI seat's record is longer than the chosen model reads (channel history) | No; Switch model, and View saves to start over |
 | `HR-RATE` | Too many calls; retried after the countdown | Yes |
 | `HR-MODEL-TOOLS` | The current model can't use tools | Yes |
 | `HR-AI-UNAVAILABLE` | The platform cannot find or has disabled this AI context | Yes |
-| `HR-CONFLICT` | The same card is acting in another tab | Yes |
+| `HR-CONFLICT` | The step doesn't match the platform's record of it | Yes |
 | `HR-EXPIRED` | This round's batch closed or expired | Yes |
 | `HR-SIGNED-OUT` | Signed out | No |
 | `HR-MSG-NOT-SENT` | The main-chat step wasn't sent | Yes |
 | `HR-AI-NO-MOVE` | The model didn't call the required tool | Yes |
 | `HR-AI-BAD-MOVE` | Wrong tool, bad arguments, or the rules rejected the move | Yes |
 | `HR-AI-TOO-LONG` | The output hit its length and was cut off | Yes |
-| `HR-AI-FAILED` | Upstream error, timeout or interruption | Yes |
-| `HR-AI-BLOCKED` | The provider's content rules stopped the reply | Yes |
+| `HR-AI-FAILED` | The call ended with no reply (the platform doesn't say whether it timed out) | Yes |
+| `HR-AI-CUT-OFF` | Part of a reply had arrived when the call ended | Yes |
+| `HR-AI-STOPPED` | The player stopped the call from the AI call panel; it is never sent again on its own | Yes |
+| `HR-AI-DROPPED` | The chat changed while the call ran, so its reply wasn't used | Yes |
+| `HR-AI-BLOCKED` | Content rules stopped the reply | Yes |
 | `HR-NO-RECORD` | The platform has no record of this step (no proof it went out) | Yes |
 | `HR-NETWORK` | The server did not answer; Retry first checks the step, then sends it again only if it did not go through | Yes |
 | `HR-UNKNOWN` | Sent, outcome unknown | Yes |
@@ -147,4 +150,4 @@ No. The component never invents a fallback move. If you omit `onSkip`, the Skip 
 Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise. A failure is judged by the failed step's own charge: in a turn of several seats (a vote round), seats applied before the failed one do not make it a charged failure. Those are reported as `turn some` in the copyable report, and as `state.turnCharge` when it differs from `state.charge`.
 
 **Does the bar retry a failed AI turn by itself?**
-Yes. On an upstream error, a timeout or a dropped connection, the bar shows "Retrying (attempt 1)…" and retries on its own, up to 2 times by default. Only then does it show Retry, Switch model and Skip. An AI that still made no valid move after game-core's repairs (game-core 1.6.0 or later) stops on the bar right away, since each try is charged. A card that runs without anyone watching can allow automatic tries with `autoRetry: { toolFailures: n }`. When the same step stops twice in a row, Switch model comes first and the line says how many times it failed. Retries go through `game.turn.retry()`, so an applied result is never applied twice; each attempt is billed for what it actually used. Pass `autoRetry: 0` to turn it off.
+Yes. On an upstream error, a timeout or a dropped connection, the bar shows "Retrying (attempt 1)…" and retries on its own, up to 2 times by default. Only then does it show Retry, Switch model and Skip. An AI that still made no valid move after game-core's repairs (game-core 1.6.0 or later) stops on the bar right away, since each try is charged. A card that runs without anyone watching can allow automatic tries with `autoRetry: { toolFailures: n }`. When the same step stops twice in a row, Switch model comes first and the line says how many times it failed. Retries go through `game.turn.retry()`, so an applied result is never applied twice; each attempt is billed for what it actually used. Pass `autoRetry: 0` to turn it off. A call the player stopped is never retried on its own.

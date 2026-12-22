@@ -18,8 +18,9 @@ const LOCKS = new Set(['newer_progress', 'progress_unverified']);
 const TOOL_CODES = new Set(['MODEL_UNSUPPORTED', 'tool_mode_unsupported']);
 const WAIT_CODES = new Set(['RATE_LIMITED', 'PAUSED']);
 // Failures that the same request will hit again: retrying them on its own only wastes the
-// player's wait (credits, a model that cannot use tools, a refused or changed step).
-const NO_AUTO_RETRY = new Set(['cancelled', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
+// player's wait (credits, a model that cannot use tools, a refused or changed step). 'stopped' is
+// the player's own stop from the AI call panel: only the player sends it again.
+const NO_AUTO_RETRY = new Set(['cancelled', 'stopped', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
   'INVALID_ARGS', 'NOT_SUPPORTED', 'MODEL_UNSUPPORTED', 'tool_mode_unsupported', 'moderated',
   'step_version_changed', 'budget_exceeded', 'confirmation_unavailable',
   'confirmation_timeout', 'newer_progress', 'progress_unverified', 'progress_adopted', 'unsaved_progress']);
