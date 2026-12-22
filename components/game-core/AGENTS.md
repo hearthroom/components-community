@@ -189,16 +189,14 @@ has. game-turn-ux renderSlots draws the player-facing panel.
 
 - A paid call no save holds (its page closed before writing it), or a main-chat reply or call the
   save names that was deleted or rewritten since, locks the game (game.locked). In the same
-  conversation, game.slots.load(key) or game.slots.startNew() then replaces the game and plays on:
-  those calls count as spent, nothing is sent and nothing is charged again.
-- Loading the slot being played (current: true) changes nothing in a game that can go on. In one
-  that cannot, it goes on from what that slot holds; slot_unreadable when that is damaged.
+  conversation, game.slots.load(key) of another save or game.slots.startNew() then replaces the
+  game and plays on: those calls count as spent, nothing is sent and nothing is charged again.
+- Loading the slot being played (current: true) changes nothing, here too: its progress since the
+  last copy is lost. Let the player save a copy now and then (saveAs).
 - Once game.locked is set these reject with not_ready: tell the player to reload the page, then to
   open the saves. It works in the first two minutes after the page opened. Later, what this page
   has not seen may be another tab's progress, and it is refused; reloading starts the time again.
 - A turn played while the calls are read is kept: another save or a new game rejects with BUSY.
-- Loading the slot being played leaves the card stream, and so what the AI seats remember, as it is.
-  Only when paid calls were lost does it start over from the game's kept record.
 - Known limitation, older than 1.9.4: in a game with main-chat moves only, after its last reply was
   deleted and the page reloaded, restore() is false and game.save.startNew() then replaces the save.
 - slot_busy: this game waits for a result, or a call in this conversation is still running. Offer
