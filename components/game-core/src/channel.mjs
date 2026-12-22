@@ -100,6 +100,7 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
         try { await move(); } catch (error) { failure = error; } finally { moved += 1; }
         // Refused, the stream is where it was. Lost on the way, it may have moved.
         if (code(failure) === 'BUSY') throw failure;
+        mine();
       }
       let listed = null;
       for (let i = 1; !listed; i++) {

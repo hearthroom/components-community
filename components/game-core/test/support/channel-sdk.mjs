@@ -180,6 +180,8 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
   const list = sdk.context.list?.bind(sdk.context);
+  // The key of a call whose answer was lost, by what it sent: only the game's own turns name theirs.
+  const sent = new Map();
   wrapped.context = Object.assign(Object.create(sdk.context), {
     async list(id, options = {}) {
       if (!onStream(id)) return list(id, options);
@@ -188,7 +190,7 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       let afterSeq = options.afterSeq ?? 0;
       for (;;) {
         const page = await list(id, { ...options, afterSeq });
-        const keep = (e) => { if (e.role === 'user' && !host.calls.has(e.callId)) host.calls.set(e.callId, e.vars?.hg?.operation); };
+        const keep = (e) => { if (e.role === 'user' && !host.calls.has(e.callId)) host.calls.set(e.callId, e.vars?.hg?.operation ?? sent.get(JSON.stringify([id, e.vars]))); };
         page.entries.forEach(keep);
         // A page that starts at an answer: its question, and with it the call's place, is before it.
         if (page.entries.some((e) => !host.calls.has(e.callId))) {
@@ -233,6 +235,7 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       }
       host.lastRun = { id, instance, input, history, used };
       host.admit(opts.idempotencyKey);
+      sent.set(JSON.stringify([id, vars]), opts.idempotencyKey);
       const response = await run(id, vars, opts);
       if (response?.callId) host.calls.set(response.callId, opts.idempotencyKey);
       if (response?.status === 'complete') {
