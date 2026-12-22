@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expandValue } from '../src/slot-codec.mjs';
-import { LIVE_KEY } from '../src/live-record.mjs';
+import { createLiveRecord, LIVE_KEY } from '../src/live-record.mjs';
 import { channelDefinition, seat } from './support/channel-game.mjs';
 import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
 import { codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
@@ -421,16 +421,46 @@ test('a card with a stream: every play after a give-up is applied', async () => 
   }
 });
 
-test('turns of a conversation without other rows do not use up the record: the fifteenth call in a minute is still taken back', async () => {
-  const p = platform();
+test('a conversation alone in the record gets 28 of its calls a minute recorded, not 14: taking the last row away is not counted', async () => {
+  const store = new Map();
+  const save = { get: (key) => store.get(key), keys: () => [...store.keys()],
+    set: async (key, value) => { store.set(key, value); }, remove: async (key) => { store.delete(key); } };
+  const record = createLiveRecord(save, { game: 'g', limits: { maxValueBytes: 1e6, maxTotalBytes: 1e7 }, continues: () => true });
+  let kept = 0;
+  for (let i = 0; i < 40; i++) {
+    const row = { at: Date.now(), task: { inFlight: { key: `k${i}` } } };
+    if (await record.put('c', row)) kept += 1;
+    await record.drop('c', row);
+  }
+  assert.equal(kept, 28);
+});
+
+test('known limitation: the store is full by size, and the clean-up\'s first save write fails: the step paid for before the lost call is given up too', async () => {
+  const p = platform({ total: 400_000 });
   const [A, a] = await p.begin();
-  for (let i = 0; i < 14; i++) { await a.turn.run(step); await a.save.checkpoint(); }
-  const { call } = await p.running(A, a);
+  const { run } = A.sdk.context;
+  let sent = 0;
+  A.sdk.context.run = (...args) => { A.hang = ++sent === 2; return run(...args); };
+  void a.turn.run([step[0], step[0]]).catch(() => {});
+  await until(() => p.ops.size === 3, 'the calls');
+  await sleep(20);
   die(A);
-  call.settle(7);
   const b = await reopen(p);
-  assert.deepEqual(rows(await b.turn.resume({ manual: true })), applied);
-  assert.equal(b.state.value, 3 + 14 * 3 + 7);
+  assert.equal(b.state.value, 6);
+  await b.slots.leave();
+  p.disk.set('own', 'x'.repeat(p.free() - 50));
+  const C = p.open();
+  let failed = 0;
+  C.fail = (key) => (key.startsWith('hg-s') && !failed++ ? offline() : null);
+  await p.play(C);
+  die(C);
+  assert.equal(failed, 1);
+  const d = await reopen(p);
+  assert.deepEqual([live(p), d.state.value], [null, 3], 'the record made room for the save that was not written');
+  await d.slots.leave();
+  p.disk.delete('own');
+  const e = await reopen(p);
+  assert.deepEqual(rows(await e.turn.run(step)), applied, 'and it does not stay locked');
 });
 
 test('known limitation: two pages open at once after a press, and the slower clean-up puts the save back over what the faster one has played since', async () => {

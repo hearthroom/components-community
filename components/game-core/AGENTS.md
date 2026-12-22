@@ -164,7 +164,7 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
   seat's appended history, are re-keyed by definition.branch(state, { execution }),
   which runs once per load (multi-context-table branchRun does it for seats).
 - startNew() restarts in the autosave (game.save.startNew() does the same).
-- leave() goes on from the save when a call cannot be settled (1.9.0, below).
+- leave() goes on from the save when a call cannot be settled (1.10.0, below).
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
@@ -217,6 +217,8 @@ contexts declare history from the card stream remember through the platform.
   new game or a next match in the same chat ended in progress_unverified, or was charged once
   without its answer, and a reload did not help). A game that an older version left locked
   plays on after a reload; one that was charged offers game.save.continueFromSave().
+  A call this page has seen listed since its own last move is never excused: when it goes,
+  another page has moved the stream, and this page locks instead of playing over it.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,
@@ -359,7 +361,7 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
 
-## Going on from the save when a call cannot be settled (1.9.0, with { slots: true })
+## Going on from the save when a call cannot be settled (1.10.0, with { slots: true })
 
 - game.slots.leave() is the way out when game.locked is set, or a pending turn gets no outcome
   after resume(). Say first that what the save does not hold is given up and may have been charged,

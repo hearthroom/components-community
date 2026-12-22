@@ -6,7 +6,7 @@ import test from 'node:test';
 import { channelDefinition, seat } from './support/channel-game.mjs';
 import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
 import { decodeSlot, encodeSlot } from '../src/slot-codec.mjs';
-import { codeOf, die, platform, rows, step } from './support/tabs.mjs';
+import { codeOf, die, platform, rows, sleep, step } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 
@@ -215,4 +215,106 @@ test('an older save does not hide a call another page has made since', async () 
   const sent = p.sends;
   await c.turn.run(step).catch(() => {});
   assert.equal(p.sends, sent);
+});
+
+// Two pages of one chat. The first one is `ready` to play when the second moves the stream on.
+const elsewhere = {
+  'starts a new game': [0, (b) => b.slots.startNew()],
+  'starts a new game and plays': [3, async (b) => { await b.slots.startNew(); await b.turn.run(step); await b.save.checkpoint(); }],
+  'loads an earlier save': [3, (b) => b.slots.load('hg-s3')],
+  'plays the next match': [12, async (b) => { b.dispatch('rematch', {}); await b.turn.run(step); await b.save.checkpoint(); }],
+};
+const ready = {
+  'has just been opened': async (p) => p.play(p.open()),
+  'has just been opened on an older version\'s save': async (p) => { byOlderVersion(p); return p.play(p.open()); },
+  'was opened again after loading the newest save': async (p, a) => { await a.slots.saveAs('hg-s4'); await a.slots.load('hg-s4'); await a.save.checkpoint(); return p.play(p.open()); },
+  'has loaded the newest save': async (p, a) => { await a.slots.saveAs('hg-s4'); await a.slots.load('hg-s4'); return a; },
+  'has loaded a save and played': async (p, a) => { await a.slots.load('hg-s3'); await plays(p, a, 3); await a.save.checkpoint(); return a; },
+};
+for (const [when, prepare] of Object.entries(ready)) for (const [what, [, move]] of Object.entries(elsewhere)) {
+  test(`a page that ${when}, and another that ${what}: the first one sends nothing and writes nothing over it`, async () => {
+    const p = streamPlatform();
+    const [, a] = await ahead(p);
+    await a.save.checkpoint();
+    const first = await prepare(p, a);
+    await sleep(20);
+    assert.equal(first.state.value, 9);
+    const other = await p.play(p.open());
+    await move(other);
+    const [sent, saved] = [p.sends, p.saved()];
+    await first.turn.run(step).catch(() => {});
+    await first.save.checkpoint().catch(() => {});
+    assert.deepEqual([p.sends, p.saved()], [sent, saved]);
+    assert.ok(first.locked);
+    await plays(p, other, other.state.value);
+  });
+}
+
+test('a call still on the line after a load, removed later: noticed', async () => {
+  const p = streamPlatform();
+  const [, a] = await ahead(p);
+  await a.slots.saveAs('hg-s4');
+  await a.slots.load('hg-s4');
+  p.transcript.contexts.splice(-2);
+  const sent = p.sends;
+  await a.turn.run(step).catch(() => {});
+  assert.deepEqual([p.sends, a.locked], [sent, 'progress_unverified']);
+});
+
+test('the answer to a stream move is lost on the way: the game plays on, now and after a reload', async () => {
+  for (const reload of [false, true]) for (const move of [moves['a loaded save'], moves['a new game']]) {
+    const p = streamPlatform();
+    const [, a] = await ahead(p);
+    const { restore } = p.host.channel;
+    p.host.channel.restore = async (token) => { p.host.channel.restore = restore; await restore(token); throw Object.assign(new Error('lost'), { code: 'NETWORK' }); };
+    await move[1](a);
+    const page = reload ? await p.play(p.open()) : a;
+    await plays(p, page, move[0]);
+  }
+});
+
+test('known limitation: a page that has moved the stream and not played since does not see that another has loaded an earlier save', async () => {
+  const p = streamPlatform();
+  const [, a] = await ahead(p);
+  await a.slots.startNew();
+  const b = await p.play(p.open());
+  await b.slots.load('hg-s3');
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  await a.save.checkpoint();
+  assert.equal(p.saved(), 3);
+  assert.equal(p.ops.size, p.sends, 'nothing is charged twice');
+  assert.equal(p.saved('hg-s3'), 3, 'and the save itself stays');
+});
+
+for (const stream of [true, false]) {
+  test(`a turn right after game.save.startNew(), ${stream ? 'with' : 'without'} a stream: it waits for the new game to be written, and the game plays on`, async () => {
+    for (let ticks = 0; ticks < 200; ticks += 7) {
+      const p = stream ? streamPlatform() : platform();
+      const [, a] = await ahead(p);
+      a.save.startNew();
+      for (let i = 0; i < ticks; i++) await null;
+      await plays(p, a, 0);
+      assert.equal((await a.save.checkpoint()).ok, true);
+      const b = await p.play(p.open());
+      assert.equal(b.state.value, 6);
+      await plays(p, b, 6);
+    }
+  });
+}
+
+test('known limitation: the page goes away between the stream\'s move for a next match and the first write after it', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  await a.save.checkpoint();
+  a.dispatch('rematch', {});
+  a.dispatch('note', { text: 'dealt' });
+  const { append } = p.host.channel;
+  p.host.channel.append = async () => { die(A); throw Object.assign(new Error('gone'), { code: 'NETWORK' }); };
+  await a.turn.run(step).catch(() => {});
+  p.host.channel.append = append;
+  const sent = p.sends;
+  const b = await p.play(p.open());
+  assert.equal(b.state.value, 9);
+  await b.turn.run(step).catch(() => {});
+  assert.deepEqual([p.sends, b.locked], [sent, 'progress_unverified'], 'nothing is charged; a new chat with the same saves plays on');
 });

@@ -7,7 +7,8 @@
 //   the events on the current chain after its previous call on that chain, filtered by
 //   audience tags (any shared tag) and kinds, rendered with render; then vars;
 // - its history is its own calls on the current chain (calls on another branch are gone);
-// - context.list shows such a context's calls on the current chain only, answered or not;
+// - context.list shows such a context's calls on the current chain only, answered or not,
+//   and fills its pages with those. A call stands where the last event before it does;
 // - the whole request (preset overhead, history, input) must fit contextBudget, or the run
 //   is refused before spending with LIMIT_REACHED, as the stage reports context_over_capacity;
 // - unpin and moving the head drop what no pointer reaches (live() counts what is kept).
@@ -139,20 +140,18 @@ export function createChannelHost() {
     head = node.id;
   }
 
-  // Where each call was admitted, by its request key: a call stays on the line it was sent on.
+  // The last event when each call was admitted, by its request key: the call is listed while
+  // that event is on the line.
   const admitted = new Map();
   function admit(key) {
     if (!key || admitted.has(key)) return;
-    const node = { id: nextId++, parent: head, type: 'admission' };
-    nodes.set(node.id, node);
-    head = node.id;
-    admitted.set(key, node.id);
+    admitted.set(key, chain().findLast((node) => node.type !== 'call').id);
   }
   const onLine = (key) => !admitted.has(key) || chain().some((node) => node.id === admitted.get(key));
 
   const host = {
     channel, prepare, record, admit, onLine, stats, busyOnRestore: 0,
-    live: () => [...nodes.values()].filter((node) => node.type !== 'admission').length,
+    live: () => nodes.size,
     checkpoints: () => pins.length,
     /** The prompt rows a context instance has on the current chain (for assertions). */
     seen(decl, instance = '') {
@@ -178,12 +177,24 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
   const list = sdk.context.list?.bind(sdk.context);
+  const lines = new Map(); // callId -> the request key it was sent with
   wrapped.context = Object.assign(Object.create(sdk.context), {
-    async list(id, ...rest) {
-      const page = await list(id, ...rest);
-      if (!onStream(id)) return page;
-      const gone = new Set(page.entries.filter((e) => e.role === 'user' && !host.onLine(e.vars?.hg?.operation)).map((e) => e.callId));
-      return { ...page, entries: page.entries.filter((e) => !gone.has(e.callId)) };
+    async list(id, options = {}) {
+      if (!onStream(id)) return list(id, options);
+      const limit = options.limit ?? 50;
+      const entries = [];
+      let afterSeq = options.afterSeq ?? 0;
+      for (;;) {
+        const page = await list(id, { ...options, afterSeq });
+        for (const e of page.entries) {
+          if (e.role === 'user') lines.set(e.callId, e.vars?.hg?.operation);
+          if (host.onLine(lines.get(e.callId))) entries.push(e);
+        }
+        const more = Number.isSafeInteger(page.nextAfterSeq) && page.nextAfterSeq > afterSeq && page.entries.length >= limit;
+        if (entries.length >= limit) return { ...page, entries: entries.slice(0, limit), nextAfterSeq: entries[limit - 1].seq };
+        if (!more) return { ...page, entries };
+        afterSeq = page.nextAfterSeq;
+      }
     },
     async quote(id, vars, opts = {}) {
       const decl = onStream(id);

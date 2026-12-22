@@ -1497,6 +1497,7 @@ export function saveSystem(runtime) {
     const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
     let refused = false;
+    const moves = runtime.channel?.moves();
     const contexts = context ? await readContexts(sdk, extraScopes, keptReads(epoch, identity.conversation), [signal, epochWaitController.signal]).catch((err) => {
       if ((err?.code ?? 'NETWORK') === 'NETWORK') contextNetworkError = true;
       if (err?.code === 'RATE_LIMITED') refused = true;
@@ -1526,6 +1527,7 @@ export function saveSystem(runtime) {
     const observed = { position, history, contexts, contextRead: context };
     if (epoch === runtime.epoch) {
       if (context) {
+        runtime.channel?.listed(position.conversation, contexts.map((scope) => ({ key: contextKey(scope), entries: scope.entries })), moves);
         const paid = paidCursors(contexts);
         position.paid = latestPaid(paid);
         observePaid({ ...position, paid });
@@ -2430,13 +2432,17 @@ export function saveSystem(runtime) {
   async function open(slot, options) {
     const restored = await restore(slot, options);
     if (slot) return restored;
+    let left = false;
     try {
-      return await finishLeave() || restored;
+      left = await finishLeave();
     } catch (error) {
       // The mark stays, and the next page that opens tries again.
       console.error('[game-core] Going on from the save failed.', error?.code ?? '');
-      return restored;
     }
+    // Opening reads no seat's record. A game that has moved its stream reads them now, beside
+    // the page: a call listed at this point and gone at the next turn went to another page's move.
+    if (restored && !left && runtime.channel?.lenient()) void capture({ context: true }).catch(() => {});
+    return left || restored;
   }
 
   function startNew(seed = executionId()) {

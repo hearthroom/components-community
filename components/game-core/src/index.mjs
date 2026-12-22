@@ -191,20 +191,23 @@ export function createGame(def, sdk, options = {}) {
   // The stream follows a load or a new game now when it can; if it cannot (a call still
   // stopping, the network), the next turn does it first.
   async function moveStream() {
-    try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
+    const before = channel.moves();
+    try { await channel.settle(); } catch { return; /* owed in the slot; the next turn settles it */ }
+    // Read what the stream lists now, so that a move another page makes later is noticed.
+    if (channel.moves() !== before) await saves.capture({ context: true }).catch(() => null);
   }
   // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
   // has a slot replaces its game there in the background; a chat only opening the card takes
-  // no slot until its first turn. The write is skipped once a turn has started; if it fails,
-  // the next turn writes the new game.
+  // no slot until its first turn. A turn started meanwhile waits for it; if the write fails,
+  // that turn writes the new game.
   function startNewInSlot(seed) {
     const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
     if (!saves.startNewGame(seed)) return false;
     channel.owe(null);
     if (!replacing && !channel.enabled()) return true;
     const epoch = runtime.epoch;
-    void slotOp(async () => {
-      if (runtime.epoch !== epoch || runtime.busy) return;
+    runtime.replacing = slotOp(async () => {
+      if (runtime.epoch !== epoch) return;
       if (replacing) await replacePlaying();
       await moveStream();
     }).catch(() => {});
