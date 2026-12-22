@@ -1454,6 +1454,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     abortActiveNarration('turn');
     try {
       await lastNarrationPacket;
+      await runtime.replacing;
       await saves.awaitCoalescedFlush();
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');

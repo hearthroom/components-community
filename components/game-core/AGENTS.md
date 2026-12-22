@@ -216,6 +216,8 @@ contexts declare history from the card stream remember through the platform.
   new game or a next match in the same chat ended in progress_unverified, or was charged once
   without its answer, and a reload did not help). A game that an older version left locked
   plays on after a reload; one that was charged offers game.save.continueFromSave().
+  A call this page has seen listed since its own last move is never excused: when it goes,
+  another page has moved the stream, and this page locks instead of playing over it.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,

@@ -1497,6 +1497,7 @@ export function saveSystem(runtime) {
     const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
     let refused = false;
+    const moves = runtime.channel?.moves();
     const contexts = context ? await readContexts(sdk, extraScopes, keptReads(epoch, identity.conversation), [signal, epochWaitController.signal]).catch((err) => {
       if ((err?.code ?? 'NETWORK') === 'NETWORK') contextNetworkError = true;
       if (err?.code === 'RATE_LIMITED') refused = true;
@@ -1526,6 +1527,7 @@ export function saveSystem(runtime) {
     const observed = { position, history, contexts, contextRead: context };
     if (epoch === runtime.epoch) {
       if (context) {
+        runtime.channel?.listed(position.conversation, contexts.map((scope) => ({ key: contextKey(scope), entries: scope.entries })), moves);
         const paid = paidCursors(contexts);
         position.paid = latestPaid(paid);
         observePaid({ ...position, paid });
@@ -2361,6 +2363,14 @@ export function saveSystem(runtime) {
     return candidates.length;
   }
 
+  async function open(slot, options) {
+    const restored = await restore(slot, options);
+    // Opening reads no seat's record. A game that has moved its stream reads them now, beside
+    // the page: a call listed at this point and gone at the next turn went to another page's move.
+    if (restored && !slot && runtime.channel?.lenient()) void capture({ context: true }).catch(() => {});
+    return restored;
+  }
+
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
@@ -2375,7 +2385,7 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
+    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
