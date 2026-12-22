@@ -2250,7 +2250,8 @@ export function saveSystem(runtime) {
     const lost = now.position.paid.some((paid) => !held.some((position) => includesPaid(position, paid)));
     if (blocked ? !justOpened() : !gone.length) return null;
     const last = currentJournal(now.position);
-    const ahead = Boolean(last?.completed && last.turn > runtime.machine.turn);
+    // Only for the game this page restored: another one put in its place has turns of its own.
+    const ahead = Boolean(restoredExecution !== null && last?.completed && last.turn > runtime.machine.turn);
     // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
     if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
       throw turnError('slot_busy', 'This conversation has a call that has not settled');

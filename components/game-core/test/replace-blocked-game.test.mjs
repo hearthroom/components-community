@@ -624,3 +624,26 @@ test('a reply is deleted on the page that plays the game: loading the save being
   await game.slots.load(PLAYING);
   assert.equal(game.state.value, value + 7);
 });
+
+for (const name of ['another save', 'a new game']) {
+  test(`${name} was put in place but could not be written: loading the save being played does not bring the replaced game back`, async () => {
+    const p = platform();
+    const [tab, first] = await p.begin();
+    await first.slots.saveAs(COPY);
+    await playMain(p, tab, first, 'reply-1');
+    await playMain(p, tab, first, 'reply-2');
+    await sleep(20);
+    die(tab);
+    p.transcript.messages.splice(lastReply(p), 1);
+    bump(p);
+    const page = p.open();
+    const game = await p.play(page);
+    page.fail = () => Object.assign(new Error('offline'), { code: 'NETWORK' });
+    assert.ok(await codeOf(replace[name].run(game)));
+    const { value } = game.state;
+    assert.equal(value, name === 'a new game' ? 0 : 3);
+    page.fail = null;
+    await game.slots.load(PLAYING);
+    assert.equal(game.state.value, value);
+  });
+}
