@@ -210,6 +210,12 @@ contexts declare history from the card stream remember through the platform.
   empty and the game's kept record is written again); startNew starts an empty
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
+- After a move the platform lists only the calls on the line it moved to. hg-channel keeps
+  left, how far each seat's calls went at the game's last move, so a call up to there that is
+  no longer listed does not lock the game (1.9.1; before it, the first turn after a load, a
+  new game or a next match in the same chat ended in progress_unverified, or was charged once
+  without its answer, and a reload did not help). A game that an older version left locked
+  plays on after a reload; one that was charged offers game.save.continueFromSave().
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,

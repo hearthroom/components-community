@@ -149,7 +149,7 @@ export function createGame(def, sdk, options = {}) {
   runtime.savedAt = () => slots?.active()?.savedAt ?? null;
   // definition.channel (multi-context-table tableChannel()): seats that remember through the
   // card stream. Needs save slots; off on hosts without sdk.channel.
-  const channel = channelSystem(def, sdk, slots);
+  const channel = channelSystem(def, sdk, slots, () => saves.lastCalls());
   runtime.channel = channel;
   const saves = saveSystem(runtime);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);

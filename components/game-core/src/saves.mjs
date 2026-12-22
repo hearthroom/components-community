@@ -787,7 +787,9 @@ export function saveSystem(runtime) {
         includesPaid(statePosition, { ...cursor, settled: true });
       return cursor.operation === operation.key || alreadySettled ? { ...cursor, settled: true } : cursor;
     });
-    const settled = { ...position, paid };
+    // A seat the stream move left behind is no longer listed; the state holds its calls all the same.
+    const held = sameRoute(statePosition, position) ? statePosition.paid ?? [] : [];
+    const settled = { ...position, paid: latestPaid([...paid, ...held]) };
     adoptPosition(settled);
     return settled;
   }
@@ -1540,9 +1542,23 @@ export function saveSystem(runtime) {
   }
 
   function contextAnchorsMatch(old, now) {
+    const own = runtime.slots?.active()?.conversation === old.conversation;
     return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
       contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )));
+    )) || Boolean(own && runtime.channel?.leftBehind(key, seq)));
+  }
+
+  /** The number of the last call this page knows of, per seat of the conversation being played. */
+  function lastCalls() {
+    const last = {};
+    const conversation = runtime.slots?.active()?.conversation;
+    for (const position of [currentPosition, statePosition]) {
+      if (!position || position.conversation !== conversation) continue;
+      for (const { key, seq } of [...(position.contexts ?? []), ...(position.paid ?? [])]) {
+        if (seq > (last[key] ?? 0)) last[key] = seq;
+      }
+    }
+    return last;
   }
 
   function positionMatches(old, now) {
@@ -2363,7 +2379,7 @@ export function saveSystem(runtime) {
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, lastCalls, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {
