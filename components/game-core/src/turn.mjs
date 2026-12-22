@@ -728,7 +728,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // Seats that hear the card stream get what the game recorded since their last call.
         // Nothing was sent if that write fails: the step stops like a refused call, to retry.
         try {
-          await runtime.channel?.flush(clone(runtime.machine.state));
+          await orStopped(runtime.channel?.flush(clone(runtime.machine.state)));
         } catch (error) {
           if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
           const err = code(error) ?? 'NETWORK';
@@ -737,6 +737,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           return 'blocked';
         }
         if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+        if (signal.aborted) return 'stopped';
+        if (stopping()) return stoppedBeforeSend(task, offset, 'context');
         const idempotencyKey = key(task, offset, attempt);
         const { variables, frame } = await vars(step, item.input, { task, operation: idempotencyKey });
         const activeRepair = repairSpec ?? (task.repairError ? { code: 'command_rejected' } : null);
@@ -1440,6 +1442,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return finishRemaining(task, epoch);
   }
 
+  /** Wait for work that goes on by itself, until it is done or the player stops the turn. */
+  function orStopped(work) {
+    const signals = [controller.signal, stopControl?.signal].filter(Boolean);
+    if (signals.some((signal) => signal.aborted)) return undefined;
+    return Promise.race([work, ...signals.map((signal) => new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+    }))]);
+  }
+
   async function exclusive(operation) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
@@ -1454,6 +1465,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     abortActiveNarration('turn');
     try {
       await lastNarrationPacket;
+      // A new game being written, or the stream following it. Stop does not wait for them.
+      await orStopped(Promise.all([runtime.replacing, runtime.channel?.idle()]));
       await saves.awaitCoalescedFlush();
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
@@ -2065,7 +2078,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         runtime.base = saves.baseline(saved.record);
         runtime.sentThrough = saved.record.machine.g;
       }
-      await runtime.channel?.flush(clone(runtime.machine.state));
+      await orStopped(runtime.channel?.flush(clone(runtime.machine.state)));
       if (epoch !== runtime.epoch) return { step: stepName, status: 'unknown', charged: null, settled: null };
       const same = canonical([stepName, step.version ?? null, input ?? null, options.instance ?? null, options.batch ?? null, runtime.machine.g]);
       const again = lostCall?.epoch === epoch && lostCall.same === same ? lostCall.operation : null;
@@ -2135,7 +2148,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     try {
       let packet;
       try {
-        await runtime.channel?.flush(clone(runtime.machine.state));
+        await raceAbort(Promise.resolve(runtime.channel?.flush(clone(runtime.machine.state))), link.signal, toAbortError);
         packet = await saves.packet(true, undefined, signal);
       } finally {
         finishPacket();

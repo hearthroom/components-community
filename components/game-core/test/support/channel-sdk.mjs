@@ -7,6 +7,8 @@
 //   the events on the current chain after its previous call on that chain, filtered by
 //   audience tags (any shared tag) and kinds, rendered with render; then vars;
 // - its history is its own calls on the current chain (calls on another branch are gone);
+// - context.list shows such a context's calls on the current chain only, answered or not,
+//   and fills its pages with those. A call stands where the last event before it does;
 // - the whole request (preset overhead, history, input) must fit contextBudget, or the run
 //   is refused before spending with LIMIT_REACHED, as the stage reports context_over_capacity;
 // - unpin and moving the head drop what no pointer reaches (live() counts what is kept).
@@ -138,8 +140,19 @@ export function createChannelHost() {
     head = node.id;
   }
 
+  // The last event when each call was admitted, by its request key: the call is listed while
+  // that event is on the line.
+  const admitted = new Map();
+  function admit(key) {
+    if (!key || admitted.has(key)) return;
+    admitted.set(key, chain().findLast((node) => node.type !== 'call').id);
+  }
+  // callId -> the request key it was sent with, as far as an answer or its entry told.
+  const calls = new Map();
+  const onLine = (key) => !admitted.has(key) || chain().some((node) => node.id === admitted.get(key));
+
   const host = {
-    channel, prepare, record, stats, busyOnRestore: 0,
+    channel, prepare, record, admit, onLine, calls, stats, busyOnRestore: 0,
     live: () => nodes.size,
     checkpoints: () => pins.length,
     /** The prompt rows a context instance has on the current chain (for assertions). */
@@ -155,7 +168,8 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const run = sdk.context.run.bind(sdk.context);
   const wrapped = Object.create(sdk);
   wrapped.capabilities = () => ({ ...sdk.capabilities(), channels: true });
-  wrapped.channel = host.channel;
+  let replaced = null;
+  Object.defineProperty(wrapped, 'channel', { get: () => replaced ?? host.channel, set: (value) => { replaced = value; }, enumerable: true });
   // The server prices a quote with the same request as the run, so both refuse.
   const fits = (decl, instance, vars) => {
     const { history, input } = host.prepare(decl, instance, vars);
@@ -165,7 +179,37 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const onStream = (id) => declared.get(id)?.history?.from === 'channel' ? declared.get(id) : null;
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
+  const list = sdk.context.list?.bind(sdk.context);
+  // The key of a call whose answer was lost, by what it sent: only the game's own turns name theirs.
+  const sent = new Map();
   wrapped.context = Object.assign(Object.create(sdk.context), {
+    async list(id, options = {}) {
+      if (!onStream(id)) return list(id, options);
+      const limit = options.limit ?? 50;
+      const entries = [];
+      let afterSeq = options.afterSeq ?? 0;
+      for (;;) {
+        const page = await list(id, { ...options, afterSeq });
+        const keep = (e) => { if (e.role === 'user' && !host.calls.has(e.callId)) host.calls.set(e.callId, e.vars?.hg?.operation ?? sent.get(JSON.stringify([id, e.vars]))); };
+        page.entries.forEach(keep);
+        // A page that starts at an answer: its question, and with it the call's place, is before it.
+        if (page.entries.some((e) => !host.calls.has(e.callId))) {
+          for (let at = 0; at < afterSeq;) {
+            const before = await list(id, { ...options, afterSeq: at });
+            before.entries.forEach(keep);
+            if (!before.entries.length) break;
+            at = before.entries.at(-1).seq;
+          }
+        }
+        for (const e of page.entries) {
+          if (host.onLine(host.calls.get(e.callId))) entries.push(e);
+        }
+        const more = Number.isSafeInteger(page.nextAfterSeq) && page.nextAfterSeq > afterSeq && page.entries.length >= limit;
+        if (entries.length >= limit) return { ...page, entries: entries.slice(0, limit), nextAfterSeq: entries[limit - 1].seq };
+        if (!more) return { ...page, entries };
+        afterSeq = page.nextAfterSeq;
+      }
+    },
     async quote(id, vars, opts = {}) {
       const decl = onStream(id);
       if (decl && !fits(decl, opts?.instance ?? '', vars).ok) { host.stats.refusedQuotes += 1; throw fail('LIMIT_REACHED', 'context_over_capacity'); }
@@ -190,7 +234,10 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
         throw fail('LIMIT_REACHED', 'context_over_capacity');
       }
       host.lastRun = { id, instance, input, history, used };
+      host.admit(opts.idempotencyKey);
+      sent.set(JSON.stringify([id, vars]), opts.idempotencyKey);
       const response = await run(id, vars, opts);
+      if (response?.callId) host.calls.set(response.callId, opts.idempotencyKey);
       if (response?.status === 'complete') {
         const reply = response.text || JSON.stringify(response.toolCall?.args ?? null);
         host.record(decl, instance, input, reply);

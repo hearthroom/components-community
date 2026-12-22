@@ -5,14 +5,21 @@
 //
 // How far the stream holds the game's events lives in the slot under MARK, beside the game
 // rather than in its state: state changes only through commands, and the replay checks hash it.
-// MARK = { seq, at?, token?, restore? }:
+// MARK = { seq, at?, token?, restore?, left? }:
 // - seq: the game's events up to this table seq are in the stream;
 // - at: what the game held at seq when it was written (the outbox's id for it), handed back
 //   to the outbox; when it says the state no longer holds that line (a new match, an
 //   imported or otherwise replaced state) the stream starts over from the kept record;
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
-//   stream), done before the next write so a reload in between still makes it.
+//   stream), done before the next write so a reload in between still makes it;
+// - left: { [seat]: [kept, last] }, the calls this game's own move left behind: the platform
+//   lists only the calls on the line it moved to, and the listing read right after the move
+//   went no further than `kept` of the `last` calls the seat had made. One of these that is
+//   not listed is as the game made it; any other is checked as ever, and one that goes means
+//   another page has moved the stream. Only that reading says so: without it nothing is
+//   excused, and a page opened on a mark that still owes its move, or on one written before
+//   1.9.1 (no `left`), reads the listing first, as its game may have moved the stream already.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -27,10 +34,14 @@ function readMark(value) {
   const at = seq > 0 && typeof value?.at === 'string' ? { at: value.at } : {};
   const restore = value && Object.hasOwn(value, 'restore') && (value.restore === null || typeof value.restore === 'string')
     ? { restore: value.restore } : {};
-  return { seq, token, ...at, ...restore };
+  const left = value?.left && typeof value.left === 'object' ? { left: value.left } : {};
+  return { seq, token, ...at, ...restore, ...left };
 }
 
-export function channelSystem(def, sdk, slots) {
+/** seats(): the number of each seat's last call this page knows of, { [seat]: seq }.
+ * listing(): the calls the platform lists now, { [seat]: [seq] }; rejects if they cannot be read.
+ * epoch(): changes when another game or conversation is played. */
+export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = async () => ({}), epoch = () => 0 } = {}) {
   /** On only with a channel definition, save slots, and a host that has the stream. */
   function enabled() {
     if (!def.channel || typeof def.channel.outbox !== 'function' || !slots) return false;
@@ -45,20 +56,72 @@ export function channelSystem(def, sdk, slots) {
     return readMark(slots?.active()?.keys.get(CHANNEL_MARK));
   }
 
+  const written = () => slots?.active()?.keys.get(CHANNEL_MARK);
+
   function setMark(next) {
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    const { seq, token, at, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest });
+    // What a move left behind stays on record until the next one. A mark from before `left`
+    // stays without it until the listing has been read.
+    const { seq, token, at, left = written() ? mark().left : {}, ...rest } = next;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, ...(left ? { left } : {}) });
   }
 
   // One stream move at a time: two calls flushing together would both write the same events,
   // and a restore racing an append could put them on the wrong line.
   let queue = Promise.resolve();
+  /** Work belongs to the game that asked for it. Stop does not wait for the stream, so a save can
+   * be loaded, a new game started or another conversation opened while it answers: mine() throws
+   * from then on, and neither that game's stream nor its mark is touched. Call it after each wait. */
   function serial(run) {
-    const next = queue.then(run);
+    const [asked, conversation] = [epoch(), slots.active()?.conversation];
+    const mine = () => {
+      if (epoch() !== asked || slots.active()?.conversation !== conversation) {
+        throw Object.assign(new Error('Conversation changed'), { code: 'conversation_changed' });
+      }
+    };
+    const next = queue.then(() => { mine(); return run(mine); });
     queue = next.catch(() => {});
     return next;
+  }
+
+  // While the listing is being read around a move, which calls it leaves behind is not known yet.
+  let reading = null;
+  /** Make a move, if any, and put on record what the listing no longer has right after it. */
+  async function readAround(mine, move = null, tries = 1) {
+    const { conversation } = slots.active();
+    const last = seats();
+    for (const [seat, [, seq]] of Object.entries(mark().left ?? {})) if (seq > (last[seat] ?? 0)) last[seat] = seq;
+    reading = { conversation, last };
+    try {
+      let failure = null;
+      if (move) {
+        moved += 1;
+        try { await move(); } catch (error) { failure = error; } finally { moved += 1; }
+        // Refused, the stream is where it was. Lost on the way, it may have moved.
+        if (code(failure) === 'BUSY') throw failure;
+        mine();
+      }
+      let listed = null;
+      for (let i = 1; !listed; i++) {
+        try { listed = await listing(conversation); } catch (error) {
+          mine();
+          if (i >= tries) throw failure ?? error;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * i));
+          mine();
+        }
+      }
+      mine();
+      const left = {};
+      for (const [seat, seq] of Object.entries(last)) {
+        const kept = Math.max(0, ...(listed[seat] ?? []).filter((n) => n <= seq));
+        if (kept < seq) left[seat] = [kept, seq];
+      }
+      setMark({ ...mark(), left });
+      if (failure) throw failure;
+    } finally {
+      reading = null;
+    }
   }
 
   /** Make the stream owe a move: a load restores the save's checkpoint, a new game starts empty. */
@@ -67,43 +130,58 @@ export function channelSystem(def, sdk, slots) {
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
-    setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null });
+    setMark({ ...(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null }) });
   }
 
   // Counts this page's stream moves: a move changes which context entries are listed, so a
   // reader that kept entries from before must read them again (saves.mjs readContexts).
   let moved = 0;
 
-  async function settleNow() {
-    if (!enabled()) return;
-    const current = mark();
-    if (!Object.hasOwn(current, 'restore')) return;
-    let { seq, at } = current;
-    moved += 1;
-    try {
-      await sdk.channel.restore(current.restore);
-    } catch (error) {
-      // A checkpoint this conversation cannot reach (another conversation's save, or one
-      // pushed out by newer checkpoints): start a new stream and send the kept record again.
-      if (code(error) !== 'CONTEXT_UNAVAILABLE' || current.restore === null) throw error;
-      await sdk.channel.restore(null);
-      seq = 0;
-    } finally {
-      moved += 1;
-    }
+  async function settleNow(mine, tries) {
+    if (!enabled() || !Object.hasOwn(mark(), 'restore')) return;
+    const { restore } = mark();
+    let { seq, at } = mark();
+    await readAround(mine, async () => {
+      try {
+        await sdk.channel.restore(restore);
+      } catch (error) {
+        // A checkpoint this conversation cannot reach (another conversation's save, or one
+        // pushed out by newer checkpoints): start a new stream and send the kept record again.
+        if (code(error) !== 'CONTEXT_UNAVAILABLE' || restore === null) throw error;
+        mine();
+        await sdk.channel.restore(null);
+        seq = 0;
+      }
+    }, tries);
     setMark({ seq, at });
+  }
+
+  /** Whether the game may have moved its stream without the listing having been read since. */
+  const unread = () => enabled() && Boolean(written()) && (Object.hasOwn(mark(), 'restore') || !mark().left);
+
+  /** A page that has just been opened reads the listing if its game may have moved the stream. */
+  function reread() {
+    return unread() ? serial(async (mine) => { if (unread()) await readAround(mine); }) : Promise.resolve();
+  }
+
+  /** Whether a move of this game left this seat's call behind. */
+  function leftBehind(seat, seq) {
+    if (!enabled()) return false;
+    const [kept, last] = mark().left?.[seat] ?? [0, 0];
+    return (seq > kept && seq <= last) || (Boolean(reading) && reading.conversation === slots.active()?.conversation && seq <= (reading.last[seat] ?? 0));
   }
 
   /** Make the stream move a load or a new game owes. */
   function settle() {
-    return enabled() ? serial(settleNow) : Promise.resolve();
+    return enabled() ? serial((mine) => settleNow(mine)) : Promise.resolve();
   }
 
   /** Write the game's events the stream does not hold yet. Before every context call. */
   function flush(state) {
     if (!enabled()) return Promise.resolve();
-    return serial(async () => {
-      await settleNow();
+    // The turn has just checked the record: a listing that cannot be read is asked for again.
+    return serial(async (mine) => {
+      await settleNow(mine, 3);
       let { seq, at } = mark();
       let out = def.channel.outbox(state, seq, at);
       if (!out) return;
@@ -111,13 +189,14 @@ export function channelSystem(def, sdk, slots) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
         setMark({ seq: 0, restore: null });
-        await settleNow();
+        await settleNow(mine, 3);
         seq = 0;
         out = def.channel.outbox(state, 0);
       }
       for (let i = 0; i < out.events.length; i += APPEND_MAX) {
         const end = Math.min(i + APPEND_MAX, out.events.length);
         await sdk.channel.append(out.events.slice(i, end));
+        mine();
         setMark({ seq: out.seqs[end - 1], at: out.ids?.[end - 1] });
       }
       setMark({ seq: out.through, at: out.tail });
@@ -127,9 +206,10 @@ export function channelSystem(def, sdk, slots) {
   /** The checkpoint a saved copy carries; null when the stream is off. */
   function checkpoint() {
     if (!enabled()) return Promise.resolve(null);
-    return serial(async () => {
-      await settleNow();
+    return serial(async (mine) => {
+      await settleNow(mine);
       const { token } = await sdk.channel.checkpoint();
+      mine();
       if (typeof token !== 'string') return null;
       const { seq, at } = mark();
       return { seq, ...(at ? { at } : {}), token };
@@ -157,5 +237,5 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
+  return { enabled, hears, mark, leftBehind, owe, settle, reread, idle: () => queue, flush, checkpoint, unpin, full, moves: () => moved };
 }

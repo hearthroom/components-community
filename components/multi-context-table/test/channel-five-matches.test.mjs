@@ -30,9 +30,9 @@ function definition() {
     initial: () => ({ day: 1, table: null }),
     commands: {
       setup: {
-        description: 'Seat the table', schema: { type: 'object' },
-        apply(state) {
-          state.table = createTableState({ runId: 'm1', channel: true, seats: [
+        description: 'Seat the table', schema: { type: 'object', properties: { run: { type: 'string' } } },
+        apply(state, { run = 'm1' }) {
+          state.table = createTableState({ runId: run, channel: true, seats: [
             { seatId: 'p1', isHuman: true, channels: ['public'] },
             ...AI.map(([seatId, contextId]) => ({ seatId, isHuman: false, contextId, channels: ['public'] })),
           ] });
@@ -55,7 +55,7 @@ function definition() {
   };
 }
 
-test(`${MATCHES} games in one conversation: the save does not grow with the number of games`, async (t) => {
+for (const again of ['a new game', 'the next match of the same game', 'the first save again']) test(`${MATCHES} games in one conversation (${again}): the save does not grow with the number of games`, async (t) => {
   const realNow = Date.now;
   let clock = realNow();
   Date.now = () => (clock += 2_000);
@@ -94,8 +94,9 @@ test(`${MATCHES} games in one conversation: the save does not grow with the numb
   game.save.startNew('s');
   const rows = [];
   for (let match = 1; match <= MATCHES; match++) {
-    if (match > 1) await game.slots.startNew();
-    assert.equal(game.dispatch('setup', {}).ok, true);
+    if (match > 1 && again === 'a new game') await game.slots.startNew();
+    if (match > 1 && again === 'the first save again') await game.slots.load('hg-s5');
+    assert.equal(game.dispatch('setup', { run: again === 'a new game' ? 'm1' : `m${match}` }).ok, true);
     for (let round = 0; round < 2; round++) {
       for (let i = 0; i < AI.length; i += 4) {
         const items = AI.slice(i, i + 4).map(([, ctx]) => ({ step: `speak_${ctx}`, instance: channelInstanceKey(ctx) }));
@@ -104,6 +105,7 @@ test(`${MATCHES} games in one conversation: the save does not grow with the numb
       }
     }
     await game.save.checkpoint();
+    if (match === 1 && again === 'the first save again') await game.slots.saveAs('hg-s5');
     f.emit('dispose');
     game = await open();
     assert.equal(game.locked, null, `match ${match}`);
@@ -122,5 +124,6 @@ test(`${MATCHES} games in one conversation: the save does not grow with the numb
   }
   assert.ok(last.position <= first.position + 256, `position ${last.position} bytes after ${MATCHES} games, ${first.position} after one`);
   assert.ok(last.slot <= first.slot + 512, `slot ${last.slot} bytes after ${MATCHES} games, ${first.slot} after one`);
-  assert.ok(last.nodes <= first.nodes, 'the stream keeps only the game being played');
+  const kept = again === 'the first save again' ? 2 : 1;
+  assert.ok(last.nodes <= first.nodes * kept, 'the stream keeps only the game being played, and the one saved');
 });

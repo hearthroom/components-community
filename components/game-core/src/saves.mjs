@@ -787,7 +787,9 @@ export function saveSystem(runtime) {
         includesPaid(statePosition, { ...cursor, settled: true });
       return cursor.operation === operation.key || alreadySettled ? { ...cursor, settled: true } : cursor;
     });
-    const settled = { ...position, paid };
+    // A seat the stream move left behind is no longer listed; the state holds its calls all the same.
+    const held = sameRoute(statePosition, position) ? statePosition.paid ?? [] : [];
+    const settled = { ...position, paid: latestPaid([...paid, ...held]) };
     adoptPosition(settled);
     return settled;
   }
@@ -1540,9 +1542,31 @@ export function saveSystem(runtime) {
   }
 
   function contextAnchorsMatch(old, now) {
+    const own = runtime.slots?.active()?.conversation === old.conversation;
     return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
       contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )));
+    )) || Boolean(own && runtime.channel?.leftBehind(key, seq)));
+  }
+
+  /** The number of the last call this page knows of, per seat of the conversation being played. */
+  function lastCalls() {
+    const last = {};
+    const conversation = runtime.slots?.active()?.conversation;
+    for (const position of [currentPosition, statePosition]) {
+      if (!position || position.conversation !== conversation) continue;
+      for (const { key, seq } of [...(position.contexts ?? []), ...(position.paid ?? [])]) {
+        if (seq > (last[key] ?? 0)) last[key] = seq;
+      }
+    }
+    return last;
+  }
+
+  /** The calls the platform lists now, { [seat]: [seq] }. Read apart from capture: nothing of
+   * the game's position follows from it. */
+  async function listing(conversation) {
+    const contexts = await readContexts(sdk, await collectKnownScopes(conversation), null, [epochWaitController.signal]);
+    if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
+    return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
   }
 
   function positionMatches(old, now) {
@@ -2345,6 +2369,13 @@ export function saveSystem(runtime) {
     return candidates.length;
   }
 
+  async function open(slot, options) {
+    const restored = await restore(slot, options);
+    // The next turn waits for this; a listing that cannot be read excuses nothing.
+    if (restored && !slot && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
+    return restored;
+  }
+
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
@@ -2359,11 +2390,11 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
+    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {
