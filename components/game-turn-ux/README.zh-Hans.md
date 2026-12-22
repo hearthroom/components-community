@@ -58,7 +58,7 @@ playButton.onclick = async () => {
 | `onStatusChange(state)` | 否 | — | 状态切换时调用，用来同步禁用或启用卡片主按钮 |
 | `onSwitchModel(state)` | 否 | — | 玩家按下“换模型”时调用（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
 | `onSkip(state)` | 否 | — | 失败状态的“跳过”键回调；未提供时不显示“跳过”。返回 `false` 可保留失败提示 |
-| `onOpenSlots()` | 否 | — | 使用存档格时：只剩一格或没有空格，状态栏会在回合之间提示一次，附「查看存档」按钮调用这个函数；在这里打开存档面板。存档格全满而停住的回合也会给同一个按钮 |
+| `onOpenSlots()` | 否 | — | 使用存档格时：只剩一格或没有空格，状态栏会在回合之间提示一次，附「查看存档」按钮调用这个函数；在这里打开存档面板。存档格全满而停住的回合，以及锁住但有另存存档的游戏，也会给同一个按钮 |
 | `autoRetry` | 否 | `2` | AI 步骤失败时先自动重试的次数（间隔 1 秒、3 秒）；也可传 `{ attempts, delaysMs }`，`0` 关闭。积分不足、模型不支持工具、被拒绝的步骤不会自动重试 |
 | `dismissible` | 否 | `true` | 自动推进的牌桌卡可设为 `false` 隐藏关闭按钮 |
 | `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `TURN_TEXT` 里的任意字符串 |

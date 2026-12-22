@@ -215,7 +215,7 @@ test('every status has its own sentence in every locale and none is merged', () 
   const states = [
     { status: 'invalid_input' }, { status: 'running' }, { status: 'insufficient' }, { status: 'tool_unsupported' },
     { status: 'rate_limited' }, { status: 'rate_limited', retryAfterSec: 5 }, { status: 'needs_reconcile' },
-    { status: 'locked', code: 'newer_progress' }, { status: 'locked', code: 'progress_unverified' },
+    { status: 'locked', code: 'newer_progress' }, { status: 'locked', code: 'newer_progress', otherSaves: true }, { status: 'locked', code: 'newer_progress', otherSaves: false },
     { status: 'failed_uncharged' }, { status: 'failed_charged', charge: 'some' }, { status: 'failed_charged', charge: 'unknown' },
   ];
   for (const [lang, text] of Object.entries(TURN_TEXT)) {

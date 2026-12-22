@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.13.0';
+export const VERSION = '1.14.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -225,6 +225,10 @@ export function createTurnUx(options = {}) {
         // Retry confirms the step first on the same request, then sends it again only if it did
         // not go through: the player always has a way on, never only a check.
         action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+      } else if (state.status === 'locked' && state.otherSaves && typeof options.onOpenSlots === 'function') {
+        action = doc.createElement('div');
+        action.className = 'hr-turn-actions';
+        action.append(makeBtn(slotWords.openSlots, 'open-slots', true, () => options.onOpenSlots()));
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';

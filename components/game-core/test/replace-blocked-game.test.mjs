@@ -101,14 +101,42 @@ for (const stream of [false, true]) for (const [what, made] of Object.entries(ca
     await reopen(p);
     await playsOn(p, await reopen(p), 3);
   });
-  test(`${what}${stream ? ' (card stream)' : ''}: once a turn has locked the page, it has to be opened again first`, async () => {
+  for (const [name, { run }] of Object.entries(replace)) {
+    test(`${what}${stream ? ' (card stream)' : ''}: a turn has locked the page, and ${name} plays on without another reload`, async () => {
+      const p = await begun();
+      const game = await reopen(p);
+      await game.turn.run(step).catch(() => {});
+      assert.ok(game.locked);
+      const sent = p.sends;
+      await run(game);
+      assert.deepEqual([game.locked, p.sends], [null, sent], 'nothing is sent by it');
+      await playsOn(p, game, name === 'a new game' ? 0 : 3);
+    });
+  }
+  test(`${what}${stream ? ' (card stream)' : ''}: a locked page, and the save being played or the card's own start changes nothing`, async () => {
+    const p = await begun();
+    const game = await reopen(p);
+    await game.turn.run(step).catch(() => {});
+    const before = structuredClone([[...p.disk], game.state.value, game.locked, p.sends]);
+    assert.ok(game.locked);
+    await game.slots.load(PLAYING);
+    assert.equal(game.save.startNew(), false);
+    assert.deepEqual([[...p.disk], game.state.value, game.locked, p.sends], before);
+  });
+  test(`${what}${stream ? ' (card stream)' : ''}: locked on a page open for more than two minutes, it has to be opened again first`, async (t) => {
     const p = await begun();
     const game = await reopen(p);
     await game.turn.run(step).catch(() => {});
     assert.ok(game.locked);
-    const before = structuredClone(p.disk.get(PLAYING));
-    for (const { run } of Object.values(replace)) assert.equal(await codeOf(run(game)), 'not_ready');
-    assert.deepEqual(p.disk.get(PLAYING), before);
+    const before = structuredClone([...p.disk]);
+    const { now } = Date;
+    const clock = t.mock.method(Date, 'now', () => now() + 180_000);
+    for (const { run } of Object.values(replace)) {
+      await assert.rejects(run(game), (error) => error.code === 'not_ready' && error.data?.reload === true);
+    }
+    assert.ok(game.locked);
+    assert.deepEqual([...p.disk], before);
+    clock.mock.restore();
     const again = await reopen(p);
     await again.slots.load(COPY);
     await playsOn(p, again, 3);
@@ -182,6 +210,25 @@ test('a turn waiting for its result on this page is not given up: slot_busy, and
   await playsOn(p, game, 10);
 });
 
+for (const name of Object.keys(replace)) test(`locked because the calls could not be checked, and they can be again: ${name} plays on`, async () => {
+  const p = platform();
+  const [, first] = await p.begin();
+  await first.slots.saveAs(COPY);
+  const tab = p.open();
+  const game = await p.play(tab);
+  const { list } = tab.sdk.context;
+  tab.sdk.context.list = async () => ({ contexts: 'not a list' });
+  await game.turn.run(step);
+  assert.equal(game.locked, 'progress_unverified');
+  assert.equal(await codeOf(replace[name].run(game)), 'not_ready', 'not while they cannot be');
+  tab.sdk.context.list = list;
+  assert.equal(game.save.startNew(), false);
+  assert.ok(game.locked);
+  await replace[name].run(game);
+  assert.equal(game.locked, null);
+  await playsOn(p, game, name === 'a new game' ? 0 : 3);
+});
+
 for (const name of Object.keys(replace)) test(`another tab has played on since this page was opened long ago: ${name} does not write over it`, async (t) => {
   const p = platform();
   const [A, a] = await p.begin();
@@ -193,8 +240,8 @@ for (const name of Object.keys(replace)) test(`another tab has played on since t
   assert.equal(p.saved(), 9);
   const { now } = Date;
   t.mock.method(Date, 'now', () => now() + 180_000);
-  assert.ok(await codeOf(replace[name].run(old)));
-  assert.equal(p.saved(), 9);
+  await assert.rejects(replace[name].run(old), (error) => error.code === 'not_ready' && error.data?.reload === true);
+  assert.deepEqual([p.saved(), old.locked], [9, null]);
   const game = await reopen(p);
   assert.equal(game.state.value, 9);
   assert.deepEqual(rows(await game.turn.run(step)), applied);

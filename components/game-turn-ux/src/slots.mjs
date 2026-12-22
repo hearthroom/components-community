@@ -91,6 +91,8 @@ export function slotFailure(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
   if (code === 'INVALID_ARGS' && TOO_LARGE.test(String(error?.message ?? ''))) return { key: 'save_full', sentence: 'failTooLarge' };
   if (code === 'INVALID_ARGS' && TOO_MANY.test(String(error?.message ?? ''))) return { key: 'slots_full', sentence: 'failFull' };
+  // Open for too long to replace what another page may have saved: a reload, then at once.
+  if (code === 'not_ready' && error.data?.reload) return { key: 'not_ready', sentence: 'failReload' };
   const [key, sentence] = FAILURES[code] ?? ['save_write', 'failSave'];
   return { key, sentence };
 }
@@ -131,8 +133,8 @@ export const SLOTS_CSS = `
 .hr-slot-title{grid-column:1;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .hr-slot-meta{grid-column:1;color:var(--chat-text-muted,#c5c5c5);font-size:12px;overflow-wrap:anywhere}
 .hr-slot-actions{grid-column:2;grid-row:1/span 2;display:flex;gap:8px;align-items:center}
-.hr-slots:lang(ja) .hr-slot-meta,.hr-slots:lang(ja) .hr-slots-ask p{word-break:auto-phrase}
-.hr-slots:lang(ko) .hr-slot-meta,.hr-slots:lang(ko) .hr-slots-ask p{word-break:keep-all}
+.hr-slots:lang(ja) .hr-slot-meta,.hr-slots:lang(ja) .hr-slots-ask p,.hr-slots:lang(ja) .hr-slots-error{word-break:auto-phrase}
+.hr-slots:lang(ko) .hr-slot-meta,.hr-slots:lang(ko) .hr-slots-ask p,.hr-slots:lang(ko) .hr-slots-error{word-break:keep-all}
 .hr-slots-empty{margin:0;color:var(--chat-text-muted,#c5c5c5)}
 .hr-slots-foot,.hr-slots-ask{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--chat-border,#333)}
 .hr-slots-foot>.hr-turn-btn{flex:1 1 auto}
@@ -186,17 +188,24 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
 
   // The card may name a save after what is happening in the game (day, chapter); otherwise
   // the list names it by its turn.
-  const saveFirst = () => {
+  let cannotSave = false;
+  const saveFirst = async () => {
     let name;
     try { name = typeof label === 'function' ? label(game.state) : undefined; } catch { name = undefined; }
     doing = 'save';
-    return game.slots.saveAs(undefined, typeof name === 'string' && name.trim() ? { label: name.trim() } : {});
+    try {
+      await game.slots.saveAs(undefined, typeof name === 'string' && name.trim() ? { label: name.trim() } : {});
+      cannotSave = false;
+    } catch (error) {
+      cannotSave = error?.code === 'save_unavailable';
+      throw error;
+    }
   };
   const startNew = () => { doing = 'new'; return game.slots.startNew(); };
   const ops = {
     load: (row) => ({ title: fill(text.askLoad, { name: row.name }), body: text.askLoadBody,
-      then: text.saveThenLoad, now: text.loadNow, run: () => game.slots.load(row.key) }),
-    newGame: () => ({ title: text.askNew, body: text.askNewBody, then: text.saveThenNew, now: text.newNow,
+      then: text.saveThenLoad, now: text.loadNow, only: text.load, run: () => game.slots.load(row.key) }),
+    newGame: () => ({ title: text.askNew, body: text.askNewBody, then: text.saveThenNew, now: text.newNow, only: text.newGame,
       run: startNew }),
     remove: (row) => (row.kind === 'legacy'
       ? { title: text.askLegacy, body: fill(row.n === 1 ? text.askLegacyBodyOne : text.askLegacyBody, { n: row.n }), danger: true, run: () => game.slots.remove('legacy') }
@@ -334,12 +343,15 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
       p.textContent = asking.body;
       const choices = doc.createElement('div');
       const op = asking;
+      const stuck = game.locked || cannotSave;
       if (op.danger) {
         choices.append(button(text.remove, 'confirm', false, () => act(op.run)),
           button(text.keep, 'cancel', true, () => { asking = null; paint(); }));
       } else {
-        if (playing && free > 0) choices.append(button(op.then, 'save-then', false, () => act(async () => { await saveFirst(); await op.run(); })));
-        choices.append(button(op.now, 'confirm', playing && free > 0, () => act(op.run)),
+        // A game that cannot go on cannot be saved first: what is left is replacing it or not.
+        const saveToo = playing && free > 0 && !stuck;
+        if (saveToo) choices.append(button(op.then, 'save-then', false, () => act(async () => { await saveFirst(); await op.run(); })));
+        choices.append(button(stuck ? op.only : op.now, 'confirm', saveToo, () => act(op.run)),
           button(text.cancel, 'cancel', true, () => { asking = null; paint(); }));
       }
       ask.append(b, p, choices);
@@ -351,8 +363,8 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
         paint();
       });
       root.append(ask);
-      // Deleting cannot be undone, so the safe choice has the focus.
-      (op.danger ? choices.querySelector('[data-action="cancel"]') : choices.querySelector('button'))?.focus?.();
+      // Deleting cannot be undone, nor replacing a game that cannot be saved: the safe choice has the focus.
+      (op.danger || stuck ? choices.querySelector('[data-action="cancel"]') : choices.querySelector('button'))?.focus?.();
     } else {
       const foot = doc.createElement('div');
       foot.className = 'hr-slots-foot';
