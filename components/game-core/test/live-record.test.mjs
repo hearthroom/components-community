@@ -1,6 +1,7 @@
 // The record of a turn on its way (hg-live): a page that goes away takes its answer back, never
 // pays twice, never locks for good, and never writes over what another tab has saved.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
 import { expandValue } from '../src/slot-codec.mjs';
@@ -448,6 +449,171 @@ test('a record of another conversation is dropped once its slot has moved on, an
   assert.deepEqual(recorded(), ['other', 'third']);
 });
 
+test('every write counts: turns and saves in quick succession stay within what the platform takes in a minute', async (t) => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  t.after(() => A.close());
+  let writes = 5; // begin(): a record, the turn, the freed record, a checkpoint
+  const { set } = A.sdk.save;
+  A.sdk.save.set = (...args) => { writes++; return set(...args); };
+  for (let i = 0; i < 40; i++) {
+    const work = a.turn.run(step).then(() => a.save.checkpoint()).then(() => 'done', () => 'done');
+    if (await Promise.race([work, sleep(300)]) !== 'done') break;
+  }
+  assert.ok(writes > 48 && writes <= 64, `${writes} writes`);
+});
+
+// The store at its byte limit. Another tab or the card fills it after this page has opened.
+const MB = 1024 * 1024;
+const fill = (p, left) => p.disk.set('own', 'x'.repeat(p.free() - left - 2));
+
+for (const options of caps) for (const left of [300, 1200, 3500]) {
+  test(`${left} bytes left when the first turn is sent, ${capName(options)}: never locked, never paid twice, and the game goes on once there is room`, async () => {
+    const p = platform({ total: MB });
+    const A = p.open();
+    const a = await p.play(A);
+    a.save.startNew();
+    fill(p, left);
+    const first = await a.turn.run(step, options).then(() => null, (error) => error);
+    // A call that went out before the store filled up is never reported as one that did not.
+    if (p.sends) assert.notEqual(first?.sent, false);
+    else assert.deepEqual([first.code, first.sent, first.charged], ['slots_full', false, 0]);
+    die(A);
+    p.disk.delete('own');
+    let game = await p.play(p.open());
+    if (game.turn.pending()) await game.turn.resume({ manual: true });
+    else await game.turn.run(step);
+    if (game.locked) {
+      await game.slots.leave();
+      game = await p.play(p.open());
+    }
+    const paid = p.ops.size;
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    assert.equal(p.ops.size, paid + 1);
+    assert.equal(game.locked, null);
+  });
+}
+
+test('a record leaves 64 KB to the saves: with less, the turn is sent without one', async () => {
+  const p = platform({ total: MB });
+  await p.begin();
+  fill(p, 60 * 1024);
+  const A = p.open();
+  const a = await p.play(A);
+  const { result, call } = await p.running(A, a);
+  assert.deepEqual(expandValue(p.disk.get('hg-live')).rows, {});
+  call.settle(3);
+  assert.deepEqual(rows(await result), applied);
+});
+
+test('the bytes of the only stored copy of a capped first turn are not given to another conversation\'s save', async () => {
+  const p = platform({ total: MB });
+  const A = p.open();
+  const a = await p.play(A);
+  a.save.startNew();
+  const { call } = await p.running(A, a, { maxCharge: 50 });
+  fill(p, 700);
+  const q = platform({ disk: p.disk, id: 'other', total: MB });
+  const b = await q.play(q.open());
+  b.save.startNew();
+  assert.ok(['save_over_budget', 'slots_full'].includes(await codeOf(b.turn.run(step))));
+  assert.equal(q.sends, 0);
+  die(A);
+  call.settle(7);
+  const c = await p.play(p.open());
+  assert.deepEqual(rows(await c.turn.resume({ manual: true })), applied);
+  assert.equal(c.state.value, 7);
+});
+
+for (const steps of [1, 2]) test(`a capped first turn on the last free key takes its slot before it is sent (${steps} steps)`, async () => {
+  const p = platform({ own: 9 });
+  const A = p.open();
+  const a = await p.play(A);
+  a.save.startNew();
+  const { run } = A.sdk.context;
+  let sent = 0;
+  A.sdk.context.run = (...args) => { A.hang = ++sent === steps; return run(...args); };
+  void a.turn.run(Array(steps).fill(step[0]), { maxCharge: 50 }).catch(() => {});
+  await until(() => p.ops.size === steps, 'the calls');
+  await sleep(20);
+  assert.deepEqual(p.keys(), ['hg-s0']);
+  die(A);
+  p.last.settle(3);
+  const b = await p.play(p.open());
+  const resumed = await b.turn.resume({ manual: true });
+  assert.ok(resumed.rows.every((row) => row.status === 'applied'), JSON.stringify(resumed.rows));
+  assert.deepEqual([b.state.value, p.ops.size, b.locked], [3 * steps, steps, null]);
+});
+
+test('ten saves and a locked game: the way out deletes none of them', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  for (let i = 1; i < 10; i++) await a.slots.saveAs(`hg-s${i}`);
+  const [, b] = await locked(p, [A, a]);
+  assert.equal(await b.slots.leave(), true);
+  const c = await p.play(p.open());
+  assert.deepEqual(rows(await c.turn.run(step)), applied);
+  await c.save.checkpoint();
+  assert.equal(p.keys().length, 10);
+  for (let i = 1; i < 10; i++) assert.equal(p.saved(`hg-s${i}`), 3);
+});
+
+test('a call that cannot be asked for again (the language changed) stays pending, and can be given up', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call } = await p.running(A, a);
+  A.close();
+  // The platform answers the same key with other words in it with BUSY, for as long as it runs.
+  const reopen = async () => {
+    const tab = p.open();
+    const { run } = tab.sdk.context;
+    tab.sdk.context.run = (context, vars, opts) => (opts.idempotencyKey === call.opts.idempotencyKey
+      ? Promise.reject(storeError('BUSY', 'busy')) : run(context, vars, opts));
+    return p.play(tab);
+  };
+  let game = await reopen();
+  for (let i = 0; i < 2; i++) assert.equal((await game.turn.resume({ manual: true })).rows.at(-1).status, 'unknown');
+  assert.equal(p.ops.size, 2, 'nothing is sent a second time');
+  assert.equal(await game.slots.leave(), true);
+  game = await reopen();
+  assert.equal(game.turn.pending(), null);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  call.settle(50);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  assert.deepEqual([game.state.value, game.locked], [9, null]);
+});
+
+for (const [name, error] of [['the network is down', offline], ['too many writes', () => storeError('RATE_LIMITED', '')], ['the value is too large', () => storeError('INVALID_ARGS', 'save value is too large')]]) {
+  test(`a capped turn whose record cannot be written is kept in the slot instead, and sent: ${name}`, async () => {
+    const p = platform();
+    const [A, a] = await p.begin();
+    A.fail = (key) => (key === 'hg-live' ? error() : null);
+    const { call } = await p.running(A, a, { maxCharge: 50 });
+    die(A);
+    call.settle(7);
+    const b = await p.play(p.open());
+    assert.deepEqual(rows(await b.turn.resume({ manual: true })), applied);
+    assert.deepEqual([b.state.value, p.ops.size], [10, 2]);
+  });
+}
+
+test('a turn on its way when the page still ran 1.6.3 is taken back, and its saves go on', async () => {
+  const old = JSON.parse(readFileSync(new URL('./fixtures/slots-1.6.3.json', import.meta.url), 'utf8'));
+  const p = platform({ disk: new Map(Object.entries(old.disk)) });
+  p.transcript.contexts = old.contexts;
+  const answer = { status: 'complete', charged: 2, settled: true, callId: old.callId, toolCall: { valid: true, name: 'move', args: { by: 7 } } };
+  p.transcript.contexts.push({ role: 'assistant', seq: old.contexts.at(-1).seq + 1, ...answer });
+  p.ops.set(old.key, { vars: old.vars, settled: true, done: Promise.resolve({ text: 'ok', ...answer }) });
+  const a = await p.play(p.open());
+  assert.equal(a.turn.pending()?.state, 'in-flight');
+  assert.deepEqual(rows(await a.turn.resume({ manual: true })), applied);
+  assert.deepEqual([a.state.value, p.ops.size], [10, 1]);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  await a.slots.load('hg-s1');
+  assert.equal(a.state.value, 3);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+});
+
 // Seats that remember through the card stream.
 function streamPlatform(options) {
   const p = platform(options);
@@ -504,6 +670,18 @@ test('known limitation: a free move saved in one tab is replaced by a paid turn 
   await a.turn.run(step);
   await a.save.checkpoint().catch(() => {});
   assert.equal(p.saved(), 6);
+});
+
+test('known limitation: when its record cannot be written, a capped turn is stored in the slot before it is sent, over what another tab has just saved', async () => {
+  const p = platform();
+  await p.begin();
+  const [A, B] = [p.open(), p.open()];
+  const [a, b] = [await p.play(A), await p.play(B)];
+  b.dispatch('move', { by: 20 });
+  await b.save.checkpoint();
+  A.fail = (key) => (key === 'hg-live' ? offline() : null);
+  await p.running(A, a, { maxCharge: 50 });
+  assert.equal(p.saved(), 3);
 });
 
 test('known limitation: loading a save moves the stream even when another tab has just sent a call', async () => {

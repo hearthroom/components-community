@@ -381,7 +381,10 @@ export function saveSystem(runtime) {
   let identityBlocked = false;
   const settle = hostSettle(sdk);
   const identities = new Map();
-  const writes = [];
+  // When this minute's writes went to the stage. With slots they are counted where they are sent:
+  // one key set here can be several writes there, and the slots layer has writes of its own.
+  const writes = runtime.storeWrites ?? [];
+  const countWrite = (at) => { if (!runtime.storeWrites) writes.push(at); };
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
   let dirtyPending = null;
@@ -926,14 +929,14 @@ export function saveSystem(runtime) {
       const sentAt = Date.now();
       try {
         await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload);
-        writes.push(sentAt);
+        countWrite(sentAt);
         return { skipped: false, meta };
       } catch (error) {
         if (error?.code === 'RATE_LIMITED') {
           if (!await sleepForRateLimit(error)) return { skipped: true };
           continue;
         }
-        writes.push(sentAt);
+        countWrite(sentAt);
         throw error;
       }
     }
@@ -1070,7 +1073,7 @@ export function saveSystem(runtime) {
               direct = Promise.reject(syncError);
             }
             const tracked = direct.then(
-              () => { writes.push(sentAt); },
+              () => { countWrite(sentAt); },
               async (error) => {
                 if (error?.code === 'RATE_LIMITED') {
                   await saveSetWithRetry(PENDING, materializeDetached, {
@@ -1078,7 +1081,7 @@ export function saveSystem(runtime) {
                   });
                   return;
                 }
-                writes.push(sentAt);
+                countWrite(sentAt);
                 throw error;
               },
             ).finally(() => {
@@ -2038,7 +2041,7 @@ export function saveSystem(runtime) {
       if (!key) return false;
       if (get(key) == null && (sdk.save.keys?.().length ?? MAX_KEYS) >= MAX_KEYS) return false;
       await sdk.save.set(key, storedJournal(victim));
-      writes.push(Date.now());
+      countWrite(Date.now());
       records = journalsWith(task, limit);
     }
     return true;
