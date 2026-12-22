@@ -95,6 +95,7 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
 | `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | With `{ slots: true }`: list the save slots, save a copy of the game being played, load a save into this chat's autosave, start over, delete a slot (`'legacy'` deletes 1.x saves), count the 10 slots |
+| `game.slots.leave()` | With `{ slots: true }`: gives up paid calls that can be neither read nor confirmed, so a locked game goes on from its last save. Reload the page once it resolves (see the FAQ) |
 | `definition.channel` | With `{ slots: true }` on a host that has the card stream: AI seats remember through the platform, and saves, loads and new games move their memory with the game (see the FAQ) |
 
 For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
@@ -111,7 +112,7 @@ Paid turns require writable saves, verified progress for the current chat, and t
 Leave secrets out of model inputs. For steps involving hidden data, set `replay: 'none'` and pass only the fields the AI is supposed to know.
 
 **What should the UI do when `game.locked` is set?**
-This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card.
+This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card. If it stays locked and the game uses `{ slots: true }`, offer `game.slots.leave()`: tell the player that the calls being given up may already have been charged and that another tab waiting for one is interrupted, call it, then reload the page. The game goes on from its last save.
 
 **Does this component render any visuals?**
 No. Build your UI with plain HTML/DOM, or pair it with `official/engine-phaser` (2D) or `official/engine-three` (3D).
@@ -121,6 +122,9 @@ Saves belong to the game `id` in your definition. If you give the card a game wi
 
 **How do AI seats remember without the save holding their history? (1.3.0)**
 Give the definition `channel` (for a table game, `tableChannel()` from `community/multi-context-table` 1.4.0) and use `{ slots: true }`. Before each AI call the core writes what the game recorded since into the conversation's card stream, and each seat's context reads its part from there. `saveAs` pins the stream in the copy, `load` brings every seat back to that save (a save from another chat, or one whose pin was pushed out, starts the seats fresh from the game's own record), a new game starts an empty stream, and deleting or overwriting a save drops its pin, so nothing no save points at is kept. A seat whose history no longer fits its model is refused before anything is charged, with `row.reason === 'context_full'`. On a host without the stream nothing changes.
+
+**What if the player closes or reloads the page during a paid AI turn? (1.7.0)**
+With `{ slots: true }` the turn is recorded before the call goes out, in the save key `hg-live`. After `restore()`, `game.turn.pending()` is set and `game.turn.resume({ manual: true })` takes the answer back without paying again. The record uses one of the card's 10 save keys and gives way to the tenth save, so a card with save keys of its own should leave one free and avoid names starting with `hg-`.
 
 **How do save slots work?**
 Pass `createGame(definition, sdk, { slots: true })`. Each chat plays one slot, its autosave, written every turn. `game.slots.saveAs()` copies that game into another slot that later turns never change; `game.slots.load(key)` copies a save back into this chat's autosave, so the save can be loaded again, from any chat. Saves are compressed, one game per slot, 10 slots per card. Old 1.x saves are listed as one row the player can delete; they cannot be continued. Without the option nothing changes. `game-turn-ux` draws a ready-made panel with `renderSlots`. `{ slots: { label: (state) => 'Day 2, night' } }` names the game from its state at every save, so the autosave and the copies made from it read that and not a turn number.

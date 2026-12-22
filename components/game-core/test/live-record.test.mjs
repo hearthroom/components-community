@@ -403,6 +403,30 @@ test('the record leaves writes for the saves: with 48 of a minute used, a turn g
   assert.equal(p.saved(), before + 3);
 });
 
+test('a record of another conversation is dropped once its slot has moved on, and kept while it has none', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const saved = structuredClone(p.disk.get('hg-s0'));
+  await p.running(A, a);
+  die(A);
+  const recorded = () => Object.keys(expandValue(p.disk.get('hg-live')).rows).sort();
+  assert.deepEqual(recorded(), ['opaque']);
+  const third = platform({ disk: p.disk, id: 'third' });
+  const T = third.open();
+  const t = await third.play(T);
+  t.save.startNew();
+  await third.running(T, t);
+  die(T);
+  assert.deepEqual(recorded(), ['opaque', 'third']);
+  p.disk.set('hg-s0', { ...saved, moved: 'on' });
+  const other = platform({ disk: p.disk, id: 'other' });
+  const O = other.open();
+  const o = await other.play(O);
+  o.save.startNew();
+  await other.running(O, o);
+  assert.deepEqual(recorded(), ['other', 'third']);
+});
+
 // Seats that remember through the card stream.
 function streamPlatform(options) {
   const p = platform(options);
@@ -479,6 +503,23 @@ test('known limitation: loading a save moves the stream even when another tab ha
   await a.slots.load('hg-s3');
   assert.equal(sent, true);
   assert.equal(p.host.stats.restores, before + 1);
+});
+
+test('known limitation: a request sent again after confirming reads what another tab wrote to the stream since', async () => {
+  const p = streamPlatform();
+  const [A, a] = await p.begin();
+  let lost = false;
+  A.sdk.context.run = () => { lost = true; return new Promise(() => {}); };
+  void a.turn.run(step).catch(() => {});
+  await until(() => lost, 'the request');
+  A.close();
+  const B = p.open();
+  await B.sdk.channel.append([{ kind: 'speech', audience: ['public'], speaker: 'gm', text: 'from another tab' }]);
+  const c = await p.play(p.open());
+  await c.turn.resume({ manual: true });
+  assert.deepEqual(rows(await c.turn.retry()), applied);
+  assert.equal(p.ops.size, 2);
+  assert.match(JSON.stringify(p.host.seen(seat)), /from another tab/);
 });
 
 test('known limitation: a card that takes all ten keys leaves a game with nowhere to be saved', async () => {
