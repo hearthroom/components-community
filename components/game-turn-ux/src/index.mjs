@@ -28,6 +28,7 @@ const CSS = `@layer hr-comp{
 @keyframes hr-turn-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.hr-turn-dot--run{animation:none}}
 .hr-turn-text{flex:1 1 160px;min-width:0;margin:0;overflow-wrap:anywhere}
+.hr-turn-bar[data-status=locked] .hr-turn-text{flex-basis:min(100% - 40px,320px)}
 .hr-turn-bar:lang(ja) .hr-turn-text{word-break:auto-phrase}
 .hr-turn-bar:lang(ko) .hr-turn-text{word-break:keep-all}
 .hr-turn-actions{flex:none;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:auto}

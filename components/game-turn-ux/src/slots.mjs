@@ -368,7 +368,7 @@ export function drawSlots(container, { game, text, lang, prefix = 'HR', errorLab
     } else {
       const foot = doc.createElement('div');
       foot.className = 'hr-slots-foot';
-      foot.append(button(text.saveNew, 'save-new', false, () => act(saveFirst), !playing || free === 0),
+      foot.append(button(text.saveNew, 'save-new', false, () => act(saveFirst), !playing || free === 0 || Boolean(game.locked)),
         button(text.newGame, 'new-game', true, () => {
           if (playing) { returnTo = { action: 'new-game' }; asking = ops.newGame(); paint(); } else act(startNew);
         }));

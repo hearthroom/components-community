@@ -57,11 +57,13 @@ test('locked with another save: View saves opens the panel, the save is loaded, 
 test('locked: a new game from the panel is asked about without offering to save first', async () => {
   const { game, ux, saves } = await lost();
   ux.renderSlots(saves);
+  assert.equal(find(saves, 'save-new')[0].disabled, true, 'a locked game cannot be saved');
   find(saves, 'new-game')[0].click();
   assert.deepEqual(['save-then', 'confirm', 'cancel'].map((a) => find(saves, a)[0]?.textContent), [undefined, '開新局', '取消']);
   find(saves, 'confirm')[0].click();
   await until(() => ux.getState().status === 'ready');
   assert.deepEqual([game.locked, game.state.value], [null, 0]);
+  assert.equal(find(saves, 'save-new')[0].disabled, false);
 });
 
 test('locked: the safe choice has the focus', async () => {
