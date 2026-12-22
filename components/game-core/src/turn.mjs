@@ -1623,7 +1623,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
 
   // What a closed batch charged beyond the steps this turn already accounts for: the charge of a
   // call that ran and then left the record (another tab went back to an earlier save). 0 when
-  // the platform did not say, or something in the batch has not settled yet.
+  // the platform did not say.
   function chargedOffRecord(task, closed) {
     const known = chargedSoFar(task);
     if (closed?.settled !== true || !Number.isSafeInteger(closed.charged) || known === null) return 0;
@@ -1669,6 +1669,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     persistedInFlightKey = task.inFlight && !fromMemory ? (task.inFlight.key ?? '__main__') : null;
     const operation = task.inFlight;
     const offset = task.offset;
+    const closing = task.batch;
     if (!operation && offset < task.steps.length && task.batch) {
       const fresh = await closeForReconciliation(task, now, epoch);
       if (!fresh) return unresolvedResult(task);
@@ -1692,6 +1693,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           admission = contextAdmission(task, fresh);
         }
         if (admission === 'ambiguous' || saves.ambiguousOperation(task.position, operation)) {
+          return keepUnresolved(task, epoch);
+        }
+        if (admission === 'missing' && batchReceipt?.settled === false) {
+          // Something the batch admitted is still running, so the call that left the record may yet
+          // be charged. Closing again answers once it has settled; until then nothing is offered again.
+          task.batch = closing;
           return keepUnresolved(task, epoch);
         }
         const lost = admission === 'missing' ? chargedOffRecord(task, batchReceipt) : 0;

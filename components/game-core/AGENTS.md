@@ -47,6 +47,10 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   that charge (1.6.2): the answer belongs to a record the game is no longer on (another tab went
   back to an earlier save) and is not applied. retry() sends the step again as a new, charged call,
   so call it only from a click made after the charge was shown.
+  While that batch is still closing (1.6.3) the row is 'unknown' and pending() keeps the turn:
+  call resume() again later; the charge is known once everything the batch admitted has settled.
+  The batch total includes summarising a seat's history, so that cost can show on a step whose own
+  call never arrived. The charge is real; only the step it is shown on may differ.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.
   Inspect `game.turn.retryable()` and call `game.turn.retry()` on a player click

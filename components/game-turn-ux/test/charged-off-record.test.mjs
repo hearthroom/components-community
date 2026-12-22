@@ -31,7 +31,7 @@ async function reopened() {
   };
   const game = createGame(definition(), f.sdk);
   await game.save.restore();
-  return { game, sent: () => sent };
+  return { game, sent: () => sent, sdk: f.sdk };
 }
 
 test('one press on Retry checks and names the charge; the next press sends the step again', async () => {
@@ -63,5 +63,25 @@ test('the automatic check never sends such a step again on its own', async () =>
   await ux.execute([{ step: 'resolve' }]);
   assert.equal(sent(), 1);
   assert.equal(ux.getState().status, 'failed_charged');
+  ux.dispose();
+});
+
+test('while the batch is still closing, Retry only checks: no press sends the step until the charge is known', async () => {
+  const { game, sent, sdk } = await reopened();
+  const close = sdk.batch.close;
+  sdk.batch.close = async () => ({ status: 'closing', charged: 0, settled: false });
+  const ux = bar(game);
+  ux.refresh();
+  for (let press = 0; press < 3; press++) {
+    await ux.retry();
+    assert.equal(sent(), 1);
+    assert.equal(ux.getState().status, 'needs_reconcile');
+  }
+  sdk.batch.close = close;
+  await ux.retry();
+  assert.equal(sent(), 1);
+  assert.equal(ux.getState().status, 'failed_charged');
+  await ux.retry();
+  assert.equal(sent(), 2);
   ux.dispose();
 });
