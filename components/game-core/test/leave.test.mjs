@@ -2,7 +2,7 @@
 // Nothing changes on the page that is pressed; the next page that opens carries it out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expandValue } from '../src/slot-codec.mjs';
+import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { createLiveRecord, LIVE_KEY } from '../src/live-record.mjs';
 import { channelDefinition, seat } from './support/channel-game.mjs';
 import { completeMainReply, definition } from '../conformance/fixture.mjs';
@@ -365,6 +365,111 @@ for (const options of [undefined, capped]) for (const copied of [false, true]) t
   const d = await reopen(p);
   assert.deepEqual([d.state.value, d.locked], [9, null]);
   assert.deepEqual(rows(await d.turn.run(step, options)), applied);
+});
+
+/** Everything a player or another page can see that giving up must not touch. */
+const outside = (p) => structuredClone({
+  chat: p.transcript.messages, calls: p.transcript.contexts, sent: p.ops.size,
+  otherKeys: [...p.disk].filter(([key]) => key !== 'hg-s0' && key !== LIVE_KEY),
+  stream: p.host && { ...p.host.stats, live: p.host.live() },
+});
+const slotOf = (p, key = 'hg-s0') => {
+  const { header, body } = decodeSlot(p.disk.get(key));
+  return { conversation: header.conversation, label: header.label, mark: body.keys['hg-channel'] ?? null };
+};
+
+for (const stream of [true, false]) test(`what giving up keeps (${stream ? 'card stream' : 'no stream'}): chat, seats, stream, saved copies, the card's own data, the slot's name and mark`, async () => {
+  const p = stream ? streamPlatform() : platform();
+  p.disk.set('own', { theirs: 1 });
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(undefined, { label: 'copy' });
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  await p.running(A, a);
+  die(A);
+  const b = await reopen(p);
+  // What the seats had heard when the call was sent, which its record tells: not told twice.
+  const mark = live(p).rows.opaque.channel;
+  assert.equal(Boolean(mark), stream);
+  const before = [outside(p), { ...slotOf(p), mark }];
+  await b.slots.leave();
+  const c = await reopen(p);
+  assert.deepEqual([c.state.value, c.slots.left], [6, true]);
+  assert.deepEqual([outside(p), slotOf(p)], before);
+  // The copy is as good as before: loaded, it plays on.
+  const copy = c.slots.list().find((row) => row.label === 'copy');
+  await c.slots.load(copy.key);
+  assert.deepEqual([c.state.value, c.slots.left], [3, false]);
+  assert.deepEqual(rows(await c.turn.run(step)), applied);
+  assert.equal(c.state.value, 6);
+});
+
+test('what giving up ends: the reservation of the given-up turn, and the offer to retry', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await p.running(A, a, capped);
+  die(A);
+  p.closed.clear();
+  const b = await reopen(p);
+  await b.slots.leave();
+  assert.equal(p.closed.size, 0, 'the press alone ends nothing');
+  const c = await reopen(p);
+  assert.equal(p.closed.size, 1);
+  assert.equal(await codeOf(c.turn.retry()), 'nothing_to_retry');
+  assert.deepEqual(rows(await c.turn.run(step, capped)), applied);
+});
+
+test('a turn played after a give-up is taken back like any other when its page could not save it', async () => {
+  const p = platform();
+  const [, b] = await locked(p);
+  await b.slots.leave();
+  const C = p.open();
+  const c = await p.play(C);
+  C.fail = (key) => (key === LIVE_KEY ? null : offline());
+  const { call } = await p.running(C, c);
+  die(C);
+  call.settle(5);
+  await sleep(20);
+  const d = await reopen(p);
+  await d.turn.resume({ manual: true }).catch(() => {});
+  assert.deepEqual([d.state.value, d.locked], [8, null]);
+  assert.deepEqual(rows(await d.turn.run(step)), applied);
+});
+
+for (const played of [false, true]) test(`another tab still waits for the given-up call, which answers ${played ? 'after' : 'before'} the next turn: no game is lost or locked for good`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call, result } = await p.running(A, a, capped);
+  const b = await reopen(p);
+  await b.slots.leave();
+  const c = await reopen(p);
+  assert.deepEqual([c.state.value, c.slots.left], [3, true]);
+  if (played) {
+    assert.deepEqual(rows(await c.turn.run(step)), applied);
+    await c.save.checkpoint();
+  }
+  call.settle(7);
+  await result;
+  await sleep(50);
+  await a.save.checkpoint().catch(() => {});
+  if (played) assert.equal(p.saved(), 6, 'the waiting tab does not write over the turn played since');
+  const d = await reopen(p);
+  assert.equal(d.locked, null);
+  assert.equal(d.state.value, played ? 6 : 10);
+  assert.deepEqual(rows(await d.turn.run(step)), applied);
+});
+
+test('a save that cannot be read any more: nothing is changed, and the note stays', async () => {
+  const p = platform();
+  const [, b] = await locked(p);
+  await b.slots.leave();
+  const before = structuredClone([...p.disk]);
+  const def = definition();
+  const c = await p.play(p.open(), { ...def, saveVersion: 99, migrate: undefined });
+  assert.equal(c.slots.left, false);
+  assert.deepEqual([...p.disk], before);
+  const d = await reopen(p);
+  assert.deepEqual([d.state.value, d.slots.left], [3, true]);
 });
 
 /** Play a main-chat step on this page and give it its reply. */

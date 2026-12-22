@@ -2222,13 +2222,9 @@ export function saveSystem(runtime) {
     }
   }
 
-  // Play a saved game in this conversation. Like startNew, the game takes this conversation's
-  // current position: paid steps already made here stay counted, so loading an earlier save
-  // is the player's choice, not newer progress another page would protect. The saved game is
-  // the newest of its checkpoint and the completed turns journaled after it, as on restore.
-  async function adoptSlot({ record, slot, tasks = [] }, { goesOn = false, left = false } = {}) {
-    const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
-    if (!ready()) throw turnError('not_ready', 'Restore the game first');
+  /** The newest game a slot holds: its checkpoint, or a finished turn journaled after it. Null
+   * when nothing in it can be read. */
+  async function newestGame({ record, slot, tasks = [] }) {
     let best = null;
     const consider = (machine) => {
       if (machine && (!best || machine.g > best.g || (machine.g === best.g && machine.turn > best.turn))) best = machine;
@@ -2248,14 +2244,24 @@ export function saveSystem(runtime) {
         consider(machine);
       } catch { /* a journal that does not replay is left out */ }
     }
+    return best;
+  }
+
+  // Play a saved game in this conversation. Like startNew, the game takes this conversation's
+  // current position: paid steps already made here stay counted, so loading an earlier save
+  // is the player's choice, not newer progress another page would protect. The saved game is
+  // the newest of its checkpoint and the completed turns journaled after it, as on restore.
+  async function adoptSlot(saved) {
+    const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
+    if (!ready()) throw turnError('not_ready', 'Restore the game first');
+    const best = await newestGame(saved);
     if (!best) throw turnError('slot_unreadable', 'That slot has no game this version can load');
     // A load starts a new execution. definition.branch(state, { execution }) lets the game
     // re-key what lives outside the save under the old one, such as an AI seat's appended
-    // history, so the replay does not inherit the turns it replaced. After leave() the same game
-    // goes on, so the seats keep what they remember.
+    // history, so the replay does not inherit the turns it replaced.
     const execution = executionId();
     let machine = best;
-    if (typeof def.branch === 'function' && !goesOn) {
+    if (typeof def.branch === 'function') {
       // channels: whether the AI seats of this state remember through the card stream, which
       // follows the load by itself (multi-context-table keeps their instances then).
       const channels = runtime.channel?.hears(machine.state) ?? false;
@@ -2268,7 +2274,6 @@ export function saveSystem(runtime) {
     discardDirty();
     abortEpochWaits();
     runtime.epoch++;
-    if (left) runtime.leftEpoch = runtime.epoch;
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
@@ -2429,17 +2434,36 @@ export function saveSystem(runtime) {
     const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
     const turn = store.unsettledName();
     // The save holds everything by now and connects to the conversation, or something was sent
-    // after the press, in the main chat too: the press no longer says what the player wants, so the page stays as it
-    // opened. A save whose last call or reply is gone does not connect, and locks the next turn.
+    // after the press, in the main chat too: the press no longer says what the player wants, so
+    // the page stays as it opened. A save whose last call or reply is gone does not connect, and
+    // locks the next turn.
     if ((!unknown.length && !turn && positionMatches(statePosition, now)) || (turn && turn !== mark.turn) ||
         (now.history && mark.message !== undefined && now.position.message !== mark.message) ||
         unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0) && paid.operation !== mark.call)) {
       await store.clearLeave();
       return false;
     }
-    const undo = store.closeUnsettled();
-    const before = statePosition;
+    // Going on is not a load: the seats, the card stream, the saved copies and what the paid calls
+    // charged all stay as they are. So nothing is loaded here. What is needed is read first, and
+    // then changed in one go: the call given up and its turn, the replies that are gone, the game
+    // on the page (the save, under a new execution, so that no later call repeats a key).
     const { conversation } = now.position;
+    const batch = store.unsettledBatch();
+    const undo = store.closeUnsettled();
+    const saved = store.savedGame(store.active().key);
+    let machine = null;
+    let hash = null;
+    try {
+      machine = await newestGame(saved);
+      if (!machine && (saved.record || saved.tasks.length)) throw turnError('slot_unreadable', 'The save cannot be read');
+      hash = machine && await hashState(machine.state);
+      if (epoch !== runtime.epoch || runtime.busy || runtime.progressLock || identityBlocked || currentPosition !== now.position) {
+        throw turnError('not_ready', 'The page went on meanwhile');
+      }
+    } catch (error) {
+      undo();
+      throw error;
+    }
     // Every reply the saves name that the chat no longer has.
     observeStoredProgress(journals(), index().entries);
     const main = mainByConversation.get(conversation);
@@ -2449,29 +2473,26 @@ export function saveSystem(runtime) {
       .filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
     for (const id of goneReplies) leftReplies.add(id);
     if (goneReplies.includes(main?.receipt)) mainByConversation.delete(conversation);
-    try {
-      // With the save's own calls, listed or not: one that is gone is still part of the save.
-      const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
-      const position = { ...now.position, paid: latestPaid(known).map((entry) => (
-        { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) };
-      adoptPosition(position);
-      const saved = store.savedGame(store.active().key);
-      if (!saved.record && !saved.tasks.length) {
-        // Nothing was ever saved: the conversation starts a new game.
-        await store.clearLeave({ row: true });
-        return false;
-      }
-      // The card stream stays where it is: a playing save has no checkpoint to go back to, and a
-      // new stream would take from the seats every turn they remember. What a seat may have
-      // answered in the call given up stays in its memory too.
-      await adoptSlot(saved, { goesOn: true, left: Boolean(unknown.length || turn) });
-    } catch (error) {
-      undo();
-      statePosition = before;
-      for (const id of goneReplies) leftReplies.delete(id);
-      if (main) mainByConversation.set(conversation, main);
-      throw error;
+    // With the save's own calls, listed or not: one that is gone is still part of the save.
+    const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
+    adoptPosition({ ...now.position, paid: latestPaid(known).map((entry) => (
+      { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) });
+    // What the given-up turn had reserved is free again; without this it is once it expires.
+    if (batch) void sdk.batch.close(batch).catch(() => {});
+    if (!machine) {
+      // Nothing was ever saved: the conversation starts a new game.
+      await store.clearLeave({ row: true });
+      return false;
     }
+    discardDirty();
+    abortEpochWaits();
+    runtime.epoch++;
+    if (unknown.length || turn) runtime.leftEpoch = runtime.epoch;
+    runtime.clearRetryable?.();
+    runtime.abortNarration?.('conversation_changed');
+    emit('route:invalidate', { reason: 'restore' });
+    restoredExecution = null;
+    runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine);
     // If this write fails, the game goes on all the same and its next turn writes it; the mark
     // stays, so a page opened before that does this again.
     try {

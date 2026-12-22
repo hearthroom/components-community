@@ -358,6 +358,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     leaveMark, noteLeave, closeUnsettled,
     clearLeave: (options) => live.clearLeave(active.conversation, options),
     unsettledName: () => nameOf(unsettledTurn()),
+    unsettledBatch: () => unsettledTurn()?.batch ?? null,
     /** The recorded turn has its outcome: the next checkpoint stands for it. */
     turnSettled() { if (active) active.settled = true; },
     save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
