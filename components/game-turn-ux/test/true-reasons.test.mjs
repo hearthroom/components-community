@@ -18,7 +18,7 @@ function turn() {
 
 // Plays one turn against real game-core; each entry of `plan` is what the platform returns for
 // one call. Returns every state the bar showed and what was sent.
-async function play(plan) {
+async function play(plan, { seats = ['Seat 3'], offline = false } = {}) {
   const f = fixture();
   let calls = 0;
   f.sdk.context.run = async (_id, vars) => {
@@ -35,7 +35,8 @@ async function play(plan) {
   assert.equal(game.save.startNew('reasons'), true);
   const seen = [];
   const ux = createTurnUxCore({ game, setTimer: (fn) => setTimeout(fn, 0), clearTimer: clearTimeout, onStatusChange: (s) => seen.push(s) });
-  await ux.execute([{ step: 'resolve', actorLabel: 'Seat 3' }]);
+  if (offline) for (const part of ['history', 'context', 'archive']) f.sdk[part].list = async () => { throw Object.assign(new Error('offline'), { code: 'NETWORK' }); };
+  await ux.execute(seats.map((actorLabel) => ({ step: 'resolve', actorLabel })));
   const state = ux.getState();
   ux.dispose();
   return { state, seen, calls, game, f };
@@ -72,9 +73,38 @@ test('a call that ended with nothing keeps its own line and says nothing was cha
   }
 });
 
-test('a call the player stopped, and one dropped because the chat changed, are not called failures of the AI', async () => {
+test('a stopped call is not called a failure of the AI', async () => {
   assert.equal((await play([{ status: 'stopped', charged: 3 }])).state.error.key, 'ai_stopped');
-  assert.equal((await play([{ status: 'discarded', charged: 3 }])).state.error.key, 'ai_discarded');
+});
+
+test('a step that was never sent is not said to be waiting for its result', async () => {
+  const { state, calls } = await play([{ status: 'complete', charged: 5 }], { offline: true });
+  assert.equal(calls, 0);
+  assert.equal(state.error.key, 'network');
+  assert.equal(state.charge, 'none');
+  for (const lang of LOCALES) {
+    const t = TURN_TEXT[lang];
+    const line = sentence(state, t);
+    assert.ok(!line.includes(t.e_network), `${lang}: ${line}`);
+    assert.ok(line.startsWith(t.e_network_not_done), `${lang}: ${line}`);
+  }
+});
+
+test('a refused move with an unknown charge is a known outcome', () => {
+  const t = TURN_TEXT['zh-Hant'];
+  const state = { status: 'failed_charged', charge: 'unknown', error: { key: 'other', rowStatus: 'failed' } };
+  assert.equal(sentence(state, t), t.failed_charged);
+  assert.equal(sentence({ ...state, error: { key: 'other', rowStatus: 'unknown' } }, t), t.failed_unknown);
+});
+
+test('the charge line does not say whose charge it was: two seats can share one step name', async () => {
+  const { state } = await play([{ status: 'complete', charged: 5 }, { status: 'failed', charged: 0 }], { seats: ['Seat 1', 'Seat 2'] });
+  assert.equal(state.actorLabel ?? state.error.actorLabel, 'Seat 2');
+  const thisStep = { 'zh-Hant': '這一步', 'zh-Hans': '这一步', en: 'This step', ja: 'このステップ', ko: '이 단계' };
+  for (const lang of LOCALES) {
+    assert.ok(thisStep[lang], lang);
+    assert.ok(!TURN_TEXT[lang].charge_some.includes(thisStep[lang]), lang);
+  }
 });
 
 test('a call the player stopped is not sent again until the player presses Retry, reload included', async () => {

@@ -19,7 +19,7 @@ const TOOL_CODES = new Set(['MODEL_UNSUPPORTED', 'tool_mode_unsupported']);
 const WAIT_CODES = new Set(['RATE_LIMITED', 'PAUSED']);
 // Failures that the same request will hit again: retrying them on its own only wastes the
 // player's wait (credits, a model that cannot use tools, a refused or changed step). 'stopped' is
-// the player's own stop from the AI call panel: only the player sends it again.
+// a call stopped on purpose, mostly by the player in the AI call panel: only the player sends it again.
 const NO_AUTO_RETRY = new Set(['cancelled', 'stopped', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
   'INVALID_ARGS', 'NOT_SUPPORTED', 'MODEL_UNSUPPORTED', 'tool_mode_unsupported', 'moderated',
   'step_version_changed', 'budget_exceeded', 'confirmation_unavailable',

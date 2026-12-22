@@ -129,7 +129,7 @@ const EXPECTED = {
   invalid_main_text: 'CARD-ERROR', send_failed: 'UNKNOWN', main_not_sent: 'MSG-NOT-SENT',
   forced_tool_missing: 'AI-NO-MOVE', tool_missing: 'AI-NO-MOVE', wrong_tool: 'AI-BAD-MOVE', invalid_tool_args: 'AI-BAD-MOVE',
   command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
-  interrupted: 'AI-CUT-OFF', stopped: 'AI-STOPPED', discarded: 'AI-DROPPED', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
+  interrupted: 'AI-CUT-OFF', stopped: 'AI-STOPPED', discarded: 'NO-RECORD', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
   confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
   newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED', context_full: 'CONTEXT-FULL',
 };

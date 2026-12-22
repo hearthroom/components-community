@@ -47,10 +47,9 @@ export const TURN_ERRORS = Object.freeze({
   ai_failed: Object.freeze({ id: 'AI-FAILED', kind: 'model', retry: true }),
   // Part of a reply (perhaps only thinking) had arrived when the call ended.
   ai_interrupted: Object.freeze({ id: 'AI-CUT-OFF', kind: 'model', retry: true }),
-  // Stopped from the platform's AI call panel.
+  // Stopped: by the player in the platform's AI call panel, or by the platform when the chat
+  // branches or goes back while the call runs.
   ai_stopped: Object.freeze({ id: 'AI-STOPPED', kind: 'model', retry: true }),
-  // The chat's history changed while the call ran, so the platform dropped its reply.
-  ai_discarded: Object.freeze({ id: 'AI-DROPPED', kind: 'model', retry: true }),
   ai_moderated: Object.freeze({ id: 'AI-BLOCKED', kind: 'model', retry: true }),
   no_record: Object.freeze({ id: 'NO-RECORD', kind: 'unknown', retry: true }),
   // The server did not answer (a dropped connection or a 5xx). Retry checks the step first, on
@@ -87,8 +86,9 @@ const BY_CODE = Object.freeze({
   forced_tool_missing: 'ai_no_action', tool_missing: 'ai_no_action',
   wrong_tool: 'ai_bad_action', invalid_tool_args: 'ai_bad_action', command_rejected: 'ai_bad_action',
   output_limit: 'ai_too_long', service_unavailable: 'ai_failed', failed: 'ai_failed',
-  interrupted: 'ai_interrupted', stopped: 'ai_stopped', discarded: 'ai_discarded', moderated: 'ai_moderated',
-  // outcome
+  interrupted: 'ai_interrupted', stopped: 'ai_stopped', moderated: 'ai_moderated',
+  // outcome. A dropped call's entry is gone from the platform's record.
+  discarded: 'no_record',
   confirmation_required: 'no_record', confirmation_unavailable: 'result_unknown',
   confirmation_timeout: 'result_unknown', NETWORK: 'network',
   newer_progress: 'newer_progress', progress_unverified: 'progress_unverified',

@@ -53,19 +53,19 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI 在這一步已經連續 {n} 次沒有照遊戲規則行動，可以換模型或重試。",
     e_ai_too_long: "AI 的回應太長，在中途被截斷了，可以重試或換模型。",
     e_ai_failed: "沒有收到 AI 的回應，可以重試或換模型。",
-    e_ai_discarded: "等待期間對話有變動，這次的 AI 回應沒有採用，可以重試。",
     e_ai_stopped: "這次的 AI 回應已停止，可以重試。",
     e_ai_interrupted: "AI 的回應到一半中斷了，可以重試或換模型。",
     e_ai_moderated: "這次的回應受到內容規範限制，重試可能得到同樣的結果，可以換模型。",
     e_no_record: "平台沒有這一步的紀錄，可以重試。",
     e_network: "伺服器暫時沒有回應，這一步的結果還沒確認。",
+    e_network_not_done: "伺服器暫時沒有回應，這一步沒有完成。",
     e_unsaved_progress: "上次存檔之後的進度沒有存起來，沒辦法接回來，可以從存檔接著玩。",
     reconcile_network: "伺服器暫時沒有回應，這一步的結果還沒確認。按「重試」會先核對。",
     continueFromSave: "從存檔接著玩",
     e_card_updated: "卡片剛更新過，這一步沒辦法重試，請繼續遊戲。",
     e_card_error: "這張卡片的這一步設定有誤，沒辦法送出，請把錯誤代碼回報給作者。",
     charge_none: "沒有扣積分。",
-    charge_some: "這一步有扣積分，可在上方「紀錄」查看。",
+    charge_some: "已扣積分，可在上方「紀錄」查看。",
     charge_unknown: "是否扣了積分，可在上方「紀錄」確認。",
     errorCode: "錯誤代碼 {code}",
     copyReport: "複製錯誤報告",
@@ -125,19 +125,19 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI 在这一步已经连续 {n} 次没有按游戏规则行动，可以换模型或重试。",
     e_ai_too_long: "AI 的回复太长，中途被截断了，可以重试或换模型。",
     e_ai_failed: "没有收到 AI 的回复，可以重试或换模型。",
-    e_ai_discarded: "等待期间对话有变动，这次的 AI 回复没有采用，可以重试。",
     e_ai_stopped: "这次的 AI 回复已停止，可以重试。",
     e_ai_interrupted: "AI 的回复到一半中断了，可以重试或换模型。",
     e_ai_moderated: "这次的回复受到内容规范限制，重试可能得到同样的结果，可以换模型。",
     e_no_record: "平台没有这一步的记录，可以重试。",
     e_network: "服务器暂时没有响应，这一步的结果还没确认。",
+    e_network_not_done: "服务器暂时没有响应，这一步没有完成。",
     e_unsaved_progress: "上次存档之后的进度没有存下来，没办法接回来，可以从存档接着玩。",
     reconcile_network: "服务器暂时没有响应，这一步的结果还没确认。按“重试”会先核对。",
     continueFromSave: "从存档接着玩",
     e_card_updated: "卡片刚更新过，这一步没法重试，请继续游戏。",
     e_card_error: "这张卡片的这一步设置有误，没法送出，请把错误代码反馈给作者。",
     charge_none: "没有扣积分。",
-    charge_some: "这一步有扣积分，可在上方“记录”查看。",
+    charge_some: "已扣积分，可在上方“记录”查看。",
     charge_unknown: "是否扣了积分，可在上方“记录”确认。",
     errorCode: "错误代码 {code}",
     copyReport: "复制错误报告",
@@ -197,19 +197,19 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "The AI hasn't made a valid move on this step {n} times in a row. Switch models, or retry.",
     e_ai_too_long: "The AI's reply ran too long and was cut off. Retry or switch models.",
     e_ai_failed: "No reply came from the AI. Retry or switch models.",
-    e_ai_discarded: "The chat changed while you were waiting, so the AI's reply wasn't used. You can retry.",
     e_ai_stopped: "The AI's reply was stopped. You can retry.",
     e_ai_interrupted: "The AI's reply was cut off partway. Retry or switch models.",
     e_ai_moderated: "Content rules stopped this reply. Retrying may give the same result, so try another model.",
     e_no_record: "The platform has no record of this step. You can retry.",
     e_network: "The server didn't respond, and this step's result isn't confirmed yet.",
+    e_network_not_done: "The server didn't respond, so this step didn't finish.",
     e_unsaved_progress: "Progress after your last save wasn't saved and can't be brought back. You can continue from the save.",
     reconcile_network: "The server didn't respond, and this step's result isn't confirmed yet. Retry checks the result first.",
     continueFromSave: "Continue from save",
     e_card_updated: "The card was just updated, so this step can't be retried. Keep playing.",
     e_card_error: "This card has a setup problem in this step, so it couldn't be sent. Report the error code to the author.",
     charge_none: "Nothing was charged.",
-    charge_some: "This step used credits. See Records above.",
+    charge_some: "Credits were used. See Records above.",
     charge_unknown: "Check Records above to see whether anything was charged.",
     errorCode: "Error code {code}",
     copyReport: "Copy error report",
@@ -269,19 +269,19 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI がこのステップで {n} 回続けてゲームのルールどおりに行動できませんでした。モデルを変更するか、再試行してください。",
     e_ai_too_long: "AI の返答が長すぎて途中で切れました。再試行するか、モデルを変更してください。",
     e_ai_failed: "AI から返答を受け取れませんでした。再試行するか、モデルを変更してください。",
-    e_ai_discarded: "待っている間に会話が変わったため、AI の返答は使われませんでした。再試行できます。",
     e_ai_stopped: "AI の返答を停止しました。再試行できます。",
     e_ai_interrupted: "AI の返答が途中で途切れました。再試行するか、モデルを変更してください。",
     e_ai_moderated: "この返答はコンテンツ規約により止められました。再試行しても同じ結果になる場合があるため、モデルの変更をお試しください。",
     e_no_record: "このステップの記録がプラットフォームにありません。再試行できます。",
     e_network: "サーバーから応答がなく、このステップの結果はまだ確認できていません。",
+    e_network_not_done: "サーバーから応答がなく、このステップは完了していません。",
     e_unsaved_progress: "前回のセーブ以降の進行は保存されておらず、戻せません。セーブから続けられます。",
     reconcile_network: "サーバーから応答がなく、このステップの結果はまだ確認できていません。「再試行」を押すと、先に結果を確認します。",
     continueFromSave: "セーブから続ける",
     e_card_updated: "カードが更新されたため、このステップは再試行できません。ゲームを続けてください。",
     e_card_error: "このカードのこのステップの設定に問題があり、送信できませんでした。エラーコードを作者に伝えてください。",
     charge_none: "ポイントは減っていません。",
-    charge_some: "このステップでポイントが使われました。上の「履歴」で確認できます。",
+    charge_some: "ポイントが使われました。上の「履歴」で確認できます。",
     charge_unknown: "ポイントが使われたかどうかは上の「履歴」で確認できます。",
     errorCode: "エラーコード {code}",
     copyReport: "エラーレポートをコピー",
@@ -341,19 +341,19 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI가 이 단계에서 {n}번 연속 게임 규칙대로 행동하지 못했어요. 모델을 바꾸거나 다시 시도해 보세요.",
     e_ai_too_long: "AI의 답변이 너무 길어서 중간에 잘렸어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_failed: "AI의 답변을 받지 못했어요. 다시 시도하거나 모델을 바꿔 보세요.",
-    e_ai_discarded: "기다리는 동안 대화가 바뀌어서 AI의 답변은 사용하지 않았어요. 다시 시도할 수 있어요.",
     e_ai_stopped: "AI 답변이 중지됐어요. 다시 시도할 수 있어요.",
     e_ai_interrupted: "AI의 답변이 중간에 끊겼어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_moderated: "콘텐츠 규정 때문에 이 답변이 멈췄어요. 다시 시도해도 결과가 같을 수 있으니 다른 모델을 써 보세요.",
     e_no_record: "플랫폼에 이 단계의 기록이 없어요. 다시 시도할 수 있어요.",
     e_network: "서버가 응답하지 않아 이 단계의 결과를 아직 확인하지 못했어요.",
+    e_network_not_done: "서버가 응답하지 않아 이 단계가 끝나지 않았어요.",
     e_unsaved_progress: "마지막 저장 이후 진행은 저장되지 않아 되돌릴 수 없어요. 저장한 곳부터 이어서 할 수 있어요.",
     reconcile_network: "서버가 응답하지 않아 이 단계의 결과를 아직 확인하지 못했어요. ‘다시 시도’를 누르면 먼저 확인해요.",
     continueFromSave: "저장한 곳부터 계속",
     e_card_updated: "카드가 방금 업데이트돼서 이 단계는 다시 시도할 수 없어요. 게임을 계속하세요.",
     e_card_error: "이 카드의 이 단계 설정에 문제가 있어서 보내지 못했어요. 오류 코드를 제작자에게 알려 주세요.",
     charge_none: "포인트는 차감되지 않았어요.",
-    charge_some: "이 단계에서 포인트가 차감됐어요. 위의 ‘기록’에서 확인하세요.",
+    charge_some: "포인트가 차감됐어요. 위의 ‘기록’에서 확인하세요.",
     charge_unknown: "포인트가 차감됐는지는 위의 ‘기록’에서 확인하세요.",
     errorCode: "오류 코드 {code}",
     copyReport: "오류 보고서 복사",
@@ -400,17 +400,19 @@ export function sentence(state, text) {
     if (state.error?.key === 'save_full') return text.failed_recheck_full;
     if (!state.error || ['unknown', 'before', 'card'].includes(TURN_ERRORS[state.error.key]?.kind)) return text.failed_recheck;
   }
+  // A row that ended as anything but unknown has a known outcome: the step did not finish.
+  const outcomeKnown = !!state.error?.rowStatus && state.error.rowStatus !== 'unknown';
   // A named failure: its own reason and next step, then what was charged.
   // The same step failed on the bar again: say how many times, and point to another model.
   const repeated = state.failedStops >= 2 && ['ai_no_action', 'ai_bad_action'].includes(state.error?.key) && text.e_ai_repeat;
   const reason = (s === 'failed_uncharged' || s === 'failed_charged') && state.error
-    ? (repeated ? text.e_ai_repeat.replace('{n}', String(state.failedStops)) : text['e_' + state.error.key]) : undefined;
+    ? (repeated ? text.e_ai_repeat.replace('{n}', String(state.failedStops)) : state.error.key === 'network' && outcomeKnown ? text.e_network_not_done : text['e_' + state.error.key]) : undefined;
   if (reason) {
     const charge = state.charge === 'none' ? text.charge_none : state.charge === 'some' ? text.charge_some : text.charge_unknown;
     return charge ? reason + (reason.endsWith('。') ? '' : ' ') + charge : reason;
   }
   // An earlier attempt of this step can be charged while this one's outcome is still unknown.
-  if (s === 'failed_charged' && (state.charge === 'unknown' || state.error?.key === 'result_unknown')) return text.failed_unknown;
+  if (s === 'failed_charged' && ((state.charge === 'unknown' && !outcomeKnown) || state.error?.key === 'result_unknown')) return text.failed_unknown;
   if (s === 'insufficient' && state.charge && state.charge !== 'none') return text.insufficient_charged;
   if (s === 'ready') return '';
   // The bar's own Switch model button opens the picker (for this seat when the card wires it),
