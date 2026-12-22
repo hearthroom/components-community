@@ -247,6 +247,9 @@ contexts declare history from the card stream remember through the platform.
   playing over it. If the records cannot be read right after a load or a new game, the next
   turn locks uncharged and a reload plays on. A game that an older version left locked plays on
   after a reload; one that was charged offers game.save.continueFromSave().
+- A load or a new game moves the stream, which stops the card's running calls: what they have
+  produced is charged. game-core waits for its own; one the card made with sdk.context itself is
+  yours to wait for or stop first.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,
