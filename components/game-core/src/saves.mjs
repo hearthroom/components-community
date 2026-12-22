@@ -693,11 +693,18 @@ export function saveSystem(runtime) {
     return Object.assign(new Error('The complete save would replace known paid progress'), { code: 'newer_progress' });
   }
 
-  function knownConversations() {
-    return new Set([
+  /** The conversations whose progress a write must not lose. Without slots every conversation's
+   * saves share one set of keys, so that is each one known. A slot holds one game: only what is
+   * in it, or belongs in it, can be written over. */
+  function conversationsToKeep(position, entries) {
+    const known = new Set([
       ...paidByConversation.keys(),
       ...[...mainByConversation].filter(([, main]) => main.receipt).map(([id]) => id),
     ]);
+    if (!runtime.slots) return known;
+    const held = new Set([position.conversation, ...entries.map((entry) => entry.conversation),
+      ...journals().map((task) => task.position?.conversation)]);
+    return new Set([...known].filter((conversation) => held.has(conversation)));
   }
 
   function coversKnownProgress(position, conversation) {
@@ -748,7 +755,7 @@ export function saveSystem(runtime) {
       retainedRoutes.add(task.position.conversation);
     }
 
-    for (const conversation of knownConversations()) {
+    for (const conversation of conversationsToKeep(position, previousEntries)) {
       if (retainedRoutes.has(conversation) || await savedProgress(entries, conversation)) continue;
       if (checkpoint && await savedProgress(previousEntries, conversation)) {
         throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
@@ -824,7 +831,7 @@ export function saveSystem(runtime) {
       retainedRoutes.add(task.position.conversation);
     }
 
-    for (const conversation of knownConversations()) {
+    for (const conversation of conversationsToKeep(position, previousEntries)) {
       if (retainedRoutes.has(conversation)) continue;
       const covered = entries.some((entry) => entry.conversation === conversation &&
         entry.position && coversKnownProgress(entry.position, conversation));
@@ -1672,7 +1679,7 @@ export function saveSystem(runtime) {
         observeStoredProgress(records, old.entries);
         const protectedSlots = new Set(records.filter((task) => !task.completed &&
           (!completion || !sameConversation(task, now.position))).map((task) => task.slot));
-        for (const conversation of knownConversations()) {
+        for (const conversation of conversationsToKeep(position, old.entries)) {
           if (position.conversation === conversation && coversKnownProgress(position, conversation)) continue;
           if (records.some(task => task.position.conversation === conversation &&
               !paidConflict(task.position, task.inFlight) && includesMain(task.position, mainByConversation.get(conversation)))) continue;
