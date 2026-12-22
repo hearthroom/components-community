@@ -71,6 +71,7 @@ playButton.onclick = async () => {
 | `renderBanner(container)` | `container` の先頭に状態バーを追加し、削除関数を返します |
 | `renderSlots(container, { onClose, label })` | `{ slots: true }` で作ったゲーム用。セーブ画面（一覧、保存、ロード、新しいゲーム、削除。置き換えや削除の前に確認）を `container` に描き、削除関数を返します |
 | `execute(steps)` | AI ステップを実行し、進行と結果に合わせて状態バーを更新。`game.turn.run` が例外を投げた場合は先にバーを更新してから再送出します |
+| `stop()` | カード独自の停止ボタン用。送信中の呼び出し、自動再試行前の待機、カウントダウンを止めます。状態バーには「再試行」が表示され、プレイヤーが押すまで送信しません。何も進行していなければ `false` を返します |
 | `retry()` | `game.turn.retry()` で同一ターンの失敗ステップを再試行 |
 | `switchModel()` | `onSwitchModel(state)` またはホストのモデル選択を起動 |
 | `skip()` | 失敗状態で `onSkip(state)` を呼び出し、`false` 以外ならバーを閉じます |

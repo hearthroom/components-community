@@ -163,6 +163,25 @@ test('after a reload the stopped turn can still go on', async () => {
   assert.deepEqual([p.ops.size, again.state.value], [4, 9]);
 });
 
+test('the page is closed after a stop, before the call has settled: it opens on that call, charged once', async () => {
+  const { p, tab, game } = await begin(plain(), { settles: false });
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  tab.hang = true;
+  void game.turn.run(step).catch(() => {});
+  await until(() => p.sends === 2, 'the call');
+  game.turn.stop();
+  tab.close();
+  await sleep(50);
+  p.last.settle(0, stopped);
+  const again = await p.play(p.open(), plain());
+  assert.deepEqual([again.locked, again.turn.pending()?.state], [null, 'in-flight']);
+  assert.deepEqual(rows(await again.turn.resume({ manual: true })), [['failed', 'stopped', 1]]);
+  assert.equal(p.ops.size, 2, 'nothing was sent again');
+  await again.turn.retry();
+  assert.deepEqual([p.ops.size, again.state.value], [3, 6]);
+});
+
 test('with nothing on its way there is nothing to stop; a narration is stopped too', async () => {
   const { p, tab, game } = await begin();
   assert.equal(game.turn.stop(), false);
