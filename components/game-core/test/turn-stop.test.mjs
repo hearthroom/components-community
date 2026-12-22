@@ -1,0 +1,178 @@
+// game.turn.stop(): the card's own stop button. It does what the player's stop in the platform's
+// call list does, waits for the charge to settle, and leaves the turn ready to go on.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { definition } from '../conformance/fixture.mjs';
+import { die, offline, platform, rows, sleep, step, until } from './support/tabs.mjs';
+
+const three = [...step, ...step, ...step];
+const stopped = { status: 'stopped', charged: 1, toolCall: undefined };
+// No default move: a stopped call stays a stopped step.
+const plain = (extra = {}) => {
+  const def = definition();
+  const { fallback: _fallback, ...resolve } = def.steps.resolve;
+  return { ...def, steps: { ...def.steps, resolve: { ...resolve, ...extra } } };
+};
+
+/** A page that hands the call's signal to the platform, which settles a stopped call. */
+async function begin(def = plain(), { settles = true } = {}) {
+  const p = platform();
+  const tab = p.open();
+  const { run } = tab.sdk.context;
+  const signals = [];
+  tab.sdk.context.run = (context, vars, opts) => {
+    if (opts.signal?.aborted) throw Object.assign(new Error('signal is already aborted'), { code: 'INVALID_ARGS' });
+    const done = run(context, vars, { ...opts, signal: undefined });
+    const { last } = p;
+    signals.push(opts.signal);
+    if (settles) opts.signal?.addEventListener('abort', () => { if (!last.settled) last.settle(0, stopped); });
+    return done;
+  };
+  const game = await p.play(tab, def);
+  game.save.startNew();
+  return { p, tab, game, signals };
+}
+
+for (const options of [undefined, { maxCharge: 50 }]) test(`a stop ends the turn on the step it stopped, and retry goes on from there (${options ? 'with a cap' : 'no cap'})`, async () => {
+  const { p, tab, game } = await begin();
+  const run = game.turn.run(three, options);
+  tab.hang = true;
+  await until(() => p.sends === 1, 'the first call');
+  if (!p.last.settled) p.last.settle(3);
+  await until(() => p.sends === 2, 'the second call');
+  assert.equal(game.turn.stop(), true);
+  assert.deepEqual(rows(await run), [['applied', null, 2], ['failed', 'stopped', 1], ['stopped', 'previous_step_stopped', 0]]);
+  assert.deepEqual([p.sends, game.state.value, game.turn.pending(), game.locked], [2, 3, null, null]);
+  assert.equal(game.turn.stop(), false, 'nothing left to stop');
+  assert.equal(game.turn.retryable().error, 'stopped');
+  tab.hang = false;
+  assert.deepEqual(rows(await game.turn.retry()), [['applied', null, 2], ['applied', null, 2]]);
+  assert.deepEqual([p.ops.size, game.state.value], [4, 9]);
+});
+
+test('it leaves the game exactly as a stop in the platform\'s own list does', async () => {
+  const seen = [];
+  for (const own of [true, false]) {
+    const { p, tab, game } = await begin();
+    tab.hang = true;
+    const run = game.turn.run(three);
+    await until(() => p.sends === 1, 'the call');
+    if (own) game.turn.stop(); else p.last.settle(0, stopped);
+    const result = await run;
+    await game.save.checkpoint();
+    const { error, steps, channel, charge, stepCharge } = game.turn.retryable();
+    seen.push({ rows: rows(result), value: game.state.value, retry: { error, steps: steps.length, channel, charge, stepCharge }, keys: p.keys() });
+  }
+  assert.deepEqual(seen[0], seen[1]);
+});
+
+test('an answer that arrives all the same is kept, and nothing more is sent', async () => {
+  const { p, tab, game } = await begin(plain(), { settles: false });
+  tab.hang = true;
+  const run = game.turn.run(three);
+  await until(() => p.sends === 1, 'the call');
+  game.turn.stop();
+  p.last.settle(3);
+  assert.deepEqual(rows(await run), [['applied', null, 2], ['stopped', 'stopped', 0], ['stopped', 'previous_step_stopped', 0]]);
+  assert.deepEqual([p.sends, game.state.value], [1, 3]);
+  tab.hang = false;
+  await game.turn.retry();
+  assert.deepEqual([p.ops.size, game.state.value], [3, 9]);
+});
+
+test('a stop before anything is sent sends nothing and charges nothing', async () => {
+  const { p, game } = await begin();
+  const run = game.turn.run(three);
+  assert.equal(game.turn.stop(), true);
+  assert.deepEqual(rows(await run), [['stopped', 'stopped', 0], ['stopped', 'previous_step_stopped', 0], ['stopped', 'previous_step_stopped', 0]]);
+  assert.equal(p.sends, 0);
+  const retry = game.turn.retry();
+  game.turn.stop();
+  assert.deepEqual(rows(await retry)[0], ['stopped', 'stopped', 0]);
+  assert.equal(p.sends, 0);
+  await game.turn.retry();
+  assert.deepEqual([p.ops.size, game.state.value], [3, 9]);
+});
+
+test('a stop while the turn is being saved before a call holds the call back', async () => {
+  const { p, tab, game } = await begin();
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  const { set } = tab.sdk.save;
+  tab.sdk.save.set = async (key, value) => { await sleep(20); return set(key, value); };
+  const run = game.turn.run(step, { maxCharge: 50 });
+  await sleep(10);
+  game.turn.stop();
+  assert.deepEqual(rows(await run), [['stopped', 'stopped', 0]]);
+  assert.deepEqual([p.sends, game.turn.pending()], [1, null]);
+  assert.deepEqual(rows(await game.turn.retry()), [['applied', null, 2]]);
+});
+
+test('a stop during a wrong answer\'s call sends no repair', async () => {
+  const { p, tab, game } = await begin(plain({ repair: 1 }), { settles: false });
+  tab.hang = true;
+  const run = game.turn.run(step);
+  await until(() => p.sends === 1, 'the call');
+  game.turn.stop();
+  p.last.settle(0, { toolCall: { valid: false, name: 'move' } });
+  const result = await run;
+  assert.equal(p.sends, 1);
+  assert.equal(result.rows.at(-1).error, 'stopped');
+  assert.equal(game.turn.retryable().error, 'stopped');
+});
+
+test('a step with a default move plays it, and the steps after it are not sent', async () => {
+  const { p, tab, game } = await begin(definition());
+  tab.hang = true;
+  const run = game.turn.run(three);
+  await until(() => p.sends === 1, 'the call');
+  game.turn.stop();
+  assert.deepEqual(rows(await run).map(([status, error]) => [status, error]), [['fallback', 'stopped'], ['stopped', 'stopped'], ['stopped', 'previous_step_stopped']]);
+  assert.deepEqual([p.sends, game.state.value], [1, 1]);
+});
+
+test('the connection drops after a stop: the outcome is checked later, never sent again', async () => {
+  const { p, tab, game } = await begin(plain(), { settles: false });
+  const { run } = tab.sdk.context;
+  tab.sdk.context.run = async (...args) => { void run(...args); await until(() => args[2].signal.aborted, 'the stop'); throw offline(); };
+  tab.hang = true;
+  const turn = game.turn.run(step);
+  await until(() => p.sends === 1, 'the call');
+  game.turn.stop();
+  const result = await turn;
+  assert.equal(result.rows.at(-1).status, 'unknown');
+  assert.equal(p.sends, 1);
+  p.last.settle(0, stopped);
+  tab.sdk.context.run = run;
+  assert.equal(rows(await game.turn.resume({ manual: true }))[0][1], 'stopped');
+  assert.deepEqual([p.ops.size, game.turn.retryable().error], [1, 'stopped']);
+});
+
+test('after a reload the stopped turn can still go on', async () => {
+  const { p, tab, game } = await begin();
+  tab.hang = true;
+  const run = game.turn.run(three);
+  await until(() => p.sends === 1, 'the call');
+  game.turn.stop();
+  await run;
+  await game.save.checkpoint();
+  die(tab);
+  const again = await p.play(p.open(), plain());
+  assert.deepEqual([again.turn.pending(), again.turn.retryable().error, again.turn.retryable().steps.length], [null, 'stopped', 3]);
+  await again.turn.retry();
+  assert.deepEqual([p.ops.size, again.state.value], [4, 9]);
+});
+
+test('with nothing on its way there is nothing to stop; a narration is stopped too', async () => {
+  const { p, tab, game } = await begin();
+  assert.equal(game.turn.stop(), false);
+  await game.turn.run(step);
+  tab.hang = true;
+  const told = game.ai.narrate('turn', {}).then(() => 'told', (error) => error.name);
+  await until(() => p.sends === 2, 'the narration');
+  assert.equal(game.turn.stop(), true);
+  assert.equal(await told, 'AbortError');
+  assert.equal(game.turn.stop(), false);
+  tab.hang = false;
+  assert.deepEqual(rows(await game.turn.run(step)), [['applied', null, 2]]);
+});
