@@ -41,7 +41,8 @@ async function playMain(p, tab, game, id) {
   bump(p);
   await turn;
 }
-const bump = (p) => { p.transcript.revision = String(Number(p.transcript.revision) + 1); };
+let revision = 10;
+const bump = (p) => { p.transcript.revision = String(++revision); };
 const lastReply = (p) => p.transcript.messages.findLastIndex((item) => item.role === 'ai');
 
 /** A game at 3 with a copy of it, and then what the player or the network does. now: its value. */
@@ -546,4 +547,80 @@ test('the save of the conversation the player went to is not restored there: loa
   await game.slots.load(key);
   assert.equal(game.state.value, value);
   assert.equal(a.saved(PLAYING), 3);
+});
+
+// What the game was made of (m: a main-chat reply, c: a seat's call), whether its last turn was
+// also written as a checkpoint, and what became of the replies before the page was opened again.
+const harm = {
+  'the last reply deleted': (list) => { list.splice(list.findLastIndex((item) => item.role === 'ai'), 1); },
+  'the last reply rewritten': (list) => { list[list.findLastIndex((item) => item.role === 'ai')].id = 'rewritten'; },
+  'every message deleted': (list) => { list.splice(0); },
+};
+for (const made of ['m', 'mm', 'cm', 'mc', 'cmm', 'mcm']) for (const written of [true, false]) for (const [what, hurt] of Object.entries(harm)) {
+  test(`${made}, ${written ? 'saved' : 'its last turn only on record'}, ${what}: every way plays on after a reload`, async () => {
+    for (const [name, way] of Object.entries(replace)) {
+      const p = platform();
+      const tab = p.open();
+      const first = await p.play(tab);
+      first.save.startNew();
+      let copied;
+      for (const [index, kind] of [...made].entries()) {
+        if (kind === 'c') await first.turn.run(step); else await playMain(p, tab, first, `reply-${index}`);
+        if (!index) { await first.save.checkpoint(); await first.slots.saveAs(COPY); copied = first.state.value; }
+      }
+      if (written) await first.save.checkpoint(); else await sleep(20);
+      const { value } = first.state;
+      die(tab);
+      hurt(p.transcript.messages);
+      bump(p);
+      const game = await reopen(p);
+      await way.run(game);
+      const now = game.state.value;
+      if (name === 'a new game') assert.equal(now, 0);
+      else if (name === 'another save') assert.equal(now, copied);
+      // A seat's call whose turn was still being written when the page closed is lost with it.
+      else assert.equal(now, made === 'mc' && !written ? copied : value);
+      await playsOn(p, game, now);
+    }
+  });
+}
+
+test('restoring again fails before the restored game was written: loading it keeps the progress', async () => {
+  const p = platform();
+  p.transcript.messages.push({ id: 'ordinary', role: 'ai', complete: true });
+  await p.begin();
+  const game = await reopen(p);
+  assert.equal(game.state.value, 3);
+  assert.equal(game.dispatch('move', { by: 7 }).ok, true);
+  p.transcript.messages.pop();
+  bump(p);
+  assert.equal(await game.save.restore(), false);
+  await game.slots.load(PLAYING);
+  assert.equal(game.state.value, 10);
+});
+
+test("the clock was set back while the other one stood still: another tab's progress is not written over", async (t) => {
+  const p = platform();
+  const [, a] = await p.begin();
+  const old = await reopen(p);
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() - 600_000);
+  for (const name of ['the save being played', 'a new game']) assert.ok(await codeOf(replace[name].run(old)));
+  assert.equal(p.saved(), 6);
+});
+
+test('a reply is deleted on the page that plays the game: loading the save being played keeps what is not written yet', async () => {
+  const p = platform();
+  const tab = p.open();
+  const game = await p.play(tab);
+  game.save.startNew();
+  await playMain(p, tab, game, 'reply-1');
+  p.transcript.messages.splice(lastReply(p), 1);
+  bump(p);
+  const { value } = game.state;
+  assert.equal(game.dispatch('move', { by: 7 }).ok, true);
+  await game.slots.load(PLAYING);
+  assert.equal(game.state.value, value + 7);
 });

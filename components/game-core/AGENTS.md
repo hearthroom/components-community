@@ -198,7 +198,7 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   has not seen may be another tab's progress, and it is refused; reloading starts the time again.
 - A turn played while the calls are read is kept: another save or a new game rejects with BUSY.
 - Loading the slot being played leaves the card stream, and so what the AI seats remember, as it is.
-  Only when lost paid calls had gone into the stream does it start over from the game's kept record.
+  Only when paid calls were lost does it start over from the game's kept record.
 - Known limitation, older than 1.9.4: in a game with main-chat moves only, after its last reply was
   deleted and the page reloaded, restore() is false and game.save.startNew() then replaces the save.
 - slot_busy: this game waits for a result, or a call in this conversation is still running. Offer

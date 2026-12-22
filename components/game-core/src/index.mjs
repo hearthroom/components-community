@@ -277,7 +277,7 @@ export function createGame(def, sdk, options = {}) {
         if (playing && restored && error?.code === 'BUSY') return;
         throw error;
       }
-      if (playing && restored && !pass?.blocked) return;
+      if (playing && restored && !pass?.blocked && !pass?.ahead) return;
       if (playing && !(await saves.checkpointIntact())) throw turnError('slot_unreadable', 'That slot cannot be read');
       slots.checkPlayable(key);
       let saved;
