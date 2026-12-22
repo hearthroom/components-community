@@ -68,6 +68,7 @@ test('a failed panel action gets a save sentence and a known error code', () => 
   assert.equal(slotFailure(Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS' })).sentence, 'failTooLarge');
   assert.equal(slotFailure(Object.assign(new Error('save quota exceeded'), { code: 'INVALID_ARGS' })).sentence, 'failTooLarge');
   assert.deepEqual(slotFailure(Object.assign(new Error('too many save keys'), { code: 'INVALID_ARGS' })), { key: 'slots_full', sentence: 'failFull' });
+  assert.deepEqual(slotFailure(Object.assign(new Error('saves are full: 10 keys or 1 MB in total'), { code: 'INVALID_ARGS' })), { key: 'slots_full', sentence: 'failFull' });
   assert.equal(slotFailure(new Error('no code')).sentence, 'failSave');
 });
 

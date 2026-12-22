@@ -169,7 +169,14 @@ test('every code game-core throws has a key, and refusals before sending are nam
   }
   assert.equal(keyOfThrown(Object.assign(new Error('x'), { code: 'capability_missing', sent: false, data: { capability: 'saves' } })), 'saves_missing');
   assert.equal(keyOfThrown(Object.assign(new Error('save value is too large'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
-  assert.equal(keyOfThrown(Object.assign(new Error('too many save keys'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
+  // No key left: deleting a save helps, so Retry must stay (save_full offers none). The website's
+  // own message says keys or space without telling which.
+  for (const message of ['too many save keys', 'saves are full: 10 keys or 1 MB in total']) {
+    assert.equal(keyOfThrown(Object.assign(new Error(message), { code: 'INVALID_ARGS', sent: false })), 'slots_full', message);
+    // Without sent: false the step may have gone out; slots_full would say it was not sent.
+    assert.equal(keyOfThrown(Object.assign(new Error(message), { code: 'INVALID_ARGS' })), 'save_full', message);
+  }
+  assert.equal(keyOfThrown(Object.assign(new Error('save key is not valid'), { code: 'INVALID_ARGS', sent: false })), 'card_error');
   // A stage with a total across every key (1 MB since 2026-12-20) refuses with this message.
   assert.equal(keyOfThrown(Object.assign(new Error('save quota exceeded'), { code: 'INVALID_ARGS', sent: false })), 'save_full');
   assert.equal(keyOfThrown(Object.assign(new Error('slow down'), { code: 'RATE_LIMITED', sent: false })), 'save_write');
@@ -621,4 +628,30 @@ test('a timeout after a missing move is not a tool failure: it is still retried 
   assert.equal(ux.getState().status, 'ready');
   assert.equal(game.state.value, 4);
   ux.dispose();
+});
+
+test('a full store: the bar says the step was not sent, what to do and that nothing was charged, in every language', async () => {
+  const sentence = { 'zh-Hant': '存檔已滿，這一步沒有送出。刪掉一個存檔後可以重試。', 'zh-Hans': '存档已满，这一步没有送出。删掉一个存档后可以重试。',
+    en: "Save storage is full, so this step wasn't sent. Delete a save, then retry.",
+    ja: 'セーブがいっぱいのため、このステップは送信されませんでした。セーブを 1 つ削除すると再試行できます。',
+    ko: '저장 공간이 가득 차서 이 단계는 보내지 않았어요. 저장을 하나 삭제하면 다시 시도할 수 있어요.' };
+  for (const [locale, words] of Object.entries(sentence)) {
+    const f = fixture();
+    const game = createGame(defNoFallback(), f.sdk, { seed: 'website-full', slots: true });
+    await game.save.restore();
+    game.save.startNew();
+    const refused = { ...game, turn: { ...game.turn, run: async () => {
+      throw Object.assign(new Error('saves are full: 10 keys or 1 MB in total'), { code: 'INVALID_ARGS', sent: false, charged: 0, step: 'resolve' }); } } };
+    const dom = fakeDom();
+    const ux = createTurnUx({ game: refused, sdk: f.sdk, locale, autoRetry: 0, onOpenSlots: () => {} });
+    ux.renderBanner(dom.container);
+    await ux.execute([{ step: 'resolve' }]).catch(() => {});
+    assert.equal(ux.getState().error?.key, 'slots_full', locale);
+    const shown = dom.container.findAll((n) => typeof n.textContent === 'string' && n.textContent).map((n) => n.textContent).join('\n');
+    assert.ok(shown.includes(words), `${locale}: ${shown}`);
+    assert.ok(shown.includes(TURN_TEXT[locale].charge_none), locale);
+    const actions = dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children.map((b) => b.dataset.action);
+    assert.deepEqual(actions?.slice(0, 2), ['open-slots', 'retry'], locale);
+    ux.dispose();
+  }
 });
