@@ -1564,9 +1564,22 @@ export function saveSystem(runtime) {
   /** The calls the platform lists now, { [seat]: [seq] }. Read apart from capture: nothing of
    * the game's position follows from it. */
   async function listing(conversation) {
-    const contexts = await readContexts(sdk, await collectKnownScopes(conversation), null, [epochWaitController.signal]);
-    if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
-    return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
+    // Whoever plays another game or conversation next would wait for this: it ends at once then,
+    // and asks nothing more, as the page's route is the other conversation's by now.
+    const { signal } = epochWaitController;
+    let stop;
+    const left = new Promise((_, reject) => { stop = () => reject(abortError()); });
+    signal.addEventListener('abort', stop, { once: true });
+    const asking = (read) => (...args) => { if (signal.aborted) throw abortError(); return read(...args); };
+    const read = async () => {
+      const readable = sdk.context?.instances && sdk.context.list;
+      const contexts = readable ? await readContexts({ capabilities: () => sdk.capabilities?.() ?? {},
+        context: { instances: asking(() => sdk.context.instances()), list: asking((...args) => sdk.context.list(...args)) },
+      }, await collectKnownScopes(conversation), null, [signal]) : null;
+      if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
+      return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
+    };
+    try { return await Promise.race([read(), left]); } finally { signal.removeEventListener('abort', stop); }
   }
 
   function positionMatches(old, now) {

@@ -538,11 +538,19 @@ async function twoConversations() {
   const host = new Proxy({}, { get: (_, key) => streamOf(p.transcript.id)[key], set: (_, key, value) => { streamOf(p.transcript.id)[key] = value; return true; } });
   const { open } = p;
   p.host = host;
-  const reads = { count: 0 };
+  const reads = { count: 0, listed: 0, gate: null };
   const page = () => open({ wrap: (sdk) => {
     const wrapped = withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host });
-    const { instances } = wrapped.context;
-    wrapped.context.instances = (...args) => { reads.count += 1; return instances.apply(wrapped.context, args); };
+    const { instances, list } = wrapped.context;
+    wrapped.context.instances = async (...args) => {
+      reads.count += 1;
+      const { gate } = reads;
+      reads.gate = null;
+      const out = await instances.apply(wrapped.context, args);
+      await gate;
+      return out;
+    };
+    wrapped.context.list = (...args) => { reads.listed += 1; return list.apply(wrapped.context, args); };
     return wrapped;
   } });
   const second = page();
@@ -600,6 +608,26 @@ test('the player goes to another conversation while the stream moves for a new g
   await sleep(50);
   assert.equal(reads.count, before);
   assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal(streamOf(there.id).seen(seat).length, 6);
+});
+
+test('the player goes to another conversation while the listing is read after a move: its first turn does not wait for that', async () => {
+  const { p, a, reads, goThere, streamOf, there } = await twoConversations();
+  const { restore } = p.host.channel;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  // The reading right after the move is the one held.
+  p.host.channel.restore = async (token) => { const out = await restore(token); reads.gate = gate; return out; };
+  assert.equal(a.save.startNew(), true);
+  for (let i = 0; !(p.host.stats.restores && reads.gate === null) && i < 200; i++) await sleep(5);
+  goThere();
+  await sleep(300);
+  assert.equal(a.state.value, 6);
+  assert.deepEqual(await Promise.race([a.turn.run(step).then(rows), sleep(3000).then(() => 'still waiting')]), applied);
+  const { listed } = reads;
+  release();
+  await sleep(50);
+  assert.equal(reads.listed, listed, 'nothing more is read for the game left');
   assert.equal(streamOf(there.id).seen(seat).length, 6);
 });
 
