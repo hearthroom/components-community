@@ -71,6 +71,7 @@ playButton.onclick = async () => {
 | `renderBanner(container)` | `container` 맨 위에 상태 표시줄을 붙이고 제거 함수를 반환해요 |
 | `renderSlots(container, { onClose, label })` | `{ slots: true }`로 만든 게임용입니다. 저장 화면(목록, 저장, 불러오기, 새 게임, 삭제. 바꾸거나 지우기 전에 확인)을 `container`에 그리고 제거 함수를 반환합니다 |
 | `execute(steps)` | AI 단계를 실행하고 진행과 결과에 따라 표시줄을 자동 갱신해요. `game.turn.run`이 예외를 던지면 표시줄을 먼저 갱신한 뒤 예외를 다시 던져요 |
+| `stop()` | 카드에 직접 만든 중지 버튼용이에요(game-core 1.7.0 이상 필요). 보내는 중인 호출, 자동 재시도 전 대기, 카운트다운을 멈춰요. 정산이 끝날 때까지 표시줄에 "중지하는 중…"이 나와요. 플레이어가 조작하기 전에는 아무것도 보내지 않아요. 기본 동작으로 단계가 끝난 경우가 아니면 "다시 시도"를 보여 줘요. 진행 중인 것이 없으면 `false`를 돌려줘요 |
 | `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
 | `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |
 | `skip()` | 실패 상태에서 `onSkip(state)`를 호출하고 `false`가 아니면 표시줄을 닫아요 |

@@ -71,6 +71,7 @@ playButton.onclick = async () => {
 | `renderBanner(container)` | 把状态条插入 `container` 最上方并返回移除函数 |
 | `renderSlots(container, { onClose, label })` | 游戏用 `{ slots: true }` 创建时：把存档面板（列表、另存、读取、开新局、删除，替换或删除前先确认）画进 `container`，返回移除函数 |
 | `execute(steps)` | 执行一轮 AI 步骤，按进度和结果自动切换状态条；若 `game.turn.run` 抛错，会先更新状态条再把错误往外抛 |
+| `stop()` | 给卡片自己的停止键用（需要 game-core 1.7.0 以上）：停掉发出中的调用、自动重试前的等待和倒数。结清前状态条显示“正在停止…”。玩家操作前不会再发；除非默认动作已把那一步走完，状态条会显示“重试”。没有东西在进行时返回 `false` |
 | `retry()` | 调用 `game.turn.retry()` 在同一回合安全重试失败步骤 |
 | `switchModel()` | 执行 `onSwitchModel(state)` 或打开平台模型菜单 |
 | `skip()` | 在失败状态调用 `onSkip(state)`；除非返回 `false`，执行后自动收起失败条 |

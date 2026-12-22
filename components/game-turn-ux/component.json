@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 119469,
-      "sha256": "9e3d357e4ae73e51b377c99c842d7dfd20ce4996473a487e68203c0c3f85d0c1",
+      "bytes": 120233,
+      "sha256": "4759722dff625243b8cc97da489ba1b7804e6f1e35aaed2d1614f7e258898a67",
       "license": "MIT"
     }
   ],
@@ -29,7 +29,7 @@
     "protocol": 1,
     "capabilities": [],
     "components": {
-      "official/game-core": "^1.0.12"
+      "official/game-core": "^1.7.0"
     }
   },
   "saveVersion": 1,
@@ -50,5 +50,5 @@
     "ja": "AI ターン状態バー",
     "ko": "AI 턴 상태 표시줄"
   },
-  "version": "1.12.2"
+  "version": "1.13.0"
 }

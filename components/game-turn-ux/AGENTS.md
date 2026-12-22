@@ -53,6 +53,16 @@ and run every AI turn through it:
   repair needs game-core 1.6.0 or later. Known limit: on a step with a fallback whose fallback
   move the game refuses too, game-core up to 1.6.0 reports the refusal instead of the stop, and
   the bar retries.
+- turnUx.stop() is for a stop button the card draws itself (1.13.0, needs game-core 1.7.0). It stops the
+  call on its way, the pause before an automatic retry and a countdown alike, and nothing is sent
+  again until the player acts. Until the call has settled the state is running with stopping: true
+  and the bar says "Stopping…". It then ends as HR-AI-STOPPED with Retry, or as ready when the
+  step's default move finished the turn. It returns false when nothing was under way: the card then
+  only stops sending its own next turn. The bar hides between turns, so a button that must not show
+  whether an AI is answering has to be drawn by the card and stay visible.
+- Retry on a step whose result is unknown first checks the earlier call. Stopped during that check,
+  by turnUx.stop() or in the platform's call list, the step is not sent again until Retry is pressed
+  once more (1.13.0).
 - What the bar says about a failed call is only what the platform reported (1.12.0):
   HR-AI-CUT-OFF when part of a reply had arrived, HR-AI-FAILED when nothing had (the platform
   does not say whether that was a timeout). An error code the table does not know is HR-OTHER,
