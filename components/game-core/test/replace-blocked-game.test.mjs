@@ -539,3 +539,30 @@ test("the clock was set back while the other one stood still: another tab's prog
   for (const name of ['another save', 'a new game']) assert.ok(await codeOf(replace[name].run(old)));
   assert.equal(p.saved(), 6);
 });
+
+for (const how of ['deleted', 'rewritten']) for (const [name, { run }] of Object.entries(replace)) {
+  test(`known limitation, as in 1.9.3: main-chat moves only, and an ordinary reply after the last one ${how}: after ${name} the next turn still locks`, async () => {
+    const p = platform();
+    const tab = p.open();
+    const first = await p.play(tab);
+    first.save.startNew();
+    first.dispatch('move', { by: 3 });
+    await first.save.checkpoint();
+    await first.slots.saveAs(COPY);
+    const turn = first.turn.run([{ step: 'main' }]);
+    await until(() => tab.f.calls.some(([type]) => type === 'send'));
+    completeMainReply(tab.f, 'game-reply');
+    await turn;
+    p.transcript.messages.push({ id: 'chat-user', role: 'user', complete: true }, { id: 'chat-reply', role: 'ai', complete: true, replyTo: 'chat-user' });
+    bump(p);
+    await first.save.checkpoint();
+    die(tab);
+    if (how === 'deleted') p.transcript.messages.pop(); else p.transcript.messages.at(-1).id = 'chat-reply-b';
+    bump(p);
+    await run(await reopen(p));
+    const game = await reopen(p);
+    assert.equal(game.state.value, name === 'a new game' ? 0 : 3, 'the save itself is kept');
+    await game.turn.run(step);
+    assert.deepEqual([game.locked, p.sends], ['newer_progress', 0], 'nothing is sent or charged');
+  });
+}

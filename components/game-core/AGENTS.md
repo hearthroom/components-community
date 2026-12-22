@@ -202,6 +202,9 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   deleted and the page reloaded, restore() is false and game.save.startNew() then replaces the save.
 - slot_busy: this game waits for a result, or a call in this conversation is still running. Offer
   Retry (game.turn.resume({ manual: true })) first.
+- Known limitation, as in 1.9.3: in a game with main-chat moves only, when an ordinary chat reply
+  after the last move was deleted or rewritten, the next turn still locks after another save was
+  loaded or a new game started. Nothing is sent or charged; the player goes on in a new chat.
 - Known limitation: progress another tab made within two minutes of this page opening is replaced
   when the player loads a save or starts a new game here.
 - Known limitation: after a deleted or rewritten reply and a reload, playing on without loading
