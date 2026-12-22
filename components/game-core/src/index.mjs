@@ -230,6 +230,8 @@ export function createGame(def, sdk, options = {}) {
     return true;
   }
   const slotApi = slots && {
+    /** Loading a save or starting a new game also works from a locked page (1.10.0). */
+    replacesLocked: true,
     list() {
       const current = slots.active()?.key;
       try { return slots.store.list().map((row) => (row.legacy ? row : { ...row, current: row.key === current })); } catch { return []; }

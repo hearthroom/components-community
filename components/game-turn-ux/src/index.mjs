@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.13.0';
+export const VERSION = '1.14.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -28,6 +28,7 @@ const CSS = `@layer hr-comp{
 @keyframes hr-turn-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.hr-turn-dot--run{animation:none}}
 .hr-turn-text{flex:1 1 160px;min-width:0;margin:0;overflow-wrap:anywhere}
+.hr-turn-bar[data-status=locked] .hr-turn-text{flex-basis:min(100% - 40px,320px)}
 .hr-turn-bar:lang(ja) .hr-turn-text{word-break:auto-phrase}
 .hr-turn-bar:lang(ko) .hr-turn-text{word-break:keep-all}
 .hr-turn-actions{flex:none;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:auto}
@@ -225,6 +226,10 @@ export function createTurnUx(options = {}) {
         // Retry confirms the step first on the same request, then sends it again only if it did
         // not go through: the player always has a way on, never only a check.
         action.append(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+      } else if (state.status === 'locked' && state.otherSaves && typeof options.onOpenSlots === 'function') {
+        action = doc.createElement('div');
+        action.className = 'hr-turn-actions';
+        action.append(makeBtn(slotWords.openSlots, 'open-slots', true, () => options.onOpenSlots()));
       } else if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';

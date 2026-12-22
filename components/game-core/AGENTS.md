@@ -193,9 +193,11 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   game and plays on: those calls count as spent, nothing is sent and nothing is charged again.
 - Loading the slot being played (current: true) changes nothing, here too: its progress since the
   last copy is lost. Let the player save a copy now and then (saveAs).
-- Once game.locked is set these reject with not_ready: tell the player to reload the page, then to
-  open the saves. It works in the first two minutes after the page opened. Later, what this page
-  has not seen may be another tab's progress, and it is refused; reloading starts the time again.
+- It works in the first two minutes after the page opened, also once game.locked is set (1.10.0,
+  game.slots.replacesLocked: the lock is lifted; 1.9.4 needs a reload first). A page that locked and
+  then went to another conversation has to be reloaded there. Later, what this page has not seen may be
+  another tab's progress: not_ready with err.data.reload true. Tell the player to reload once more
+  and to load or start over right away.
 - A turn played while the calls are read is kept: another save or a new game rejects with BUSY.
 - Known limitation, older than 1.9.4: in a game with main-chat moves only, after its last reply was
   deleted and the page reloaded, restore() is false and game.save.startNew() then replaces the save.
@@ -246,6 +248,9 @@ contexts declare history from the card stream remember through the platform.
   playing over it. If the records cannot be read right after a load or a new game, the next
   turn locks uncharged and a reload plays on. A game that an older version left locked plays on
   after a reload; one that was charged offers game.save.continueFromSave().
+- A load or a new game moves the stream, which stops the card's running calls: what they have
+  produced is charged. game-core waits for its own; one the card made with sdk.context itself is
+  yours to wait for or stop first.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,

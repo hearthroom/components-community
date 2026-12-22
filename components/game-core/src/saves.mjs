@@ -2227,29 +2227,37 @@ export function saveSystem(runtime) {
   /** What keeps this conversation from being played on and is no game to protect once the player
    * replaces it: paid calls no save holds (their page closed before it could write them), and
    * calls or replies a save names that were deleted or rewritten since. Null when there is none;
-   * otherwise apply() counts them as spent, to be called as the game is replaced. What stops the
-   * game now is passed over only on a page opened just now: on an older one it may be what another
-   * tab has played and saved since, which this page's copy of the store does not show. Throws
-   * slot_busy while one of the calls is still running. */
+   * otherwise apply() counts them as spent and lifts the lock, to be called as the game is
+   * replaced. What stops the game now is passed over only on a page opened just now: on an older
+   * one it may be what another tab has played and saved since, which this page's copy of the store
+   * does not show; that throws not_ready with data.reload. Throws slot_busy while one of the calls
+   * is still running. */
   async function passOver() {
-    if (runtime.busy || runtime.progressLock) return null;
+    if (runtime.busy) return null;
+    const reload = () => turnError('not_ready', 'Reload the page, then load a save or start a new game', { reload: true });
+    if (runtime.progressLock && !justOpened()) throw reload();
     const { epoch, turns } = runtime;
     const same = () => epoch === runtime.epoch && turns === runtime.turns;
     const now = await capture({ context: true, overtaken: () => !same() });
     if (!same()) throw turnError('BUSY', 'The game went on while the conversation was read');
     if (!now?.contextRead) return null;
     const { conversation } = now.position;
+    // A locked page keeps the slot of the conversation it locked in, also once the player has gone
+    // to another one: replacing the game would write over the save left behind.
+    if (runtime.progressLock && runtime.slots?.active()?.conversation !== conversation) throw reload();
     const held = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
       .filter((position) => position?.conversation === conversation);
     const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...held.map((position) => position.mainReceipt)].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
     const represented = representedPosition(now.position);
-    const blocked = Boolean(stateBehind() || paidConflict(represented));
-    if (blocked ? !justOpened() : !gone.length) return null;
+    const blocked = Boolean(runtime.progressLock || stateBehind() || paidConflict(represented));
+    if (!blocked && !gone.length) return null;
+    if (blocked && !justOpened()) throw reload();
     // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
     if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
       throw turnError('slot_busy', 'This conversation has a call that has not settled');
     }
     return { same, apply() {
+      runtime.progressLock = null;
       for (const id of gone) goneReplies.add(id);
       // The order of the messages stays known: it tells that this position is past the replies left.
       const main = mainByConversation.get(conversation);
@@ -2446,11 +2454,11 @@ export function saveSystem(runtime) {
     return restored;
   }
 
-  const canSwitch = (pass = null) => !(runtime.busy || runtime.progressLock || identityBlocked ||
-    (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
+  const canSwitch = (pass = null) => !(runtime.busy || identityBlocked ||
+    (pass ? !pass.same() : runtime.progressLock || stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    if (runtime.busy || identityBlocked || (!pass && (runtime.progressLock || stateBehind())) || typeof seed !== 'string') return false;
     pass?.apply();
     discardDirty();
     abortEpochWaits();

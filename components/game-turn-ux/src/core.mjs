@@ -228,7 +228,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
-      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
+      rest.canRecheck === state.canRecheck && rest.otherSaves === state.otherSaves && rest.stopping === state.stopping &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
     state = freeze({ ...rest, ...(error ? { error } : {}) });
@@ -274,7 +274,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   function finishCooldown(code) {
     if (!live || state.status !== 'rate_limited') return;
     const lock = lockStatus();
-    if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return; }
+    if (lock) { set(barrier ? { status: 'ready' } : lockedState(lock)); return; }
     if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code }); return; }
     if (canRetryNow()) {
       if (!halted && autoUsed - toolUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
@@ -320,6 +320,16 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return LOCKS.has(reason) ? reason : null;
   }
 
+  // What the player can do about a lock where the game can be replaced (game-core 1.10.0): load a
+  // save made on purpose (otherSaves), else start a new game. Other conversations' autosaves are
+  // other games, so they do not count.
+  function lockedState(code) {
+    if (game.slots?.replacesLocked !== true) return { status: 'locked', code };
+    let otherSaves = false;
+    try { otherSaves = game.slots.list().some((row) => !row.current && !row.legacy && !row.newer && !row.unsettled && !row.conversation); } catch { /* host gone */ }
+    return { status: 'locked', code, otherSaves };
+  }
+
   function statusForRetryable(info) {
     const code = typeof info?.error === 'string' ? info.error : undefined;
     const steps = retryStepsOf(info);
@@ -355,7 +365,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       streak = { id: null, n: 0 };
     }
     if (lock || (row && LOCKS.has(row.error))) {
-      return barrier ? set({ status: 'ready' }) : set({ status: 'locked', code: lock || row.error });
+      return barrier ? set({ status: 'ready' }) : set(lockedState(lock || row.error));
     }
     if (!row) {
       if (ownsPending(pendingInfo())) return set({ status: 'needs_reconcile' });
@@ -392,7 +402,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   function refresh() {
     if (!live || running) return state;
     const lock = lockStatus();
-    if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return state; }
+    if (lock) { set(barrier ? { status: 'ready' } : lockedState(lock)); return state; }
     const pending = pendingInfo();
     if (ownsPending(pending)) { set({ status: 'needs_reconcile' }); return state; }
     const retryInfo = retryableInfo();
@@ -810,7 +820,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
         ...(running.retryAttempt ? { retryAttempt: running.retryAttempt } : {}), ...(halted ? { stopping: true } : {}) });
     }));
     offs.push(game.on('turn:needs-attention', (row) => {
-      if (LOCKS.has(row?.error) && !barrier) set({ status: 'locked', code: row.error });
+      if (LOCKS.has(row?.error) && !barrier) set(lockedState(row.error));
     }));
     offs.push(game.on('route:invalidate', () => {
       stopTimer();
@@ -818,6 +828,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       lastSteps = null;
       if (!running) set({ status: 'ready' });
     }));
+    offs.push(game.on('slots:change', () => { if (state.status === 'locked') refresh(); }));
     offs.push(game.on('state:change', (e) => {
       if (e?.reason === 'restore' && !running) refresh();
     }));

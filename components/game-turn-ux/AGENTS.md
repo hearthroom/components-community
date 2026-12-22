@@ -158,6 +158,20 @@ the status bar's one-time "slots running out" line (one free slot or none) can
 open the panel. Panel wording can be overridden with slotsCopy; SLOT_TEXT lists
 the keys. Failed panel actions show their own sentence and an HR- code.
 
+## A locked game (1.14.0)
+
+- state.otherSaves is set with { slots: true } and game-core 1.10.0 (game.slots.replacesLocked);
+  with an older one the bar only asks for a reload. True: the player has a save made on purpose in
+  another slot, and the bar says to load it and shows View saves (onOpenSlots). False: it says to
+  start a new game, with no button, so keep your own New game button in reach.
+- A New game button the player presses calls game.slots.startNew(); game.save.startNew() does
+  nothing on a locked game.
+- In a locked game the panel asks with Cancel and Load (or New game) only: it cannot be saved first.
+- Loading or starting over is refused on a page open for more than two minutes; the panel then asks
+  for one more reload (game-core 1.10.0 tells it apart from a game that has not finished loading).
+- With barrier: true the bar shows no lock: say the same on the card's own lock screen
+  (locked_saves and locked_new in ux.text, failReload in ux.slotsText).
+
 ## When the server stops answering (1.6.0–1.6.1)
 
 - HR-NETWORK: a step sent while the server did not answer. The bar checks it once on
