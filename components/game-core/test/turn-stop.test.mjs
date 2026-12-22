@@ -195,3 +195,15 @@ test('with nothing on its way there is nothing to stop; a narration is stopped t
   tab.hang = false;
   assert.deepEqual(rows(await game.turn.run(step)), [['applied', null, 2]]);
 });
+
+test('a single ai.call is stopped too, and is charged what it used', async () => {
+  const { p, tab, game } = await begin();
+  await game.turn.run(step);
+  tab.hang = true;
+  const call = game.ai.call('resolve', null);
+  await until(() => p.sends === 2, 'the call');
+  assert.equal(game.turn.stop(), true);
+  const { status, charged, settled } = await call;
+  assert.deepEqual([status, charged, settled, game.state.value], ['failed', 1, true, 3]);
+  assert.equal(game.turn.stop(), false);
+});
