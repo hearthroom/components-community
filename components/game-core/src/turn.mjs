@@ -143,6 +143,21 @@ function wait(ms, signal) {
   });
 }
 
+/** One signal that follows several. AbortSignal.any is missing before Safari 17.4. */
+function follow(...sources) {
+  const link = new AbortController();
+  const undo = [];
+  function add(source) {
+    if (!source) return;
+    if (source.aborted) { link.abort(source.reason); return; }
+    const pass = () => link.abort(source.reason);
+    source.addEventListener('abort', pass, { once: true });
+    undo.push(() => source.removeEventListener('abort', pass));
+  }
+  sources.forEach(add);
+  return { signal: link.signal, add, release: () => { for (const off of undo) off(); } };
+}
+
 function abortError(message = 'Narration aborted') {
   const error = new Error(message);
   error.name = 'AbortError';
@@ -215,15 +230,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!underWay++) stopControl = new AbortController();
     try { return await fn(...args); } finally { if (!--underWay) stopControl = null; }
   };
-  /** Stop the call on its way, as the player's stop in the platform's call list does: it settles at
-   * what it used, nothing more is sent, and the turn ends on that step so that retry() goes on
-   * from it. Returns false when there is nothing to stop. */
+  /** Stop what is on its way, as the player's stop in the platform's call list does: it settles at
+   * what it used, an answer already there is kept, and nothing more is sent. The turn ends on that
+   * step. Returns false when there is nothing to stop; true means nothing unsent goes out. */
   function stop() {
     if (runtime.disposed) return false;
-    if (abortActiveNarration('cancelled')) return true;
-    if (!stopControl) return false;
-    stopControl.abort();
-    return true;
+    const current = [activeNarration?.stop, stopControl].filter(Boolean);
+    for (const control of current) control.abort();
+    return current.length > 0;
   }
   function clearRetryable() {
     retryState = null;
@@ -518,26 +532,35 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function invokeContext(operation, signal, repairError = null, outcome = {}) {
     let submitted = Boolean(operation.recovery);
     const sendVars = materializeOperationVars(operation, repairError);
-    const signals = [signal, stopControl?.signal].filter(Boolean);
-    const either = signals.length ? AbortSignal.any(signals) : undefined;
-    const invoke = (currentSignal) => metered(() => {
-      submitted = true;
-      sentOperations.add(operation.key);
-      return sdk.context.run(operation.context, clone(sendVars), {
-        ...(operation.batch ? { batch: operation.batch } : {}),
-        ...(operation.tool ? { tool: operation.tool } : {}),
-        ...(operation.instance === undefined ? {} : { instance: operation.instance }),
-        idempotencyKey: operation.key,
-        ...(currentSignal ? { signal: currentSignal } : {}),
-      });
-    }, currentSignal);
+    const invoke = async () => {
+      // A call taken back is already running on the platform: it has to be taken back before it
+      // can be stopped, so a stop reaches it only once it is.
+      const link = follow(signal, operation.recovery ? null : stopControl?.signal);
+      try {
+        return await metered(() => {
+          submitted = true;
+          sentOperations.add(operation.key);
+          const running = sdk.context.run(operation.context, clone(sendVars), {
+            ...(operation.batch ? { batch: operation.batch } : {}),
+            ...(operation.tool ? { tool: operation.tool } : {}),
+            ...(operation.instance === undefined ? {} : { instance: operation.instance }),
+            idempotencyKey: operation.key,
+            signal: link.signal,
+          });
+          if (operation.recovery) link.add(stopControl?.signal);
+          return running;
+        }, link.signal);
+      } finally { link.release(); }
+    };
     const attempts = operation.recovery ? 1 : RECONCILE_ATTEMPTS;
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (signal?.aborted) {
         return submitted ? null : { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
       }
+      // Whether the lost request arrived is not known, and sending it again could start it now.
+      if (submitted && !operation.recovery && stopping()) return null;
       try {
-        const response = await invoke(either);
+        const response = await invoke();
         if (response.settled && Number.isSafeInteger(response.charged) && response.charged >= 0) return response;
       } catch (error) {
         if (!submitted && signal?.aborted) return { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
@@ -966,17 +989,29 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     const before = await readHistory(sdk).catch(() => null);
     if (signal.aborted) return 'stopped';
+    if (stopping()) return stoppedBeforeSend(task, offset, 'main');
     task.inFlight = { channel: 'main', conversationKey: before?.conversationKey ?? null,
       historyRevision: before?.revision ?? null, historyTail: before?.items.at(-1)?.id ?? null };
     await persistBeforeSend(task, epoch);
     if (signal.aborted) return 'stopped';
     const options = { ...(task.batch ? { batch: task.batch } : {}), ...(step.tool ? { tool: step.tool } : {}) };
-    let result = await metered(() => waitForMainReply(before, task.inFlight, text, signal,
-      () => sdk.message.send(text, options)), signal).catch((error) => {
-      if (!signal.aborted) throw error;
+    // Until the message goes out a stop holds it back; from then on the chat's own stop button does.
+    let sent = false;
+    const send = () => {
+      if (stopping()) throw abortError('Stopped');
+      sent = true;
+      return sdk.message.send(text, options);
+    };
+    const link = follow(signal, stopControl?.signal);
+    let result = await metered(() => waitForMainReply(before, task.inFlight, text, signal, send), link.signal).catch((error) => {
+      if (!link.signal.aborted) throw error;
       return { error: 'confirmation_unavailable' };
-    });
+    }).finally(link.release);
     if (epoch !== runtime.epoch) return 'unknown';
+    if (!sent && stopping() && !signal.aborted) {
+      task.inFlight = null;
+      return stoppedBeforeSend(task, offset, 'main');
+    }
     if (result.match) {
       task.inFlight.userId = result.match.user.id;
       if (!task.compact) await persist(task, epoch);
@@ -1979,7 +2014,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const signal = options.signal ? AbortSignal.any([localController.signal, options.signal]) : localController.signal;
     let finishPacket;
     const packetDone = new Promise((resolve) => { finishPacket = resolve; });
-    const entry = { controller: localController, epoch, reason: null, packetDone };
+    const entry = { controller: localController, epoch, reason: null, packetDone, stop: new AbortController() };
+    // A stop leaves the reply to the platform, which settles it and hands over what was written.
+    const link = follow(signal, entry.stop.signal);
+    let sent = false;
     activeNarration = entry;
     const prevPacket = lastNarrationPacket;
     lastNarrationPacket = Promise.all([prevPacket, packetDone]).then(() => {});
@@ -1998,7 +2036,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       } finally {
         finishPacket();
       }
-      if (signal.aborted) throw toAbortError();
+      if (link.signal.aborted) throw toAbortError();
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       const baseKey = !packet.broken && packet.base ? canonical(packet.base) : null;
       const idempotencyKey = ['hg', def.id, runtime.execution, executionId()].join(':');
@@ -2010,9 +2048,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         : undefined;
       const response = await raceAbort(
-        metered(() => sdk.context.run(id, args, {
-          idempotencyKey, onDelta, signal,
-        }), signal),
+        metered(() => {
+          sent = true;
+          return sdk.context.run(id, args, { idempotencyKey, onDelta, signal: link.signal });
+        }, link.signal).catch((error) => { throw !sent && entry.stop.signal.aborted ? toAbortError() : error; }),
         signal,
         toAbortError,
       );
@@ -2024,6 +2063,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       return { text: response.settled ? response.text : '', charged: response.charged, settled: response.settled };
     } finally {
+      link.release();
       finishPacket();
       if (activeNarration === entry) activeNarration = null;
     }

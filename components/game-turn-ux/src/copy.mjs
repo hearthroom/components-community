@@ -6,6 +6,7 @@ import { TURN_ERRORS } from './errors.mjs';
 export const TURN_TEXT = Object.freeze({
   'zh-Hant': Object.freeze({
     invalid_input: '內容還不完整',
+    stopping: '停止中…',
     running: '{actor} 思考中…',
     runningPlain: 'AI 思考中…',
     retrying: '{actor} 第 {n} 次重試中…',
@@ -78,6 +79,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   'zh-Hans': Object.freeze({
     invalid_input: '内容还不完整',
+    stopping: '正在停止…',
     running: '{actor} 思考中…',
     runningPlain: 'AI 思考中…',
     retrying: '{actor} 第 {n} 次重试中…',
@@ -150,6 +152,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   en: Object.freeze({
     invalid_input: 'Something is still missing',
+    stopping: 'Stopping…',
     running: '{actor} is thinking…',
     runningPlain: 'AI is thinking…',
     retrying: 'Retrying {actor} (attempt {n})…',
@@ -222,6 +225,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   ja: Object.freeze({
     invalid_input: 'まだ入力が足りません',
+    stopping: '停止しています…',
     running: '{actor} が考え中…',
     runningPlain: 'AI が考え中…',
     retrying: '{actor} を再試行中（{n} 回目）…',
@@ -294,6 +298,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   ko: Object.freeze({
     invalid_input: '아직 입력이 부족해요',
+    stopping: '중지하는 중…',
     running: '{actor} 생각 중…',
     runningPlain: 'AI 생각 중…',
     retrying: '{actor} 다시 시도 중({n}번째)…',
@@ -381,6 +386,7 @@ export function turnLocale(locale) {
 /** The one sentence for a state, with data filled in. */
 export function sentence(state, text) {
   const s = state?.status;
+  if (s === 'running' && state.stopping) return text.stopping;
   if (s === 'running' && state.retryAttempt > 0) {
     const n = String(state.retryAttempt);
     return state.actorLabel ? text.retrying.replace('{actor}', state.actorLabel).replace('{n}', n) : text.retryingPlain.replace('{n}', n);

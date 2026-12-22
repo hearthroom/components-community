@@ -182,19 +182,108 @@ test('the page is closed after a stop, before the call has settled: it opens on 
   assert.deepEqual([p.ops.size, again.state.value], [3, 6]);
 });
 
-test('with nothing on its way there is nothing to stop; a narration is stopped too', async () => {
-  const { p, tab, game } = await begin();
+test('with nothing on its way there is nothing to stop', async () => {
+  const { game } = await begin();
   assert.equal(game.turn.stop(), false);
   await game.turn.run(step);
-  tab.hang = true;
-  const told = game.ai.narrate('turn', {}).then(() => 'told', (error) => error.name);
-  await until(() => p.sends === 2, 'the narration');
-  assert.equal(game.turn.stop(), true);
-  assert.equal(await told, 'AbortError');
   assert.equal(game.turn.stop(), false);
+});
+
+test('a stopped narration gives what was written and its charge, as after a stop in the platform\'s list', async () => {
+  const { p, tab, game } = await begin();
+  await game.turn.run(step);
+  tab.hang = true;
+  const seen = [];
+  for (const own of [true, false]) {
+    const told = game.ai.narrate('turn', {});
+    await until(() => p.sends === seen.length + 2, 'the narration');
+    if (own) assert.equal(game.turn.stop(), true); else p.last.settle(0, stopped);
+    seen.push(await told);
+    assert.equal(game.turn.stop(), false);
+  }
+  assert.deepEqual(seen[0], seen[1]);
+  assert.deepEqual([seen[0].charged, seen[0].settled], [1, true]);
   tab.hang = false;
   assert.deepEqual(rows(await game.turn.run(step)), [['applied', null, 2]]);
 });
+
+test('a stop just after a narration has arrived in full does not lose it', async () => {
+  const { p, tab, game } = await begin(plain(), { settles: false });
+  await game.turn.run(step);
+  tab.hang = true;
+  const told = game.ai.narrate('turn', {});
+  await until(() => p.sends === 2, 'the narration');
+  p.last.settle(3, { text: 'the whole story' });
+  game.turn.stop();
+  const { text, charged, settled } = await told;
+  assert.deepEqual([text, charged, settled], ['the whole story', 2, true]);
+});
+
+test('a stop before a narration is sent holds it back', async () => {
+  const { p, game } = await begin();
+  await game.turn.run(step);
+  const told = game.ai.narrate('turn', {}).then(() => 'told', (error) => error.name);
+  assert.equal(game.turn.stop(), true);
+  assert.deepEqual([await told, p.sends], ['AbortError', 1]);
+});
+
+test('a stop while a turn starts over a narration still running holds the turn back', async () => {
+  const { p, tab, game } = await begin(plain(), { settles: false });
+  await game.turn.run(step);
+  tab.hang = true;
+  const told = game.ai.narrate('turn', {}).catch(() => null);
+  await until(() => p.sends === 2, 'the narration');
+  const run = game.turn.run(step);
+  assert.equal(game.turn.stop(), true);
+  assert.deepEqual(rows(await run), [['stopped', 'stopped', 0]]);
+  assert.equal(p.sends, 2);
+  p.last.settle(3);
+  await told;
+});
+
+const mainStep = () => { const def = plain(); return { ...def, steps: { ...def.steps, say: { channel: 'main', version: 1, text: () => 'hello' } } }; };
+test('a stop at any read or save before a message in the main chat holds the message back', async () => {
+  let held = 0;
+  for (const kind of ['read', 'save']) for (let nth = 1; ; nth++) {
+    const { p, tab, game } = await begin(mainStep());
+    await game.turn.run(step);
+    await game.save.checkpoint();
+    const sent = [];
+    tab.sdk.message.send = async (text) => { sent.push(text); throw offline(); };
+    let count = 0;
+    let stop;
+    const slow = (target, name) => { const own = target[name]; target[name] = async (...args) => {
+      if (++count === nth && !sent.length) stop = game.turn.stop();
+      return own.apply(target, args);
+    }; };
+    if (kind === 'save') slow(tab.sdk.save, 'set'); else slow(tab.sdk.history, 'list');
+    const result = await game.turn.run([{ step: 'say' }, ...step]);
+    if (stop === undefined) { assert.ok(nth > 1, kind); break; }
+    held++;
+    assert.equal(stop, true);
+    assert.deepEqual(rows(result), [['stopped', 'stopped', 0], ['stopped', 'previous_step_stopped', 0]], `${kind} ${nth}`);
+    assert.deepEqual([sent, p.sends, game.turn.pending(), game.turn.retryable().channel], [[], 1, null, 'main']);
+  }
+  assert.ok(held >= 3);
+});
+
+test('a call taken back after a lost reply can be stopped: it settles at what it used', async () => {
+  for (const early of [true, false]) {
+    const { p, tab, game } = await begin();
+    const { run } = tab.sdk.context;
+    tab.sdk.context.run = async (...args) => { void run(...args); throw offline(); };
+    tab.hang = true;
+    assert.equal(rows(await game.turn.run(step))[0][0], 'unknown');
+    tab.sdk.context.run = run;
+    const before = p.sends;
+    const check = game.turn.resume({ manual: true });
+    if (!early) await until(() => p.sends > before, 'the call taken back');
+    assert.equal(game.turn.stop(), true);
+    assert.deepEqual(rows(await check), [['failed', 'stopped', 1]]);
+    assert.deepEqual([p.ops.size, game.turn.pending()], [1, null]);
+  }
+});
+
 
 test('a single ai.call is stopped too, and is charged what it used', async () => {
   const { p, tab, game } = await begin();

@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 119714,
-      "sha256": "433fca1df9f86502a7016cddef415aba7c4c3ec737dfac864940a69c2d6b96b1",
+      "bytes": 120282,
+      "sha256": "c897997a3dfd8cd753f267d8760f5559f0bfc74760317d148e2fe5631392da50",
       "license": "MIT"
     }
   ],
@@ -29,7 +29,7 @@
     "protocol": 1,
     "capabilities": [],
     "components": {
-      "official/game-core": "^1.0.12"
+      "official/game-core": "^1.7.0"
     }
   },
   "saveVersion": 1,
