@@ -613,9 +613,9 @@ test("the clock was set back while the other one stood still: another tab's prog
 
 test('a reply is deleted on the page that plays the game: loading the save being played keeps what is not written yet', async () => {
   const p = platform();
+  await p.begin();
   const tab = p.open();
   const game = await p.play(tab);
-  game.save.startNew();
   await playMain(p, tab, game, 'reply-1');
   p.transcript.messages.splice(lastReply(p), 1);
   bump(p);
