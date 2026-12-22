@@ -178,6 +178,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   let batchReceipt = null;
   let retryState = null;
   let cancelToken = 0;
+  // Set while run, retry, resume or call is under way: aborted by stop(). Unlike a cancelled
+  // turn, a stopped one waits for the platform to settle the call it stopped.
+  let stopControl = null;
+  let underWay = 0;
   let controller;
   let liveTurn;
   let persistedInFlightKey = null;
@@ -205,6 +209,21 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     current.reason = reason;
     current.controller.abort();
     return current;
+  }
+  const stopping = () => Boolean(stopControl?.signal.aborted);
+  const stoppable = (fn) => async (...args) => {
+    if (!underWay++) stopControl = new AbortController();
+    try { return await fn(...args); } finally { if (!--underWay) stopControl = null; }
+  };
+  /** Stop the call on its way, as the player's stop in the platform's call list does: it settles at
+   * what it used, nothing more is sent, and the turn ends on that step so that retry() goes on
+   * from it. Returns false when there is nothing to stop. */
+  function stop() {
+    if (runtime.disposed) return false;
+    if (abortActiveNarration('cancelled')) return true;
+    if (!stopControl) return false;
+    stopControl.abort();
+    return true;
   }
   function clearRetryable() {
     retryState = null;
@@ -499,6 +518,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function invokeContext(operation, signal, repairError = null, outcome = {}) {
     let submitted = Boolean(operation.recovery);
     const sendVars = materializeOperationVars(operation, repairError);
+    const signals = [signal, stopControl?.signal].filter(Boolean);
+    const either = signals.length ? AbortSignal.any(signals) : undefined;
     const invoke = (currentSignal) => metered(() => {
       submitted = true;
       sentOperations.add(operation.key);
@@ -516,10 +537,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         return submitted ? null : { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
       }
       try {
-        const response = await invoke(signal);
+        const response = await invoke(either);
         if (response.settled && Number.isSafeInteger(response.charged) && response.charged >= 0) return response;
       } catch (error) {
         if (!submitted && signal?.aborted) return { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
+        if (!submitted && stopping()) return { status: 'admission_denied', error: 'stopped', settled: true, charged: 0 };
         const reason = code(error);
         if (admissionRefusals.has(reason)) {
           const refusal = { error: reason, ...waitHint(error) };
@@ -608,6 +630,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
+  // stop() came before this step was sent: it ends the turn here like a stopped call, uncharged.
+  function stoppedBeforeSend(task, offset, channel) {
+    task.failedAt ??= { offset, error: 'stopped', channel };
+    note(task, row(task, offset, 'stopped', 0, true, 'stopped'));
+    return 'blocked';
+  }
+
   async function contextStep(task, step, item, offset, epoch, pendingOperation = null) {
     const signal = controller.signal;
     const repairs = pendingOperation?.attempt ?? repairCount(step);
@@ -622,6 +651,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         operation = { ...pendingOperation, recovery: true };
       } else {
         if (signal.aborted) return 'stopped';
+        if (stopping()) return stoppedBeforeSend(task, offset, 'context');
         // Seats that hear the card stream get what the game recorded since their last call.
         // Nothing was sent if that write fails: the step stops like a refused call, to retry.
         try {
@@ -927,6 +957,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function mainStep(task, step, item, offset, epoch) {
     const signal = controller.signal;
     if (signal.aborted) return 'stopped';
+    if (stopping()) return stoppedBeforeSend(task, offset, 'main');
     const rendered = step.text?.(clone(runtime.machine.state), clone(item.input));
     const text = typeof rendered === 'string' ? rendered.trim() : '';
     if (!text) {
@@ -2044,5 +2075,6 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return false;
   };
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
-  return { turn: { plan, run, retry, retryable, resume, pending, cancel, retryQuote }, ai: { call, narrate } };
+  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, cancel, stop, retryQuote },
+    ai: { call: stoppable(call), narrate } };
 }
