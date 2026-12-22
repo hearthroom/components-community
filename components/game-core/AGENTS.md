@@ -367,11 +367,13 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - game.slots.leave() is the way out when game.locked is set, or a pending turn gets no outcome
   after resume(). Say first that what the save does not hold is given up and may have been charged,
   and that another tab waiting for it is interrupted; let the player confirm.
+  It is the same game that goes on, so definition.branch does not run.
 - It resolves to true once the choice is written. Nothing else changes on that page: ask the player
   to reload it. The next page opens at the last save, with every step of the turn that had settled
   before the one given up. A late answer to a given-up call changes nothing. game.slots.left is true
   on that page, to say what happened once.
-- A turn sent after the press, on any page, is never given up: the press is then void.
+- Anything sent after the press, on any page and in the main chat too, is never given up: the
+  press is then void, and the page stays as it opened.
 - It rejects, with nothing changed, with BUSY while this page runs a turn, slots_full without room
   to note the choice (all ten keys taken: let the player delete a save on the same page and press
   again), NETWORK or not_ready when the calls cannot be read, or the error of the write.

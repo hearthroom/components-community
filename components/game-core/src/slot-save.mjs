@@ -225,11 +225,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     return mark && mark.page !== page ? mark : null;
   };
 
-  /** Note that the calls up to these, and the turn without an outcome, are given up. The slot is
-   * not touched: this page may have read it long ago. */
-  async function noteLeave(upTo) {
+  /** Note that the calls up to these, and the turn without an outcome, are given up; `message` is
+   * the last one of the main chat then. The slot is not touched: this page may have read it long ago. */
+  async function noteLeave(upTo, message) {
     const task = unsettledTurn();
-    const noted = await live.setLeave(active.conversation, { page, upTo, turn: nameOf(task), call: task?.inFlight?.key ?? null });
+    const noted = await live.setLeave(active.conversation, { page, upTo, ...(message === undefined ? {} : { message }), turn: nameOf(task), call: task?.inFlight?.key ?? null });
     if (!noted) throw slotError('slots_full', 'No room to note this; delete a save and try again');
   }
 
