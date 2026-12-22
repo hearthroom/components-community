@@ -389,7 +389,12 @@ export function saveSystem(runtime) {
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
   let restoredExecution = null;
-  const openedAt = Date.now();
+  // Two clocks: one can be set back, the other may stand still while the device sleeps.
+  const [openedAt, openedTick] = [Date.now(), performance.now()];
+  const justOpened = () => {
+    const open = Date.now() - openedAt;
+    return open >= 0 && open <= JUST_OPENED_MS && performance.now() - openedTick <= JUST_OPENED_MS;
+  };
   // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
   // the line that wrote it taken as this game's own, and not as another tab still playing.
   let restoredQuiet = false;
@@ -1489,7 +1494,9 @@ export function saveSystem(runtime) {
     return seatReads.kept;
   }
 
-  async function captureOutcome({ context = true, scopes = [], signal } = {}) {
+  // overtaken: whether a turn ran while this was reading; what it read is then older than what
+  // the turn has left on record, and is not kept.
+  async function captureOutcome({ context = true, scopes = [], signal, overtaken = () => false } = {}) {
     const epoch = runtime.epoch;
     let historyNetworkError = false;
     let contextNetworkError = false;
@@ -1537,7 +1544,7 @@ export function saveSystem(runtime) {
       }),
     };
     const observed = { position, history, contexts, contextRead: context };
-    if (epoch === runtime.epoch) {
+    if (epoch === runtime.epoch && !overtaken()) {
       if (context) {
         const paid = paidCursors(contexts);
         position.paid = latestPaid(paid);
@@ -2227,21 +2234,23 @@ export function saveSystem(runtime) {
    * while one of the calls is still running. */
   async function passOver() {
     if (runtime.busy || runtime.progressLock) return null;
-    const { epoch } = runtime;
-    const now = await capture({ context: true });
-    if (!now?.contextRead || epoch !== runtime.epoch || runtime.busy || runtime.progressLock) return null;
+    const { epoch, turns, revision } = runtime;
+    const same = () => epoch === runtime.epoch && turns === runtime.turns && revision === runtime.revision;
+    const now = await capture({ context: true, overtaken: () => !same() });
+    if (!same()) throw turnError('BUSY', 'The game went on while the conversation was read');
+    if (!now?.contextRead) return null;
     const { conversation } = now.position;
     const named = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
       .filter((position) => position?.conversation === conversation).map((position) => position.mainReceipt);
     const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...named].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
     const represented = representedPosition(now.position);
     const blocked = Boolean(stateBehind() || paidConflict(represented));
-    if (blocked ? Date.now() - openedAt > JUST_OPENED_MS : !gone.length) return null;
+    if (blocked ? !justOpened() : !gone.length) return null;
     // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
     if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
       throw turnError('slot_busy', 'This conversation has a call that has not settled');
     }
-    return { epoch, blocked, apply() {
+    return { same, blocked, apply() {
       for (const id of gone) goneReplies.add(id);
       if (gone.includes(mainByConversation.get(conversation)?.receipt)) mainByConversation.delete(conversation);
       const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
@@ -2261,7 +2270,8 @@ export function saveSystem(runtime) {
   // is the player's choice, not newer progress another page would protect. The saved game is
   // the newest of its checkpoint and the completed turns journaled after it, as on restore.
   async function adoptSlot({ record, slot, tasks = [] }, pass = null) {
-    const ready = () => canSwitch(pass);
+    const { epoch } = runtime;
+    const ready = () => epoch === runtime.epoch && canSwitch(pass);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
     let best = null;
     const consider = (machine) => {
@@ -2443,7 +2453,7 @@ export function saveSystem(runtime) {
   }
 
   const canSwitch = (pass = null) => !(runtime.busy || runtime.progressLock || identityBlocked ||
-    (pass ? pass.epoch !== runtime.epoch : stateBehind())) && Boolean(currentPosition);
+    (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
     if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;

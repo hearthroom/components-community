@@ -196,6 +196,9 @@ has. game-turn-ux renderSlots draws the player-facing panel.
 - Once game.locked is set these reject with not_ready: tell the player to reload the page, then to
   open the saves. It works in the first two minutes after the page opened. Later, what this page
   has not seen may be another tab's progress, and it is refused; reloading starts the time again.
+- A turn played while the calls are read is kept: another save or a new game rejects with BUSY.
+- Known limitation, older than 1.9.4: in a game with main-chat moves only, after its last reply was
+  deleted and the page reloaded, restore() is false and game.save.startNew() then replaces the save.
 - slot_busy: this game waits for a result, or a call in this conversation is still running. Offer
   Retry (game.turn.resume({ manual: true })) first.
 - Known limitation: progress another tab made within two minutes of this page opening is replaced

@@ -1456,6 +1456,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
     runtime.busy = true;
+    runtime.turns++;
     persistedInFlightKey = null;
     persistedLiveToken = null;
     inFlightWasPersisted = false;
