@@ -455,6 +455,22 @@ test('known limitation: another page starts a new game while this one is still r
   assert.equal(p.ops.size, p.sends, 'nothing is charged twice');
 });
 
+test('the stand-in drops a direct call whose answer was lost once the stream has moved on', async () => {
+  const p = streamPlatform();
+  const [A] = await ahead(p);
+  const { list, run } = A.f.sdk.context;
+  const last = () => list('turn').then(({ entries }) => entries.at(-1).seq);
+  const before = await last();
+  const sdk = withChannel({ ...A.f.sdk, context: Object.assign(Object.create(A.f.sdk.context), {
+    run: async (...args) => { await run(...args); throw Object.assign(new Error('lost'), { code: 'NETWORK' }); } }) },
+  { contexts: [{ ...seat, contextBudget: 1e6 }], host: p.host });
+  await assert.rejects(sdk.context.run('turn', { said: 'direct' }, { idempotencyKey: 'direct-1' }), { code: 'NETWORK' });
+  assert.ok(await last() > before);
+  assert.ok((await sdk.context.list('turn', { afterSeq: before })).entries.length > 0);
+  await p.host.channel.restore(null);
+  assert.deepEqual((await sdk.context.list('turn', { afterSeq: before + 1 })).entries, []);
+});
+
 test('a new game after a stream move, then another conversation with no save: a game can start there', async () => {
   const p = streamPlatform();
   const [A, a] = await ahead(p);
@@ -513,15 +529,22 @@ function holdAppend(p) {
   return state;
 }
 
-test('the player goes to another conversation while the stream is being written: that one keeps its record', async () => {
-  // One stream per conversation, as on the platform.
+/** A game under way in one conversation, and a page in another, `first`, that has just started one.
+ * One stream per conversation, as on the platform; reads counts the page's readings of the listing. */
+async function twoConversations() {
   const p = platform();
   const hosts = new Map();
   const streamOf = (id) => { if (!hosts.has(id)) hosts.set(id, createChannelHost()); return hosts.get(id); };
   const host = new Proxy({}, { get: (_, key) => streamOf(p.transcript.id)[key], set: (_, key, value) => { streamOf(p.transcript.id)[key] = value; return true; } });
   const { open } = p;
   p.host = host;
-  const page = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
+  const reads = { count: 0 };
+  const page = () => open({ wrap: (sdk) => {
+    const wrapped = withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host });
+    const { instances } = wrapped.context;
+    wrapped.context.instances = (...args) => { reads.count += 1; return instances.apply(wrapped.context, args); };
+    return wrapped;
+  } });
   const second = page();
   const b = await p.play(second, channelDefinition());
   b.save.startNew();
@@ -532,14 +555,22 @@ test('the player goes to another conversation while the stream is being written:
   Object.assign(p.transcript, { id: 'first', messages: [], contexts: [] });
   const A = page();
   const a = await p.play(A, channelDefinition());
+  const goThere = () => {
+    Object.assign(p.transcript, there);
+    A.f.emit('conversation:switch', { conversationId: there.id });
+  };
+  return { p, a, reads, goThere, streamOf, there };
+}
+
+test('the player goes to another conversation while the stream is being written: that one keeps its record', async () => {
+  const { p, a, goThere, streamOf, there } = await twoConversations();
   assert.equal(a.save.startNew(), true);
   a.dispatch('note', { text: 'first' });
   const held = holdAppend(p);
   const run = a.turn.run(step).catch((error) => error.code);
   for (let i = 0; !held.reached && i < 200; i++) await sleep(5);
   assert.ok(held.reached);
-  Object.assign(p.transcript, there);
-  A.f.emit('conversation:switch', { conversationId: there.id });
+  goThere();
   await run;
   await sleep(300);
   held.release();
@@ -549,6 +580,27 @@ test('the player goes to another conversation while the stream is being written:
   assert.equal(streamOf(there.id).stats.restores, 1, 'only its own new game moved it');
   assert.equal(streamOf(there.id).seen(seat).length, 6, 'its seat still remembers the calls before');
   assert.equal(streamOf('first').stats.appends, 1);
+});
+
+test('the player goes to another conversation while the stream moves for a new game: nothing is read for the game left', async () => {
+  const { p, a, reads, goThere, streamOf, there } = await twoConversations();
+  const { restore } = p.host.channel;
+  let reached = false; let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  p.host.channel.restore = async (token) => { const out = await restore(token); reached = true; await gate; return out; };
+  assert.equal(a.save.startNew(), true);
+  for (let i = 0; !reached && i < 200; i++) await sleep(5);
+  assert.ok(reached);
+  goThere();
+  await sleep(300);
+  assert.equal(a.state.value, 6);
+  // The turns of the conversation gone to wait for the stream, and would wait for this too.
+  const before = reads.count;
+  release();
+  await sleep(50);
+  assert.equal(reads.count, before);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal(streamOf(there.id).seen(seat).length, 6);
 });
 
 for (const how of ['stop', 'cancel']) test(`${how}() while the stream is being written, then an earlier save or a new game: the stream follows that one`, async () => {
