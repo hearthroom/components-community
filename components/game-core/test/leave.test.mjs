@@ -403,6 +403,43 @@ test('the reply of a saved main-chat turn is gone: the game goes on from the sav
   assert.deepEqual(rows(await e.turn.run(step)), applied);
 });
 
+test('another tab plays the main chat on after the press: the press is void and its turn is kept', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  assert.equal(await playMain(p, A, a, 'reply-1'), 'applied');
+  await a.save.checkpoint();
+  const { value } = a.state;
+  const reply = p.transcript.messages.findLastIndex((item) => item.role === 'ai');
+  p.transcript.messages.splice(reply, 1);
+  p.transcript.revision = '3';
+  const b = await reopen(p);
+  await b.turn.run(step).catch(() => {});
+  assert.ok(b.locked);
+  await b.slots.leave();
+  // The reloaded page has read the old save when the first tab plays and saves one more turn.
+  const C = p.open();
+  assert.equal(await playMain(p, A, a, 'reply-2'), 'applied');
+  await a.save.checkpoint();
+  const newer = a.state.value;
+  assert.ok(newer > value);
+  await p.play(C);
+  const d = await reopen(p);
+  assert.equal(d.state.value, newer);
+  assert.deepEqual(rows(await d.turn.run(step)), applied);
+  assert.equal(d.state.value, newer + 3);
+});
+
+test('it is the same game that goes on: definition.branch does not run, so appended AI history stays', async () => {
+  const p = platform();
+  let branched = 0;
+  const def = definition({ branch: (state) => { branched++; return state; } });
+  const [, b] = await locked(p, await p.begin(def));
+  await b.slots.leave();
+  const c = await p.play(p.open(), def);
+  assert.deepEqual([c.slots.left, c.state.value, branched], [true, 3, 0]);
+  assert.deepEqual(rows(await c.turn.run(step)), applied);
+});
+
 test('a note older than a day is not carried out', async (t) => {
   const p = platform();
   const [, b] = await locked(p);

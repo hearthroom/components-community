@@ -3,7 +3,7 @@
 // stored nowhere else until it settles. A page opened later takes the turn up from it.
 //
 // { v: 1, game, rows: { [conversation]: { page, on, task, channel, at } },
-//   leave: { [conversation]: { page, upTo: { [seat]: seq }, turn, call, at } } }
+//   leave: { [conversation]: { page, upTo: { [seat]: seq }, message, turn, call, at } } }
 // `on` is the fingerprint of the slot the turn continues (null: the conversation had none yet),
 // `task` the turn's journal. `leave` (absent when empty) is a player's decision to give up the
 // calls up to these and the unsettled `turn` with its `call`; the next page that opens carries it out.

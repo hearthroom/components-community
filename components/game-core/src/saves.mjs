@@ -2226,7 +2226,7 @@ export function saveSystem(runtime) {
   // current position: paid steps already made here stay counted, so loading an earlier save
   // is the player's choice, not newer progress another page would protect. The saved game is
   // the newest of its checkpoint and the completed turns journaled after it, as on restore.
-  async function adoptSlot({ record, slot, tasks = [] }, { left = false } = {}) {
+  async function adoptSlot({ record, slot, tasks = [] }, { goesOn = false, left = false } = {}) {
     const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
     let best = null;
@@ -2251,10 +2251,11 @@ export function saveSystem(runtime) {
     if (!best) throw turnError('slot_unreadable', 'That slot has no game this version can load');
     // A load starts a new execution. definition.branch(state, { execution }) lets the game
     // re-key what lives outside the save under the old one, such as an AI seat's appended
-    // history, so the replay does not inherit the turns it replaced.
+    // history, so the replay does not inherit the turns it replaced. After leave() the same game
+    // goes on, so the seats keep what they remember.
     const execution = executionId();
     let machine = best;
-    if (typeof def.branch === 'function') {
+    if (typeof def.branch === 'function' && !goesOn) {
       // channels: whether the AI seats of this state remember through the card stream, which
       // follows the load by itself (multi-context-table keeps their instances then).
       const channels = runtime.channel?.hears(machine.state) ?? false;
@@ -2413,7 +2414,7 @@ export function saveSystem(runtime) {
     runtime.slots.bind(now.position.conversation);
     const upTo = {};
     for (const paid of now.position.paid ?? []) upTo[paid.key] = Math.max(upTo[paid.key] ?? 0, paid.seq);
-    await runtime.slots.noteLeave(upTo);
+    await runtime.slots.noteLeave(upTo, now.history ? now.position.message : undefined);
     return true;
   }
 
@@ -2428,9 +2429,10 @@ export function saveSystem(runtime) {
     const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
     const turn = store.unsettledName();
     // The save holds everything by now and connects to the conversation, or something was sent
-    // after the press: the press no longer says what the player wants, so the page stays as it
+    // after the press, in the main chat too: the press no longer says what the player wants, so the page stays as it
     // opened. A save whose last call or reply is gone does not connect, and locks the next turn.
     if ((!unknown.length && !turn && positionMatches(statePosition, now)) || (turn && turn !== mark.turn) ||
+        (now.history && mark.message !== undefined && now.position.message !== mark.message) ||
         unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0) && paid.operation !== mark.call)) {
       await store.clearLeave();
       return false;
@@ -2462,7 +2464,7 @@ export function saveSystem(runtime) {
       // The card stream stays where it is: a playing save has no checkpoint to go back to, and a
       // new stream would take from the seats every turn they remember. What a seat may have
       // answered in the call given up stays in its memory too.
-      await adoptSlot(saved, { left: Boolean(unknown.length || turn) });
+      await adoptSlot(saved, { goesOn: true, left: Boolean(unknown.length || turn) });
     } catch (error) {
       undo();
       statePosition = before;
