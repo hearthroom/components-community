@@ -42,6 +42,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   Throw new turn errors through turnError() in src/errors.mjs; a test checks the list.
 - A stopped call whose fallback move the game refuses is still named 'stopped' on its row and in
   retryable().error (1.6.1), not after the refusal: a stopped call is not sent again on its own.
+- resume() on a turn with a charge limit closes its batch. When the call is not in the list but
+  the closed batch charged more than the turn's known steps, the row is 'failed' / 'discarded' with
+  that charge (1.6.2): the answer belongs to a record the game is no longer on (another tab went
+  back to an earlier save) and is not applied. retry() sends the step again as a new, charged call,
+  so call it only from a click made after the charge was shown.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.
   Inspect `game.turn.retryable()` and call `game.turn.retry()` on a player click

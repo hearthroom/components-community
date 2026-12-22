@@ -175,6 +175,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   const { def, sdk, emit } = runtime;
   let proposed;
   let unsent;
+  let batchReceipt = null;
   let retryState = null;
   let cancelToken = 0;
   let controller;
@@ -1620,14 +1621,25 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     });
   }
 
+  // What a closed batch charged beyond the steps this turn already accounts for: the charge of a
+  // call that ran and then left the record (another tab went back to an earlier save). 0 when
+  // the platform did not say, or something in the batch has not settled yet.
+  function chargedOffRecord(task, closed) {
+    const known = chargedSoFar(task);
+    if (closed?.settled !== true || !Number.isSafeInteger(closed.charged) || known === null) return 0;
+    return Math.max(0, closed.charged - known);
+  }
+
   async function closeForReconciliation(task, now, epoch) {
     if (!task.batch) return now;
-    try { await sdk.batch.close(task.batch); } catch { return null; }
+    let closed;
+    try { closed = await sdk.batch.close(task.batch); } catch { return null; }
     if (epoch !== runtime.epoch) return null;
     const fresh = await saves.capture({ scopes: taskScopes(task) });
     if (epoch !== runtime.epoch || !saves.positionMatches(task.position, fresh)) return null;
     task.batchOpened = true;
     task.batch = null;
+    batchReceipt = closed;
     return fresh;
   }
 
@@ -1650,6 +1662,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function reconcile(task, now, epoch, fromMemory = false) {
+    batchReceipt = null;
     liveTurn = { task, epoch };
     // A turn checked from memory was never saved: an outcome still unknown saves it now.
     inFlightWasPersisted = !fromMemory;
@@ -1681,7 +1694,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         if (admission === 'ambiguous' || saves.ambiguousOperation(task.position, operation)) {
           return keepUnresolved(task, epoch);
         }
-        if (admission === 'missing') {
+        const lost = admission === 'missing' ? chargedOffRecord(task, batchReceipt) : 0;
+        if (lost > 0) {
+          // It was charged, but its answer belongs to a record this game is no longer on: name
+          // the charge, so sending the step again is a choice to pay again.
+          task.inFlight = null;
+          task.spent += lost;
+          task.stopReason = 'previous_step_stopped';
+          task.failedAt ??= { offset, error: 'discarded', channel: 'context' };
+          note(task, row(task, offset, 'failed', lost, true, 'discarded'));
+          status = 'done';
+        } else if (admission === 'missing') {
           // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
           task.inFlight = null;
           task.stopReason = 'confirmation_required';
