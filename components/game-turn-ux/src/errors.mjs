@@ -43,7 +43,13 @@ export const TURN_ERRORS = Object.freeze({
   ai_no_action: Object.freeze({ id: 'AI-NO-MOVE', kind: 'model', retry: true }),
   ai_bad_action: Object.freeze({ id: 'AI-BAD-MOVE', kind: 'model', retry: true }),
   ai_too_long: Object.freeze({ id: 'AI-TOO-LONG', kind: 'model', retry: true }),
+  // The call ended with no reply at all. The platform does not say whether it was a timeout.
   ai_failed: Object.freeze({ id: 'AI-FAILED', kind: 'model', retry: true }),
+  // Part of a reply (perhaps only thinking) had arrived when the call ended.
+  ai_interrupted: Object.freeze({ id: 'AI-CUT-OFF', kind: 'model', retry: true }),
+  // Stopped: by the player in the platform's AI call panel, or by the platform when the chat
+  // branches or goes back while the call runs.
+  ai_stopped: Object.freeze({ id: 'AI-STOPPED', kind: 'model', retry: true }),
   ai_moderated: Object.freeze({ id: 'AI-BLOCKED', kind: 'model', retry: true }),
   no_record: Object.freeze({ id: 'NO-RECORD', kind: 'unknown', retry: true }),
   // The server did not answer (a dropped connection or a 5xx). Retry checks the step first, on
@@ -80,8 +86,9 @@ const BY_CODE = Object.freeze({
   forced_tool_missing: 'ai_no_action', tool_missing: 'ai_no_action',
   wrong_tool: 'ai_bad_action', invalid_tool_args: 'ai_bad_action', command_rejected: 'ai_bad_action',
   output_limit: 'ai_too_long', service_unavailable: 'ai_failed', failed: 'ai_failed',
-  interrupted: 'ai_failed', discarded: 'ai_failed', moderated: 'ai_moderated',
-  // outcome
+  interrupted: 'ai_interrupted', stopped: 'ai_stopped', moderated: 'ai_moderated',
+  // outcome. A dropped call's entry is gone from the platform's record.
+  discarded: 'no_record',
   confirmation_required: 'no_record', confirmation_unavailable: 'result_unknown',
   confirmation_timeout: 'result_unknown', NETWORK: 'network',
   newer_progress: 'newer_progress', progress_unverified: 'progress_unverified',
@@ -118,9 +125,13 @@ export function keyOfRow(row) {
   // game-core 1.6.0 names what the AI got wrong after its repairs; a move the game refused
   // carries the game's own message as the error, so toolError is the reliable name.
   if (typeof row.toolError === 'string' && BY_CODE[row.toolError]) return BY_CODE[row.toolError];
+  // The platform gives service_unavailable both when nothing arrived and when a reply was cut
+  // off; the row's error tells the two apart.
+  if (row.error === 'interrupted' && row.reason === 'service_unavailable') return 'ai_interrupted';
   if (typeof row.reason === 'string' && BY_CODE[row.reason]) return BY_CODE[row.reason];
-  if (typeof row.error === 'string' && BY_CODE[row.error]) return BY_CODE[row.error];
-  if (typeof row.status === 'string' && BY_CODE[row.status]) return BY_CODE[row.status];
+  if (typeof row.error === 'string' && row.error) return BY_CODE[row.error] ?? 'other';
+  // Without an error, the status alone: a stopped row did not run, which is not the player's stop.
+  if (typeof row.status === 'string' && row.status !== 'stopped' && BY_CODE[row.status]) return BY_CODE[row.status];
   return 'other';
 }
 
