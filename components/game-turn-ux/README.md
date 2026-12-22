@@ -78,6 +78,7 @@ Creates the turn status controller and returns a frozen object.
 | `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
 | `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
 | `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
+| `exitFromSave()`, `clearExitFailure()` | The way out of a locked game or a step that never gets a result (needs game-core 1.10.0 and `{ slots: true }`). The bar draws the button and the confirmation itself, with `barrier: true` too. Call these only from a card's own lock screen, shown while `state.canExitFromSave` is true, and only after the player has confirmed that the unsaved step is given up and may have been charged. `true`: written, ask the player to reload the page |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |
 | `dismiss()` | Closes a failure notice and returns to `ready` |
@@ -126,8 +127,8 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-UNKNOWN` | Sent, outcome unknown | Yes |
 | `HR-CARD-UPDATED` | The card changed this step after it failed | No |
 | `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
-| `HR-NEWER-SAVE` | Another page has newer progress | No |
-| `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
+| `HR-NEWER-SAVE` | Another page has newer progress | No; "Continue from last save" instead (game-core 1.10.0) |
+| `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No; "Continue from last save" instead (game-core 1.10.0) |
 | `HR-SLOT-CHANGED` | Another page saved this slot since it was read | No |
 | `HR-UNSAVED` | Paid turns after the last save could not be brought back | No; "Continue from save" instead |
 | `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |

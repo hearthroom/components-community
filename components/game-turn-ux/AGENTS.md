@@ -168,3 +168,21 @@ the keys. Failed panel actions show their own sentence and an HR- code.
   No Switch model or Skip: either would stop at the same place.
 - A turn whose paid steps the platform had already settled ends with rows
   'progress_adopted'; the bar returns to ready so the card plans from the new state.
+
+## Continue from the last save (1.14.0, needs game-core 1.10.0 with { slots: true })
+
+- A locked game, and a step without an outcome 15 s after its check went out or was needed, get a
+  second button, "Continue from last save". The bar asks first, writes the choice, and then asks
+  the player to reload the page. Nothing for the card to do, with barrier: true too: no other strip
+  says these locks. With barrier: true getState().status can be 'ready' while the bar shows one.
+- A card that draws its own lock screen reads these fields and calls the two methods itself:
+  canExitFromSave (offer the button), waitingLong (it is offered because of the wait, not a lock),
+  exiting (disable the buttons), exitReady (written: ask for a reload), exitFailure ('busy',
+  'offline', 'full'; clearExitFailure() closes it), hasDeletableSlots (with 'full': deleting a save
+  helps; false: nothing on this card does), resumedFromSaveNotice (after the reload, until dismiss()).
+- Call exitFromSave() only after the player has confirmed. Tell them first that the step the save
+  does not hold is given up and may already have been charged.
+- It resolves to true once written, false otherwise. A step whose check is still under way is
+  stopped first; if that settles it, nothing is given up and the state says how it ended.
+- Without room for the choice, a new conversation does not help either: all conversations of a
+  card share one store.

@@ -77,6 +77,7 @@ playButton.onclick = async () => {
 | `skip()` | 在失败状态调用 `onSkip(state)`；除非返回 `false`，执行后自动收起失败条 |
 | `recheck()` | 只对结果不明的步骤有效（`state.canRecheck`）。游戏还保留着的那一步会被确认；保留的失败回合会改为显示“重试”。其他情况下，状态条回到 `ready`，由卡片照常开始下一回合，game-core 发出前会先核对座位。结果不明的步骤不提供“跳过” |
 | `reconcile()` | 联网核对上一轮尚未确认的进度（仅在玩家按下“核对进度”时调用） |
+| `exitFromSave()`、`clearExitFailure()` | 游戏锁住，或某一步一直没有结果时的出路（需要 game-core 1.10.0 以上与 `{ slots: true }`）。按钮和确认由状态条自己画，传了 `barrier: true` 也一样。卡片有自己的锁定画面时才需要调用：在 `state.canExitFromSave` 为 `true` 时提供按钮，玩家确认“没存到的那一步会放弃，而且可能已经扣积分”之后才调用。返回 `true` 代表已写下，请玩家刷新网页 |
 | `refresh()` | 按本地游戏状态重算当前状态条，不主动发网络请求 |
 | `setInvalid(message?)`、`clearInvalid()` | 显示或清除卡片自定义的输入未完成提示 |
 | `dismiss()` | 关闭当前的失败提示，回到 `ready` |
@@ -125,8 +126,8 @@ playButton.onclick = async () => {
 | `HR-UNKNOWN` | 送出了，但结果未知 | 有 |
 | `HR-CARD-UPDATED` | 卡片在失败后改了这一步 | 无 |
 | `HR-CARD-ERROR` | 卡片送出的计划或参数不被接受 | 无 |
-| `HR-NEWER-SAVE` | 别的页面有更新的进度 | 无 |
-| `HR-SAVE-UNCHECKED` | 暂时无法确认进度 | 无 |
+| `HR-NEWER-SAVE` | 别的页面有更新的进度 | 无，改为“从最后存档继续”（game-core 1.10.0 起） |
+| `HR-SAVE-UNCHECKED` | 暂时无法确认进度 | 无，改为“从最后存档继续”（game-core 1.10.0 起） |
 | `HR-SLOT-CHANGED` | 读取之后，另一个页面存过这一格 | 无 |
 | `HR-UNSAVED` | 上次存档之后的付费回合接不回来 | 无，改为「从存档接着玩」 |
 | `HR-OTHER` | 没列在表上的代码（报告里附原始代码） | 有 |

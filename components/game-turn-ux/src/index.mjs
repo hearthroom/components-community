@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.13.0';
+export const VERSION = '1.14.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -33,6 +33,15 @@ const CSS = `@layer hr-comp{
 .hr-turn-actions{flex:none;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:auto}
 .hr-turn-btn,.hr-turn-report-btn{flex:none;box-sizing:border-box;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--chat-accent,#ff6d97) 55%,transparent);background:color-mix(in srgb,var(--chat-accent,#ff6d97) 14%,transparent);color:var(--chat-text,#fff);font:inherit;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
 .hr-turn-btn--secondary,.hr-turn-report-btn{border-color:var(--chat-border,#333);background:var(--chat-bg,#17181a)}
+.hr-turn-btn--danger{border-color:var(--chat-danger,#e5484d);background:color-mix(in srgb,var(--chat-danger,#e5484d) 14%,transparent);color:color-mix(in srgb,var(--chat-danger,#e5484d) 55%,var(--chat-text,#fff))}
+.hr-turn-btn:disabled{opacity:.55;cursor:default}
+.hr-turn-confirm{flex:1 0 100%;box-sizing:border-box;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0 4px;border-top:1px solid var(--chat-border,#333)}
+.hr-turn-confirm>div:first-child{flex:1 1 240px;min-width:0}
+.hr-turn-confirm b{font-size:16px}
+.hr-turn-confirm p{margin:4px 0 0;overflow-wrap:anywhere}
+.hr-turn-bar:lang(ja) .hr-turn-confirm{word-break:auto-phrase}
+.hr-turn-bar:lang(ko) .hr-turn-confirm{word-break:keep-all}
+@media (max-width:480px){.hr-turn-bar[data-exit="choices"] .hr-turn-actions{flex:1 0 100%;margin-inline-start:0}.hr-turn-bar[data-exit="choices"] .hr-turn-btn{flex:1 1 auto;white-space:normal}}
 .hr-turn-close{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--chat-text,#fff);cursor:pointer}
 .hr-turn-close::before{content:'';position:absolute;inset:-4px}
 .hr-turn-close svg{width:18px;height:18px}
@@ -56,6 +65,9 @@ const ICON = {
 
 // Which mark each status uses (ui.md §5.2).
 function markOf(state) {
+  if (state.exitReady || state.resumedFromSaveNotice) return 'dot';
+  if (state.exitFailure) return state.exitFailure === 'busy' ? 'run' : 'danger';
+  if (state.canExitFromSave && !state.waitingLong) return 'lock';
   switch (state.status) {
     case 'running': return 'run';
     case 'tool_unsupported': return 'up';
@@ -121,14 +133,21 @@ export function createTurnUx(options = {}) {
     return reportBlock(doc, errorCode(key, prefix), errorReport(detail, { prefix, version: VERSION, locale: lang, model }));
   }
 
+  // A way out that could not be taken is a failure of its own, over the one of the step.
+  function errorOf(state) {
+    if (!state?.exitFailure) return state?.error;
+    return { key: { busy: 'busy', full: 'slots_full' }[state.exitFailure] ?? 'network', raw: state.exitCode, step: 'exitFromSave' };
+  }
+
   /** The bug-report text for the current failure, or '' when nothing failed. */
   function reportText(state = core.getState()) {
-    if (!state?.error) return '';
+    const error = errorOf(state);
+    if (!error) return '';
     let model = '';
     try { model = String(options.sdk?.model?.get?.()?.name ?? ''); } catch { /* host gone */ }
     let seatModel = '';
     try { seatModel = typeof options.seatModel === 'function' ? String(options.seatModel(state) ?? '') : ''; } catch { /* card bug */ }
-    return errorReport({ ...state.error, status: state.status, charge: state.charge, turnCharge: state.turnCharge }, { prefix, version: VERSION, locale: lang, model, seatModel });
+    return errorReport({ ...error, status: state.status, charge: state.charge, turnCharge: state.turnCharge }, { prefix, version: VERSION, locale: lang, model, seatModel });
   }
 
   // Clipboard first; inside a sandboxed frame it may be refused, so fall back to copy-by-selection,
@@ -194,7 +213,7 @@ export function createTurnUx(options = {}) {
     line.className = 'hr-turn-text';
     bar.append(mark, line);
     container.prepend(bar);
-    let action = null, spoken = '';
+    let action = null, spoken = '', confirm = null;
     const makeBtn = (label, actionName, secondary, onClick) => {
       const b = doc.createElement('button');
       b.type = 'button';
@@ -205,10 +224,17 @@ export function createTurnUx(options = {}) {
       return b;
     };
 
-    function paint(state) {
-      bar.dataset.status = state.status;
-      if (state.status === 'ready' && paintLow()) { paintError(state); return; }
-      if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
+    function closeButton(onClick) {
+      const close = doc.createElement('button');
+      close.type = 'button';
+      close.className = 'hr-turn-close';
+      close.dataset.action = 'dismiss';
+      close.setAttribute('aria-label', text.close);
+      close.innerHTML = ICON.close;
+      close.addEventListener('click', onClick);
+      return close;
+    }
+    function paintLine(state) {
       bar.hidden = false;
       const m = markOf(state);
       mark.innerHTML = m === 'up' || m === 'lock' ? ICON[m] : `<span class="hr-turn-dot${m === 'danger' ? ' hr-turn-dot--danger' : m === 'run' ? ' hr-turn-dot--run' : ''}"></span>`;
@@ -219,6 +245,87 @@ export function createTurnUx(options = {}) {
       spoken = key;
       line.textContent = words;
       action?.remove(); action = null;
+    }
+
+    // The way out of a game that cannot go on: ask once, then the page has to be reloaded.
+    const actionButton = (name) => action?.children && [...action.children].find((b) => b.dataset.action === name);
+    function closeConfirm() { confirm?.box.remove(); confirm = null; }
+    function cancelConfirm() { closeConfirm(); paint(core.getState()); actionButton('exit-from-save')?.focus?.(); }
+    function openConfirm() {
+      if (confirm) { cancelConfirm(); return; }
+      const box = doc.createElement('div');
+      box.className = 'hr-turn-confirm';
+      box.setAttribute('role', 'region');
+      box.setAttribute('aria-label', text.exit_ask);
+      const words = doc.createElement('div');
+      const title = doc.createElement('b');
+      title.textContent = text.exit_ask;
+      const body = doc.createElement('p');
+      body.textContent = text.exit_body;
+      words.append(title, body);
+      const choices = doc.createElement('div');
+      choices.className = 'hr-turn-actions';
+      const cancel = makeBtn(text.cancel, 'exit-cancel', true, cancelConfirm);
+      const go = makeBtn(text.exit_confirm, 'exit-confirm', false, leave);
+      go.className += ' hr-turn-btn--danger';
+      choices.append(cancel, go);
+      box.append(words, choices);
+      // Esc backs out of the question only; the card's own Esc does not hear it.
+      box.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || core.getState().exiting) return;
+        event.stopPropagation();
+        cancelConfirm();
+      });
+      confirm = { box, buttons: [cancel, go] };
+      paint(core.getState());
+      // What is given up cannot be brought back, so the safe choice has the focus.
+      cancel.focus?.();
+    }
+    function leave() {
+      core.exitFromSave().then(() => { if (!confirm) action?.children?.[0]?.focus?.(); }, () => {});
+    }
+    function paintExit(state) {
+      paintLine(state);
+      const buttons = [];
+      if (state.exitFailure === 'offline') {
+        buttons.push(makeBtn(text.tryAgain, 'exit-again', false, leave),
+          makeBtn(text.cancel, 'exit-cancel', true, () => { core.clearExitFailure(); actionButton('exit-from-save')?.focus?.(); }));
+      } else if (state.exitFailure === 'full' && state.hasDeletableSlots) {
+        const panel = typeof options.onOpenSlots === 'function';
+        if (panel) buttons.push(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
+        buttons.push(makeBtn(text.tryAgain, 'exit-again', panel, leave));
+      } else if (state.canExitFromSave && !state.exitFailure) {
+        // Checking again keeps the step, so it stays the first choice while its answer may come.
+        if (state.status === 'needs_reconcile') buttons.push(makeBtn(text.retry, 'retry', false, () => { core.retry().catch(() => {}); }));
+        const open = makeBtn(text.exitFromSave, 'exit-from-save', true, openConfirm);
+        open.setAttribute('aria-expanded', String(Boolean(confirm)));
+        buttons.push(open);
+      } else if (state.resumedFromSaveNotice) {
+        buttons.push(closeButton(() => core.dismiss()));
+      }
+      for (const b of [...buttons, ...(confirm?.buttons ?? [])]) b.disabled = Boolean(state.exiting);
+      if (buttons.length) {
+        action = doc.createElement('div');
+        action.className = 'hr-turn-actions';
+        action.append(...buttons);
+        // The question stays where it is in the page: moving it would take the focus out of it.
+        if (confirm?.box.parentNode) bar.insertBefore(action, confirm.box); else bar.append(action);
+      }
+      if (confirm && !confirm.box.parentNode) bar.append(confirm.box);
+      paintError(state);
+    }
+
+    function paint(state) {
+      // No other strip says this lock, so the bar does, with barrier too (its status is 'ready' then).
+      const exit = Boolean(state.canExitFromSave || state.exitReady || state.resumedFromSaveNotice);
+      bar.dataset.status = exit && !state.waitingLong ? 'exit' : state.status;
+      // On a phone the choices take a row of their own; the notice keeps its close button beside it.
+      if (exit) bar.dataset.exit = state.canExitFromSave ? 'choices' : 'notice'; else delete bar.dataset.exit;
+      if (!state.canExitFromSave || state.exitFailure) closeConfirm();
+      if (exit) { paintExit(state); return; }
+      if (state.status === 'ready' && paintLow()) { paintError(state); return; }
+      if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
+      paintLine(state);
       if (state.status === 'needs_reconcile') {
         action = doc.createElement('div');
         action.className = 'hr-turn-actions';
@@ -265,14 +372,7 @@ export function createTurnUx(options = {}) {
           action.append(makeBtn(text.skip, 'skip', true, () => { core.skip().catch(() => {}); }));
         }
         if (dismissible) {
-          const close = doc.createElement('button');
-          close.type = 'button';
-          close.className = 'hr-turn-close';
-          close.dataset.action = 'dismiss';
-          close.setAttribute('aria-label', text.close);
-          close.innerHTML = ICON.close;
-          close.addEventListener('click', () => core.dismiss());
-          action.append(close);
+          action.append(closeButton(() => core.dismiss()));
         }
       }
       if (action) bar.append(action);
@@ -297,21 +397,15 @@ export function createTurnUx(options = {}) {
       if (typeof options.onOpenSlots === 'function') {
         action.append(makeBtn(slotWords.openSlots, 'open-slots', true, () => { lowSaid = true; paint(core.getState()); options.onOpenSlots(); }));
       }
-      const close = doc.createElement('button');
-      close.type = 'button';
-      close.className = 'hr-turn-close';
-      close.dataset.action = 'dismiss';
-      close.setAttribute('aria-label', text.close);
-      close.innerHTML = ICON.close;
-      close.addEventListener('click', () => { lowSaid = true; paint(core.getState()); });
-      action.append(close);
+      action.append(closeButton(() => { lowSaid = true; paint(core.getState()); }));
       bar.append(action);
       return true;
     }
 
     let details = null, openFor = '';
     function paintError(state) {
-      const code = state.error && state.status !== 'running' ? errorCode(state.error.key, prefix) : '';
+      const error = errorOf(state);
+      const code = error && (state.exitFailure || state.status !== 'running') ? errorCode(error.key, prefix) : '';
       if (!code) { details?.remove(); details = null; openFor = ''; return; }
       const keepOpen = details?.open && openFor === code;
       details?.remove();

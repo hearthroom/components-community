@@ -77,6 +77,7 @@ playButton.onclick = async () => {
 | `skip()` | 실패 상태에서 `onSkip(state)`를 호출하고 `false`가 아니면 표시줄을 닫아요 |
 | `recheck()` | 결과를 알 수 없는 단계(`state.canRecheck`)에서만 동작해요. 게임이 갖고 있는 단계는 확인하고, 보관된 실패 턴에서는 “다시 시도”를 보여 줘요. 그 밖의 경우에는 표시줄을 `ready`로 되돌리니, 카드는 평소처럼 다음 턴을 시작하면 돼요. game-core는 보내기 전에 좌석을 먼저 확인해요. 결과를 알 수 없는 단계에는 “건너뛰기”를 띄우지 않아요 |
 | `reconcile()` | 미확인 단계를 네트워크로 확인(“진행 확인” 버튼을 눌렀을 때만 호출) |
+| `exitFromSave()`, `clearExitFailure()` | 게임이 잠겼거나 어떤 단계의 결과가 계속 오지 않을 때 빠져나가는 방법입니다(game-core 1.10.0 이상과 `{ slots: true }` 필요). 버튼과 확인은 상태 바가 직접 표시하며 `barrier: true`일 때도 같습니다. 카드에 자체 잠금 화면이 있을 때만 호출하세요. `state.canExitFromSave`가 `true`일 때 버튼을 보여 주고, 저장되지 않은 단계가 버려지며 이미 포인트가 차감되었을 수 있음을 플레이어가 확인한 뒤에 호출합니다. `true`는 기록되었다는 뜻이니 페이지 새로고침을 안내하세요 |
 | `refresh()` | 네트워크 요청 없이 로컬 게임 상태로 표시줄을 다시 계산해요 |
 | `setInvalid(message?)`, `clearInvalid()` | 카드 자체 입력 부족 안내 표시 또는 해제 |
 | `dismiss()` | 실패 안내를 닫고 `ready`로 돌아가요 |
@@ -125,8 +126,8 @@ playButton.onclick = async () => {
 | `HR-UNKNOWN` | 보냈지만 결과를 모름 | 있음 |
 | `HR-CARD-UPDATED` | 실패 후 카드가 이 단계를 바꿈 | 없음 |
 | `HR-CARD-ERROR` | 카드의 계획이나 인수가 거부됨 | 없음 |
-| `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음 |
-| `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음 |
+| `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음. 대신 “마지막 저장부터 계속”(game-core 1.10.0부터) |
+| `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음. 대신 “마지막 저장부터 계속”(game-core 1.10.0부터) |
 | `HR-SLOT-CHANGED` | 읽은 뒤 다른 페이지가 이 칸에 저장함 | 없음 |
 | `HR-UNSAVED` | 마지막 저장 이후의 유료 턴을 되돌릴 수 없음 | 없음(대신 "저장한 곳부터 계속") |
 | `HR-OTHER` | 표에 없는 코드(보고서에 원래 코드 포함) | 있음 |

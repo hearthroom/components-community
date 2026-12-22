@@ -211,17 +211,19 @@ test('the run log carries step, actor and status, never amounts', async () => {
   assert.ok(!JSON.stringify(logged).includes('charge'));
 });
 
-test('every status has its own sentence in every locale and none is merged', () => {
+test('every status has its own sentence in every locale, and only the two locks share one', () => {
   const states = [
     { status: 'invalid_input' }, { status: 'running' }, { status: 'insufficient' }, { status: 'tool_unsupported' },
     { status: 'rate_limited' }, { status: 'rate_limited', retryAfterSec: 5 }, { status: 'needs_reconcile' },
-    { status: 'locked', code: 'newer_progress' }, { status: 'locked', code: 'progress_unverified' },
+    { status: 'locked', code: 'newer_progress' },
     { status: 'failed_uncharged' }, { status: 'failed_charged', charge: 'some' }, { status: 'failed_charged', charge: 'unknown' },
   ];
   for (const [lang, text] of Object.entries(TURN_TEXT)) {
     const lines = states.map((s) => sentence(s, text));
     assert.ok(lines.every((l) => l.length > 0), lang);
     assert.equal(new Set(lines).size, lines.length, `${lang}: no two causes share a sentence`);
+    // Both locks ask for the same thing, a reload, in the same words.
+    assert.equal(sentence({ status: 'locked', code: 'progress_unverified' }, text), sentence({ status: 'locked', code: 'newer_progress' }, text));
     assert.equal(sentence({ status: 'ready' }, text), '');
     assert.equal(sentence({ status: 'running', actorLabel: 'Seat 3' }, text).includes('Seat 3'), true);
   }

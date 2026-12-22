@@ -18,8 +18,8 @@ export const TURN_TEXT = Object.freeze({
     rate_limited_n: '{n} 秒後可再試',
     needs_reconcile: '上一步還沒確認結果',
     reconcile: '核對進度',
-    newer_progress: '已有較新的遊戲進度，請重新整理網頁，或離開後再進入這張卡片。',
-    progress_unverified: '暫時無法確認遊戲進度，請重新整理網頁，或回到對話後再進入這張卡片。',
+    newer_progress: "遊戲進度沒接上，請重新整理網頁。",
+    progress_unverified: "遊戲進度沒接上，請重新整理網頁。",
     failed_uncharged: '這一步沒有完成，沒有扣積分。',
     not_sent: '這一步沒有送出，沒有扣積分。可以重試；一直不行請重新整理頁面。',
     failed_charged: '這一步沒有完成，可在上方「紀錄」查看。',
@@ -76,6 +76,19 @@ export const TURN_TEXT = Object.freeze({
     switchModel: '換模型',
     skip: '跳過',
     close: '關閉',
+    exitFromSave: "從最後存檔繼續",
+    exit_ask: "要從最後存檔繼續嗎？",
+    exit_body: "沒存到的那一步會放棄，而且可能已經扣積分。",
+    cancel: "取消",
+    exit_confirm: "確認從存檔繼續",
+    exit_ready: "已準備好，請重新整理網頁。",
+    exit_back: "已從最後存檔繼續；放棄的那一步是否扣了積分，可在上方「紀錄」確認。",
+    exit_busy: "請先重新整理網頁，再試一次。",
+    exit_offline: "讀不到遊戲紀錄，請檢查網路後再試一次。",
+    tryAgain: "再試一次",
+    exit_full: "存檔空間不夠，請刪掉一個舊存檔後再試。",
+    exit_stuck: "這張卡片的存檔空間滿了，這一局沒辦法繼續。",
+    exit_waiting: "上一步的結果還沒回來，可以再等等，或從最後存檔繼續。",
   }),
   'zh-Hans': Object.freeze({
     invalid_input: '内容还不完整',
@@ -91,8 +104,8 @@ export const TURN_TEXT = Object.freeze({
     rate_limited_n: '{n} 秒后可再试',
     needs_reconcile: '上一步还没确认结果',
     reconcile: '核对进度',
-    newer_progress: '已有较新的游戏进度，请刷新网页，或离开后再进入这张卡片。',
-    progress_unverified: '暂时无法确认游戏进度，请刷新网页，或回到对话后再进入这张卡片。',
+    newer_progress: "游戏进度没接上，请刷新网页。",
+    progress_unverified: "游戏进度没接上，请刷新网页。",
     failed_uncharged: '这一步没有完成，没有扣积分。',
     not_sent: '这一步没有送出，没有扣积分。可以重试；一直不行请刷新页面。',
     failed_charged: '这一步没有完成，可在上方“记录”查看。',
@@ -149,6 +162,19 @@ export const TURN_TEXT = Object.freeze({
     switchModel: '换模型',
     skip: '跳过',
     close: '关闭',
+    exitFromSave: "从最后存档继续",
+    exit_ask: "要从最后存档继续吗？",
+    exit_body: "没存到的那一步会放弃，而且可能已经扣积分。",
+    cancel: "取消",
+    exit_confirm: "确认从存档继续",
+    exit_ready: "已准备好，请刷新网页。",
+    exit_back: "已从最后存档继续；放弃的那一步是否扣了积分，可在上方“记录”确认。",
+    exit_busy: "请先刷新网页，再试一次。",
+    exit_offline: "读不到游戏记录，请检查网络后再试一次。",
+    tryAgain: "再试一次",
+    exit_full: "存档空间不够，请删掉一个旧存档后再试。",
+    exit_stuck: "这张卡片的存档空间满了，这一局没办法继续。",
+    exit_waiting: "上一步的结果还没回来，可以再等等，或从最后存档继续。",
   }),
   en: Object.freeze({
     invalid_input: 'Something is still missing',
@@ -164,8 +190,8 @@ export const TURN_TEXT = Object.freeze({
     rate_limited_n: 'Try again in {n} s',
     needs_reconcile: "The last step hasn't been confirmed yet",
     reconcile: 'Check progress',
-    newer_progress: "There's newer game progress. Reload the page, or leave and reopen this card.",
-    progress_unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card.",
+    newer_progress: "The game progress is out of sync. Reload the page.",
+    progress_unverified: "The game progress is out of sync. Reload the page.",
     failed_uncharged: "This step didn't finish. Nothing was charged.",
     not_sent: "This step wasn't sent. Nothing was charged. Try again, or reload the page if it keeps happening.",
     failed_charged: "This step didn't finish. See Records above.",
@@ -222,6 +248,19 @@ export const TURN_TEXT = Object.freeze({
     switchModel: 'Switch model',
     skip: 'Skip',
     close: 'Close',
+    exitFromSave: "Continue from last save",
+    exit_ask: "Continue from the last save?",
+    exit_body: "The unsaved step will be dropped, and you may already have been charged for it.",
+    cancel: "Cancel",
+    exit_confirm: "Drop step and continue",
+    exit_ready: "Ready. Reload the page.",
+    exit_back: "Continued from the last save. Check Records above to see whether the dropped step was charged.",
+    exit_busy: "Reload the page first, then try again.",
+    exit_offline: "Can't load the game record. Check your connection and try again.",
+    tryAgain: "Try again",
+    exit_full: "Not enough save space. Delete an old save, then try again.",
+    exit_stuck: "This card's save space is full, so this game can't go on.",
+    exit_waiting: "The last step hasn't come back yet. Wait a little longer, or continue from the last save.",
   }),
   ja: Object.freeze({
     invalid_input: 'まだ入力が足りません',
@@ -237,8 +276,8 @@ export const TURN_TEXT = Object.freeze({
     rate_limited_n: '{n} 秒後にもう一度お試しください',
     needs_reconcile: '前のステップの結果がまだ確認できていません',
     reconcile: '進行を確認',
-    newer_progress: 'より新しいゲームの進行があります。ページを再読み込みするか、いったん離れてからこのカードを開き直してください。',
-    progress_unverified: '現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。',
+    newer_progress: "ゲームの進行がつながりません。ページを再読み込みしてください。",
+    progress_unverified: "ゲームの進行がつながりません。ページを再読み込みしてください。",
     failed_uncharged: 'このステップは完了しませんでした。ポイントは減っていません。',
     not_sent: 'このステップは送信されませんでした。ポイントは減っていません。再試行し、続く場合はページを再読み込みしてください。',
     failed_charged: 'このステップは完了しませんでした。上の「履歴」で確認できます。',
@@ -295,6 +334,19 @@ export const TURN_TEXT = Object.freeze({
     switchModel: 'モデルを変更',
     skip: 'スキップ',
     close: '閉じる',
+    exitFromSave: "最後のセーブから続ける",
+    exit_ask: "最後のセーブから続けますか？",
+    exit_body: "保存されていないステップは破棄されます。すでにポイントが使われた可能性があります。",
+    cancel: "キャンセル",
+    exit_confirm: "破棄して続ける",
+    exit_ready: "準備できました。ページを再読み込みしてください。",
+    exit_back: "最後のセーブから再開しました。破棄したステップのポイント消費は、上の「履歴」で確認できます。",
+    exit_busy: "ページを再読み込みしてから、もう一度お試しください。",
+    exit_offline: "ゲームの記録を読み込めません。通信環境を確認して、もう一度お試しください。",
+    tryAgain: "再試行",
+    exit_full: "セーブの空きが足りません。古いセーブを削除してから、もう一度お試しください。",
+    exit_stuck: "このカードのセーブ容量がいっぱいのため、このゲームは続けられません。",
+    exit_waiting: "前のステップの結果がまだ届きません。もう少し待つか、最後のセーブから続けられます。",
   }),
   ko: Object.freeze({
     invalid_input: '아직 입력이 부족해요',
@@ -310,8 +362,8 @@ export const TURN_TEXT = Object.freeze({
     rate_limited_n: '{n}초 후 다시 시도할 수 있어요',
     needs_reconcile: '이전 단계의 결과를 아직 확인하지 못했어요',
     reconcile: '진행 확인',
-    newer_progress: '더 새로운 게임 진행이 있어요. 페이지를 새로고침하거나 나갔다가 이 카드를 다시 여세요.',
-    progress_unverified: '지금은 게임 진행 상황을 확인할 수 없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요.',
+    newer_progress: "게임 진행이 맞지 않아요. 페이지를 새로고침해 주세요.",
+    progress_unverified: "게임 진행이 맞지 않아요. 페이지를 새로고침해 주세요.",
     failed_uncharged: '이 단계를 끝내지 못했어요. 포인트는 차감되지 않았어요.',
     not_sent: '이 단계는 보내지 않았어요. 포인트는 차감되지 않았어요. 다시 시도하고, 계속되면 페이지를 새로고침하세요.',
     failed_charged: '이 단계를 끝내지 못했어요. 위의 ‘기록’에서 확인하세요.',
@@ -368,6 +420,19 @@ export const TURN_TEXT = Object.freeze({
     switchModel: '모델 변경',
     skip: '건너뛰기',
     close: '닫기',
+    exitFromSave: "마지막 저장부터 계속",
+    exit_ask: "마지막 저장부터 계속할까요?",
+    exit_body: "저장되지 않은 단계는 버려지며, 이미 포인트가 차감됐을 수 있어요.",
+    cancel: "취소",
+    exit_confirm: "버리고 계속",
+    exit_ready: "준비됐어요. 페이지를 새로고침해 주세요.",
+    exit_back: "마지막 저장부터 이어 가요. 버린 단계의 포인트 차감 여부는 위의 ‘기록’에서 확인하세요.",
+    exit_busy: "먼저 페이지를 새로고침한 뒤 다시 시도해 주세요.",
+    exit_offline: "게임 기록을 불러올 수 없어요. 네트워크를 확인하고 다시 시도해 주세요.",
+    tryAgain: "다시 시도",
+    exit_full: "저장 공간이 부족해요. 오래된 저장을 삭제한 뒤 다시 시도해 주세요.",
+    exit_stuck: "이 카드의 저장 공간이 가득 차서 이번 판은 계속할 수 없어요.",
+    exit_waiting: "이전 단계의 결과가 아직 오지 않았어요. 더 기다리거나 마지막 저장부터 계속할 수 있어요.",
   }),
 });
 
@@ -383,9 +448,21 @@ export function turnLocale(locale) {
   return TURN_TEXT[base] ? base : 'en';
 }
 
+// Going on from the last save: what to do now, or why it could not be done.
+function exitSentence(state, text) {
+  if (state?.exitReady) return text.exit_ready;
+  if (state?.exitFailure === 'full') return state.hasDeletableSlots ? text.exit_full : text.exit_stuck;
+  if (state?.exitFailure) return state.exitFailure === 'busy' ? text.exit_busy : text.exit_offline;
+  if (state?.waitingLong) return text.exit_waiting;
+  if (state?.canExitFromSave) return text.newer_progress;
+  return state?.resumedFromSaveNotice ? text.exit_back : '';
+}
+
 /** The one sentence for a state, with data filled in. */
 export function sentence(state, text) {
   const s = state?.status;
+  const exit = exitSentence(state, text);
+  if (exit) return exit;
   if (s === 'running' && state.stopping) return text.stopping;
   if (s === 'running' && state.retryAttempt > 0) {
     const n = String(state.retryAttempt);
