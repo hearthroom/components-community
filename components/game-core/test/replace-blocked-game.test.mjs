@@ -291,6 +291,7 @@ for (const name of ['the save being played', 'another save', 'a new game']) {
     held.release();
     assert.equal(await asked, name === 'the save being played' ? null : 'BUSY');
     assert.equal(game.state.value, 6);
+    assert.equal(await codeOf(game.slots.saveAs('hg-s4')), null);
     assert.equal((await game.save.checkpoint()).ok, true);
     const again = await reopen(p);
     assert.equal(again.state.value, 6);
@@ -386,3 +387,163 @@ for (const [what, wall, tick] of [['set back', -600_000, 180_000], ['set back a 
     assert.equal(p.saved(), 6);
   });
 }
+
+test('restoring again fails on a page that plays the game: loading the save being played keeps the progress', async () => {
+  const p = platform();
+  p.transcript.messages.push({ id: 'ordinary', role: 'ai', complete: true });
+  const [, game] = await p.begin();
+  p.transcript.messages.pop();
+  bump(p);
+  assert.equal(await game.save.restore(), false);
+  assert.equal(game.dispatch('move', { by: 7 }).ok, true);
+  await game.slots.load(PLAYING);
+  assert.equal(game.state.value, 10);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.equal(p.saved(), 10);
+});
+
+test('a game that began without startNew() has nothing to restore: loading it keeps what is not written yet', async () => {
+  const p = platform();
+  const game = await reopen(p);
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  assert.equal(game.dispatch('move', { by: 7 }).ok, true);
+  await game.slots.load(PLAYING);
+  assert.equal(game.state.value, 10);
+});
+
+test('the player goes to another conversation while the save to load is checked: the game there is kept', async (t) => {
+  const a = platform({ id: 'A' });
+  a.transcript.messages.push({ id: 'ordinary', role: 'ai', complete: true });
+  const seed = async (p, by) => {
+    const tab = p.open();
+    const game = await p.play(tab);
+    game.save.startNew();
+    game.dispatch('move', { by });
+    await game.save.checkpoint();
+    die(tab);
+    return game.slots.list().find((row) => row.current).key;
+  };
+  const keyA = await seed(a, 3);
+  const b = platform({ id: 'B', disk: a.disk });
+  const keyB = await seed(b, 6);
+  // The save names a message that is gone, so this page could not restore it.
+  a.transcript.messages.pop();
+  bump(a);
+  const tab = a.open();
+  const game = await a.play(tab);
+  assert.equal(game.state.value, 0);
+  const entered = Promise.withResolvers();
+  const free = Promise.withResolvers();
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  let first = true;
+  t.mock.method(crypto.subtle, 'digest', async (...args) => {
+    if (first) { first = false; entered.resolve(); await free.promise; }
+    return digest(...args);
+  });
+  const asked = codeOf(game.slots.load(keyA));
+  await entered.promise;
+  Object.assign(a.transcript, structuredClone(b.transcript));
+  tab.f.emit('conversation:switch', { conversationId: 'B' });
+  await until(() => game.state.value === 6);
+  free.resolve();
+  assert.equal(await asked, 'not_ready');
+  assert.deepEqual([game.state.value, a.saved(keyA), b.saved(keyB)], [6, 3, 6]);
+});
+
+test('a lost turn had gone into the card stream: loading the save being played takes it out of what the AI seats hear', async () => {
+  const p = platform();
+  const host = createChannelHost();
+  const open = () => p.open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 25 }], tokens: () => 1, host }) });
+  const heard = () => host.seen(seat).some((entry) => entry.content.includes('UNSAVED'));
+  const tab = open();
+  const first = await p.play(tab, channelDefinition());
+  first.save.startNew();
+  await first.turn.run(step);
+  await first.save.checkpoint();
+  die(tab);
+  first.dispatch('note', { text: 'UNSAVED' });
+  const { call, result } = await p.running(tab, first);
+  call.settle(7);
+  await result;
+  const game = await p.play(open(), channelDefinition());
+  assert.equal(heard(), true);
+  await game.slots.load(PLAYING);
+  assert.equal(game.state.value, 3);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  assert.equal(heard(), false);
+});
+
+for (const name of ['another save', 'a new game']) {
+  test(`the game keeps moving by itself while the calls are read: ${name} still replaces it`, async () => {
+    const p = platform();
+    const [tab, game] = await p.begin();
+    await game.slots.saveAs(COPY);
+    const held = hold(tab);
+    const asked = codeOf(replace[name].run(game));
+    await held.entered;
+    assert.equal(game.dispatch('move', { by: 1 }).ok, true);
+    held.release();
+    assert.equal(await asked, null);
+    await playsOn(p, game, name === 'a new game' ? 0 : 3);
+  });
+}
+
+test('a turn is played while a save is being put in place: the turn is kept', async (t) => {
+  const p = platform();
+  const tab = p.open();
+  const game = await p.play(tab);
+  game.save.startNew();
+  await playMain(p, tab, game, 'reply-1');
+  await game.save.checkpoint();
+  await game.slots.saveAs(COPY);
+  // Its reply is gone, which stops the game only once the page is opened again.
+  p.transcript.messages.splice(lastReply(p), 1);
+  bump(p);
+  const { value } = game.state;
+  const entered = Promise.withResolvers();
+  const free = Promise.withResolvers();
+  tab.afterList = async () => {
+    tab.afterList = null;
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let first = true;
+    t.mock.method(crypto.subtle, 'digest', async (...args) => {
+      if (first) { first = false; entered.resolve(); await free.promise; }
+      return digest(...args);
+    });
+  };
+  const asked = codeOf(game.slots.load(COPY));
+  await entered.promise;
+  const ran = rows(await game.turn.run(step));
+  free.resolve();
+  assert.deepEqual(ran, applied);
+  assert.ok(await asked);
+  assert.equal(game.state.value, value + 3);
+});
+
+test('the save of the conversation the player went to is not restored there: loading it brings it back', async () => {
+  const a = platform({ id: 'A' });
+  await a.begin();
+  const b = platform({ id: 'B', disk: a.disk });
+  const other = b.open();
+  const there = await b.play(other);
+  there.save.startNew();
+  await playMain(b, other, there, 'reply-1');
+  await there.save.checkpoint();
+  const key = there.slots.list().find((row) => row.current).key;
+  const { value } = there.state;
+  die(other);
+  b.transcript.messages.splice(lastReply(b), 1);
+  bump(b);
+  const tab = a.open();
+  const game = await a.play(tab);
+  assert.equal(game.state.value, 3);
+  Object.assign(a.transcript, structuredClone(b.transcript));
+  const missing = Promise.withResolvers();
+  game.on('save:missing', missing.resolve);
+  tab.f.emit('conversation:switch', { conversationId: 'B' });
+  await missing.promise;
+  await game.slots.load(key);
+  assert.equal(game.state.value, value);
+  assert.equal(a.saved(PLAYING), 3);
+});

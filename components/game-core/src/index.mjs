@@ -100,6 +100,7 @@ export function createGame(def, sdk, options = {}) {
   const saveLimits = readSaveLimits(sdk.save);
   // save:usage fires when a write leaves the playing game's slot at 80% or more of the room it has.
   const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, max: slotMax, onWrite: ({ key, bytes }) => {
+    if (key === slots.active()?.key) runtime.held = true;
     const percent = Math.round((bytes / Math.max(1, slots.store.room(key))) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
@@ -108,12 +109,13 @@ export function createGame(def, sdk, options = {}) {
     def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
-    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
+    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null, held: false,
     get restoring() { return runtime.restoreEpoch !== null && runtime.restoreEpoch === runtime.epoch; },
     adopt(next, base, rows = [], original = next, execution = executionId(), sentThrough = next.g, notify = true) {
       runtime.machine = next;
       runtime.routeReady = true;
       runtime.missingSave = null;
+      runtime.held = true;
       runtime.replayBase = original;
       runtime.base = base;
       runtime.rows = rows;
@@ -266,13 +268,13 @@ export function createGame(def, sdk, options = {}) {
     load: (key) => replaceOp(async () => {
       checkKey(key);
       const playing = slots.active()?.key === key;
+      const { epoch } = runtime;
       // Restoring it when the page opened may have failed; then it is not the game on screen.
-      const restored = !runtime.missingSave;
-      if (playing && restored && runtime.busy) return;
+      const restored = runtime.held || !runtime.missingSave;
       let pass = null;
       try { pass = await readyToReplace(); } catch (error) {
-        // A turn went on meanwhile, so nothing stops this game.
-        if (playing && restored && error?.code === 'BUSY' && !runtime.progressLock) return;
+        // A turn is being played, or was meanwhile: nothing stops this game.
+        if (playing && restored && error?.code === 'BUSY') return;
         throw error;
       }
       if (playing && restored && !pass?.blocked) return;
@@ -280,9 +282,10 @@ export function createGame(def, sdk, options = {}) {
       slots.checkPlayable(key);
       let saved;
       try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
-      await saves.adoptSlot(saved, pass);
-      // The slot being played has its stream where the save left it; another save moves it.
-      if (!playing) channel.owe(saved.channel);
+      await saves.adoptSlot(saved, pass, epoch);
+      // Another save moves the stream. That of the slot being played is where the save left it,
+      // unless lost calls went into it: then it starts over from the game's kept record.
+      if (!playing || pass?.lost) channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
       await replacePlaying();
@@ -341,6 +344,7 @@ export function createGame(def, sdk, options = {}) {
     saves.abortEpochWaits();
     runtime.routeReady = false;
     runtime.missingSave = null;
+    runtime.held = false;
     runtime.epoch++;
     runtime.routes++;
     runtime.revision++;

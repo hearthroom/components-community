@@ -391,10 +391,7 @@ export function saveSystem(runtime) {
   let restoredExecution = null;
   // Two clocks: one can be set back, the other may stand still while the device sleeps.
   const [openedAt, openedTick] = [Date.now(), performance.now()];
-  const justOpened = () => {
-    const open = Date.now() - openedAt;
-    return open >= 0 && open <= JUST_OPENED_MS && performance.now() - openedTick <= JUST_OPENED_MS;
-  };
+  const justOpened = () => Math.max(Date.now() - openedAt, performance.now() - openedTick) <= JUST_OPENED_MS;
   // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
   // the line that wrote it taken as this game's own, and not as another tab still playing.
   let restoredQuiet = false;
@@ -2228,34 +2225,35 @@ export function saveSystem(runtime) {
    * replaces it: paid calls no save holds (their page closed before it could write them), and
    * calls or replies a save names that were deleted or rewritten since. Null when there is none;
    * otherwise apply() counts them as spent, to be called as the game is replaced, and blocked
-   * tells whether they stop the game now or only once the page is opened again. What stops it is
-   * passed over only on a page opened just now: on an older one it may be what another tab has
-   * played and saved since, which this page's copy of the store does not show. Throws slot_busy
-   * while one of the calls is still running. */
+   * tells whether they stop the game now or only once the page is opened again; lost, whether paid
+   * calls no save holds are among them, so that the card stream holds more than the save does.
+   * What stops it is passed over only on a page opened just now: on an older one it may be what
+   * another tab has played and saved since, which this page's copy of the store does not show.
+   * Throws slot_busy while one of the calls is still running. */
   async function passOver() {
     if (runtime.busy || runtime.progressLock) return null;
-    const { epoch, turns, revision } = runtime;
-    const same = () => epoch === runtime.epoch && turns === runtime.turns && revision === runtime.revision;
+    const { epoch, turns } = runtime;
+    const same = () => epoch === runtime.epoch && turns === runtime.turns;
     const now = await capture({ context: true, overtaken: () => !same() });
     if (!same()) throw turnError('BUSY', 'The game went on while the conversation was read');
     if (!now?.contextRead) return null;
     const { conversation } = now.position;
-    const named = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
-      .filter((position) => position?.conversation === conversation).map((position) => position.mainReceipt);
-    const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...named].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
+    const held = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
+      .filter((position) => position?.conversation === conversation);
+    const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...held.map((position) => position.mainReceipt)].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
     const represented = representedPosition(now.position);
     const blocked = Boolean(stateBehind() || paidConflict(represented));
+    const lost = now.position.paid.some((paid) => !held.some((position) => includesPaid(position, paid)));
     if (blocked ? !justOpened() : !gone.length) return null;
     // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
     if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
       throw turnError('slot_busy', 'This conversation has a call that has not settled');
     }
-    return { same, blocked, apply() {
+    return { same, blocked, lost, apply() {
       for (const id of gone) goneReplies.add(id);
       if (gone.includes(mainByConversation.get(conversation)?.receipt)) mainByConversation.delete(conversation);
       const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
-      adoptPosition({ ...now.position, paid: latestPaid(known).map((entry) => (
-        { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) });
+      adoptPosition({ ...now.position, paid: latestPaid(known).map((entry) => ({ ...entry, settled: true })) });
     } };
   }
 
@@ -2269,8 +2267,9 @@ export function saveSystem(runtime) {
   // current position: paid steps already made here stay counted, so loading an earlier save
   // is the player's choice, not newer progress another page would protect. The saved game is
   // the newest of its checkpoint and the completed turns journaled after it, as on restore.
-  async function adoptSlot({ record, slot, tasks = [] }, pass = null) {
-    const { epoch } = runtime;
+  // epoch: of the game being replaced when the load began, so that one that waited while the player
+  // went to another conversation does not touch the game there.
+  async function adoptSlot({ record, slot, tasks = [] }, pass, epoch) {
     const ready = () => epoch === runtime.epoch && canSwitch(pass);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
     let best = null;
