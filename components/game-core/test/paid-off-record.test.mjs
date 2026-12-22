@@ -139,3 +139,42 @@ test('the steps after the missing call are stopped, not charged', async () => {
   assert.deepEqual((await game.turn.retry()).rows.map((row) => row.status), ['applied', 'applied']);
   assert.equal(w.ops.size, 3);
 });
+
+test('a batch that is still closing keeps the call to check: nothing is sent again until its charge is known', async () => {
+  const w = world();
+  const page = w.open({ hang: true });
+  void createGame(definition(), page.sdk).turn.run(step, { maxCharge: 12 }).catch(() => {});
+  await until(() => w.last);
+  page.emit('dispose');
+  // Another tab goes back to an earlier save: the running call's entry leaves the list.
+  w.transcript.contexts.splice(0);
+  const game = createGame(definition(), w.open().sdk);
+  const early = await game.turn.resume({ manual: true });
+  assert.deepEqual(brief(early).map((r) => [r.status, r.charged]), [['unknown', null]]);
+  assert.equal(game.turn.pending()?.state, 'in-flight');
+  assert.equal(game.turn.retryable(), null, 'the step is not offered again yet');
+  assert.equal(w.ops.size, 1);
+  // Checked again after a reload, the batch has settled and the charge is named.
+  w.last.settle();
+  const again = createGame(definition(), w.open().sdk);
+  await again.save.restore();
+  assert.deepEqual(brief(await again.turn.resume({ manual: true })), [{ status: 'failed', error: 'discarded', charged: 2, settled: true }]);
+  assert.equal(w.ops.size, 1);
+  assert.equal(again.turn.pending(), null);
+  assert.equal((await again.turn.retry()).rows[0].status, 'applied');
+});
+
+test('a batch that closes without a charge after all asks for a new confirmation', async () => {
+  const w = world();
+  const page = w.open({ hang: true });
+  void createGame(definition(), page.sdk).turn.run(step, { maxCharge: 12 }).catch(() => {});
+  await until(() => w.last);
+  page.emit('dispose');
+  w.transcript.contexts.splice(0);
+  const f = w.open();
+  const game = createGame(definition(), f.sdk);
+  assert.equal((await game.turn.resume({ manual: true })).rows[0].status, 'unknown');
+  f.sdk.batch.close = async () => ({ status: 'closed', charged: 0, settled: true });
+  assert.deepEqual(brief(await game.turn.resume({ manual: true })), [{ status: 'stopped', error: 'confirmation_required', charged: null, settled: null }]);
+  assert.equal(game.turn.pending(), null);
+});
