@@ -186,8 +186,18 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       let afterSeq = options.afterSeq ?? 0;
       for (;;) {
         const page = await list(id, { ...options, afterSeq });
+        const keep = (e) => { if (e.role === 'user') lines.set(e.callId, e.vars?.hg?.operation); };
+        page.entries.forEach(keep);
+        // A page that starts at an answer: its question, and with it the call's place, is before it.
+        if (page.entries.some((e) => !lines.has(e.callId))) {
+          for (let at = 0; at < afterSeq;) {
+            const before = await list(id, { ...options, afterSeq: at });
+            before.entries.forEach(keep);
+            if (!before.entries.length) break;
+            at = before.entries.at(-1).seq;
+          }
+        }
         for (const e of page.entries) {
-          if (e.role === 'user') lines.set(e.callId, e.vars?.hg?.operation);
           if (host.onLine(lines.get(e.callId))) entries.push(e);
         }
         const more = Number.isSafeInteger(page.nextAfterSeq) && page.nextAfterSeq > afterSeq && page.entries.length >= limit;

@@ -1497,7 +1497,6 @@ export function saveSystem(runtime) {
     const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
     let refused = false;
-    const moves = runtime.channel?.moves();
     const contexts = context ? await readContexts(sdk, extraScopes, keptReads(epoch, identity.conversation), [signal, epochWaitController.signal]).catch((err) => {
       if ((err?.code ?? 'NETWORK') === 'NETWORK') contextNetworkError = true;
       if (err?.code === 'RATE_LIMITED') refused = true;
@@ -1527,7 +1526,6 @@ export function saveSystem(runtime) {
     const observed = { position, history, contexts, contextRead: context };
     if (epoch === runtime.epoch) {
       if (context) {
-        runtime.channel?.listed(position.conversation, contexts.map((scope) => ({ key: contextKey(scope), entries: scope.entries })), moves);
         const paid = paidCursors(contexts);
         position.paid = latestPaid(paid);
         observePaid({ ...position, paid });
@@ -1561,6 +1559,14 @@ export function saveSystem(runtime) {
       }
     }
     return last;
+  }
+
+  /** The calls the platform lists now, { [seat]: [seq] }. Read apart from capture: nothing of
+   * the game's position follows from it. */
+  async function listing(conversation) {
+    const contexts = await readContexts(sdk, await collectKnownScopes(conversation), null, [epochWaitController.signal]);
+    if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
+    return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
   }
 
   function positionMatches(old, now) {
@@ -2365,9 +2371,8 @@ export function saveSystem(runtime) {
 
   async function open(slot, options) {
     const restored = await restore(slot, options);
-    // Opening reads no seat's record. A game that has moved its stream reads them now, beside
-    // the page: a call listed at this point and gone at the next turn went to another page's move.
-    if (restored && !slot && runtime.channel?.lenient()) void capture({ context: true }).catch(() => {});
+    // The next turn waits for this; a listing that cannot be read excuses nothing.
+    if (restored && !slot && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
     return restored;
   }
 
@@ -2389,7 +2394,7 @@ export function saveSystem(runtime) {
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, lastCalls, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {

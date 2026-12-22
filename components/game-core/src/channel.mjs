@@ -13,15 +13,13 @@
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
 //   stream), done before the next write so a reload in between still makes it;
-// - left: { [seat]: seq }, how far each seat's calls went when this game last moved the
-//   stream. The platform lists only the calls on the line it moved to, so one up to here
-//   that is no longer listed was left behind by the game itself: the record is as the game
-//   made it. Later calls have higher numbers and are checked as ever. A mark without it was
-//   written before 1.9.1, which did not say whether it had moved the stream: calls the save
-//   names and the platform no longer lists are taken as left behind, and the mark's next
-//   write says how far that reached.
-//   Neither covers a call this page has seen listed since its own last move: when that one
-//   goes, another page has moved the stream, and this page's game is no longer the one played.
+// - left: { [seat]: [kept, last] }, the calls this game's own move left behind: the platform
+//   lists only the calls on the line it moved to, and the listing read right after the move
+//   went no further than `kept` of the `last` calls the seat had made. One of these that is
+//   not listed is as the game made it; any other is checked as ever, and one that goes means
+//   another page has moved the stream. Only that reading says so: without it nothing is
+//   excused, and a page opened on a mark that still owes its move, or on one written before
+//   1.9.1 (no `left`), reads the listing first, as its game may have moved the stream already.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -40,8 +38,9 @@ function readMark(value) {
   return { seq, token, ...at, ...restore, ...left };
 }
 
-/** seats(): the number of each seat's last call this page knows of, { [seat]: seq }. */
-export function channelSystem(def, sdk, slots, seats = () => ({})) {
+/** seats(): the number of each seat's last call this page knows of, { [seat]: seq }.
+ * listing(): the calls the platform lists now, { [seat]: [seq] }; rejects if they cannot be read. */
+export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = async () => ({}) } = {}) {
   /** On only with a channel definition, save slots, and a host that has the stream. */
   function enabled() {
     if (!def.channel || typeof def.channel.outbox !== 'function' || !slots) return false;
@@ -56,24 +55,53 @@ export function channelSystem(def, sdk, slots, seats = () => ({})) {
     return readMark(slots?.active()?.keys.get(CHANNEL_MARK));
   }
 
-  function setMark(next, active = def.channel ? slots?.active() : null) {
+  const written = () => slots?.active()?.keys.get(CHANNEL_MARK);
+
+  function setMark(next) {
+    const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    // A move this game has made stays on record until the game is left.
-    const { seq, token, at, left = unsaid() ? seats() : mark().left ?? {}, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, left });
+    // What a move left behind stays on record until the next one. A mark from before `left`
+    // stays without it until the listing has been read.
+    const { seq, token, at, left = written() ? mark().left : {}, ...rest } = next;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, ...(left ? { left } : {}) });
   }
 
-  /** A mark from before `left`: whether that game moved its stream is not known. */
-  function unsaid() {
-    const value = slots?.active()?.keys.get(CHANNEL_MARK);
-    return Boolean(value && typeof value === 'object') && !mark().left;
-  }
-
-  /** What the coming move leaves behind, on top of what earlier ones did. */
-  function leaving() {
-    const left = { ...mark().left };
-    for (const [seat, seq] of Object.entries(seats())) if (seq > (left[seat] ?? 0)) left[seat] = seq;
-    return left;
+  // While the listing is being read around a move, which calls it leaves behind is not known yet.
+  let reading = null;
+  /** Make a move, if any, and put on record what the listing no longer has right after it. */
+  async function readAround(move = null, tries = 1) {
+    const { conversation } = slots.active();
+    const here = () => slots.active()?.conversation === conversation;
+    const last = seats();
+    for (const [seat, [, seq]] of Object.entries(mark().left ?? {})) if (seq > (last[seat] ?? 0)) last[seat] = seq;
+    reading = { conversation, last };
+    try {
+      let failure = null;
+      if (move) {
+        moved += 1;
+        try { await move(); } catch (error) { failure = error; } finally { moved += 1; }
+        // Refused, the stream is where it was. Lost on the way, it may have moved.
+        if (code(failure) === 'BUSY') throw failure;
+      }
+      let listed = null;
+      for (let i = 1; !listed; i++) {
+        try { listed = await listing(conversation); } catch (error) {
+          if (i >= tries || !here()) throw failure ?? error;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * i));
+        }
+      }
+      // The player may have gone to another conversation: its mark is not this one's.
+      if (!here()) throw Object.assign(new Error('Conversation changed'), { code: 'conversation_changed' });
+      const left = {};
+      for (const [seat, seq] of Object.entries(last)) {
+        const kept = Math.max(0, ...(listed[seat] ?? []).filter((n) => n <= seq));
+        if (kept < seq) left[seat] = [kept, seq];
+      }
+      setMark({ ...mark(), left });
+      if (failure) throw failure;
+    } finally {
+      reading = null;
+    }
   }
 
   // One stream move at a time: two calls flushing together would both write the same events,
@@ -91,75 +119,58 @@ export function channelSystem(def, sdk, slots, seats = () => ({})) {
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
-    setMark({ ...(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null }), left: leaving() });
+    setMark({ ...(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null }) });
   }
 
   // Counts this page's stream moves: a move changes which context entries are listed, so a
-  // reader that kept entries from before must read them again (saves.mjs readContexts). Odd
-  // while a move is on its way.
+  // reader that kept entries from before must read them again (saves.mjs readContexts).
   let moved = 0;
-  // { [conversation]: { [seat]: Set of seqs } }: calls listed since this page's last move there.
-  const seen = new Map();
-  /** A read of the seats' records that began when moves() was `began`. One that a move of this
-   * page crossed says nothing about the line it is on now. */
-  function listed(conversation, contexts, began) {
-    if (began !== moved || moved % 2) return;
-    if (!seen.has(conversation)) seen.set(conversation, new Map());
-    const seatsSeen = seen.get(conversation);
-    for (const { key, entries } of contexts) {
-      if (!seatsSeen.has(key)) seatsSeen.set(key, new Set());
-      for (const { seq } of entries) seatsSeen.get(key).add(seq);
-    }
-  }
 
-  async function settleNow() {
-    if (!enabled()) return;
-    const slot = slots.active();
-    const current = mark();
-    if (!Object.hasOwn(current, 'restore')) return;
-    let { seq, at } = current;
-    const left = leaving();
-    // Before the move, so that whatever is read while it is made is read with it.
-    setMark({ ...current, left });
-    moved += 1;
-    let refused = false;
-    try {
-      await sdk.channel.restore(current.restore);
-    } catch (error) {
-      // A checkpoint this conversation cannot reach (another conversation's save, or one
-      // pushed out by newer checkpoints): start a new stream and send the kept record again.
-      if (code(error) !== 'CONTEXT_UNAVAILABLE' || current.restore === null) {
-        refused = code(error) === 'BUSY';
-        throw error;
+  async function settleNow(tries) {
+    if (!enabled() || !Object.hasOwn(mark(), 'restore')) return;
+    const { restore } = mark();
+    let { seq, at } = mark();
+    await readAround(async () => {
+      try {
+        await sdk.channel.restore(restore);
+      } catch (error) {
+        // A checkpoint this conversation cannot reach (another conversation's save, or one
+        // pushed out by newer checkpoints): start a new stream and send the kept record again.
+        if (code(error) !== 'CONTEXT_UNAVAILABLE' || restore === null) throw error;
+        await sdk.channel.restore(null);
+        seq = 0;
       }
-      await sdk.channel.restore(null);
-      seq = 0;
-    } finally {
-      // Refused, the stream is where it was; lost on the way, it may have moved.
-      if (!refused) seen.delete(slot?.conversation);
-      moved += 1;
-    }
-    // The player may have gone to another conversation meanwhile: its mark is not this one's.
-    setMark({ seq, at, left }, slot);
+    }, tries);
+    // A load or a new game made meanwhile owes a move of its own.
+    if (mark().restore === restore) setMark({ seq, at });
   }
 
-  /** Whether calls the platform no longer lists may count as left behind (see leftBehind). */
-  const lenient = () => enabled() && (unsaid() || Object.keys(mark().left ?? {}).length > 0);
+  /** Whether the game may have moved its stream without the listing having been read since. */
+  const unread = () => enabled() && Boolean(written()) && (Object.hasOwn(mark(), 'restore') || !mark().left);
+
+  /** A page that has just been opened reads the listing if its game may have moved the stream. */
+  function reread() {
+    return unread() ? serial(async () => { if (unread()) await readAround(); }) : Promise.resolve();
+  }
 
   /** Whether a move of this game left this seat's call behind. */
-  const leftBehind = (seat, seq) => enabled() && (unsaid() || seq <= (mark().left?.[seat] ?? 0)) &&
-    (moved % 2 === 1 || !seen.get(slots.active()?.conversation)?.get(seat)?.has(seq));
+  function leftBehind(seat, seq) {
+    if (!enabled()) return false;
+    const [kept, last] = mark().left?.[seat] ?? [0, 0];
+    return (seq > kept && seq <= last) || (Boolean(reading) && reading.conversation === slots.active()?.conversation && seq <= (reading.last[seat] ?? 0));
+  }
 
   /** Make the stream move a load or a new game owes. */
   function settle() {
-    return enabled() ? serial(settleNow) : Promise.resolve();
+    return enabled() ? serial(() => settleNow()) : Promise.resolve();
   }
 
   /** Write the game's events the stream does not hold yet. Before every context call. */
   function flush(state) {
     if (!enabled()) return Promise.resolve();
+    // The turn has just checked the record: a listing that cannot be read is asked for again.
     return serial(async () => {
-      await settleNow();
+      await settleNow(3);
       let { seq, at } = mark();
       let out = def.channel.outbox(state, seq, at);
       if (!out) return;
@@ -167,7 +178,7 @@ export function channelSystem(def, sdk, slots, seats = () => ({})) {
         // The stream holds another line than the game now has (a new match, a replaced
         // state): start the stream over from the game's kept record.
         setMark({ seq: 0, restore: null });
-        await settleNow();
+        await settleNow(3);
         seq = 0;
         out = def.channel.outbox(state, 0);
       }
@@ -213,5 +224,5 @@ export function channelSystem(def, sdk, slots, seats = () => ({})) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, listed, lenient, leftBehind, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
+  return { enabled, hears, mark, leftBehind, owe, settle, reread, idle: () => queue, flush, checkpoint, unpin, full, moves: () => moved };
 }
