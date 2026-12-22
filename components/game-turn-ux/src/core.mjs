@@ -56,6 +56,14 @@ export function isToolFailure(row) {
   return object(row) && row.status === 'failed' && typeof row.toolError === 'string';
 }
 const FAILED = new Set(['failed_uncharged', 'failed_charged']);
+// A call still on its way usually ends within this time; giving it up sooner would drop an
+// answer that was about to come.
+export const LEAVE_AFTER_MS = 15000;
+export const STOP_WAIT_MS = 10000;
+const EXIT_FIELDS = ['canExitFromSave', 'exiting', 'exitReady', 'exitFailure', 'exitCode', 'hasDeletableSlots', 'waitingLong', 'resumedFromSaveNotice'];
+
+// A store that refuses the note for want of room: game-core's slots_full, or the platform's words.
+const FULL = /slots_full|save_over_budget|too many save keys|quota/i;
 
 const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const freeze = (x) => Object.freeze(x);
@@ -155,6 +163,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // A model that cannot do this step is refused again: Retry waits until the player has switched.
   let modelPicked = false;
   const log = [], offs = [];
+  // Going on from the last save (game.slots.leave(), game-core 1.10.0). `ready`: the choice is
+  // written and the page must be reloaded, so nothing plays here any more. `mine` tells a press
+  // still on its way that the chat has moved on.
+  const exit = { busy: false, ready: false, failure: null, raw: null, mine: 0 };
+  // How long a step has been without an outcome, checks included.
+  let waitTimer = null, waitedLong = false, checking = null;
+  let leftSeen = false, leavingChat = false;
 
   // The table key and report fields for a failure status. `errorKey` from the caller wins;
   // otherwise the code on the status decides, with the details of the last failure seen.
@@ -204,9 +219,50 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
   }
 
+  function canLeave() { return typeof game.slots?.leave === 'function'; }
+  function hasDeletableSlots() {
+    try { return game.slots.list().some((slot) => !slot.current); } catch { return false; }
+  }
+  function endWait() {
+    if (waitTimer !== null) clearTimer(waitTimer);
+    waitTimer = null; waitedLong = false;
+  }
+  const waiting = (status) => status === 'needs_reconcile' || (status === 'running' && Boolean(running?.check));
+  function trackWait(status) {
+    if (!waiting(status)) endWait();
+    else if (waitTimer === null && !waitedLong && canLeave()) {
+      waitTimer = setTimer(() => { waitTimer = null; waitedLong = true; touch(); }, LEAVE_AFTER_MS);
+    }
+  }
+  // What a card needs to offer the way out, on every status: with the barrier a lock is 'ready' here.
+  function exitFields(status) {
+    if (exit.ready) return { exitReady: true };
+    // A check of a call that is still running lasts as long as the call.
+    const waitingLong = waitedLong && waiting(status);
+    const can = canLeave() && !leavingChat && (exit.busy || waitingLong || (!running && Boolean(lockStatus())));
+    if (!can) { exit.failure = null; exit.raw = null; }
+    let left = false;
+    try { left = !leftSeen && status === 'ready' && game.slots?.left === true; } catch { /* host gone */ }
+    return {
+      ...(waitingLong ? { waitingLong: true } : {}),
+      ...(can ? { canExitFromSave: true } : {}),
+      ...(can && exit.busy ? { exiting: true } : {}),
+      ...(can && exit.failure ? { exitFailure: exit.failure, exitCode: exit.raw,
+        ...(exit.failure === 'full' ? { hasDeletableSlots: hasDeletableSlots() } : {}) } : {}),
+      ...(left ? { resumedFromSaveNotice: true } : {}),
+    };
+  }
+  // The same status again, with the fields above read anew.
+  function touch() {
+    const { error, ...rest } = state;
+    set({ ...rest, ...(error ? { errorKey: error.key } : {}) });
+  }
+
   function set(next) {
     if (!live) return;
-    const error = describe(next);
+    if (exit.ready) next = { status: barrier ? 'ready' : 'locked' };
+    trackWait(next.status);
+    const error = exit.ready ? undefined : describe(next);
     const { errorKey: _key, ...rest } = next;
     // A failure that trying again cannot get past offers no Retry.
     if (error && TURN_ERRORS[error.key] && !TURN_ERRORS[error.key].retry) delete rest.canRetry;
@@ -225,7 +281,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (FAILED.has(rest.status) && streak.n >= 2 && error && TOOL_FAILURE_KEYS.has(error.key) && streak.id === stopId(error.step)) {
       rest.failedStops = streak.n;
     }
-    const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
+    for (const field of EXIT_FIELDS) delete rest[field];
+    Object.assign(rest, exitFields(rest.status));
+    const same = EXIT_FIELDS.every((field) => rest[field] === state[field]) && rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
       rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
@@ -391,6 +449,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // Reads local state only: game.turn.pending(), game.turn.retryable() and game.locked never touch the network.
   function refresh() {
     if (!live || running) return state;
+    if (exit.ready || exit.busy) { touch(); return state; }
     const lock = lockStatus();
     if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return state; }
     const pending = pendingInfo();
@@ -405,6 +464,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (['needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) {
       set({ status: 'ready' });
     }
+    if (state.status === 'ready') touch();
     return state;
   }
 
@@ -496,6 +556,14 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return going;
   }
 
+  // A check on its way counts as waiting; the pause before an automatic one does not.
+  function check() {
+    checking = begin(() => game.turn.resume({ manual: true }));
+    running.check = true;
+    trackWait('running');
+    return checking;
+  }
+
   function stopAutoWait(by = false) {
     if (!autoWait) return;
     const { id, resolve } = autoWait;
@@ -516,7 +584,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // (upstream error, timeout, network). An AI still without a valid move after its repairs is
   // retried only as often as the card allows (toolFailures), since each try is charged.
   function autoRetryable(result) {
-    if (!live || halted || lockStatus()) return false;
+    if (!live || halted || exit.busy || lockStatus()) return false;
     const row = failingRow(result);
     if (isToolFailure(row)) return toolUsed < policy.toolAttempts && !(barrier && row.channel === 'main') && canRetryNow();
     if (autoUsed - toolUsed >= policy.attempts) return false;
@@ -565,7 +633,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (result && mode === 'retry') { autoCharge = heavierCharge(autoCharge, chargeOf(result)); keepRows(result); }
       first = false;
       try {
-        result = await begin(() => (mode === 'retry' ? game.turn.retry() : game.turn.resume({ manual: true })));
+        result = await (mode === 'retry' ? begin(() => game.turn.retry()) : check());
       } catch (error) {
         error.retrySteps = steps;
         throw error;
@@ -614,10 +682,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   /** Runs the steps directly. Resolves to the TurnResult, or null when the player cannot act now. */
   async function execute(steps) {
-    if (!live || running || !Array.isArray(steps) || !steps.length) return null;
+    if (!live || running || exit.busy || exit.ready || !Array.isArray(steps) || !steps.length) return null;
     if (['needs_reconcile', 'locked'].includes(state.status) || (state.status === 'rate_limited' && timer !== null)) return null;
     stopTimer();
     halted = false;
+    leftSeen = true;
     turnNo += 1;
     autoUsed = 0;
     toolUsed = 0;
@@ -659,12 +728,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   /** Only from the player's click: asks the platform how the unfinished turn ended. */
   async function reconcile() {
-    if (!live || running || skipping || typeof game.turn.resume !== 'function') return null;
+    if (!live || running || skipping || exit.busy || exit.ready || typeof game.turn.resume !== 'function') return null;
     halted = false;
-    running = { steps: [], index: 0, turn: turnNo };
+    checking = null;
+    running = { steps: [], index: 0, turn: turnNo, check: true };
     set({ status: 'running' });
     let result;
-    try { result = await begin(() => game.turn.resume({ manual: true })); } catch (error) {
+    try { result = await check(); } catch (error) {
       running = null;
       set({ status: 'needs_reconcile', code: 'error' });
       throw error;
@@ -684,7 +754,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
 
   /** Only from the player's click: safely retries the unapplied failed tail on the same turn. */
   async function retry() {
-    if (!live || running || skipping || lockStatus()) return null;
+    if (!live || running || skipping || exit.busy || exit.ready || lockStatus()) return null;
     if (state.status === 'rate_limited' && timer !== null) return null;
     if (ownsPending(pendingInfo())) {
       // Retry on a step still to confirm: confirm it first on the same request (charged once
@@ -747,6 +817,53 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return null;
   }
 
+  /** Only after the player has confirmed: gives up the step that cannot be settled, so the game
+   * goes on from its last save once the page is reloaded. Resolves to true when the choice is
+   * written (state.exitReady: ask for the reload), false when it could not be (state.exitFailure:
+   * 'busy', 'full' or 'offline'; nothing has changed and it can be pressed again) or need not be
+   * (the step ended meanwhile; the state says how). */
+  async function exitFromSave() {
+    if (!live || (running && !(running.check && checking)) || skipping || exit.busy || exit.ready || !state.canExitFromSave) return false;
+    const mine = ++exit.mine;
+    Object.assign(exit, { busy: true, failure: null, raw: null });
+    touch();
+    let error = null;
+    if (running) {
+      // The call a check waits for is stopped first: it settles at what it used, and then there
+      // is usually nothing to give up. One that does not end keeps this page busy. Nothing is
+      // sent again on its own after it.
+      halted = true;
+      game.turn.stop?.();
+      let timer = null;
+      const late = new Promise((resolve) => { timer = setTimer(() => resolve(true), STOP_WAIT_MS); });
+      const busy = await Promise.race([checking.then(() => false, () => false), late]);
+      clearTimer(timer);
+      if (busy) error = Object.assign(new Error('The step did not stop'), { code: 'BUSY' });
+    }
+    const settled = !lockStatus() && !ownsPending(pendingInfo());
+    if (!settled && !error) { try { await game.slots.leave(); } catch (e) { error = e ?? new Error('unknown'); } }
+    if (!live || mine !== exit.mine) return false;
+    exit.busy = false;
+    if (settled) { touch(); return false; }
+    if (error) {
+      const code = typeof error.code === 'string' ? error.code : '';
+      exit.raw = clip(code || error.message || 'error', 48);
+      exit.failure = code === 'BUSY' ? 'busy' : FULL.test(`${code} ${error.message ?? ''}`) ? 'full' : 'offline';
+    } else {
+      exit.ready = true;
+      endWait();
+    }
+    touch();
+    return exit.ready;
+  }
+
+  /** The player closed the line that says why it could not be done. */
+  function clearExitFailure() {
+    if (exit.busy || !exit.failure) return;
+    Object.assign(exit, { failure: null, raw: null });
+    touch();
+  }
+
   /** Opens the card's model switcher or the platform model picker when available. */
   async function switchModel() {
     if (!live || running || skipping) return false;
@@ -796,6 +913,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   /** The player closed a failure line. */
   function dismiss() {
     if (['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) set({ status: 'ready' });
+    else if (state.resumedFromSaveNotice) { leftSeen = true; touch(); }
   }
 
   // Step progress moves the running label to the next actor; locks and route changes land at once.
@@ -810,27 +928,40 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
         ...(running.retryAttempt ? { retryAttempt: running.retryAttempt } : {}), ...(halted ? { stopping: true } : {}) });
     }));
     offs.push(game.on('turn:needs-attention', (row) => {
-      if (LOCKS.has(row?.error) && !barrier) set({ status: 'locked', code: row.error });
+      if (!LOCKS.has(row?.error)) return;
+      if (!barrier) set({ status: 'locked', code: row.error });
+      else if (!running) touch();
     }));
     offs.push(game.on('route:invalidate', () => {
       stopTimer();
       stopAutoWait();
       lastSteps = null;
+      forgetExit();
+      // The lock is the chat's being left; the core lets go of it after this event.
+      leavingChat = true;
       if (!running) set({ status: 'ready' });
+      leavingChat = false;
     }));
     offs.push(game.on('state:change', (e) => {
-      if (e?.reason === 'restore' && !running) refresh();
+      if (e?.reason !== 'restore' || running) return; // a check reads the turn's own state back
+      forgetExit(); // another game is on the page: a save the player loaded, or a new one
+      refresh();
     }));
   }
 
   refresh();
 
+  function forgetExit() {
+    exit.mine += 1;
+    Object.assign(exit, { busy: false, ready: false, failure: null, raw: null });
+    endWait();
+  }
   function getRunLog() { return log.map((r) => ({ ...r })); }
   function getState() { return state; }
   function dispose() {
-    live = false; stopTimer(); stopAutoWait();
+    live = false; stopTimer(); stopAutoWait(); endWait();
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, stop, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, stop, retry, reconcile, recheck, continueFromSave, exitFromSave, clearExitFailure, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }
