@@ -101,3 +101,56 @@ for (const stream of [true, false]) {
     });
   }
 }
+
+// A page reads the store once, when it opens. What another tab has stored since, in a slot this
+// page takes for free or for older, it cannot see: that needs the platform to compare versions on
+// a write. It makes no difference whether the page opened in this conversation or came to it.
+for (const came of ['opened here', 'came from a played conversation']) {
+  const start = async () => {
+    const a = platform({ id: 'first' });
+    const [b, c] = ['here', 'elsewhere'].map((id) => platform({ disk: a.disk, id }));
+    const older = await a.play(a.open());
+    older.save.startNew();
+    await older.turn.run(step);
+    await older.save.checkpoint();
+    let game;
+    if (came === 'opened here') game = await b.play(b.open());
+    else {
+      const roaming = platform({ disk: a.disk });
+      Object.assign(roaming.transcript, structuredClone(a.transcript));
+      const tab = roaming.open();
+      game = await roaming.play(tab);
+      assert.equal(game.state.value, 3);
+      Object.assign(roaming.transcript, { id: 'here', messages: [], contexts: [] });
+      tab.f.emit('conversation:switch', { conversationId: 'here' });
+      await sleep(300);
+    }
+    game.save.startNew();
+    return { a, c, older, game };
+  };
+
+  test(`known limitation: another tab's first save in a third conversation takes the slot this page still sees as free (${came})`, async () => {
+    const { c, game } = await start();
+    const other = await c.play(c.open());
+    other.save.startNew();
+    await other.turn.run(step);
+    await other.save.checkpoint();
+    assert.equal(c.disk.size, 2);
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    await game.save.checkpoint();
+    assert.equal(c.disk.size, 2, 'written over it');
+    assert.equal((await c.play(c.open())).state.value, 0);
+  });
+
+  test(`known limitation: a save copied over a slot, with a yes to replacing it, replaces what another tab has added there (${came})`, async () => {
+    const { a, older, game } = await start();
+    await game.turn.run(step);
+    await game.save.checkpoint();
+    // The first conversation's own tab plays on meanwhile.
+    await older.turn.run(step);
+    await older.save.checkpoint();
+    assert.equal(a.saved('hg-s0'), 6);
+    assert.equal(await game.slots.saveAs('hg-s0', { overwrite: true }), 'hg-s0');
+    assert.equal(a.saved('hg-s0'), 3, 'the copy, not the newer game');
+  });
+}
