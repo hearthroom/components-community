@@ -89,6 +89,7 @@ node my-game/demo-counter.mjs
 | `game.log()`, `game.replay(log)`, `hashState(state)` | 조작 로그를 내보내고 같은 시작점에서 리플레이해 상태 해시를 비교해요 |
 | `game.turn.run(steps)` | 플레이어가 누르면 AI 턴을 바로 실행해요. 사전 예상이나 상한은 표시하지 않고, 실제 차감은 플랫폼 기록에 표시돼요 |
 | `game.turn.resume({ manual: true })` | 유료 턴 전송 결과가 불명확할 때 플레이어가 확인을 누르면 상태를 다시 조회해요 |
+| `game.turn.stop()` | 카드에 직접 만든 중지 버튼용이에요. 보내는 중인 호출을 멈추고 사용한 만큼만 과금하며, 그 뒤로는 아무것도 보내지 않아요. 기본 동작이 있는 단계는 그 동작으로 끝나고, 나머지는 `game.turn.retry()`로 멈춘 단계부터 이어 가요. 실행 중인 호출이 없으면 `false`를 돌려줘요 |
 | `game.save.continueFromSave()` | 턴이 `unsaved_progress`를 던질 때(저장 이후 유료 턴을 재생할 수 없음, 예: `replay: 'none'` 단계) 저장한 곳부터 이어 갑니다. 그다음 턴을 다시 실행합니다 |
 | `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | 현재 대화의 저장을 불러오거나 새 게임을 시작하고 체크포인트를 남겨요 |
 | `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
