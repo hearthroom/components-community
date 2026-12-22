@@ -334,6 +334,19 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   replace each other's save, and loading a save in one tab stops a call another tab has just
   sent.
 
+## A stop button of the card's own (1.8.0)
+
+- game.turn.stop() stops what is on its way: a call of a turn, ai.call or ai.narrate. It does what
+  the player's stop in the platform's call list does. The call settles at what it used, the steps
+  after it are not sent, and run() resolves with that row's error 'stopped'. An answer that arrives
+  all the same is applied. game.turn.retry() goes on from the stopped step, also after a reload.
+- It returns true when there was something to stop. The turn is still running until run() resolves,
+  so wait for that before offering to go on.
+- Between turns it returns false: the card itself then sends nothing more.
+- Do not use game.turn.cancel() for a stop button: it gives the turn up and leaves nothing to retry.
+- A reply in the main chat is stopped with the chat's own stop button, not with this.
+- With game-turn-ux call turnUx.stop() instead: it also ends the pause before an automatic retry.
+
 ## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer

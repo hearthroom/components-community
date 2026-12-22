@@ -124,6 +124,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // autoCharge: the heaviest charge of this turn's earlier automatic attempts, kept across a
   // rate-limit cooldown so a free last attempt never hides a charged one.
   let autoUsed = 0, toolUsed = 0, autoCharge = 'none', autoWait = null, thrownChecked = false;
+  // The player pressed the card's stop button: nothing is retried until they choose to.
+  let halted = false;
   // How many tries in a row of the same step (its place in this turn) ended on the bar as a tool
   // failure. Counted when a try's result is settled, never when a kept failure is shown again;
   // a success, another kind of failure, a model switch, Skip or a new turn starts over.
@@ -273,7 +275,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return; }
     if (ownsPending(pendingInfo())) { set({ status: 'needs_reconcile', code }); return; }
     if (canRetryNow()) {
-      if (autoUsed - toolUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
+      if (!halted && autoUsed - toolUsed < policy.attempts && !running && !skipping) { retryAfterCooldown(); return; }
       const info = retryableInfo();
       set(failedWithEarlier(statusForRetryable({ ...info, error: info?.error || code })));
       return;
@@ -458,6 +460,25 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
 
+  /** The card's own stop button. Stops the call on its way (it settles at what it used), a pause
+   * before an automatic retry and a countdown alike; nothing is sent again until the player
+   * chooses to, and the bar ends on what to do next. Returns false when there was nothing to stop. */
+  function stop() {
+    if (!live) return false;
+    if (!running) {
+      if (timer === null || state.status !== 'rate_limited') return false;
+      halted = true;
+      stopTimer();
+      finishCooldown(state.code);
+      return true;
+    }
+    halted = true;
+    if (autoWait) { stopAutoWait(); return true; }
+    if (typeof game.turn.stop !== 'function') return false; // game-core before 1.8.0
+    game.turn.stop();
+    return true;
+  }
+
   function stopAutoWait() {
     if (!autoWait) return;
     const { id, resolve } = autoWait;
@@ -477,7 +498,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   // (upstream error, timeout, network). An AI still without a valid move after its repairs is
   // retried only as often as the card allows (toolFailures), since each try is charged.
   function autoRetryable(result) {
-    if (!live || lockStatus()) return false;
+    if (!live || halted || lockStatus()) return false;
     const row = failingRow(result);
     if (isToolFailure(row)) return toolUsed < policy.toolAttempts && !(barrier && row.channel === 'main') && canRetryNow();
     if (autoUsed - toolUsed >= policy.attempts) return false;
@@ -515,7 +536,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       set({ status: 'running', actorLabel: labelOf(steps, 0), ...(attempt ? { retryAttempt: attempt } : {}) });
       if (!first) {
         const delay = policy.delaysMs[Math.min(Math.max(attempt - 1, 0), policy.delaysMs.length - 1)];
-        if (!(await pauseBeforeRetry(delay)) || !live) return { result, earlier: autoCharge, cancelled: true };
+        const waited = await pauseBeforeRetry(delay);
+        if (halted && live) return { result, earlier: autoCharge };
+        if (!waited || !live) return { result, earlier: autoCharge, cancelled: true };
         if (mode === 'retry' ? !canRetryNow() : !ownsPending(pendingInfo())) return { result, earlier: autoCharge };
       }
       // A check reports on the same attempt, so its unknown outcome is not a charge of its own.
@@ -574,6 +597,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live || running || !Array.isArray(steps) || !steps.length) return null;
     if (['needs_reconcile', 'locked'].includes(state.status) || (state.status === 'rate_limited' && timer !== null)) return null;
     stopTimer();
+    halted = false;
     turnNo += 1;
     autoUsed = 0;
     toolUsed = 0;
@@ -652,6 +676,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (state.code === 'not_sent' && !canRetryNow() && lastSteps?.length) return execute(lastSteps);
     if (typeof game.turn.retry !== 'function' || !canRetryNow()) return null;
     stopTimer();
+    halted = false;
     const retrySteps = retryStepsOf(retryableInfo());
     running = { steps: retrySteps, index: 0, turn: turnNo };
     set({ status: 'running', actorLabel: labelOf(retrySteps, 0) });
@@ -782,5 +807,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, stop, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }
