@@ -89,6 +89,7 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.log()`, `game.replay(log)`, `hashState(state)` | Export action logs, replay from the same start, and compare state hashes to debug issues |
 | `game.turn.run(steps)` | Runs AI steps directly when the player acts; do not display pre-turn estimates or caps—actual charges are shown in the platform card operation records |
 | `game.turn.resume({ manual: true })` | Rechecks a paid turn whose delivery outcome was uncertain after the player clicks to verify |
+| `game.turn.stop()` | For a stop button of your own: stops the call on its way, which is charged for what it used, and sends nothing after it. A step with a default move plays that move; otherwise `game.turn.retry()` goes on from the stopped step. Returns `false` when nothing is under way |
 | `game.save.continueFromSave()` | After a turn throws `unsaved_progress` (paid turns after the save cannot be replayed, for example `replay: 'none'` steps), goes on from the save; run the turn again afterwards |
 | `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | Load the current chat's save, start a fresh run, or write a checkpoint |
 | `game.assets.url(key)`, `game.assets.preload(group)` | Look up an asset URL from the manifest or preload a group of assets |

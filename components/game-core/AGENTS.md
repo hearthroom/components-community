@@ -294,6 +294,23 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   what that step's own earlier attempts were charged (err.stepCharge: 'none' when nothing of
   it went out), with err.stepIndex, its place among the steps the run was given. err.charged stays the whole turn so far.
 
+## A stop button of the card's own (1.7.0)
+
+- game.turn.stop() stops what is on its way: a call of a turn, ai.call or ai.narrate. It does what
+  the player's stop in the platform's call list does. The call settles at what it used and nothing
+  after it is sent. An answer that arrives all the same is applied.
+- run() resolves with that row's error 'stopped'. A step with a fallback plays it, so a turn that
+  stopped on its last step is then complete and there is nothing to retry. Without one,
+  game.turn.retry() goes on from the stopped step, also after a reload.
+- ai.narrate resolves with the text written so far and its charge. Stopped before it was sent, it
+  rejects with AbortError.
+- True means there was something to stop, and nothing unsent goes out. The call may still be
+  running: wait for run() to resolve before saying it has stopped or offering to go on.
+- Between turns it returns false: the card itself then sends nothing more.
+- Do not use game.turn.cancel() for a stop button: it gives the turn up and leaves nothing to retry.
+- A reply in the main chat is stopped with the chat's own stop button, not with this.
+- With game-turn-ux call turnUx.stop() instead: it also ends the pause before an automatic retry.
+
 ## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer
