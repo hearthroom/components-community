@@ -801,8 +801,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const applied = fallback(step, item);
       // An earlier attempt's tool problem does not name a later failure of another kind (a
-      // timeout after a repair is a timeout).
-      const err = applied?.error ?? (toolFailure ? task.repairError : null) ?? response.status;
+      // timeout after a repair is a timeout). A stop keeps its name when the fallback move is
+      // refused too: whoever reads the row must not send a stopped call again.
+      const err = (response.status === 'stopped' && !applied?.ok ? 'stopped' : applied?.error) ?? (toolFailure ? task.repairError : null) ?? response.status;
       // Marked only once the step's repairs were spent: an answer recovered after a lost reply
       // (attempt below the step's repair count) has not had its repair yet, and a retry sends it.
       const toolError = toolFailure && !applied?.ok && attempt >= repairCount(step) ? toolFailure : null;

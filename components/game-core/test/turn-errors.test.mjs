@@ -277,3 +277,21 @@ for (const [name, answers, expected] of [
   if (expected[0] !== undefined) assert.equal(last.error, expected[0]);
   assert.equal(last.toolError, expected[1]);
 });
+
+// 1.6.1: a card may give a step a fallback move. When the call was stopped and the game refuses
+// that move too, the row names the stop: a status bar must not send a stopped call again.
+for (const [status, error] of [['stopped', 'stopped'], ['failed', 'Zero move']]) {
+  test(`a refused fallback does not hide a stop: ${status}`, async () => {
+    const f = fixture();
+    const step = { version: 1, channel: 'context', context: 'turn', tool: 'move', purpose: 'resolve', fallback: () => ({ name: 'move', args: { by: 0 } }) };
+    const game = await ready(f, definition({ steps: { resolve: step } }));
+    f.sdk.context.run = async (_id, vars) => {
+      const callId = f.admit(vars);
+      f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, status, settled: true, charged: 3 });
+      return { callId, status, text: '', charged: 3, settled: true, toolCall: null };
+    };
+    const result = await game.turn.run([{ step: 'resolve' }]);
+    assert.deepEqual([result.rows.at(-1).status, result.rows.at(-1).error], ['failed', error]);
+    assert.equal(game.turn.retryable().error, error);
+  });
+}
