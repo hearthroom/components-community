@@ -708,14 +708,15 @@ test('known limitation: loading a save moves the stream even when another tab ha
   const [A, B] = [p.open(), p.open()];
   const [a, b] = [await p.play(A), await p.play(B)];
   const before = p.host.stats.restores;
-  let sent = false;
+  // Sent between the last reading of the calls and the move; one sent earlier stops the load.
+  let reads = 0;
   A.sdk.context.list = ((list) => async (...args) => {
     const out = await list(...args);
-    if (!sent) { sent = true; await p.running(B, b); }
+    if (++reads === 2) await p.running(B, b);
     return out;
   })(A.sdk.context.list);
   await a.slots.load('hg-s3');
-  assert.equal(sent, true);
+  assert.ok(reads >= 2);
   assert.equal(p.host.stats.restores, before + 1);
 });
 
