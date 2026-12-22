@@ -2362,7 +2362,7 @@ export function saveSystem(runtime) {
   // given up; the page is reloaded; finishLeave, on a save read after the press, goes on from it.
   async function noteLeave() {
     const now = await capture({ context: true });
-    if (!now) throw turnError('progress_unverified', 'The calls of this conversation cannot be read now');
+    if (!now) throw turnError('not_ready', 'The calls of this conversation cannot be read now');
     const upTo = {};
     for (const paid of now.position.paid ?? []) upTo[paid.key] = Math.max(upTo[paid.key] ?? 0, paid.terminalSeq ?? paid.seq);
     await runtime.slots.noteLeave(upTo);

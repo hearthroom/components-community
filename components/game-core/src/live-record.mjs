@@ -11,6 +11,7 @@
 // The key is one of the card's ten. It is taken with the first save and only overwritten after
 // that, and it gives way when a slot needs the last key or the bytes.
 import { compressValue, expandValue, readHeader, storedBytes } from './slot-codec.mjs';
+import { turnError } from './errors.mjs';
 import { MAX_KEYS, SLOT_KEYS } from './slot-store.mjs';
 import { keySizes } from './save-limits.mjs';
 
@@ -70,7 +71,7 @@ export function createLiveRecord(save, { game, limits }) {
       let others = 0;
       if (limits.maxTotalBytes != null) for (const [key, n] of keySizes(save)) if (key !== LIVE_KEY) others += n;
       if (bytes > limits.maxValueBytes || (limits.maxTotalBytes != null && others + bytes + slotRoom > limits.maxTotalBytes)) {
-        throw Object.assign(new Error('No room for the record of this turn'), { code: 'save_over_budget' });
+        throw turnError('save_over_budget', 'No room for the record of this turn');
       }
     }
     await save.set(LIVE_KEY, value);

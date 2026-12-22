@@ -7,6 +7,7 @@
 import { expandValue, readHeader } from './slot-codec.mjs';
 import { createSlotStore } from './slot-store.mjs';
 import { LIVE_KEY, createLiveRecord, fingerprint } from './live-record.mjs';
+import { turnError } from './errors.mjs';
 import { canonical, clone } from './state.mjs';
 import { CHANNEL_MARK } from './channel.mjs';
 
@@ -353,7 +354,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     }
     // No key to note it in: the game's own slot carries the mark. That writes the slot as this
     // page read it, so only a page in front of the player ever since may do it.
-    if (hiddenSinceOpen) throw slotError('reload_first', 'Reload the page, then give the turn up again');
+    if (hiddenSinceOpen) throw turnError('reload_first', 'Reload the page, then give the turn up again');
     const before = new Map(active.keys);
     dropUnsettled();
     try {

@@ -31,7 +31,7 @@ test('nothing is stored until the game writes; then its keys land in one slot, h
   assert.deepEqual(slots.save.keys(), []);
   await slots.save.set('hg-0', 'snapshot text');
   await slots.save.set('hg-meta', meta('c1'));
-  assert.deepEqual([...save.stored.keys()], ['hg-s0']);
+  assert.deepEqual([...save.stored.keys()], ['hg-s0', 'hg-live'], 'the first save also takes the key for a turn on its way');
   const { header, body } = decodeSlot(save.stored.get('hg-s0'));
   assert.equal(header.conversation, 'c1');
   assert.equal(header.turn, 1);
@@ -61,7 +61,7 @@ test('each conversation resumes its own slot; a new one takes the next free key'
   slots.bind('c2');
   assert.deepEqual(slots.save.keys(), [], 'c2 starts empty, c1 is untouched');
   await slots.save.set('hg-meta', meta('c2'));
-  assert.deepEqual([...save.stored.keys()].sort(), ['hg-s0', 'hg-s1']);
+  assert.deepEqual([...save.stored.keys()].sort(), ['hg-live', 'hg-s0', 'hg-s1']);
   slots.bind('c1');
   assert.deepEqual(slots.save.get('hg-meta'), meta('c1'));
   const fresh = createSlotSaves(save, { game: 'wolf' });

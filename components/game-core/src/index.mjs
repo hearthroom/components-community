@@ -255,7 +255,7 @@ export function createGame(def, sdk, options = {}) {
      * tab waiting for one of them is interrupted) and go on from the save. Resolves to true once
      * noted; the page must then be reloaded, which finishes it. Works on a locked page. Rejects
      * with BUSY while a turn runs, reload_first when the page must be reloaded before
-     * pressing, progress_unverified when the calls cannot be read, or the save's own error. */
+     * pressing, not_ready when the calls cannot be read, or the save's own error. */
     leave: async () => {
       if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
       return saves.noteLeave();
