@@ -1,30 +1,28 @@
-// The record of a turn without a cap on its way, kept in a stage key of its own so that writing it
-// before the call never rewrites a save slot: a page opened earlier would put its older game over
-// the progress another tab has just saved.
+// The record of a turn on its way, kept in a stage key of its own. It holds what a page that
+// simply disappears would lose: the turn whose call was sent without a charge limit, which is
+// stored nowhere else until it settles. A page opened later takes the turn up from it.
 //
-// It is written only where nothing was stored before it existed: right before such a call is sent.
-// All conversations share the key and every write replaces it whole, so a record can be lost to
-// another conversation's page or to a save short of room; the turn is then as it was without one.
-// Anything that must not be lost (a capped turn's journal, an unknown outcome, a finished turn)
-// goes to the conversation's own slot.
+// { v: 1, game, rows: { [conversation]: { page, on, task, channel, at } } }
+// `on` is the fingerprint of the slot the turn continues (null: the conversation had none yet),
+// `task` the turn's journal.
 //
-// { v: 1, game, rows: { [conversation]: { page, on, task, channel, at } },
-//   leave: { [conversation]: { upTo: { [seat]: seq }, call? } } }
-// - rows: one unsettled turn per conversation. `on` is the fingerprint of the slot it continues
-//   (null: the conversation had no slot), `task` the turn's journal as the save layer writes it.
-// - leave: the player gave up the calls up to these, and the unsettled turn that sent `call`;
-//   finished when the page opens again.
+// Best effort: nothing waits for it to succeed and nothing counts on it. All conversations of a
+// card share the key and every write replaces it whole, so a record can be lost to another page.
+// The turn is then where it would be without records.
 //
-// The key is one of the card's ten. It is taken with the first save and only overwritten after
-// that, and it gives way when a slot needs the last key or the bytes.
+// The key exists only while there is a turn to keep. It is one of the card's ten and counts
+// towards the total size, so it is written only when room for another save is left beside it, and
+// it is removed when a save needs its place.
 import { compressValue, expandValue, storedBytes } from './slot-codec.mjs';
-import { turnError } from './errors.mjs';
 import { MAX_KEYS } from './slot-store.mjs';
 import { keySizes } from './save-limits.mjs';
 
 export const LIVE_KEY = 'hg-live';
-// Room left for the slots when a record is written.
-const SLOT_ROOM = 64 * 1024;
+const ROOM_LEFT = 64 * 1024;
+const DAY_MS = 24 * 60 * 60_000;
+// The stage takes 60 writes a minute and the saves pace themselves at 20: records stay well
+// inside what is left, so they never make a save wait.
+const WRITES_A_MINUTE = 28;
 
 /** Identifies a stored value by its content (cyrb53, two 32-bit halves, with the length). */
 export function fingerprint(value) {
@@ -41,74 +39,64 @@ export function fingerprint(value) {
   return `${text.length}.${(b >>> 0).toString(36)}.${(a >>> 0).toString(36)}`;
 }
 
-export function createLiveRecord(save, { game, limits }) {
+// One record is one call on its way.
+const callOf = (row) => row?.task?.inFlight?.key ?? null;
+
+/** `continues(conversation, row)` tells whether a row still belongs to its conversation's slot. */
+export function createLiveRecord(save, { game, limits, continues }) {
   const stored = () => {
     const value = expandValue(save.get(LIVE_KEY));
-    return value?.v === 1 && typeof value.game === 'string' && value.rows && value.leave ? value : null;
+    return value?.v === 1 && typeof value.game === 'string' && value.rows ? value : null;
   };
-  const present = () => save.get(LIVE_KEY) !== undefined;
   /** The key holds this component's record. A card may use the name for data of its own: that is
-   * never read as a record, written over or given up. */
-  const ours = () => present() && stored() !== null;
-  const mine = () => { const value = stored(); return value?.game === game ? value : null; };
-  const rows = () => mine()?.rows ?? {};
-  const leaves = () => mine()?.leave ?? {};
+   * never read as a record, written over or removed. */
+  const ours = () => save.get(LIVE_KEY) !== undefined && stored() !== null;
+  const rows = () => { const value = stored(); return value?.game === game ? value.rows : {}; };
+  const sent = [];
 
-  const pack = (nextRows, nextLeave) => compressValue({ v: 1, game, rows: nextRows, leave: nextLeave });
+  // One at a time: the stage forgets a removed key only once the website has answered, which
+  // would take a value set meanwhile with it.
+  let queue = Promise.resolve();
+  const inTurn = (job) => { const done = queue.then(job); queue = done.catch(() => {}); return done; };
 
-  /** Write rows and leaves. Refuses with save_over_budget when less than slotRoom would be left to the slots. */
-  async function store(nextRows, nextLeave, slotRoom = 0) {
-    const empty = !Object.keys(nextRows).length && !Object.keys(nextLeave).length;
-    if (empty && !present()) return;
-    const value = pack(nextRows, nextLeave);
-    if (!empty) {
-      const bytes = storedBytes(value);
-      let others = 0;
-      if (limits.maxTotalBytes != null) for (const [key, n] of keySizes(save)) if (key !== LIVE_KEY) others += n;
-      if (bytes > limits.maxValueBytes || (limits.maxTotalBytes != null && others + bytes + slotRoom > limits.maxTotalBytes)) {
-        throw turnError('save_over_budget', 'No room for the record of this turn');
-      }
-    }
+  const others = (conversation) => Object.fromEntries(Object.entries(rows())
+    .filter(([id, row]) => id !== conversation && Date.now() - row.at < DAY_MS && continues(id, row)));
+
+  function hasRoom(value) {
+    if (save.get(LIVE_KEY) === undefined ? save.keys().length > MAX_KEYS - 2 : !ours()) return false;
+    const bytes = storedBytes(value);
+    if (bytes > limits.maxValueBytes) return false;
+    if (limits.maxTotalBytes == null) return true;
+    let used = 0;
+    for (const [key, n] of keySizes(save)) if (key !== LIVE_KEY) used += n;
+    return used + bytes + ROOM_LEFT <= limits.maxTotalBytes;
+  }
+
+  /** Record a conversation's turn. Resolves to whether it was written; never rejects. */
+  const put = (conversation, row) => inTurn(async () => {
+    const now = Date.now();
+    while (sent.length && now - sent[0] >= 60_000) sent.shift();
+    if (sent.length >= WRITES_A_MINUTE) return false;
+    const value = compressValue({ v: 1, game, rows: { ...others(conversation), [conversation]: row } });
+    if (!hasRoom(value)) return false;
+    sent.push(now);
     await save.set(LIVE_KEY, value);
-  }
+    return true;
+  }).catch(() => false);
 
-  /** Set (or with null, remove) this conversation's row; `continues(conversation, row)` tells
-   * whether another conversation's row still belongs to its slot. */
-  function setRow(conversation, row, continues) {
-    const next = Object.fromEntries(Object.entries(rows()).filter(([id, other]) => id !== conversation && continues(id, other)));
-    if (row) next[conversation] = row;
-    return store(next, leaves(), row ? SLOT_ROOM : 0);
-  }
+  /** Remove this very record of a conversation's turn, and the key with the last one: one written
+   * meanwhile for its next call stays. Never rejects. */
+  const drop = (conversation, row) => (row ? inTurn(async () => {
+    if (callOf(rows()[conversation]) !== callOf(row)) return;
+    const rest = others(conversation);
+    if (Object.keys(rest).length) {
+      sent.push(Date.now());
+      await save.set(LIVE_KEY, compressValue({ v: 1, game, rows: rest }));
+    } else await save.remove(LIVE_KEY);
+  }).catch(() => {}) : Promise.resolve());
 
-  /** Note (or with null, forget) what the player gave up. Noting it also drops the row. */
-  function setLeave(conversation, mark) {
-    const nextRows = { ...rows() };
-    const nextLeave = { ...leaves() };
-    if (mark) { nextLeave[conversation] = mark; delete nextRows[conversation]; } else delete nextLeave[conversation];
-    return store(nextRows, nextLeave);
-  }
+  /** Give the key up to a save that needs its place. */
+  const giveWay = () => inTurn(async () => { if (ours()) await save.remove(LIVE_KEY); });
 
-  /** Give up the bytes, keeping the key: the turns on record are then stored nowhere, as they were
-   * before there was a record. */
-  const shrink = () => save.set(LIVE_KEY, pack({}, leaves()));
-  const canShrink = () => Object.keys(rows()).length > 0;
-
-  /** Take the key while there is one, so that a later record or way out finds a place. */
-  async function reserve() {
-    if (present() || save.keys().length >= MAX_KEYS) return;
-    try { await save.set(LIVE_KEY, pack({}, {})); } catch { /* the next save tries again */ }
-  }
-
-  /** Write the stored value again, starting synchronously: another conversation's page may have
-   * replaced it since this page did. */
-  function putBack() {
-    if (ours()) void Promise.resolve(save.set(LIVE_KEY, save.get(LIVE_KEY))).catch(() => {});
-  }
-
-  return {
-    ours, rows, leaves, setRow, setLeave, shrink, canShrink, reserve, putBack,
-    canWrite: () => (present() ? ours() : save.keys().length < MAX_KEYS),
-    /** The key may be given to a slot, so it counts as free. */
-    spare: ours,
-  };
+  return { ours, rows, put, drop, giveWay };
 }

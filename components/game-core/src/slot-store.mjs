@@ -11,7 +11,7 @@ export const SLOT_KEYS = Object.freeze(Array.from({ length: MAX_KEYS }, (_, i) =
 export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }, (_, i) => 'hg-' + i),
   'hg-pending', 'hg-pending-1', 'hg-pending-2']);
 
-/** `spare` is a key kept for the record of a turn on its way ({ key, free() }): while free()
+/** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
  * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes. */
 export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
@@ -100,18 +100,14 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     // The next write may start before this one settles; it continues from this rev.
     const before = seen.get(key);
     seen.set(key, next);
-    let givenUp;
     try {
-      // The player's last free key goes to the save, not to the key kept in reserve.
+      // The last key goes to the save, not to the record.
       if (!exists && keys().length >= MAX_KEYS && spareFree()) {
-        const record = save.get(spare.key);
-        await save.remove(spare.key);
-        givenUp = record;
+        await spare.giveWay();
       }
       await save.set(key, stored);
     } catch (error) {
       if (seen.get(key) === next) seen.set(key, before);
-      if (givenUp !== undefined) await Promise.resolve(save.set(spare.key, givenUp)).catch(() => {});
       throw error;
     }
     return { key, rev: next, bytes };

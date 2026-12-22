@@ -93,23 +93,14 @@ export function createGame(def, sdk, options = {}) {
   // The stage's save limits, read once: 64 KB a value on an older stage, a total shared by every
   // key on a newer one.
   const saveLimits = readSaveLimits(sdk.save);
-  const storeWrites = [];
-  const countedSave = () => Object.assign(Object.create(sdk.save), {
-    set(key, value) {
-      const at = Date.now();
-      const sent = Promise.resolve(sdk.save.set(key, value));
-      sent.then(() => storeWrites.push(at), (error) => { if (error?.code !== 'RATE_LIMITED') storeWrites.push(at); });
-      return sent;
-    },
-  });
   // save:usage fires when a write leaves the playing game's slot at 80% or more of the room it has.
-  const slots = slotOptions && sdk.save ? createSlotSaves(countedSave(), { game: def.id, name: slotLabel, limits: saveLimits, onWrite: ({ key, bytes }) => {
+  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, onWrite: ({ key, bytes }) => {
     const percent = Math.round((bytes / Math.max(1, slots.store.room(key))) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
   const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
   const runtime = {
-    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits, storeWrites: slots ? storeWrites : null,
+    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
@@ -187,7 +178,6 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
-  runtime.replacePlaying = replacePlaying;
   async function replacePlaying() {
     await storePlaying();
     await saves.clearPending(undefined, true);
@@ -260,15 +250,6 @@ export function createGame(def, sdk, options = {}) {
       await replacePlaying();
       await moveStream();
     }),
-    /** Give up the calls this game's save does not hold (they may have been charged, and another
-     * tab waiting for one of them is interrupted) and go on from the save. Resolves to true once
-     * noted; the page must then be reloaded, which finishes it. Works on a locked page. Rejects
-     * with BUSY while a turn runs, reload_first when the page must be reloaded before
-     * pressing, not_ready when the calls cannot be read, or the save's own error. */
-    leave: async () => {
-      if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
-      return saves.noteLeave();
-    },
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();
@@ -292,10 +273,7 @@ export function createGame(def, sdk, options = {}) {
   };
 
   function flushBeforeHideOrClose() {
-    if (runtime.disposed) return;
-    // A locked page counts as hidden too, but has nothing of its own to put back.
-    slots?.pageHidden({ putBack: !runtime.progressLock });
-    if (runtime.progressLock) return;
+    if (runtime.disposed || runtime.progressLock) return;
     if (!runtime.flushLiveTurn?.({ sync: true })) {
       void saves.flushForLifecycle({ detach: true, sync: true });
     }

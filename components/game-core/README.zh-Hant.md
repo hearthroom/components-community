@@ -95,7 +95,6 @@ node my-game/demo-counter.mjs
 | `game.locked` | 進度因發現較新存檔或無法核對而鎖定時的狀態 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 丟出的錯誤代碼（`err.code`）；`err.sent === false` 代表這次呼叫沒有送到模型 |
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 開了 `{ slots: true }` 才有：列出存檔格、把正在玩的局另存成副本、把存檔載入這段對話的自動存檔、開新局、刪除一格（`'legacy'` 刪除 1.x 存檔）、計算 10 格的用量 |
-| `game.slots.leave()` | 開了 `{ slots: true }` 才有：放棄讀不到也確認不了的付費呼叫，讓鎖住的局從最後的存檔繼續。完成後要重新載入頁面（見常見問題） |
 | `definition.channel` | 開了 `{ slots: true }` 且主機有卡片串流時：AI 席透過平台記憶，存檔、載入與開新局都會帶著記憶一起走（見常見問題） |
 
 更多整合細節見 [整合指南](./AGENTS.md) 與 [TypeScript 型別](../../contracts/game.d.ts)。
@@ -112,7 +111,7 @@ node my-game/demo-counter.mjs
 不要把機密或隱藏資料放進模型輸入。含隱藏資訊的步驟可以設 `replay: 'none'`，並只傳入模型當下需要知道的欄位。
 
 **`game.locked` 上鎖時，畫面該怎麼處理？**
-這表示核心偵測到較新的存檔進度，或目前無法核對進度。請用文字提示玩家重新整理網頁，或離開後再重新進入這張卡片。如果一直鎖著，而遊戲開了 `{ slots: true }`，可以提供 `game.slots.leave()`：先告訴玩家，放棄的呼叫可能已經扣點，其他分頁正在等的呼叫也會中斷；呼叫完成後重新載入頁面，遊戲會從最後的存檔繼續。
+這表示核心偵測到較新的存檔進度，或目前無法核對進度。請用文字提示玩家重新整理網頁，或離開後再重新進入這張卡片。
 
 **組件本身包含遊戲畫面嗎？**
 不包含。畫面可以直接用一般網頁元素（HTML/DOM）寫，也可以搭配 `official/engine-phaser`（2D）或 `official/engine-three`（3D）。
@@ -122,9 +121,6 @@ node my-game/demo-counter.mjs
 
 **AI 席的歷史不放在存檔裡，要怎麼記得？（1.3.0）**
 遊戲定義加上 `channel`（桌遊用 `community/multi-context-table` 1.4.0 的 `tableChannel()`），並開啟 `{ slots: true }`。每次 AI 呼叫前，核心會把遊戲後來記錄的內容寫進這段對話的卡片串流，各席的 context 從串流讀自己的那一份。`saveAs` 會在副本中固定這段串流；`load` 讓每一席回到該存檔（來自別段對話的存檔，或固定點已被擠掉的存檔，各席會從遊戲自己的紀錄重新開始）；開新局會得到空的串流；刪除或覆寫存檔會一併釋放它的固定點，所以沒有任何存檔指向的內容不會被保留。某席的歷史超出模型能容納的範圍時，會在扣費前被拒絕，並標示 `row.reason === 'context_full'`。主機沒有串流時，一切照舊。
-
-**玩家在付費 AI 回合途中關掉或重新載入頁面會怎樣？（1.7.0）**
-開了 `{ slots: true }` 時，沒有設 `maxCharge` 的回合會在呼叫送出前先記在 `hg-live` 這個存檔鍵；設了 `maxCharge` 的回合照舊寫進存檔格。`restore()` 之後 `game.turn.pending()` 會有值，`game.turn.resume({ manual: true })` 直接取回結果，不會再扣一次。這份紀錄不保證一定留著，另一段對話同時送出呼叫時可能取代它。它占用卡片 10 個存檔鍵中的一個，存第十格時會讓出來；卡片如果自己也用存檔鍵，請留一個空位，名稱不要以 `hg-` 開頭。
 
 **存檔格怎麼運作？**
 用 `createGame(definition, sdk, { slots: true })`。每段對話玩一格，就是它的自動存檔，每回合都寫入。`game.slots.saveAs()` 把這局複製到另一格，之後的回合不會改動它；`game.slots.load(key)` 把存檔複製回這段對話的自動存檔，存檔本身不變，可以在任何對話重複載入。每格壓縮存放，一格一局，每張卡 10 格。1.x 的舊存檔在清單裡是一列，玩家可以刪除，不能接著玩。不開這個選項時行為完全不變。`game-turn-ux` 的 `renderSlots` 提供現成的存檔面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存檔時依遊戲狀態取名，自動存檔和從它另存的存檔都顯示這個名字，不顯示回合數。

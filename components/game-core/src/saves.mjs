@@ -17,10 +17,7 @@ const MAX_HG = 8 * 1024;
 // The stage's refusals for room (moonstage create-sdk.ts save.set).
 const STAGE_FULL = /save value is too large|save quota exceeded/i;
 const PAGE_LIMIT = 100;
-// What the stage takes in a minute, and how much of it is left to the saves themselves: a
-// record of a turn on its way is skipped rather than let a save wait.
-const SAVE_RATE_LIMIT = 60;
-const WRITES_KEPT_FOR_SAVES = 12;
+const SAVE_RATE_LIMIT = 20;
 const SAVE_WINDOW_MS = 60_000;
 const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
@@ -381,10 +378,7 @@ export function saveSystem(runtime) {
   let identityBlocked = false;
   const settle = hostSettle(sdk);
   const identities = new Map();
-  // When this minute's writes went to the stage. With slots they are counted where they are sent:
-  // one key set here can be several writes there, and the slots layer has writes of its own.
-  const writes = runtime.storeWrites ?? [];
-  const countWrite = (at) => { if (!runtime.storeWrites) writes.push(at); };
+  const writes = [];
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
   let dirtyPending = null;
@@ -929,14 +923,14 @@ export function saveSystem(runtime) {
       const sentAt = Date.now();
       try {
         await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload);
-        countWrite(sentAt);
+        writes.push(sentAt);
         return { skipped: false, meta };
       } catch (error) {
         if (error?.code === 'RATE_LIMITED') {
           if (!await sleepForRateLimit(error)) return { skipped: true };
           continue;
         }
-        countWrite(sentAt);
+        writes.push(sentAt);
         throw error;
       }
     }
@@ -1073,7 +1067,7 @@ export function saveSystem(runtime) {
               direct = Promise.reject(syncError);
             }
             const tracked = direct.then(
-              () => { countWrite(sentAt); },
+              () => { writes.push(sentAt); },
               async (error) => {
                 if (error?.code === 'RATE_LIMITED') {
                   await saveSetWithRetry(PENDING, materializeDetached, {
@@ -1081,7 +1075,7 @@ export function saveSystem(runtime) {
                   });
                   return;
                 }
-                countWrite(sentAt);
+                writes.push(sentAt);
                 throw error;
               },
             ).finally(() => {
@@ -1987,12 +1981,6 @@ export function saveSystem(runtime) {
     return false;
   }
 
-  /** Whether this minute still has a write for the record of a turn on its way. */
-  function roomToRecord() {
-    const since = Date.now() - SAVE_WINDOW_MS;
-    return writes.filter((at) => at > since).length < SAVE_RATE_LIMIT - WRITES_KEPT_FOR_SAVES;
-  }
-
   async function pendingBase(task, now, epoch, { recovery = false } = {}) {
     const entry = task.frame ? null : index().entries.find((row) => row.slot === task.slot);
     const found = task.frame ? await readTurnFrame(task.frame, now) : entry ? await readSnapshot(entry) : null;
@@ -2000,10 +1988,7 @@ export function saveSystem(runtime) {
         !positionMatches(found.record.position, now) || paidConflict(task.position, task.inFlight, recovery)) return false;
     if (!recovery && runtime.restoreEpoch === epoch) runtime.restoreEpoch = null;
     adoptPosition(task.position);
-    // Two tabs may have picked up the same turn after a reload. Each goes on under an execution of
-    // its own once the turn is done, so neither takes the other's later calls for its own.
-    const line = task.completed && typeof task.nextExecution === 'string' ? task.nextExecution : task.execution;
-    restoredExecution = typeof line === 'string' ? line : null;
+    restoredExecution = typeof task.execution === 'string' ? task.execution : null;
     restoredQuiet = quietSave();
     const machine = runtime.engine.replay(found.machine, task.commands);
     machine.turn = Math.max(machine.turn, task.turn);
@@ -2041,7 +2026,7 @@ export function saveSystem(runtime) {
       if (!key) return false;
       if (get(key) == null && (sdk.save.keys?.().length ?? MAX_KEYS) >= MAX_KEYS) return false;
       await sdk.save.set(key, storedJournal(victim));
-      countWrite(Date.now());
+      writes.push(Date.now());
       records = journalsWith(task, limit);
     }
     return true;
@@ -2360,71 +2345,6 @@ export function saveSystem(runtime) {
     return candidates.length;
   }
 
-  // Giving up calls the save does not hold, in two halves, so that a page opened long ago never
-  // writes its old save over another tab's. The player's press only notes which listed calls are
-  // given up; the page is reloaded; finishLeave, on a save read after the press, goes on from it.
-  async function noteLeave() {
-    const now = await capture({ context: true });
-    if (!now) throw turnError('not_ready', 'The calls of this conversation cannot be read now');
-    const upTo = {};
-    for (const paid of now.position.paid ?? []) upTo[paid.key] = Math.max(upTo[paid.key] ?? 0, paid.terminalSeq ?? paid.seq);
-    await runtime.slots.noteLeave(upTo);
-    return true;
-  }
-
-  async function finishLeave() {
-    const mark = runtime.slots?.leaveMark();
-    if (!mark || runtime.busy || runtime.progressLock) return false;
-    const epoch = runtime.epoch;
-    const now = await capture({ context: true });
-    if (!now || epoch !== runtime.epoch || runtime.busy || runtime.progressLock) return false;
-    const represented = representedPosition(now.position);
-    const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
-    const call = runtime.slots.unsettledCall();
-    // The save already holds everything, or something was sent after the press: the press no
-    // longer says what the player wants, so the page opens as it would without it.
-    if ((!unknown.length && !call) || (call && call !== mark.call) ||
-        unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0))) {
-      await runtime.slots.clearLeave();
-      return false;
-    }
-    const paid = now.position.paid.map((entry) => ({ ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq }));
-    adoptPosition({ ...now.position, paid });
-    observePaid({ ...now.position, paid });
-    identityBlocked = false;
-    // The turn given up goes; the steps it had settled, and the game it started from, stay.
-    const dropped = runtime.slots.dropUnsettled();
-    try {
-      const key = runtime.slots.active().key;
-      const saved = key ? runtime.slots.savedGame(key) : null;
-      const tasks = [...(saved?.tasks ?? []), ...(dropped ? [dropped.task] : [])];
-      if (saved?.record || tasks.length) {
-        await adoptSlot({ ...saved, tasks });
-        // The stream moves before the next call or copy, not now: opening the page stops no call.
-        runtime.channel?.owe(saved?.channel ?? null);
-      }
-      // One write of the slot: the game goes on from the save and the mark is gone.
-      await runtime.slots.clearLeave({ write: false });
-      await runtime.replacePlaying();
-    } catch (error) {
-      dropped?.undo();
-      throw error;
-    }
-    await runtime.slots.clearLeave();
-    return true;
-  }
-
-  async function open(slot, options) {
-    const restored = await restore(slot, options);
-    try {
-      return await finishLeave() || restored;
-    } catch (error) {
-      // The mark stays, and the next open tries again.
-      console.error('[game-core] Going on from the save failed.', error?.code ?? '', error?.message ?? error);
-      return restored;
-    }
-  }
-
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
@@ -2439,10 +2359,10 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew,
+    api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
-    roomToRecord, noteLeave, adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
+    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

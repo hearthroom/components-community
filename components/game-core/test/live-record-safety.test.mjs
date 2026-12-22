@@ -1,5 +1,5 @@
-// Never less than before the record existed: a capped turn keeps its journal in its own slot, a
-// request sent again is never lost or paid twice, and giving up always leads out.
+// Never less than before the record existed: a capped turn keeps its journal in its own slot, and
+// no other page's save takes it away.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
@@ -30,74 +30,6 @@ async function lostRequest(p, { plan = step, options, play = {}, game: given } =
   tab.close();
   return { key: lost[2].idempotencyKey, land: () => run(...lost) };
 }
-
-test('retry pressed while the calls cannot be read: the next press still sends the same request', async () => {
-  const p = platform();
-  const { key, land } = await lostRequest(p);
-  const B = p.open();
-  const b = await p.play(B);
-  assert.equal(last(await b.turn.resume({ manual: true }))[1], 'confirmation_required');
-  const { list } = B.sdk.context;
-  B.sdk.context.list = async () => { throw offline(); };
-  for (let i = 0; i < 2; i++) assert.equal((await b.turn.retry()).rows[0].status, 'stopped');
-  B.sdk.context.list = list;
-  void land();
-  assert.deepEqual(rows(await b.turn.retry()), applied);
-  assert.deepEqual([p.ops.size, b.state.value, p.last.opts.idempotencyKey], [2, 6, key]);
-});
-
-for (const slots of [true, false]) test(`a confirmed retry that gets no answer stays on record over a reload (${slots ? 'save slots' : 'no save slots'})`, async () => {
-  const p = platform();
-  const { land } = await lostRequest(p, { play: { slots } });
-  const B = p.open();
-  const b = await p.play(B, undefined, { slots });
-  await b.turn.resume({ manual: true }).catch(() => null);
-  if (!b.turn.retryable()) await b.turn.run(step).catch(() => null);
-  const sent = [];
-  B.sdk.context.run = (...args) => { sent.push(args[2].idempotencyKey); return Promise.reject(offline()); };
-  await (b.turn.retryable() ? b.turn.retry() : b.turn.run(step)).catch(() => null);
-  B.close();
-  if (!sent.length) return; // refused: nothing can be lost
-  const c = await p.play(p.open(), undefined, { slots });
-  assert.ok(c.turn.pending(), 'the request is still known');
-  assert.equal(await codeOf(c.turn.run(step)), 'not_ready');
-  if (slots) {
-    void land();
-    assert.deepEqual(last(await c.turn.resume({ manual: true })), applied[0]);
-    assert.deepEqual([p.ops.size, c.state.value], [2, 6]);
-  }
-});
-
-for (const answer of [{ charged: null }, { charged: undefined }]) test(`an answer with no charge on it (${answer.charged}) and no call on the list leads to a new choice, not a loop`, async () => {
-  const p = platform();
-  await lostRequest(p);
-  const B = p.open();
-  const b = await p.play(B);
-  await b.turn.resume({ manual: true });
-  let asked = 0;
-  const { run } = B.sdk.context;
-  B.sdk.context.run = async () => { asked++; return { status: 'complete', settled: true, callId: 'gone', text: '', ...answer }; };
-  await b.turn.retry();
-  for (let i = 0; i < 3 && b.turn.pending(); i++) await b.turn.resume({ manual: true });
-  assert.equal(b.turn.pending(), null);
-  assert.ok(asked <= 2, `asked ${asked} times`);
-  B.sdk.context.run = run;
-  assert.deepEqual(rows(await b.turn.retry()), applied);
-});
-
-for (const slots of [true, false]) test(`a retry given a limit keeps to it (${slots ? 'save slots' : 'no save slots'})`, async () => {
-  const p = platform();
-  const { key } = await lostRequest(p, { play: { slots } });
-  const B = p.open();
-  const b = await p.play(B, undefined, { slots });
-  await b.turn.resume({ manual: true }).catch(() => null);
-  if (!b.turn.retryable()) return;
-  const before = p.sends;
-  assert.equal(last(await b.turn.retry({ maxCharge: 1 }))[1], 'budget_exceeded');
-  assert.equal(p.sends, before);
-  await b.turn.retry(capped);
-  assert.notEqual(p.last.opts.idempotencyKey, key, 'a limited request is another request');
-});
 
 test('two conversations send capped turns at once: each takes its own answer back', async () => {
   const p = platform();
@@ -176,100 +108,6 @@ test('a finished turn stored only as its journal survives a checkpoint cut off h
   }
 });
 
-for (const listed of [true, false]) for (const steps of [1, 2]) test(`giving up a capped turn kept in the slot leads out for good (${steps} steps, its call ${listed ? 'listed' : 'not listed'})`, async () => {
-  const p = platform();
-  const [A, a] = await p.begin();
-  await a.turn.run(step);
-  const { run } = A.sdk.context;
-  let sent = 0;
-  A.sdk.context.run = (...args) => { A.hang = ++sent === steps; return run(...args); };
-  void a.turn.run(Array(steps).fill(step[0]), capped).catch(() => {});
-  await until(() => p.ops.size === 2 + steps, 'the calls');
-  await sleep(20);
-  die(A);
-  const { opts } = p.last;
-  if (!listed) p.transcript.contexts.splice(-1);
-  const reopen = async () => {
-    const tab = p.open();
-    const { run: send } = tab.sdk.context;
-    tab.sdk.context.run = (context, vars, o) => (o.idempotencyKey === opts.idempotencyKey
-      ? Promise.reject(storeError('BUSY', 'busy')) : send(context, vars, o));
-    return p.play(tab);
-  };
-  let game = await reopen();
-  assert.ok(game.turn.pending());
-  assert.equal(await game.slots.leave(), true);
-  game = await reopen();
-  assert.equal(game.turn.pending(), null);
-  const kept = 6 + 3 * (steps - 1);
-  assert.equal(game.state.value, kept, 'the moves paid for before it are kept');
-  game = await reopen();
-  assert.deepEqual([game.turn.pending(), game.state.value, game.locked], [null, kept, null]);
-  assert.deepEqual(rows(await game.turn.run(step)), applied);
-  const open = p.ops.get(opts.idempotencyKey);
-  if (listed) open.settle(50);
-  assert.deepEqual(rows(await game.turn.run(step)), applied);
-  assert.deepEqual([game.state.value, game.locked], [kept + 6, null]);
-});
-
-test('a give-up whose clean-up fails is finished by the next page that opens', async () => {
-  const p = platform();
-  const [A, a] = await p.begin();
-  await p.running(A, a, capped);
-  die(A);
-  const b = await p.play(p.open());
-  await b.slots.leave();
-  const C = p.open();
-  C.fail = offline;
-  const c = await p.play(C);
-  assert.ok(c.turn.pending(), 'not finished: the turn is still there');
-  const d = await p.play(p.open());
-  assert.deepEqual([d.turn.pending(), d.state.value], [null, 3]);
-  assert.deepEqual(rows(await d.turn.run(step)), applied);
-});
-
-test('a give-up does not take a turn another tab sent after it', async () => {
-  const p = platform();
-  const [A, a] = await p.begin();
-  await p.running(A, a, capped);
-  die(A);
-  const [B, C] = [p.open(), p.open()];
-  const [b, c] = [await p.play(B), await p.play(C)];
-  await b.slots.leave();
-  p.transcript.contexts.splice(-1);
-  await c.turn.resume({ manual: true }).catch(() => null);
-  if (c.turn.retryable()) {
-    C.hang = true;
-    void c.turn.retry(capped).catch(() => {});
-    await until(() => p.ops.size === 3, 'the other call');
-    await sleep(20);
-    die(C);
-    p.last.settle(7);
-    const d = await p.play(p.open());
-    assert.ok(d.turn.pending(), 'the later turn is still on record');
-    assert.deepEqual(rows(await d.turn.resume({ manual: true })), applied);
-    assert.equal(d.state.value, 10);
-  }
-});
-
-for (const error of ['INSUFFICIENT', 'LIMIT_REACHED', 'PAUSED', 'BUSY']) test(`a confirmed retry refused with ${error} can be tried again, and is paid once`, async () => {
-  const p = platform();
-  const { key, land } = await lostRequest(p);
-  let B = p.open();
-  let b = await p.play(B);
-  await b.turn.resume({ manual: true });
-  const { run } = B.sdk.context;
-  B.sdk.context.run = () => Promise.reject(storeError(error, 'refused'));
-  const refused = last(await b.turn.retry());
-  if (error !== 'BUSY') assert.deepEqual(refused, ['stopped', error, 0]);
-  B.sdk.context.run = run;
-  void land();
-  await sleep(20);
-  if (b.turn.pending()) await b.turn.resume({ manual: true });
-  else await b.turn.retry();
-  assert.deepEqual([b.state.value, p.ops.size, p.last.opts.idempotencyKey, b.locked], [6, 2, key, null]);
-});
-
 test('a slot holds exactly what it held before records existed: no journal of a turn without a cap, the journal of a capped one', async () => {
   for (const options of [undefined, capped]) {
     const p = platform();
@@ -303,8 +141,4 @@ for (const left of ['an older turn', 'nothing']) test(`a record replaced by anot
   await b.turn.run(step).catch(() => {});
   assert.equal(b.locked, 'newer_progress');
   assert.equal(p.ops.size, 3, 'nothing is sent over a call that is not accounted for');
-  await b.slots.leave();
-  const c = await p.play(p.open());
-  assert.deepEqual(rows(await c.turn.run(step)), applied);
-  assert.equal(c.state.value, 9);
 });

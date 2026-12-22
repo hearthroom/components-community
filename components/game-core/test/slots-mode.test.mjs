@@ -17,11 +17,11 @@ async function play(f, turns) {
   return game;
 }
 
-test('turns are saved into hg-s0, compressed, beside the key kept for a turn on its way, with nothing in the 1.x keys', async () => {
+test('turns are saved into hg-s0 only, compressed, with nothing in the 1.x keys', async () => {
   const f = fixture();
   const game = await play(f, 2);
   await game.save.checkpoint();
-  assert.deepEqual([...f.stored.keys()].sort(), ['hg-live', 'hg-s0']);
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
   const { header, body } = decodeSlot(f.stored.get('hg-s0'));
   assert.equal(header.game, definition().id);
   assert.equal(header.unsettled, false);
@@ -39,7 +39,8 @@ test('a reload resumes the game from its slot', async () => {
   assert.equal(again.state.value, value);
   const result = await again.turn.run(await again.turn.plan(planSteps));
   assert.deepEqual(result.rows.map((row) => row.status), ['applied']);
-  assert.deepEqual([...f.stored.keys()].sort(), ['hg-live', 'hg-s0']);
+  await again.save.checkpoint();
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
 });
 
 test('old-format keys are left alone and never read into the game', async () => {
@@ -49,7 +50,7 @@ test('old-format keys are left alone and never read into the game', async () => 
   assert.equal(game.save.startNew(), true);
   await game.turn.run(await game.turn.plan(planSteps));
   await game.save.checkpoint();
-  assert.deepEqual([...f.stored.keys()].sort(), ['hg-live', 'hg-meta', 'hg-pending', 'hg-s0']);
+  assert.deepEqual([...f.stored.keys()].sort(), ['hg-meta', 'hg-pending', 'hg-s0']);
   assert.deepEqual(f.stored.get('hg-pending'), { journals: [] });
 });
 
@@ -184,7 +185,7 @@ test('remove deletes a slot and the old format, never the playing game', async (
   await assert.rejects(game.slots.remove('hg-s0'), (error) => error.code === 'invalid_plan');
   await game.slots.remove('hg-s2');
   await game.slots.remove('legacy');
-  assert.deepEqual([...f.stored.keys()].sort(), ['hg-live', 'hg-s0']);
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
   assert.deepEqual(game.slots.usage(), { usedKeys: 1, totalKeys: 10, legacyKeys: 0, freeSlots: 9 });
 });
 
@@ -252,7 +253,7 @@ test('opening a game takes no slot: game.save.startNew in a chat with no slot wr
   assert.deepEqual([...f.stored.keys()], []);
   await turn(game);
   await game.save.checkpoint();
-  assert.deepEqual([...f.stored.keys()].sort(), ['hg-live', 'hg-s0']);
+  assert.deepEqual([...f.stored.keys()], ['hg-s0']);
 });
 
 async function until(cond, label = 'the condition', ms = 10_000) {

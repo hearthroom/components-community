@@ -155,7 +155,6 @@ copies made from it read "Day 2, night" instead of a turn number. game.slots:
   seat's appended history, are re-keyed by definition.branch(state, { execution }),
   which runs once per load (multi-context-table branchRun does it for seats).
 - startNew() restarts in the autosave (game.save.startNew() does the same).
-- leave() goes on from the save when a call cannot be settled (1.7.0, below).
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
@@ -294,45 +293,6 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - An error thrown with sent: false (1.5.1) also names the step it stopped at (err.step) and
   what that step's own earlier attempts were charged (err.stepCharge: 'none' when nothing of
   it went out), with err.stepIndex, its place among the steps the run was given. err.charged stays the whole turn so far.
-
-## A page that goes away during a paid call (1.7.0, with { slots: true })
-
-- A turn run without maxCharge used to be stored nowhere until it settled. Now it is recorded
-  right before each paid context call, in a save key of its own, hg-live. A page opened later
-  takes the turn up again: game.turn.pending() is set right after restore(), and
-  game.turn.resume({ manual: true }) reads the answer, with nothing sent or charged again. The
-  save slot is not written for this, so a tab opened earlier does not put its older game over
-  what another tab has just saved.
-- A turn with maxCharge is stored in the save slot before each call, as in 1.6.3. A tab opened
-  earlier can therefore still replace what another tab has just saved.
-- The record is best effort. All chats of the card share the key, so a call sent from another
-  chat at the same moment, or a save that needs the room, can replace it. The turn is then where
-  it was in 1.6.3: a page that goes away during the call may find the game locked.
-- If the call cannot be found, the row stops with error 'confirmation_required' and nothing is
-  sent. game.turn.retry(), once the player confirms, sends the very same request with the same
-  idempotency key: should the first one still arrive, only one of the two is charged. Outside a
-  batch (maxCharge) this is new; a batch is closed instead, as before.
-- An answer whose call is not on the seat's list (another tab moved the stream) is never
-  applied. If it was charged, the next check reports the row as failed, error 'discarded', with
-  that charge, and retry() is a new call; charged nothing, it is 'confirmation_required' and
-  retry() is a new call too.
-- hg-live is one of the card's 10 save keys. It is taken with the first save, counts as free in
-  slots.usage(), and gives way to the tenth save. A card that keeps keys of its own should not
-  use names starting with hg-, and should leave one key free: with none left a page that goes
-  away during a call may find the game locked.
-- A chat with no slot yet, on a platform that says the store is full, throws slots_full before
-  the first paid call (sent: false, charged: 0): the call could be neither saved nor taken
-  back. Any other failed write (network, rate limit, an older platform) does not stop the call.
-- game.slots.leave() is the way out when a call can be neither read nor confirmed (game.locked,
-  or a pending turn that stays BUSY). Say first that calls this game gives up may have been
-  charged and that another tab waiting for one is interrupted. It resolves to true once the
-  choice is written; then reload the page. The game opens at its last save, and a late answer to
-  a given-up call changes nothing. It rejects with BUSY while a turn runs on this page,
-  reload_first when the page was hidden since it opened (reload, then press again), not_ready
-  when the calls cannot be read, or the error of the write.
-- Not covered, as before: two tabs each saving free moves or paid turns of the same game
-  replace each other's save, and loading a save in one tab stops a call another tab has just
-  sent.
 
 ## When the server stops answering (1.2.0–1.2.2)
 
