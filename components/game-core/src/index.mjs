@@ -178,6 +178,7 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
+  runtime.replacePlaying = replacePlaying;
   async function replacePlaying() {
     await storePlaying();
     await saves.clearPending(undefined, true);
@@ -250,6 +251,18 @@ export function createGame(def, sdk, options = {}) {
       await replacePlaying();
       await moveStream();
     }),
+    /** Give up the calls this game's save does not hold (they may have been charged, and another
+     * tab waiting for one of them is interrupted) and go on from the save. Works on a locked
+     * page. Resolves to true once noted: nothing has changed yet, and the page must be reloaded,
+     * which carries it out. Rejects with BUSY while this page runs a turn, slots_full without room
+     * to note it, NETWORK or not_ready when the calls cannot be read, or the store's own error. */
+    leave: () => slotOp(async () => {
+      if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
+      return saves.noteLeave();
+    }),
+    /** This page opened by carrying out a leave(): the game it shows is the save, and what was
+     * given up may have been charged. True until another game is loaded or started. */
+    get left() { return runtime.leftEpoch === runtime.epoch; },
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();

@@ -96,6 +96,7 @@ node my-game/demo-counter.mjs
 | `game.locked` | 进度因发现较新存档或无法核对而锁定时的状态 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 抛出的错误代码（`err.code`）；`err.sent === false` 表示这次调用没有送到模型 |
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 开了 `{ slots: true }` 才有：列出存档格、把正在玩的局另存成副本、把存档读取到这段对话的自动存档、开新局、删除一格（`'legacy'` 删除 1.x 存档）、计算 10 格的用量 |
+| `game.slots.leave()`、`game.slots.left` | 开了 `{ slots: true }` 才有：放弃读不到也确认不了的付费调用，刷新网页后，锁住的局从最后的存档继续；在这样打开的那一页，`left` 是 true（见常见问题） |
 | `definition.channel` | 开了 `{ slots: true }` 且宿主有卡片流时：AI 席通过平台记忆，存档、读取与开新局都会带着记忆一起走（见常见问题） |
 
 更多整合细节见 [整合指南](./AGENTS.md) 与 [TypeScript 类型](../../contracts/game.d.ts)。
@@ -112,7 +113,7 @@ node my-game/demo-counter.mjs
 不要把机密或隐藏数据放进模型输入。含隐藏信息的步骤可以设 `replay: 'none'`，并只传入模型当下需要知道的字段。
 
 **`game.locked` 上锁时，画面该怎么处理？**
-这表示核心检测到较新的存档进度，或当前无法核对进度。请用文字提示玩家刷新网页，或离开后再重新进入这张卡片。
+这表示核心检测到较新的存档进度，或当前无法核对进度。请用文字提示玩家刷新网页，或离开后再重新进入这张卡片。如果一直锁着，而游戏开了 `{ slots: true }`，可以提供 `game.slots.leave()`：先告诉玩家，没存到的那一步会放弃，而且可能已经扣积分，其他标签页正在等的同一步也会中断。完成后请玩家刷新网页，游戏会从最后的存档继续。
 
 **组件本身包含游戏画面吗？**
 不包含。画面可以直接用普通网页元素（HTML/DOM）写，也可以搭配 `official/engine-phaser`（2D）或 `official/engine-three`（3D）。

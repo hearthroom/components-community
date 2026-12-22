@@ -212,6 +212,43 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     if (row.channel) active.keys.set(CHANNEL_MARK, row.channel);
   }
 
+  // The turn of this conversation that has no outcome yet, in the slot or on record.
+  const ownTurn = (task) => task?.position?.conversation === active.conversation && task.completed !== true;
+  const unsettledTurn = () => (active && rowsOf(active.keys.get(PENDING)).find(ownTurn)) || recordedTurn();
+  const nameOf = (task) => (task ? `${idOf(task)}:${task.inFlight?.key ?? ''}` : null);
+
+  /** The player's give-up for this conversation, or null: also null on the very page it was
+   * pressed on, whose save may be older than what another tab has stored. */
+  const leaveMark = () => {
+    const mark = active && live.leaves()[active.conversation];
+    return mark && mark.page !== page ? mark : null;
+  };
+
+  /** Note that the calls up to these, and the turn without an outcome, are given up. The slot is
+   * not touched: this page may have read it long ago. */
+  async function noteLeave(upTo) {
+    const task = unsettledTurn();
+    const noted = await live.setLeave(active.conversation, { page, upTo, turn: nameOf(task), call: task?.inFlight?.key ?? null });
+    if (!noted) throw slotError('slots_full', 'No room to note this; delete a save and try again');
+  }
+
+  /** Close the turn without an outcome in this page's copy of the slot: what it had settled, and
+   * the game it started from, stay as a finished turn's do. Returns a function that undoes it. */
+  function closeUnsettled() {
+    const slot = active;
+    const task = unsettledTurn();
+    if (!task) return () => {};
+    const before = new Map(slot.keys);
+    const { recorded, settled } = slot;
+    if (!rowsOf(slot.keys.get(PENDING)).some(ownTurn)) takeRecord();
+    const turn = task.commands?.length ? task.turn : task.frame?.machine?.turn ?? 0;
+    slot.keys.set(PENDING, packed(rowsOf(slot.keys.get(PENDING))
+      .map((row) => (ownTurn(row) ? { ...row, turn, completed: true, inFlight: null, batch: null } : row))));
+    slot.recorded = null;
+    slot.settled = false;
+    return () => { slot.keys = before; Object.assign(slot, { recorded, settled }); };
+  }
+
   const virtual = {
     get: (key) => { save.keys(); return active?.keys.get(key); },
     keys: () => { save.keys(); return active ? [...active.keys.keys()] : []; },
@@ -317,6 +354,9 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   }
 
   return { recordTurn, forgetTurn, recordedTurn, takeRecord,
+    leaveMark, noteLeave, closeUnsettled,
+    clearLeave: (options) => live.clearLeave(active.conversation, options),
+    unsettledName: () => nameOf(unsettledTurn()),
     /** The recorded turn has its outcome: the next checkpoint stands for it. */
     turnSettled() { if (active) active.settled = true; },
     save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };

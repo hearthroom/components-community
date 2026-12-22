@@ -96,6 +96,7 @@ node my-game/demo-counter.mjs
 | `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
 | `TURN_ERROR_CODES` | `game.turn.run()`이 던지는 오류 코드(`err.code`). `err.sent === false`면 이 호출은 모델에 닿지 않았어요 |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | `{ slots: true }`일 때만 있습니다. 저장 칸 목록, 플레이 중인 게임을 사본으로 저장, 저장을 이 대화의 자동 저장으로 불러오기, 새 게임, 칸 삭제(`'legacy'`는 1.x 저장 삭제), 10칸 사용량 |
+| `game.slots.leave()`, `game.slots.left` | `{ slots: true }`일 때만 있습니다. 결과를 읽을 수도 확인할 수도 없는 유료 호출을 포기하고, 페이지를 새로고침하면 잠긴 게임을 마지막 저장부터 이어 갑니다. 그렇게 열린 페이지에서는 `left`가 true입니다(FAQ 참고) |
 | `definition.channel` | `{ slots: true }`이고 호스트에 카드 스트림이 있을 때: AI 좌석이 플랫폼을 통해 기억하고, 저장·불러오기·새 게임 때 기억도 게임과 함께 움직여요(FAQ 참고) |
 
 자세한 연동 방법은 [통합 가이드](./AGENTS.md)와 [TypeScript 타입 정의](../../contracts/game.d.ts)를 참고하세요.
@@ -112,7 +113,7 @@ node my-game/demo-counter.mjs
 비밀 정보는 모델 입력에 넣지 마세요. 숨겨진 정보가 포함된 단계는 `replay: 'none'`으로 설정하고, AI가 알아도 되는 필드만 전달하세요.
 
 **`game.locked`가 잠겼을 때 화면은 어떻게 보여 주나요?**
-더 최신 저장이 있거나 현재 진행을 검증할 수 없다는 뜻이에요. 페이지를 새로고침하거나 나갔다가 다시 들어오도록 안내 문구를 표시해 주세요.
+더 최신 저장이 있거나 현재 진행을 검증할 수 없다는 뜻이에요. 페이지를 새로고침하거나 나갔다가 다시 들어오도록 안내 문구를 표시해 주세요. 잠금이 풀리지 않고 게임이 `{ slots: true }`를 쓴다면 `game.slots.leave()`를 제공하세요. 저장되지 않은 단계는 포기되며 이미 과금됐을 수 있고, 다른 탭에서 기다리는 같은 단계도 중단된다는 점을 먼저 알려 주세요. 완료되면 페이지를 새로고침하도록 안내하세요. 마지막 저장부터 이어집니다.
 
 **이 컴포넌트 안에 화면 렌더링 기능도 들어 있나요?**
 아니요. 화면은 일반 HTML/DOM으로 만들거나 `official/engine-phaser`(2D), `official/engine-three`(3D)와 함께 구성하세요.

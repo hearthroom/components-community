@@ -34,8 +34,8 @@
     },
     {
       "path": "dist/index.mjs",
-      "bytes": 266482,
-      "sha256": "3b3b74f71597257b9e5058d37666a4ee47ddf2cfa8b3f273e0c6ca2fe60df8a9",
+      "bytes": 269584,
+      "sha256": "ab6c213f5b5726383aa64de4129cb849e1aef945333e1fbc9e5f7ee09f6ac540",
       "license": "MIT"
     }
   ],
@@ -87,5 +87,5 @@
     "ja": "ゲームルールとセーブコア",
     "ko": "게임 규칙과 저장 코어"
   },
-  "version": "1.8.1"
+  "version": "1.9.0"
 }

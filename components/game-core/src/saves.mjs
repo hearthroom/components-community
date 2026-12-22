@@ -2345,6 +2345,81 @@ export function saveSystem(runtime) {
     return candidates.length;
   }
 
+  // Giving up calls the save does not hold takes two halves, so that a page opened long ago never
+  // writes its old save over another tab's. The player's press only notes which listed calls are
+  // given up; the page is reloaded; finishLeave, on a save read after the press, goes on from it.
+  async function noteLeave() {
+    const { observed: now, transientNetwork } = await captureOutcome({ context: true });
+    if (!now?.contextRead) {
+      throw transientNetwork ? Object.assign(new Error('The calls of this conversation could not be read'), { code: 'NETWORK' })
+        : turnError('not_ready', 'The calls of this conversation cannot be read now');
+    }
+    runtime.slots.bind(now.position.conversation);
+    const upTo = {};
+    for (const paid of now.position.paid ?? []) upTo[paid.key] = Math.max(upTo[paid.key] ?? 0, paid.seq);
+    await runtime.slots.noteLeave(upTo);
+    return true;
+  }
+
+  async function finishLeave() {
+    const { slots: store } = runtime;
+    const mark = store?.leaveMark();
+    if (!mark || runtime.busy || runtime.progressLock) return false;
+    const { epoch } = runtime;
+    const now = await capture({ context: true });
+    if (!now?.contextRead || epoch !== runtime.epoch || runtime.busy || runtime.progressLock) return false;
+    const represented = representedPosition(now.position);
+    const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
+    const turn = store.unsettledName();
+    // The save holds everything by now, or something was sent after the press: the press no
+    // longer says what the player wants, so the page stays as it opened.
+    if ((!unknown.length && !turn) || (turn && turn !== mark.turn) ||
+        unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0) && paid.operation !== mark.call)) {
+      await store.clearLeave();
+      return false;
+    }
+    const undo = store.closeUnsettled();
+    const before = statePosition;
+    try {
+      const position = { ...now.position, paid: now.position.paid.map((entry) => (
+        { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) };
+      adoptPosition(position);
+      const saved = store.savedGame(store.active().key);
+      if (!saved.record && !saved.tasks.length) {
+        // Nothing was ever saved: the conversation starts a new game.
+        await store.clearLeave({ row: true });
+        return false;
+      }
+      await adoptSlot(saved);
+      // The stream moves before the next call or copy, not now: opening the page stops no call.
+      runtime.channel?.owe(saved.channel);
+      runtime.leftEpoch = runtime.epoch;
+    } catch (error) {
+      undo();
+      statePosition = before;
+      throw error;
+    }
+    // If this write fails, the game goes on all the same and its next turn writes it; the mark
+    // stays, so a page opened before that does this again.
+    try {
+      await runtime.replacePlaying();
+      await store.clearLeave({ row: true });
+    } catch { /* see above */ }
+    return true;
+  }
+
+  async function open(slot, options) {
+    const restored = await restore(slot, options);
+    if (slot) return restored;
+    try {
+      return await finishLeave() || restored;
+    } catch (error) {
+      // The mark stays, and the next page that opens tries again.
+      console.error('[game-core] Going on from the save failed.', error?.code ?? '');
+      return restored;
+    }
+  }
+
   function startNew(seed = executionId()) {
     if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
     discardDirty();
@@ -2359,10 +2434,10 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore, historyAvailable, slots, startNew,
+    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
-    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
+    noteLeave, adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
     capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

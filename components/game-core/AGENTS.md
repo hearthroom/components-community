@@ -155,6 +155,7 @@ copies made from it read "Day 2, night" instead of a turn number. game.slots:
   seat's appended history, are re-keyed by definition.branch(state, { execution }),
   which runs once per load (multi-context-table branchRun does it for seats).
 - startNew() restarts in the autosave (game.save.startNew() does the same).
+- leave() goes on from the save when a call cannot be settled (1.9.0, below).
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
@@ -342,6 +343,23 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   with the game as it was then. When that request fails, the next retry() is a new one.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
+
+## Going on from the save when a call cannot be settled (1.9.0, with { slots: true })
+
+- game.slots.leave() is the way out when game.locked is set, or a pending turn gets no outcome
+  after resume(). Say first that what the save does not hold is given up and may have been charged,
+  and that another tab waiting for it is interrupted; let the player confirm.
+- It resolves to true once the choice is written. Nothing else changes on that page: ask the player
+  to reload it. The next page opens at the last save, with every step of the turn that had settled
+  before the one given up. A late answer to a given-up call changes nothing. game.slots.left is true
+  on that page, to say what happened once.
+- A turn sent after the press, on any page, is never given up: the press is then void.
+- It rejects, with nothing changed, with BUSY while this page runs a turn, slots_full without room
+  to note the choice (all ten keys taken: let the player delete a save on the same page and press
+  again), NETWORK or not_ready when the calls cannot be read, or the error of the write.
+- A seat that a given-up call still occupies answers BUSY: nothing is sent, try again shortly.
+- The choice is kept for a day in hg-live and gives way to a save like the rest of that key. If it is
+  lost, or an older game-core opens the page, the game is as it was before and it can be pressed again.
 
 ## When the server stops answering (1.2.0–1.2.2)
 

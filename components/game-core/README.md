@@ -96,6 +96,7 @@ Creates a game instance bound to your rule definition, environment SDK, and asse
 | `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
 | `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | With `{ slots: true }`: list the save slots, save a copy of the game being played, load a save into this chat's autosave, start over, delete a slot (`'legacy'` deletes 1.x saves), count the 10 slots |
+| `game.slots.leave()`, `game.slots.left` | With `{ slots: true }`: gives up paid calls that can be neither read nor confirmed, so a locked game goes on from its last save once the page is reloaded; `left` is true on the page that did so (see the FAQ) |
 | `definition.channel` | With `{ slots: true }` on a host that has the card stream: AI seats remember through the platform, and saves, loads and new games move their memory with the game (see the FAQ) |
 
 For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
@@ -112,7 +113,7 @@ Paid turns require writable saves, verified progress for the current chat, and t
 Leave secrets out of model inputs. For steps involving hidden data, set `replay: 'none'` and pass only the fields the AI is supposed to know.
 
 **What should the UI do when `game.locked` is set?**
-This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card.
+This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card. If it stays locked and the game uses `{ slots: true }`, offer `game.slots.leave()`: tell the player that what was not saved is given up and may already have been charged, and that another tab waiting for it is interrupted. Once it resolves, ask the player to reload the page; the game then goes on from its last save.
 
 **Does this component render any visuals?**
 No. Build your UI with plain HTML/DOM, or pair it with `official/engine-phaser` (2D) or `official/engine-three` (3D).
