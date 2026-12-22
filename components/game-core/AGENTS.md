@@ -163,7 +163,9 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
   save. Things kept outside the save under the old execution, such as an AI
   seat's appended history, are re-keyed by definition.branch(state, { execution }),
   which runs once per load (multi-context-table branchRun does it for seats).
-- startNew() restarts in the autosave (game.save.startNew() does the same).
+- startNew() restarts in the autosave. Use it for the player's own New game button.
+  game.save.startNew() is for the game a card starts by itself when nothing was restored: it
+  never passes over what "A conversation that cannot be played on" describes, so it cannot replace a save that way.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
@@ -182,6 +184,25 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   save after it can still be refused for room (checkpoint() then returns
   reason 'over-budget'). A card that writes large keys of its own should do it
   between turns.
+
+### A conversation that cannot be played on (1.9.4)
+
+- A paid call no save holds (its page closed before writing it), or a main-chat reply or call the
+  save names that was deleted or rewritten since, locks the game (game.locked). In the same
+  conversation, game.slots.load(key) or game.slots.startNew() then replaces the game and plays on:
+  those calls count as spent, nothing is sent and nothing is charged again.
+- Loading the slot being played (current: true) changes nothing in a game that can go on. In one
+  that cannot, it goes on from what that slot holds; slot_unreadable when that is damaged.
+- Once game.locked is set these reject with not_ready: tell the player to reload the page, then to
+  open the saves. It works in the first two minutes after the page opened. Later, what this page
+  has not seen may be another tab's progress, and it is refused; reloading starts the time again.
+- slot_busy: this game waits for a result, or a call in this conversation is still running. Offer
+  Retry (game.turn.resume({ manual: true })) first.
+- Known limitation: progress another tab made within two minutes of this page opening is replaced
+  when the player loads a save or starts a new game here.
+- Known limitation: after a deleted or rewritten reply and a reload, playing on without loading
+  still locks. An AI seat's history kept outside the save, without the card stream, may start
+  afresh after a load.
 
 ## Card stream (1.3.0, opt in)
 

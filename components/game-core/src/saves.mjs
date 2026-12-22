@@ -23,6 +23,9 @@ const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
 // A tab still playing writes its save at least every COALESCE_MAX_WAIT_MS while it has news.
 const QUIET_MS = 60_000;
+// How long after it opened a page may take calls it did not make for lost ones: long enough to
+// reload, open the saves and choose one.
+const JUST_OPENED_MS = 120_000;
 const COALESCE_MAX_WAIT_MS = 10_000;
 const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
 const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
@@ -386,6 +389,7 @@ export function saveSystem(runtime) {
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
   let restoredExecution = null;
+  const openedAt = Date.now();
   // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
   // the line that wrote it taken as this game's own, and not as another tab still playing.
   let restoredQuiet = false;
@@ -418,6 +422,8 @@ export function saveSystem(runtime) {
   // receipt outranks its earlier admission even when the request seq is equal.
   const paidByConversation = new Map();
   const mainByConversation = new Map();
+  // Replies the saves name and the chat no longer has, passed over when the player replaced the game.
+  const goneReplies = new Set();
   const observedScopesByConversation = new Map();
   let statePosition;
   let lastChecked;
@@ -557,7 +563,7 @@ export function saveSystem(runtime) {
   }
 
   function observeMainReceipt(position) {
-    if (!position?.conversation || !position.mainReceipt) return;
+    if (!position?.conversation || !position.mainReceipt || goneReplies.has(position.mainReceipt)) return;
     const main = mainByConversation.get(position.conversation) ?? { ranks: new Map() };
     if (!main.receipt || includesMain(position, main)) {
       main.receipt = position.mainReceipt;
@@ -2211,12 +2217,51 @@ export function saveSystem(runtime) {
     }
   }
 
+  /** What keeps this conversation from being played on and is no game to protect once the player
+   * replaces it: paid calls no save holds (their page closed before it could write them), and
+   * calls or replies a save names that were deleted or rewritten since. Null when there is none;
+   * otherwise apply() counts them as spent, to be called as the game is replaced, and blocked
+   * tells whether they stop the game now or only once the page is opened again. What stops it is
+   * passed over only on a page opened just now: on an older one it may be what another tab has
+   * played and saved since, which this page's copy of the store does not show. Throws slot_busy
+   * while one of the calls is still running. */
+  async function passOver() {
+    if (runtime.busy || runtime.progressLock) return null;
+    const { epoch } = runtime;
+    const now = await capture({ context: true });
+    if (!now?.contextRead || epoch !== runtime.epoch || runtime.busy || runtime.progressLock) return null;
+    const { conversation } = now.position;
+    const named = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
+      .filter((position) => position?.conversation === conversation).map((position) => position.mainReceipt);
+    const gone = now.history ? [mainByConversation.get(conversation)?.receipt, ...named].filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
+    const represented = representedPosition(now.position);
+    const blocked = Boolean(stateBehind() || paidConflict(represented));
+    if (blocked ? Date.now() - openedAt > JUST_OPENED_MS : !gone.length) return null;
+    // Still being answered: another tab may be waiting for it, so nothing is replaced until it is.
+    if (now.position.paid.some((paid) => !paid.settled && !includesPaid(represented, paid))) {
+      throw turnError('slot_busy', 'This conversation has a call that has not settled');
+    }
+    return { epoch, blocked, apply() {
+      for (const id of gone) goneReplies.add(id);
+      if (gone.includes(mainByConversation.get(conversation)?.receipt)) mainByConversation.delete(conversation);
+      const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
+      adoptPosition({ ...now.position, paid: latestPaid(known).map((entry) => (
+        { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) });
+    } };
+  }
+
+  /** Whether the newest checkpoint of the slot being played passes its checks (true without one). */
+  async function checkpointIntact() {
+    const entry = index().entries.at(-1);
+    return !entry || Boolean(await readSnapshot(entry));
+  }
+
   // Play a saved game in this conversation. Like startNew, the game takes this conversation's
   // current position: paid steps already made here stay counted, so loading an earlier save
   // is the player's choice, not newer progress another page would protect. The saved game is
   // the newest of its checkpoint and the completed turns journaled after it, as on restore.
-  async function adoptSlot({ record, slot, tasks = [] }) {
-    const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
+  async function adoptSlot({ record, slot, tasks = [] }, pass = null) {
+    const ready = () => canSwitch(pass);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
     let best = null;
     const consider = (machine) => {
@@ -2253,6 +2298,7 @@ export function saveSystem(runtime) {
     }
     const hash = await hashState(machine.state);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
+    pass?.apply();
     discardDirty();
     abortEpochWaits();
     runtime.epoch++;
@@ -2396,8 +2442,12 @@ export function saveSystem(runtime) {
     return restored;
   }
 
-  function startNew(seed = executionId()) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || stateBehind() || typeof seed !== 'string') return false;
+  const canSwitch = (pass = null) => !(runtime.busy || runtime.progressLock || identityBlocked ||
+    (pass ? pass.epoch !== runtime.epoch : stateBehind())) && Boolean(currentPosition);
+
+  function startNew(seed = executionId(), pass = null) {
+    if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    pass?.apply();
     discardDirty();
     abortEpochWaits();
     runtime.epoch++;
@@ -2410,10 +2460,10 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew,
+    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew: (seed) => startNew(seed),
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
-    adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
+    passOver, checkpointIntact, adoptSlot, startNewGame: startNew, canSwitch,
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

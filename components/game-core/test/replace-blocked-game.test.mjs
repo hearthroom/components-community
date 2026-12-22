@@ -1,0 +1,272 @@
+// A conversation that cannot be played on, because of a paid call no save holds or a reply deleted
+// or rewritten since the save: the player loads a save, the one being played too, or starts a new
+// game, in the same conversation.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeSlot, encodeSlot } from '../src/slot-codec.mjs';
+import { completeMainReply } from '../conformance/fixture.mjs';
+import { channelDefinition, seat } from './support/channel-game.mjs';
+import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
+import { codeOf, die, offline, platform, rows, sleep, step } from './support/tabs.mjs';
+
+const applied = [['applied', null, 2]];
+const COPY = 'hg-s5';
+const PLAYING = 'hg-s0';
+
+function streamPlatform() {
+  const p = platform();
+  const host = createChannelHost();
+  const { open, play } = p;
+  p.open = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
+  p.play = (tab, def = channelDefinition()) => play(tab, def);
+  return p;
+}
+const reopen = (p) => p.play(p.open());
+/** Plays, and again after a reload: every step applied, charged once, never sent twice. */
+async function playsOn(p, game, from) {
+  const sent = p.sends;
+  assert.deepEqual([game.state.value, game.locked], [from, null]);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  const again = await reopen(p);
+  assert.deepEqual([again.state.value, again.locked], [from + 3, null]);
+  assert.deepEqual(rows(await again.turn.run(step)), applied);
+  assert.equal(again.state.value, from + 6);
+  assert.equal(p.sends, sent + 2);
+}
+async function playMain(p, tab, game, id) {
+  const turn = game.turn.run([{ step: 'main' }]);
+  await sleep(50);
+  completeMainReply(tab.f, id);
+  bump(p);
+  await turn;
+}
+const bump = (p) => { p.transcript.revision = String(Number(p.transcript.revision) + 1); };
+const lastReply = (p) => p.transcript.messages.findLastIndex((item) => item.role === 'ai');
+
+/** A game at 3 with a copy of it, and then what the player or the network does. now: its value. */
+const cases = {
+  'a paid call whose page could store nothing': { now: 3, async make(p, A, a) {
+    A.fail = offline;
+    const { call } = await p.running(A, a);
+    call.settle(7);
+    await sleep(20);
+  } },
+  'the last main-chat reply deleted': { now: 5, async make(p, A, a) {
+    await playMain(p, A, a, 'reply-1');
+    await a.save.checkpoint();
+    die(A);
+    p.transcript.messages.splice(lastReply(p), 1);
+    bump(p);
+  } },
+  'the last main-chat reply rewritten, which gives it another id': { now: 5, async make(p, A, a) {
+    await playMain(p, A, a, 'reply-1');
+    await a.save.checkpoint();
+    die(A);
+    p.transcript.messages[lastReply(p)].id = 'reply-1b';
+    bump(p);
+  } },
+  "the save's last call no longer in the conversation": { now: 3, async make(p, A) {
+    die(A);
+    p.transcript.contexts.splice(-2);
+  } },
+};
+const replace = {
+  'the save being played': { from: ({ now }) => now, run: (game) => game.slots.load(PLAYING) },
+  'another save': { from: () => 3, run: (game) => game.slots.load(COPY) },
+  'a new game': { from: () => 0, run: (game) => game.slots.startNew() },
+};
+
+for (const stream of [false, true]) for (const [what, made] of Object.entries(cases)) {
+  const begun = async () => {
+    const p = stream ? streamPlatform() : platform();
+    const [A, a] = await p.begin();
+    await a.slots.saveAs(COPY);
+    await made.make(p, A, a);
+    return p;
+  };
+  for (const [name, { from, run }] of Object.entries(replace)) {
+    test(`${what}${stream ? ' (card stream)' : ''}: after a reload, ${name} plays on in the same conversation`, async () => {
+      const p = await begun();
+      const sent = p.sends;
+      const game = await reopen(p);
+      await run(game);
+      assert.equal(p.sends, sent, 'nothing is sent by it');
+      await playsOn(p, game, from(made));
+    });
+  }
+  test(`${what}${stream ? ' (card stream)' : ''}: replaced, and opened again without a turn in between`, async () => {
+    const p = await begun();
+    await (await reopen(p)).slots.load(PLAYING);
+    await reopen(p);
+    await playsOn(p, await reopen(p), made.now);
+  });
+  test(`${what}${stream ? ' (card stream)' : ''}: once a turn has locked the page, it has to be opened again first`, async () => {
+    const p = await begun();
+    const game = await reopen(p);
+    await game.turn.run(step).catch(() => {});
+    assert.ok(game.locked);
+    const before = structuredClone(p.disk.get(PLAYING));
+    for (const { run } of Object.values(replace)) assert.equal(await codeOf(run(game)), 'not_ready');
+    assert.deepEqual(p.disk.get(PLAYING), before);
+    const again = await reopen(p);
+    await again.slots.load(PLAYING);
+    await playsOn(p, again, made.now);
+  });
+}
+
+for (const gone of ['deleted', 'rewritten']) for (const name of ['another save', 'a new game']) {
+  test(`the last main-chat reply ${gone} on the page being played: ${name} plays on, after a reload too, however long the page has been open`, async (t) => {
+    const p = platform();
+    const [A, a] = await p.begin();
+    await a.slots.saveAs(COPY);
+    await playMain(p, A, a, 'reply-1');
+    await a.save.checkpoint();
+    if (gone === 'deleted') p.transcript.messages.splice(lastReply(p), 1);
+    else p.transcript.messages[lastReply(p)].id = 'reply-1b';
+    bump(p);
+    const { now } = Date;
+    t.mock.method(Date, 'now', () => now() + 3_600_000);
+    await replace[name].run(a);
+    await playsOn(p, a, replace[name].from());
+  });
+}
+
+test('a first turn paid for and lost before the game was ever saved: a new game plays on', async () => {
+  const p = platform();
+  const A = p.open();
+  const a = await p.play(A);
+  a.save.startNew();
+  A.fail = offline;
+  const { call } = await p.running(A, a);
+  call.settle(7);
+  await sleep(20);
+  const game = await reopen(p);
+  await game.slots.startNew();
+  await playsOn(p, game, 0);
+});
+
+test('the lost call is still running: nothing is replaced until it is answered', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  A.fail = offline;
+  const { call } = await p.running(A, a);
+  const game = await reopen(p);
+  const before = structuredClone([...p.disk]);
+  for (const { run } of Object.values(replace)) assert.equal(await codeOf(run(game)), 'slot_busy');
+  assert.deepEqual([[...p.disk], game.state.value, game.locked], [before, 3, null]);
+  call.settle(7);
+  await sleep(20);
+  await game.slots.load(PLAYING);
+  await playsOn(p, game, 3);
+});
+
+test('a turn waiting for its result on this page is not given up: slot_busy, and Retry brings it back', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  const { call } = await p.running(A, a);
+  die(A);
+  const game = await reopen(p);
+  for (const { run } of Object.values(replace)) assert.equal(await codeOf(run(game)), 'slot_busy');
+  call.settle(7);
+  assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
+  await playsOn(p, game, 10);
+});
+
+for (const name of Object.keys(replace)) test(`another tab has played on since this page was opened long ago: ${name} does not write over it`, async (t) => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  const old = await reopen(p);
+  await a.turn.run(step);
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  assert.equal(p.saved(), 9);
+  const { now } = Date;
+  t.mock.method(Date, 'now', () => now() + 180_000);
+  assert.ok(await codeOf(replace[name].run(old)));
+  assert.equal(p.saved(), 9);
+  const game = await reopen(p);
+  assert.equal(game.state.value, 9);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  void A;
+});
+
+test('known limitation: another tab has played on within two minutes of this page opening, and the player replaces the game here: its progress is replaced', async () => {
+  const p = platform();
+  const [, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  const page = await reopen(p);
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  assert.equal(p.saved(), 6);
+  await page.slots.load(COPY);
+  assert.equal(p.saved(), 3);
+});
+
+test('the save being played, when nothing stops it: loading it changes nothing', async () => {
+  const p = platform();
+  const [, a] = await p.begin();
+  a.dispatch('move', { by: 4 });
+  const before = structuredClone([...p.disk]);
+  await a.slots.load(PLAYING);
+  assert.equal(a.state.value, 7);
+  assert.deepEqual([...p.disk], before);
+});
+
+test('the save being played is damaged: it is not loaded, another save is', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  die(A);
+  const { header, body } = decodeSlot(p.disk.get(PLAYING));
+  for (const record of Object.values(body.records)) record.machine.state.value = 99;
+  p.disk.set(PLAYING, encodeSlot(header, body));
+  const before = structuredClone(p.disk.get(PLAYING));
+  const game = await reopen(p);
+  assert.equal(await codeOf(game.slots.load(PLAYING)), 'slot_unreadable');
+  assert.deepEqual(p.disk.get(PLAYING), before);
+  await game.slots.load(COPY);
+  await playsOn(p, game, 3);
+});
+
+test('the player goes to another conversation while the calls are read: nothing is replaced', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await a.slots.saveAs(COPY);
+  await cases['a paid call whose page could store nothing'].make(p, A, a);
+  const tab = p.open();
+  const game = await p.play(tab);
+  const before = structuredClone([...p.disk]);
+  let gone = false;
+  tab.afterList = async () => {
+    if (gone) return;
+    gone = true;
+    Object.assign(p.transcript, { id: 'other', messages: [], contexts: [] });
+    tab.f.emit('conversation:switch', { conversationId: 'other' });
+  };
+  assert.equal(await codeOf(game.slots.load(COPY)), 'not_ready');
+  assert.equal(gone, true);
+  await sleep(100);
+  assert.deepEqual([...p.disk], before);
+});
+
+test('a card that starts a game by itself when it opens (game.save.startNew) never replaces a save this way', async () => {
+  for (const made of Object.values(cases)) {
+    const p = platform();
+    const [A, a] = await p.begin();
+    await a.slots.saveAs(COPY);
+    await made.make(p, A, a);
+    const game = await reopen(p);
+    game.save.startNew();
+    await sleep(100);
+    assert.equal(p.saved(), made.now, 'the save is as it was');
+    const again = await reopen(p);
+    await again.slots.load(PLAYING);
+    await playsOn(p, again, made.now);
+  }
+});
