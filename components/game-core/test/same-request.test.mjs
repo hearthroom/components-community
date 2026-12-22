@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture } from '../conformance/fixture.mjs';
-import { offline, platform, rows, sleep, step, until } from './support/tabs.mjs';
+import { die, offline, platform, rows, sleep, step, until } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 const caps = [undefined, { maxCharge: 50 }];
@@ -223,4 +223,86 @@ test('ai.call: nothing is sent after a stop, and another input or a moved game i
   game.dispatch('move', { by: 1 });
   await game.ai.call('resolve', null);
   assert.equal(ops.size, 4);
+});
+
+test('the line drops under a retry and its save: it stays to be checked on the same page, and is paid once', async () => {
+  const { p, land } = await lostRequest();
+  const [B, b] = await check(p);
+  const { run } = B.sdk.context;
+  B.sdk.context.run = async () => { B.fail = offline; throw offline(); };
+  assert.equal(rows(await b.turn.retry()).at(-1)[0], 'unknown');
+  assert.ok(b.turn.pending());
+  B.sdk.context.run = run;
+  B.fail = null;
+  await assert.rejects(b.turn.run(step), { code: 'not_ready' });
+  land();
+  await sleep(20);
+  assert.deepEqual(rows(await b.turn.resume({ manual: true })), applied);
+  assert.deepEqual([b.state.value, p.ops.size, b.locked], [6, 2, null]);
+});
+
+for (const replay of [undefined, 'none']) test(`a retry reported as applied is saved by then, without room for a record (replay ${replay ?? 'as usual'})`, async () => {
+  const def = replay && definition({ steps: { resolve: { ...definition().steps.resolve, replay } } });
+  const p = platform({ own: 7 });
+  const [A, a] = await p.begin(def);
+  await a.slots.saveAs('hg-s1');
+  const { run } = A.sdk.context;
+  A.sdk.context.run = async () => { throw offline(); };
+  assert.equal(rows(await a.turn.run(step)).at(-1)[0], 'unknown');
+  assert.equal((await a.turn.resume({ manual: true })).rows.at(-1).error, 'confirmation_required');
+  A.sdk.context.run = run;
+  assert.deepEqual(rows(await a.turn.retry()), applied);
+  die(A);
+  const b = await p.play(p.open(), def);
+  await b.turn.resume({ manual: true });
+  assert.deepEqual([b.state.value, p.disk.has('hg-live'), b.locked], [6, false, null]);
+  assert.deepEqual(rows(await b.turn.run(step)), applied);
+});
+
+for (const kind of ['a turn', 'ai.call']) test(`stopped while the request waits for the page's own rate limit: it is not sent again (${kind})`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { run } = A.sdk.context;
+  let sent = 0;
+  const failing = async () => { sent++; throw offline(); };
+  // The page sends 30 a minute; the lost request takes the last two.
+  A.sdk.context.run = async () => { sent++; return { status: 'failed', text: '', charged: 0, settled: true, toolCall: null }; };
+  for (let i = 0; i < 27; i++) await a.ai.call('resolve', { i });
+  A.sdk.context.run = failing;
+  if (kind === 'a turn') {
+    await a.turn.run(step);
+    await a.turn.resume({ manual: true });
+  } else assert.equal((await a.ai.call('resolve', null)).status, 'unknown');
+  A.sdk.context.run = (...args) => { sent++; return run(...args); };
+  assert.equal(sent, 29);
+  const again = kind === 'a turn' ? a.turn.retry() : a.ai.call('resolve', null);
+  await sleep(50);
+  a.turn.stop();
+  await again;
+  assert.deepEqual([sent, p.ops.size], [29, 1], 'nothing went out');
+});
+
+test('a repair request is sent again word for word', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { run } = A.sdk.context;
+  let lost = null;
+  A.sdk.context.run = (...args) => {
+    if (p.ops.size === 2) { lost = args; return new Promise(() => {}); }
+    A.hang = true;
+    const answer = run(...args);
+    p.last.settle(0);
+    return answer;
+  };
+  void a.turn.run(step).catch(() => {});
+  await until(() => lost, 'the repair request');
+  assert.ok(lost[1].hgRepair);
+  A.close();
+  const B = p.open();
+  const b = await p.play(B);
+  assert.equal((await b.turn.resume({ manual: true })).rows.at(-1).error, 'confirmation_required');
+  const out = await b.turn.retry();
+  assert.equal(out.rows.at(-1).status, 'applied');
+  assert.deepEqual([p.last.opts.idempotencyKey, p.last.vars], [lost[2].idempotencyKey, lost[1]]);
+  assert.deepEqual([b.state.value, p.ops.size], [6, 3]);
 });

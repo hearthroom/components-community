@@ -192,6 +192,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   let unsent;
   // The last ai.call whose answer was lost: { epoch, same, operation }.
   let lostCall = null;
+  // This run is a retry that sends a request again. It keeps the first try's count, and like any
+  // other retry it is saved before it is reported.
+  let resending = false;
   let batchReceipt = null;
   let retryState = null;
   let cancelToken = 0;
@@ -537,14 +540,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
    * now, so a stop holds it back until it goes out, and reaches it from then on. */
   async function invokeContext(operation, signal, repairError = null, outcome = {}, askedAgain = false) {
     let submitted = Boolean(operation.recovery);
+    let wentOut = false;
     const sendVars = materializeOperationVars(operation, repairError);
     const invoke = async () => {
       // A call taken back is already running on the platform: it has to be taken back before it
-      // can be stopped, so a stop reaches it only once it is.
-      const link = follow(signal, operation.recovery ? null : stopControl?.signal);
+      // can be stopped, so a stop reaches it only once it is. One asked for again is held back.
+      const link = follow(signal, operation.recovery && !askedAgain ? null : stopControl?.signal);
       try {
         return await metered(() => {
           submitted = true;
+          wentOut = true;
           sentOperations.add(operation.key);
           const running = sdk.context.run(operation.context, clone(sendVars), {
             ...(operation.batch ? { batch: operation.batch } : {}),
@@ -553,7 +558,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
             idempotencyKey: operation.key,
             signal: link.signal,
           });
-          if (operation.recovery) link.add(stopControl?.signal);
+          if (operation.recovery && !askedAgain) link.add(stopControl?.signal);
           return running;
         }, link.signal);
       } finally { link.release(); }
@@ -565,7 +570,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       // Whether the lost request arrived is not known, and sending it again could start it now.
       if (submitted && !operation.recovery && stopping()) return null;
-      if (askedAgain && stopping()) return { status: 'receipt_unavailable', error: 'stopped', settled: null, charged: null };
+      const heldBack = () => askedAgain && !wentOut && stopping();
+      const stoppedAgain = { status: 'receipt_unavailable', error: 'stopped', settled: null, charged: null };
+      if (heldBack()) return stoppedAgain;
       try {
         const response = await invoke();
         if (response.settled && Number.isSafeInteger(response.charged) && response.charged >= 0) return response;
@@ -573,6 +580,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       } catch (error) {
         if (!submitted && signal?.aborted) return { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
         if (!submitted && stopping()) return { status: 'admission_denied', error: 'stopped', settled: true, charged: 0 };
+        // Stopped while it waited for its turn under the page's own rate limit.
+        if (heldBack()) return stoppedAgain;
         const reason = code(error);
         if (admissionRefusals.has(reason)) {
           const refusal = { error: reason, ...waitHint(error) };
@@ -681,8 +690,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   // What a confirmed retry needs to send the very same request, with the seats as they were then.
+  // A repair's own words are put in here: the reason they were made from is not kept.
   function resendOf({ recovery: _recovery, recoveryRefused: _refused, retryAfter: _wait, error: _error, ...operation }, task) {
-    return { operation, contexts: task.position.contexts };
+    return { operation: { ...operation, vars: materializeOperationVars(operation, task.repairError) }, contexts: task.position.contexts };
   }
 
   // A request asked for again was refused. While its call is not on the list nothing was charged
@@ -1172,6 +1182,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       task.maxCharge == null &&
       !task.batch &&
       !task.retryCount &&
+      !resending &&
       !hasMain &&
       !inFlightWasPersisted &&
       !retryMeta &&
@@ -1438,6 +1449,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     persistedLiveToken = null;
     inFlightWasPersisted = false;
     saves.pauseCoalesce();
+    resending = false;
     controller = new AbortController();
     abortActiveNarration('turn');
     try {
@@ -1749,9 +1761,18 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         task.inFlight = clone(resend.operation);
         task.position = { ...task.position, contexts: clone(resend.contexts) };
         task.attempt = task.inFlight.attempt;
+        liveTurn = { task, epoch };
+        resending = true;
+        runtime.machine.turn = task.turn;
         if (contextAdmission(task, start) === 'missing') await persistBeforeSend(task, epoch);
         // Not saved yet, whatever the record holds: an outcome still unknown is.
-        return reconcile(task, start, epoch, true, true);
+        try {
+          return await reconcile(task, start, epoch, true, true);
+        } catch (error) {
+          const kept = await keepAfterSaveFailure(task, epoch, error);
+          if (kept) return kept;
+          throw error;
+        }
       }
       return advance(task, epoch);
     });
