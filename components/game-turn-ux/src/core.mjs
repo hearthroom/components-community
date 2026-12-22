@@ -20,7 +20,8 @@ const WAIT_CODES = new Set(['RATE_LIMITED', 'PAUSED']);
 // Failures that the same request will hit again: retrying them on its own only wastes the
 // player's wait (credits, a model that cannot use tools, a refused or changed step). 'stopped' is
 // a call stopped on purpose, mostly by the player in the AI call panel: only the player sends it again.
-const NO_AUTO_RETRY = new Set(['cancelled', 'stopped', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
+// 'discarded' ran and was dropped from the record: sending it again pays for it again.
+const NO_AUTO_RETRY = new Set(['cancelled', 'stopped', 'discarded', 'INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'UNAUTHORIZED',
   'INVALID_ARGS', 'NOT_SUPPORTED', 'MODEL_UNSUPPORTED', 'tool_mode_unsupported', 'moderated',
   'step_version_changed', 'budget_exceeded', 'confirmation_unavailable',
   'confirmation_timeout', 'newer_progress', 'progress_unverified', 'progress_adopted', 'unsaved_progress']);
@@ -642,9 +643,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (state.status === 'rate_limited' && timer !== null) return null;
     if (ownsPending(pendingInfo())) {
       // Retry on a step still to confirm: confirm it first on the same request (charged once
-      // at most), then send it again only if it did not go through.
+      // at most), then send it again only if it did not go through. One that was charged and is
+      // gone from the record shows its charge first: paying again takes another press.
       const checked = await reconcile();
-      if (!checked || !live || !['failed_uncharged', 'failed_charged'].includes(state.status) || !canRetryNow()) return checked;
+      if (!checked || !live || state.code === 'discarded' || !['failed_uncharged', 'failed_charged'].includes(state.status) || !canRetryNow()) return checked;
     }
     // Nothing went out last time and the core kept no failed turn: send the same steps again.
     if (state.code === 'not_sent' && !canRetryNow() && lastSteps?.length) return execute(lastSteps);

@@ -47,7 +47,9 @@ and run every AI turn through it:
   out of attempts ends on Retry, not on the check-progress button. Low credits, models without tools, refused
   or changed steps are not retried on their own; a rate limit retries after its countdown.
   A call the player stopped from the platform's AI call panel (HR-AI-STOPPED) is never sent
-  again on its own, after a reload included: only Retry sends it (1.12.0). A stop during a
+  again on its own, after a reload included: only Retry sends it (1.12.0). Neither is a call that
+  was charged and is gone from the platform's record ('discarded'): when Retry finds one while
+  checking, it shows the charge and stops, and the next press sends the step again (1.12.1). A stop during a
   repair needs game-core 1.6.0 or later. Known limit: on a step with a fallback whose fallback
   move the game refuses too, game-core up to 1.6.0 reports the refusal instead of the stop, and
   the bar retries.
