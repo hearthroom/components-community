@@ -68,6 +68,8 @@ async function sweep(dir) {
     })().catch(() => {});
     await Promise.race([work.then(() => sleep(nap / 2)), until(() => broken).then(() => sleep(nap)).catch(() => {})]);
     if (!broken) { tab.close(); return null; }
+    // The page lives on after a cancel and saves the turn before it, which takes it some two seconds.
+    if (at === 'record' && breakOff === 'cancels') await sleep(2500);
     const again = await p.play(p.open());
     const pending = Boolean(again.turn.pending());
     if (answered === 'after' && p.last && !p.last.settled) p.last.settle(3);

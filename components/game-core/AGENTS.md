@@ -310,6 +310,26 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - Do not use game.turn.cancel() for a stop button: it gives the turn up and leaves nothing to retry.
 - A reply in the main chat is stopped with the chat's own stop button, not with this.
 - With game-turn-ux call turnUx.stop() instead: it also ends the pause before an automatic retry.
+- Known limitation: when ai.call is stopped just as the connection drops, its result can be lost
+  although it was charged. A turn is not affected: its call is checked later.
+
+## A page that goes away during a paid call (1.8.0, with { slots: true })
+
+- A turn run without maxCharge used to be stored nowhere until it settled, so a page that simply
+  disappeared during the call left a locked game. It is now recorded right before each paid context
+  call, in a save key of its own, hg-live. A page opened later takes the turn up: game.turn.pending()
+  is set right after restore(), and game.turn.resume({ manual: true }) reads the answer. Nothing is
+  sent or charged again for it. The save slot is not written for this.
+- hg-live exists only while such a turn is on its way and is removed once the turn is stored. It is
+  one of the card's 10 save keys but counts as free: it gives way to a save. A card that keeps keys
+  of its own should not use names starting with hg-.
+- The record is best effort. It is left out when fewer than two keys or 64 KB are free, when it
+  cannot be written, and past 28 writes a minute; another chat of the card can replace it. The call
+  is sent all the same, and a page that goes away is then where it was before 1.8.0.
+- A turn with maxCharge is stored in the save slot before each call, as before.
+- When the call cannot be found, resume() ends the step with error 'confirmation_required' and
+  nothing is sent. retry(), once the player confirms, is a new request. If the first one was only
+  late, both are charged, as before.
 
 ## When the server stops answering (1.2.0–1.2.2)
 

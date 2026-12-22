@@ -138,6 +138,33 @@ for (const options of caps) test(`cancelled after any save or right after the ca
   assert.ok(points >= 2, `${points} points`);
 });
 
+test('stopped with the record written and the call not yet sent: nothing is sent, and nothing is left to confirm', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { set } = A.sdk.save;
+  A.sdk.save.set = async (key, value) => { await set(key, value); if (key === 'hg-live') a.turn.stop(); };
+  assert.deepEqual(rows(await a.turn.run(step)), [['stopped', 'stopped', 0]]);
+  await a.save.checkpoint();
+  await sleep(20);
+  assert.deepEqual([p.keys(), p.ops.size], [['hg-s0'], 1]);
+  const b = await p.play(p.open());
+  assert.deepEqual([b.turn.pending(), b.turn.retryable().error], [null, 'stopped']);
+  assert.deepEqual(rows(await b.turn.retry()), applied);
+});
+
+test('the page dies after a stop, before the call has settled: it is taken back, not locked', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call } = await p.running(A, a);
+  a.turn.stop();
+  die(A);
+  call.settle(0, { status: 'stopped', charged: 1, toolCall: undefined });
+  const b = await p.play(p.open());
+  await b.turn.resume({ manual: true });
+  assert.deepEqual(rows(await b.turn.run(step)), applied);
+  assert.deepEqual([b.locked, p.ops.size], [null, 3]);
+});
+
 test('a retry cancelled before it is sent is not sent by a check after a reload', async () => {
   const p = platform();
   const [A, a] = await p.begin();
