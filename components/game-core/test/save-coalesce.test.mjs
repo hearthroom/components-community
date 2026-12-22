@@ -504,7 +504,7 @@ test('1.0.9: offline Turn 2 after clean Turn 1 preserves Turn 1 dirty state and 
   }
 });
 
-test('1.0.9 review #1: transient flush error backs off with bounded retries and never livelocks past maxWaitMs', async () => {
+test('1.0.9 review #1: a transient flush error backs off, then is tried once a minute, and never livelocks past maxWaitMs', async () => {
   const clock = createVirtualClock();
   try {
     const f = settledContextFixture();
@@ -520,8 +520,11 @@ test('1.0.9 review #1: transient flush error backs off with bounded retries and 
     await clock.runUntil(game.turn.run([{ step: 'resolve' }]));
     // Advance past debounce + multiple exponential backoff intervals + well past maxWaitMs
     await clock.advance(60_000);
-    // Bounded at COALESCE_MAX_FAILURES (5), never an infinite microtask loop
-    assert.equal(attempts, 5);
+    // Five quick ones, then one a minute: never an infinite microtask loop
+    assert.ok(attempts >= 5 && attempts <= 6, `${attempts} in the first minute`);
+    const before = attempts;
+    await clock.advance(10 * 60_000);
+    assert.ok(attempts - before >= 9 && attempts - before <= 11, `${attempts - before} in the next ten`);
     assert.equal(game.locked, null);
 
     // Once storage recovers and player acts, flush succeeds cleanly

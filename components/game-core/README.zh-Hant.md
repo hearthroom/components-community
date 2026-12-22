@@ -92,6 +92,7 @@ node my-game/demo-counter.mjs
 | `game.turn.stop()` | 給卡片自己的停止鍵用：停掉送出中的呼叫，照已用量扣點，後面不再送出。有預設動作的步驟會照預設動作走完，其他步驟可用 `game.turn.retry()` 從停下的地方繼續。沒有呼叫在跑時回傳 `false`。`ai.call` 沒收到結果、以 `unknown` 結束時，在遊戲狀態沒變的情況下再呼叫一次同樣的內容，就會拿回第一次的結果，不會重複扣點 |
 | `game.save.continueFromSave()` | 回合丟出 `unsaved_progress`（存檔之後的付費回合無法重播，例如 `replay: 'none'` 的步驟）時，從存檔接著玩；之後再跑一次該回合 |
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 讀取目前對話的存檔、開新局，或主動存下一個檢查點 |
+| `game.save.failure()`、`game.save.retry()` | 已完成的回合就算沒存進平台，結果照樣算數。存好之前 `failure()` 回傳 `{ code, full, message, tries }`，平常是 `null`；遊戲會自動再存，`retry()` 是立刻再存一次。事件：`save:failed`、`save:recovered` |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 從素材清單查詢網址，或預先載入一整組素材 |
 | `game.locked` | 進度因發現較新存檔或無法核對而鎖定時的狀態 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 丟出的錯誤代碼（`err.code`）；`err.sent === false` 代表這次呼叫沒有送到模型 |

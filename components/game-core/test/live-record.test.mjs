@@ -124,7 +124,8 @@ for (const options of caps) test(`cancelled after any save or right after the ca
     A.hang = true;
     A.sdk.context.run = (...args) => { const call = run(...args); cancel('call'); return call; };
     const turn = a.turn.run(step, options).catch(() => null);
-    await Promise.race([turn, sleep(60)]);
+    // The point is reached at once, or never; a busy machine may take a while.
+    await Promise.race([turn, until(() => at).catch(() => {}).then(() => sleep(60)), sleep(1500)]);
     if (!at) break;
     points++;
     const called = p.ops.size === 2;

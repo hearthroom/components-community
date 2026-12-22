@@ -170,6 +170,12 @@ export function createGame(def, sdk, options = {}) {
   function checkKey(key) {
     if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Not a save slot');
   }
+  // A turn the store refused is saved first. While that fails and the slot still has it as on its
+  // way, the reason is the store's, not a turn to wait for.
+  async function saveRefusedFirst() {
+    if (runtime.busy || await saves.saveRefused()) return;
+    if (slots.unsettled()) throw saves.holdSending() ?? turnError('slot_busy', 'This game has a turn that has not settled');
+  }
   function readyToSwitch(pass = null) {
     if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
     if (!saves.canSwitch(pass)) throw turnError('not_ready', 'Restore the game first');
@@ -187,6 +193,7 @@ export function createGame(def, sdk, options = {}) {
   // The player replaces the game: what would keep the conversation from being played on is passed
   // over with it. A turn still waiting for its result is not; the player retries that first.
   async function readyToReplace() {
+    await saveRefusedFirst();
     const { epoch } = runtime;
     const pass = runtime.busy || slots.unsettled() ? null : await saves.passOver().catch((error) => {
       throw epoch === runtime.epoch ? error : turnError('not_ready', 'Another game or conversation was opened meanwhile');
@@ -240,6 +247,7 @@ export function createGame(def, sdk, options = {}) {
     /** Save a copy of the playing game into key, or the first free slot; resolves to the key.
      * A slot that holds a game is replaced only with { overwrite: true }. */
     saveAs: (key, { label, overwrite = false } = {}) => slotOp(async () => {
+      await saveRefusedFirst();
       readyToSwitch();
       await storePlaying();
       const target = key ?? slots.store.freeKey();
@@ -295,6 +303,8 @@ export function createGame(def, sdk, options = {}) {
       const mark = slots.channelMark(key);
       await slots.store.remove(key);
       await channel.unpin(mark);
+      // There is room now for a turn that found none.
+      if (!runtime.busy) await saves.saveRefused();
     }),
   };
 

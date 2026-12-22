@@ -113,6 +113,8 @@ export function chargeOf(result) {
 // Statuses that name a failure: they carry state.error ({ key, code, ... }) for the code line and the report.
 const ERROR_STATUSES = new Set(['insufficient', 'tool_unsupported', 'needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged']);
 
+const TOO_LARGE = /save value is too large/i;
+
 export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, errorPrefix = 'HR', setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!game || !game.turn || typeof game.turn.run !== 'function' || typeof game.turn.pending !== 'function') {
     throw new TypeError('game-turn-ux: game with turn.run and turn.pending is required');
@@ -230,9 +232,46 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
       rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
-    if (same) return;
-    state = freeze({ ...rest, ...(error ? { error } : {}) });
+    const unsaved = unsavedNow();
+    if (same && sameUnsaved(unsaved, state.unsaved)) return;
+    state = freeze({ ...rest, ...(error ? { error } : {}), ...(unsaved ? { unsaved } : {}) });
+    tell();
+  }
+  function tell() {
     if (typeof onStatusChange === 'function') { try { onStatusChange(state); } catch { /* card bug */ } }
+  }
+
+  // state.unsaved: the last turn counts and the store has not taken it (game-core 1.10.0). It goes
+  // with any status and stops nothing. A single write that did not go through is not worth a word:
+  // the game tries again two seconds later.
+  let savingAgain = false;
+  function unsavedNow() {
+    let f = null;
+    try { f = game.save?.failure?.() ?? null; } catch { /* host gone */ }
+    if (!f || !(f.full || f.tries >= 2)) return null;
+    // A value over the limit for one save is not helped by deleting another.
+    const full = f.full && !TOO_LARGE.test(f.message ?? '');
+    return freeze({ reason: full ? 'full' : 'write', ...(savingAgain ? { saving: true } : {}) });
+  }
+  const sameUnsaved = (a, b) => a?.reason === b?.reason && a?.saving === b?.saving;
+  function markUnsaved() {
+    if (!live) return;
+    const unsaved = unsavedNow();
+    if (sameUnsaved(unsaved, state.unsaved)) return;
+    const { unsaved: _u, ...rest } = state;
+    state = freeze({ ...rest, ...(unsaved ? { unsaved } : {}) });
+    tell();
+  }
+
+  /** The player's Save again on state.unsaved. Resolves to whether everything is saved now. */
+  async function saveAgain() {
+    if (!live || savingAgain || typeof game.save?.retry !== 'function') return false;
+    savingAgain = true;
+    markUnsaved();
+    try { return Boolean((await game.save.retry())?.ok); } catch { return false; } finally {
+      savingAgain = false;
+      markUnsaved();
+    }
   }
   function stopTimer() { if (timer !== null) { clearTimer(timer); timer = null; } }
 
@@ -818,6 +857,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       lastSteps = null;
       if (!running) set({ status: 'ready' });
     }));
+    for (const type of ['save:failed', 'save:recovered', 'route:invalidate']) offs.push(game.on(type, markUnsaved));
     offs.push(game.on('state:change', (e) => {
       if (e?.reason === 'restore' && !running) refresh();
     }));
@@ -832,5 +872,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, stop, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, stop, retry, reconcile, recheck, saveAgain, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }

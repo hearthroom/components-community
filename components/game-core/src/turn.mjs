@@ -646,7 +646,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // Stored nowhere else before it settles. The write is on its way before the call and the call
       // does not wait for it: in that time another tab could play on, and both would be charged.
       // Without the record (no room, a failed write) the call goes out all the same.
-      void runtime.slots?.recordTurn(task);
+      // Unless the turn before is not saved: this record then stands for both.
+      const refused = saves.holdSending();
+      if (!refused) void runtime.slots?.recordTurn(task);
+      else if (!await runtime.slots?.recordTurn(task, { must: true })) throw refused;
+      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       retryState = null;
       return;
     }
@@ -1180,7 +1184,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       Boolean(retryMeta) ||
       saves.pending(task.position)?.execution === task.execution
     );
-    const canCoalesce = needsCompactPersist &&
+    // With a turn before it still unsaved, this one is written at once.
+    const canCoalesce = needsCompactPersist && !saves.isFailing() &&
       task.maxCharge == null &&
       !task.batch &&
       !task.retryCount &&
@@ -1197,12 +1202,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // The terminal record also serves as the automatic checkpoint.
         task.completed = true;
         if (canCoalesce) {
-          await saves.schedulePending(task, epoch);
+          try { await saves.schedulePending(task, epoch); } catch (error) {
+            if (!saves.keepRefused(task, epoch, error)) throw error;
+          }
         } else {
           try { await persist(task, epoch); } catch (error) {
-            if (TRANSIENT.has(error?.code) && !error.progressResult && epoch === runtime.epoch) {
-              // The turn itself is over; save it again in the background instead of losing
-              // its retry and its result. The next turn's save carries it too.
+            const refusedFirst = task.contextAdmissionError && !task.commands.length && task.frame.machine.g === 0;
+            if ((!refusedFirst || TRANSIENT.has(error?.code)) && saves.keepRefused(task, epoch, error)) {
+              // The turn itself is over and its answers are paid for: it counts, and is saved again
+              // in the background instead of losing its result. The next turn's save carries it too.
+              console.error('[game-core] Saving the finished turn failed; trying again shortly.', error.code, error.message);
+            } else if (TRANSIENT.has(error?.code) && !error.progressResult && epoch === runtime.epoch) {
               console.error('[game-core] Saving the finished turn failed; trying again shortly.', error.code);
               try { await saves.schedulePending(task, epoch); } catch { /* the next save carries it */ }
             } else {
@@ -1308,9 +1318,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // stays pending in memory, to be checked with resume() on the same key; a step that was not
   // sent stops the turn there, and retry() sends it and the rest. Returns null to rethrow.
   async function keepAfterSaveFailure(task, epoch, error) {
-    if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) return null;
+    const refused = saves.isHold(error) || error?.sent !== false && saves.isRefused(error);
+    if (!TRANSIENT.has(error?.code) && !refused || error.progressResult || epoch !== runtime.epoch) return null;
     if (task.inFlight && error.sent !== false) {
       unsaved = { task: clone(task), epoch };
+      saves.supersedeRefused();
       console.error('[game-core] Turn outcome unknown and not saved; it can be checked again.', error.code);
       return unresolvedResult(task);
     }
@@ -1322,8 +1334,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     task.inFlight = null;
     if (task.offset < task.steps.length) {
       const offset = task.offset;
-      task.failedAt ??= { offset, error: error.code, channel: getStep(task.steps[offset].step)?.channel ?? 'context' };
-      note(task, row(task, offset, 'stopped', 0, true, error.code));
+      const why = saves.refusalCode(error);
+      task.failedAt ??= { offset, error: why, channel: getStep(task.steps[offset].step)?.channel ?? 'context' };
+      note(task, row(task, offset, 'stopped', 0, true, why));
       task.offset = offset + 1;
       task.repairError = null;
       task.attempt = 0;
@@ -1469,6 +1482,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // A new game being written, or the stream following it. Stop does not wait for them.
       await orStopped(Promise.all([runtime.replacing, runtime.channel?.idle()]));
       await saves.awaitCoalescedFlush();
+      if (saves.isFailing()) await orStopped(saves.saveRefused());
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
       return await operation(epoch);
@@ -1985,7 +1999,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
             persistedInFlightKey = task.inFlight.key ?? '__main__';
             inFlightWasPersisted = true;
           } catch (error) {
-            if (!TRANSIENT.has(error?.code)) throw error;
+            if (!TRANSIENT.has(error?.code) && !saves.isRefused(error)) throw error;
             unsaved = { task: clone(task), epoch };
           }
         }
@@ -2232,6 +2246,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     return false;
   };
+  runtime.hasUnsavedTurn = () => Boolean(unsavedTask());
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
   return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, cancel, stop, retryQuote },
     ai: { call: stoppable(call), narrate } };

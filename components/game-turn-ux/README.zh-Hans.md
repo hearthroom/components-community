@@ -76,6 +76,7 @@ playButton.onclick = async () => {
 | `switchModel()` | 执行 `onSwitchModel(state)` 或打开平台模型菜单 |
 | `skip()` | 在失败状态调用 `onSkip(state)`；除非返回 `false`，执行后自动收起失败条 |
 | `recheck()` | 只对结果不明的步骤有效（`state.canRecheck`）。游戏还保留着的那一步会被确认；保留的失败回合会改为显示“重试”。其他情况下，状态条回到 `ready`，由卡片照常开始下一回合，game-core 发出前会先核对座位。结果不明的步骤不提供“跳过” |
+| `saveAgain()` | 用在 `state.unsaved`（`{ reason: 'full' \| 'write', saving? }`，任何状态都可能带着）：上一回合算数，但还没存上。游戏照常进行，状态条在回合之间显示提示和“再存一次”。存好时返回 `true`。需要 game-core 1.10.0 |
 | `reconcile()` | 联网核对上一轮尚未确认的进度（仅在玩家按下“核对进度”时调用） |
 | `refresh()` | 按本地游戏状态重算当前状态条，不主动发网络请求 |
 | `setInvalid(message?)`、`clearInvalid()` | 显示或清除卡片自定义的输入未完成提示 |

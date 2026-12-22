@@ -175,20 +175,25 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
   }
 
   /** Record the turn about to be sent, leaving the slot alone. The write is on its way when this
-   * returns (after one still under way); the promise is its outcome and never rejects. */
-  async function recordTurn(task) {
+   * returns (after one still under way); the promise is its outcome and never rejects. must: the
+   * caller waits for it, and sends nothing without it. */
+  async function recordTurn(task, { must = false } = {}) {
     const slot = active;
-    if (!slot) return;
+    if (!slot) return false;
+    const was = { recorded: slot.recorded, settled: slot.settled };
     const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
     slot.recorded = idOf(task);
     slot.settled = false;
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    if (await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() })) return;
+    if (await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() })) return true;
+    // Without this record the turn is not sent: the one before it still tells where the game is.
+    if (must) { if (lastRecorded === key) Object.assign(slot, was); return false; }
     // What is on record is then an earlier step of this turn, which no longer tells where it is.
     if (lastRecorded === key) slot.recorded = null;
     await live.drop(slot.conversation, before);
+    return false;
   }
 
   /** The recorded turn was not sent after all. */

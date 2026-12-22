@@ -134,6 +134,23 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   The browser bundle is self-contained. It does not load code from external
   package CDNs.
 
+### A finished turn the store refuses (1.10.0)
+
+- A turn whose answers are in counts even when its save is refused: the state stays,
+  turn.pending() is null, and nothing is asked for or charged again.
+- game.save.failure() is { code, full, message, tries } until that turn is saved, null
+  otherwise. full: the platform said there is no room. Events: save:failed with the same
+  fields after each refusal, save:recovered once it is saved.
+- The game saves again by itself: a few times quickly, then once a minute, and at the next
+  turn, checkpoint() or slot change. A move the card dispatches meanwhile is saved with it.
+  game.save.retry() tries now and resolves to { ok }.
+- Let the player go on. The next step is sent as long as its record can be written (hg-live
+  with { slots: true }). When neither can, it is refused before it is sent, with sent: false,
+  charged 0 and the store's own code; retry the turn after the player made room.
+- Until it is saved, game.save.startNew() may return false, and game.slots.load(), startNew()
+  and saveAs() reject with the store's error; game.slots.remove() works, and saves again.
+- game-turn-ux 1.14.0 shows this as state.unsaved.
+
 ## Save slots (1.1.0, opt in)
 
 createGame(definition, sdk, { slots: true }) keeps each game in one compressed
