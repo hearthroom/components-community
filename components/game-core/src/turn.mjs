@@ -18,6 +18,10 @@ const deniedBeforeSend = new Set(['UNAUTHORIZED', 'INVALID_ARGS', 'NOT_SUPPORTED
 // a save that fails this way must not end the turn: the turn is kept so it can be checked
 // or retried on the same idempotency key.
 const TRANSIENT = new Set(['NETWORK', 'RATE_LIMITED']);
+// The stage's two messages and the website's one for a store with no key or no space left. The same
+// code also covers a value too large and a bad key, which do not say the store is full.
+const STORE_FULL = /too many save keys|save quota exceeded|saves are full/i;
+const isStoreFull = (error) => error?.code === 'INVALID_ARGS' && STORE_FULL.test(String(error.message ?? ''));
 const admissionRefusals = new Set(['INSUFFICIENT', 'CHARGE_LIMIT', 'LIMIT_REACHED', 'PAUSED', 'RATE_LIMITED',
   'BUSY', 'CONFLICT', 'INVALID_ARGS', 'NOT_SUPPORTED', 'CONTEXT_UNAVAILABLE', 'MODEL_UNSUPPORTED', 'BATCH_CLOSED']);
 
@@ -233,7 +237,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       turn: meta.turn,
       steps: clone(meta.steps),
       baseOffset: meta.baseOffset,
-      retryCount: Number.isSafeInteger(meta.retryCount) && meta.retryCount > 0 ? meta.retryCount : 1,
+      retryCount: Number.isSafeInteger(meta.retryCount) && (meta.retryCount > 0 || meta.resend) ? meta.retryCount : 1,
+      ...(meta.resend ? { resend: clone(meta.resend) } : {}),
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
       ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
@@ -252,6 +257,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       steps: saved.steps,
       baseOffset: saved.baseOffset,
       retryCount: saved.retryCount,
+      ...(saved.resend ? { resend: saved.resend } : {}),
       maxCharge: saved.maxCharge,
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
@@ -563,12 +569,31 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function persistBeforeSend(task, epoch) {
     try {
       return await persistJournalBeforeSend(task, epoch);
-    } catch (error) {
+    } catch (thrown) {
+      const error = runtime.slots && isStoreFull(thrown) ? turnError('slots_full', 'No free save slot') : thrown;
       if (error?.message !== 'Conversation changed' && error?.name !== 'AbortError') {
         console.error('[game-core] Turn not sent: saving it before sending failed.', error?.code ?? '', error?.message ?? error);
       }
       throw markNotSent(error, chargedSoFar(task), notSentStep(task));
     }
+  }
+
+  // A turn without a cap is recorded before it is sent, so a page that goes away can take the
+  // answer back. A record that cannot be written does not stop the game: the call goes out as
+  // it did before records existed.
+  async function recordBeforeSend(task, epoch) {
+    if (!runtime.slots?.canRecord() || !saves.roomToRecord()) return;
+    try {
+      await runtime.slots.recordOnly(() => saves.writePending(task));
+      persistedInFlightKey = task.inFlight.key;
+      inFlightWasPersisted = true;
+    } catch (error) {
+      if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') throw error;
+      // Nothing of this conversation is stored and the platform has no place for it: once paid
+      // for, the call could be neither saved nor given up.
+      if (!runtime.slots.active()?.key && isStoreFull(error?.cause)) throw turnError('slots_full', 'No free save slot');
+    }
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
   }
 
   async function persistJournalBeforeSend(task, epoch) {
@@ -582,6 +607,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       await saves.validatePending(task, { reserve });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       retryState = null;
+      await recordBeforeSend(task, epoch);
       return;
     }
     try {
@@ -737,6 +763,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
       }
       if (response.status !== 'admission_denied') {
+        if (operation.recovery) {
+          // An answer fetched again counts only if the list, read afresh, still holds the call.
+          saves.forgetReads();
+          if (task.inFlight && Number.isSafeInteger(response.charged)) task.inFlight.charged = response.charged;
+        }
         const confirmed = await saves.capture({ scopes: taskScopes(task) });
         if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
         if (!saves.positionMatches(task.position, confirmed)) return 'unknown';
@@ -1016,7 +1047,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       failedOffset: start,
       steps: clone(remaining),
       baseOffset: (task.baseOffset ?? 0) + start,
-      retryCount: advanceRetry ? prevRetryCount + 1 : prevRetryCount,
+      // The same request again is not another attempt.
+      retryCount: advanceRetry && !task.failedAt.resend ? prevRetryCount + 1 : prevRetryCount,
+      ...(task.failedAt.resend ? { resend: clone(task.failedAt.resend) } : {}),
       maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
       error: task.failedAt.error ?? null,
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
@@ -1062,6 +1095,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (needsCompactPersist) {
         // The terminal record also serves as the automatic checkpoint.
         task.completed = true;
+        if (typeof task.nextExecution === 'string') runtime.execution = task.nextExecution;
         if (canCoalesce) {
           await saves.schedulePending(task, epoch);
         } else {
@@ -1617,6 +1651,15 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
       sending.started = true;
+      if (saved.resend) {
+        // The very request again. The seats count as they were when it was first sent: a call that
+        // has arrived since is this one.
+        task.inFlight = { ...clone(saved.resend.operation), confirmed: true };
+        task.position = { ...task.position, contexts: clone(saved.resend.contexts) };
+        task.attempt = task.inFlight.attempt;
+        if (contextAdmission(task, start) === 'missing') await persistBeforeSend(task, epoch);
+        return reconcile(task, start, epoch);
+      }
       return advance(task, epoch);
     });
   }
@@ -1711,11 +1754,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.failedAt ??= { offset, error: 'discarded', channel: 'context' };
           note(task, row(task, offset, 'failed', lost, true, 'discarded'));
           status = 'done';
+        } else if (admission === 'missing' && operation.confirmed) {
+          status = await contextStep(task, step, item, offset, epoch, operation);
         } else if (admission === 'missing') {
           // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
           task.inFlight = null;
           task.stopReason = 'confirmation_required';
-          task.failedAt ??= { offset, error: task.stopReason, channel: 'context' };
+          // It may still be on its way, and outside a batch nothing holds it off: the confirmed
+          // retry sends this very request, so whichever arrives first is the only one charged.
+          const resend = task.maxCharge == null && !operation.batch ? { operation, contexts: task.position.contexts } : null;
+          task.failedAt ??= { offset, error: task.stopReason, channel: 'context', ...(resend ? { resend } : {}) };
           note(task, row(task, offset, 'stopped', null, null, task.stopReason));
           status = 'done';
         } else {
@@ -1726,6 +1774,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (status === 'stale') return newerProgress(task);
       if (status === 'unknown') return keepUnresolved(task, epoch);
       finishStep(task, status);
+      // The player has confirmed this turn already, so its remaining steps follow.
+      if (operation.confirmed && !task.stopReason && status !== 'blocked' && status !== 'stopped') return advance(task, epoch);
     }
     if (task.offset < task.steps.length) {
       task.stopReason ??= 'confirmation_required';
@@ -1790,6 +1840,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const saved = memory && saves.positionMatches(memory.position, now) ? memory : saves.pending(now.position);
       if (!saved) return null;
       const task = clone(saved);
+      task.nextExecution = executionId();
       liveTurn = { task, epoch };
       if (saved === memory) {
         // Checked from memory: the journal was never saved, so it is marked as not persisted

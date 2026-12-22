@@ -178,6 +178,7 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
+  runtime.replacePlaying = replacePlaying;
   async function replacePlaying() {
     await storePlaying();
     await saves.clearPending(undefined, true);
@@ -250,6 +251,15 @@ export function createGame(def, sdk, options = {}) {
       await replacePlaying();
       await moveStream();
     }),
+    /** Give up the calls this game's save does not hold (they may have been charged, and another
+     * tab waiting for one of them is interrupted) and go on from the save. Resolves to true once
+     * noted; the page must then be reloaded, which finishes it. Works on a locked page. Rejects
+     * with BUSY while a turn runs, reload_first when the page must be reloaded before
+     * pressing, progress_unverified when the calls cannot be read, or the save's own error. */
+    leave: async () => {
+      if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
+      return saves.noteLeave();
+    },
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => slotOp(async () => {
       readyToSwitch();
@@ -273,7 +283,10 @@ export function createGame(def, sdk, options = {}) {
   };
 
   function flushBeforeHideOrClose() {
-    if (runtime.disposed || runtime.progressLock) return;
+    if (runtime.disposed) return;
+    // A locked page counts as hidden too, but has nothing of its own to put back.
+    slots?.pageHidden({ putBack: !runtime.progressLock });
+    if (runtime.progressLock) return;
     if (!runtime.flushLiveTurn?.({ sync: true })) {
       void saves.flushForLifecycle({ detach: true, sync: true });
     }
