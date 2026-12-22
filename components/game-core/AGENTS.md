@@ -322,7 +322,10 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   sent or charged again for it. The save slot is not written for this.
 - hg-live exists only while such a turn is on its way and is removed once the turn is stored. It is
   one of the card's 10 save keys but counts as free: it gives way to a save. A card that keeps keys
-  of its own should not use names starting with hg-.
+  of its own should not use names starting with hg-, and should use at most 7 keys.
+- Known limitation: a card with 8 keys of its own that goes back to a game-core before 1.8.0 can
+  have one save slot fewer, because the older version counts a left-over hg-live as taken. A page
+  with 1.8.0 removes it.
 - The record is best effort. It is left out when fewer than two keys or 64 KB are free, when it
   cannot be written, and past 28 writes a minute; another chat of the card can replace it. The call
   does not wait for it and is sent all the same, and a page that goes away is then where it was

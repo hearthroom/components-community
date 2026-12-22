@@ -31,6 +31,31 @@ async function lostRequest(p, { plan = step, options, play = {}, game: given } =
   return { key: lost[2].idempotencyKey, land: () => run(...lost) };
 }
 
+for (const options of [capped, undefined]) test(`a refusal reaches the player while an earlier record is still being written: ${options ? 'capped' : 'uncapped'}`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { set } = A.sdk.save;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  A.sdk.save.set = async (key, value) => { if (key === 'hg-live') await held; return set(key, value); };
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  const { run } = A.sdk.context;
+  A.sdk.context.run = async () => { throw storeError('INSUFFICIENT', 'no credits'); };
+  const refused = await Promise.race([a.turn.run(step, options), sleep(1500).then(() => null)]);
+  assert.ok(refused, 'the refusal does not wait for the record');
+  assert.deepEqual(last(refused).slice(1), ['INSUFFICIENT', 0]);
+  assert.equal(a.turn.pending(), null);
+  A.sdk.context.run = run;
+  assert.deepEqual(rows(await a.turn.run(step, options)), applied);
+  release();
+  await a.save.checkpoint();
+  await sleep(50);
+  assert.deepEqual([a.state.value, p.saved(), Object.keys(live(p)).length, p.ops.size], [9, 9, 0, 3]);
+  const b = await p.play(p.open());
+  assert.deepEqual([b.state.value, b.locked, b.turn.pending()], [9, null, null]);
+});
+
 test('two conversations send capped turns at once: each takes its own answer back', async () => {
   const p = platform();
   const [A, a] = await p.begin();

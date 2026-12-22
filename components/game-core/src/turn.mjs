@@ -754,7 +754,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
         : await invokeContext(operation, signal, task.repairError, outcome);
       // Refused, or cancelled before it was sent: there is no call to take back.
-      if (response?.status === 'admission_denied') await runtime.slots?.forgetTurn(task);
+      // Not waited for: removing the record queues behind any earlier write of it, and the player
+      // must learn of the refusal now.
+      if (response?.status === 'admission_denied') void runtime.slots?.forgetTurn(task);
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (!response) {
         // The result is unknown because the server did not answer: say so, so the player sees that
