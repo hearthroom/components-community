@@ -77,7 +77,7 @@ node my-game/demo-counter.mjs
 |---|---|---|
 | `definition` | 是 | 遊戲定義物件，包含 `id`、`saveVersion`、`initial()` 與 `commands` |
 | `sdk` | 是 | 遊戲環境提供的 SDK 物件；本機單獨測試規則時可傳 `{}` |
-| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方），`{ slots: { label(state) } }` 另外替存檔取名。 |
+| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方），`{ slots: { label(state) } }` 另外替存檔取名。`{ slots: { max: 8 } }` 讓遊戲少用一些存檔鍵，不用滿 10 把（見常見問題）。 |
 
 ### 常用方法與屬性
 
@@ -124,4 +124,4 @@ node my-game/demo-counter.mjs
 遊戲定義加上 `channel`（桌遊用 `community/multi-context-table` 1.4.0 的 `tableChannel()`），並開啟 `{ slots: true }`。每次 AI 呼叫前，核心會把遊戲後來記錄的內容寫進這段對話的卡片串流，各席的 context 從串流讀自己的那一份。`saveAs` 會在副本中固定這段串流；`load` 讓每一席回到該存檔（來自別段對話的存檔，或固定點已被擠掉的存檔，各席會從遊戲自己的紀錄重新開始）；開新局會得到空的串流；刪除或覆寫存檔會一併釋放它的固定點，所以沒有任何存檔指向的內容不會被保留。某席的歷史超出模型能容納的範圍時，會在扣費前被拒絕，並標示 `row.reason === 'context_full'`。主機沒有串流時，一切照舊。
 
 **存檔格怎麼運作？**
-用 `createGame(definition, sdk, { slots: true })`。每段對話玩一格，就是它的自動存檔，每回合都寫入。`game.slots.saveAs()` 把這局複製到另一格，之後的回合不會改動它；`game.slots.load(key)` 把存檔複製回這段對話的自動存檔，存檔本身不變，可以在任何對話重複載入。每格壓縮存放，一格一局，每張卡 10 格。1.x 的舊存檔在清單裡是一列，玩家可以刪除，不能接著玩。不開這個選項時行為完全不變。`game-turn-ux` 的 `renderSlots` 提供現成的存檔面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存檔時依遊戲狀態取名，自動存檔和從它另存的存檔都顯示這個名字，不顯示回合數。
+用 `createGame(definition, sdk, { slots: true })`。每段對話玩一格，就是它的自動存檔，每回合都寫入。`game.slots.saveAs()` 把這局複製到另一格，之後的回合不會改動它；`game.slots.load(key)` 把存檔複製回這段對話的自動存檔，存檔本身不變，可以在任何對話重複載入。每格壓縮存放，一格一局，每張卡 10 格。1.x 的舊存檔在清單裡是一列，玩家可以刪除，不能接著玩。不開這個選項時行為完全不變。`game-turn-ux` 的 `renderSlots` 提供現成的存檔面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存檔時依遊戲狀態取名，自動存檔和從它另存的存檔都顯示這個名字，不顯示回合數。`{ slots: { max: 8 } }` 讓這張卡用到 8 把存檔鍵後就不再新增存檔格，卡片自己用的鍵也算在內；`usage()` 和「已滿」都照這個數字，已經有的存檔照樣能用。設在 8 以下，存檔全滿時頁面在呼叫途中消失，回來仍有位置接回那次結果。已發布的卡要調低時，請先告訴玩家。
