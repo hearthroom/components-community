@@ -421,6 +421,8 @@ export function saveSystem(runtime) {
   // receipt outranks its earlier admission even when the request seq is equal.
   const paidByConversation = new Map();
   const mainByConversation = new Map();
+  // Main-chat replies the player gave up: gone from the chat, still named by older saves.
+  const leftReplies = new Set();
   const observedScopesByConversation = new Map();
   let statePosition;
   let lastChecked;
@@ -560,7 +562,7 @@ export function saveSystem(runtime) {
   }
 
   function observeMainReceipt(position) {
-    if (!position?.conversation || !position.mainReceipt) return;
+    if (!position?.conversation || !position.mainReceipt || leftReplies.has(position.mainReceipt)) return;
     const main = mainByConversation.get(position.conversation) ?? { ranks: new Map() };
     if (!main.receipt || includesMain(position, main)) {
       main.receipt = position.mainReceipt;
@@ -1577,19 +1579,21 @@ export function saveSystem(runtime) {
     // Whoever plays another game or conversation next would wait for this: it ends at once then,
     // and asks nothing more, as the page's route is the other conversation's by now.
     const { signal } = epochWaitController;
-    let stop; let timer; let over = false;
+    const reading = new AbortController();
+    let stop; let timer;
     const left = new Promise((_, reject) => {
-      stop = () => { over = true; reject(abortError()); };
-      timer = setTimeout(() => { over = true; reject(Object.assign(new Error('The calls of this conversation took too long to read'), { code: 'NETWORK' })); }, LISTING_MAX_MS);
+      const end = (error) => { reading.abort(); reject(error); };
+      stop = () => end(abortError());
+      timer = setTimeout(() => end(Object.assign(new Error('The calls of this conversation took too long to read'), { code: 'NETWORK' })), LISTING_MAX_MS);
       timer?.unref?.();
     });
     signal.addEventListener('abort', stop, { once: true });
-    const asking = (read) => (...args) => { if (over) throw abortError(); return read(...args); };
+    const asking = (ask) => (...args) => { if (reading.signal.aborted) throw abortError(); return ask(...args); };
     const read = async () => {
       const readable = sdk.context?.instances && sdk.context.list;
       const contexts = readable ? await readContexts({ capabilities: () => sdk.capabilities?.() ?? {},
         context: { instances: asking(() => sdk.context.instances()), list: asking((...args) => sdk.context.list(...args)) },
-      }, await collectKnownScopes(conversation), null, [signal]) : null;
+      }, await collectKnownScopes(conversation), null, [reading.signal]) : null;
       if (!contexts) throw Object.assign(new Error('The calls of this conversation cannot be read'), { code: 'NOT_SUPPORTED' });
       return Object.fromEntries(contexts.map((scope) => [contextKey(scope), scope.entries.map((entry) => entry.seq)]));
     };
@@ -2222,7 +2226,7 @@ export function saveSystem(runtime) {
   // current position: paid steps already made here stay counted, so loading an earlier save
   // is the player's choice, not newer progress another page would protect. The saved game is
   // the newest of its checkpoint and the completed turns journaled after it, as on restore.
-  async function adoptSlot({ record, slot, tasks = [] }) {
+  async function adoptSlot({ record, slot, tasks = [] }, { left = false } = {}) {
     const ready = () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition);
     if (!ready()) throw turnError('not_ready', 'Restore the game first');
     let best = null;
@@ -2263,6 +2267,7 @@ export function saveSystem(runtime) {
     discardDirty();
     abortEpochWaits();
     runtime.epoch++;
+    if (left) runtime.leftEpoch = runtime.epoch;
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
     emit('route:invalidate', { reason: 'load' });
@@ -2432,9 +2437,19 @@ export function saveSystem(runtime) {
     }
     const undo = store.closeUnsettled();
     const before = statePosition;
+    const { conversation } = now.position;
+    // Every reply the saves name that the chat no longer has.
+    observeStoredProgress(journals(), index().entries);
+    const main = mainByConversation.get(conversation);
+    const named = [statePosition, ...journals().map((task) => task.position), ...index().entries.map((entry) => entry.position)]
+      .filter((position) => position?.conversation === conversation).map((position) => position.mainReceipt);
+    const goneReplies = now.history ? [...new Set([main?.receipt, ...named])]
+      .filter((id) => id && !now.history.items.some((item) => item.id === id)) : [];
+    for (const id of goneReplies) leftReplies.add(id);
+    if (goneReplies.includes(main?.receipt)) mainByConversation.delete(conversation);
     try {
       // With the save's own calls, listed or not: one that is gone is still part of the save.
-      const known = [...now.position.paid, ...paidByConversation.get(now.position.conversation)?.values() ?? []];
+      const known = [...now.position.paid, ...paidByConversation.get(conversation)?.values() ?? []];
       const position = { ...now.position, paid: latestPaid(known).map((entry) => (
         { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) };
       adoptPosition(position);
@@ -2444,13 +2459,15 @@ export function saveSystem(runtime) {
         await store.clearLeave({ row: true });
         return false;
       }
-      await adoptSlot(saved);
-      // The stream moves before the next call or copy, not now: opening the page stops no call.
-      runtime.channel?.owe(saved.channel);
-      if (unknown.length || turn) runtime.leftEpoch = runtime.epoch;
+      // The card stream stays where it is: a playing save has no checkpoint to go back to, and a
+      // new stream would take from the seats every turn they remember. What a seat may have
+      // answered in the call given up stays in its memory too.
+      await adoptSlot(saved, { left: Boolean(unknown.length || turn) });
     } catch (error) {
       undo();
       statePosition = before;
+      for (const id of goneReplies) leftReplies.delete(id);
+      if (main) mainByConversation.set(conversation, main);
       throw error;
     }
     // If this write fails, the game goes on all the same and its next turn writes it; the mark
@@ -2472,9 +2489,8 @@ export function saveSystem(runtime) {
       // The mark stays, and the next page that opens tries again.
       console.error('[game-core] Going on from the save failed.', error?.code ?? '');
     }
-    // The next turn waits for this; a listing that cannot be read excuses nothing. A game that was
-    // left owes its stream a move, which reads the listing itself.
-    if (restored && !left && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
+    // The next turn waits for this; a listing that cannot be read excuses nothing.
+    if ((restored || left) && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
     return left || restored;
   }
 

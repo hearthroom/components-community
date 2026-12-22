@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { expandValue } from '../src/slot-codec.mjs';
 import { createLiveRecord, LIVE_KEY } from '../src/live-record.mjs';
 import { channelDefinition, seat } from './support/channel-game.mjs';
+import { completeMainReply, definition } from '../conformance/fixture.mjs';
+import { createGame } from '../src/index.mjs';
 import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
 import { codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
 
@@ -43,6 +45,17 @@ test('a locked game goes on from its save once the page is opened again', async 
   const d = await reopen(p);
   assert.deepEqual([d.state.value, d.locked, d.slots.left], [6, null, false]);
   assert.deepEqual(rows(await d.turn.run(step)), applied);
+});
+
+test('a page that listens before the game is restored is told by the restore that something was given up', async () => {
+  const p = platform();
+  const [, b] = await locked(p);
+  await b.slots.leave();
+  const c = createGame(definition(), p.open().sdk, { seed: 'seed', slots: true });
+  let left = null;
+  c.on('state:change', ({ reason }) => { if (reason === 'restore') left = c.slots.left; });
+  await c.save.restore();
+  assert.equal(left, true);
 });
 
 test('opened again twice without playing: still the same game, not locked', async () => {
@@ -319,19 +332,75 @@ test('two conversations: giving up in one leaves the turn on its way in the othe
   assert.equal(back.state.value, 10);
 });
 
-test('a card with a stream: it moves before the next call, not when the page opens', async () => {
+/** A conversation whose AI seats remember through the card stream. */
+function streamPlatform() {
   const p = platform();
   const host = createChannelHost();
   const { open, play } = p;
+  p.host = host;
   p.open = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
   p.play = (tab, def = channelDefinition()) => play(tab, def);
-  const [, b] = await locked(p);
+  return p;
+}
+
+for (const options of [undefined, capped]) for (const copied of [false, true]) test(`a card with a stream: its seats remember every saved turn after a give-up (${options ? 'with' : 'no'} cap${copied ? ', with a saved copy' : ''})`, async () => {
+  const p = streamPlatform();
+  const [A, a] = await p.begin();
+  await a.turn.run(step, options);
+  await a.save.checkpoint();
+  if (copied) await a.slots.saveAs();
+  const { call } = await p.running(A, a, options);
+  die(A);
+  const b = await reopen(p);
   await b.slots.leave();
-  const before = host.stats.restores;
   const c = await reopen(p);
-  assert.equal(host.stats.restores, before, 'opening the page stops no call');
+  assert.deepEqual([c.state.value, c.slots.left], [6, true]);
+  call.settle(7);
+  await sleep(20);
+  assert.deepEqual(rows(await c.turn.run(step, options)), applied);
+  const heard = p.host.lastRun.history.filter((row) => row.role === 'assistant').length;
+  assert.ok(heard >= 2, `the seat still has its two saved turns, not ${heard}`);
+  assert.equal(c.state.value, 9);
+  await c.save.checkpoint();
+  const d = await reopen(p);
+  assert.deepEqual([d.state.value, d.locked], [9, null]);
+  assert.deepEqual(rows(await d.turn.run(step, options)), applied);
+});
+
+/** Play a main-chat step on this page and give it its reply. */
+async function playMain(p, tab, game, id) {
+  const turn = game.turn.run([{ step: 'main' }]);
+  await sleep(50);
+  const { revision } = p.transcript;
+  completeMainReply(tab.f, id);
+  p.transcript.revision = String(Number(revision) + 1);
+  return rows(await turn).at(-1)[0];
+}
+
+test('the reply of a saved main-chat turn is gone: the game goes on from the save, and stays unlocked', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  assert.equal(await playMain(p, A, a, 'reply-1'), 'applied');
+  await a.save.checkpoint();
+  const { value } = a.state;
+  const reply = p.transcript.messages.findLastIndex((item) => item.role === 'ai');
+  p.transcript.messages.splice(reply, 1);
+  p.transcript.revision = '3';
+  const b = await reopen(p);
+  await b.turn.run(step).catch(() => {});
+  assert.ok(b.locked);
+  assert.equal(await b.slots.leave(), true);
+  const c = await reopen(p);
+  assert.equal(c.state.value, value);
   assert.deepEqual(rows(await c.turn.run(step)), applied);
-  assert.equal(host.stats.restores, before + 1);
+  await c.save.checkpoint();
+  const D = p.open();
+  const d = await p.play(D);
+  assert.deepEqual([d.state.value, d.locked], [value + 3, null]);
+  assert.equal(await playMain(p, D, d, 'reply-2'), 'applied', 'the main chat plays on too');
+  await d.save.checkpoint();
+  const e = await reopen(p);
+  assert.deepEqual(rows(await e.turn.run(step)), applied);
 });
 
 test('a note older than a day is not carried out', async (t) => {

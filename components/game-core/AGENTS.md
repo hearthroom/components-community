@@ -376,6 +376,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   to note the choice (all ten keys taken: let the player delete a save on the same page and press
   again), NETWORK or not_ready when the calls cannot be read, or the error of the write.
 - A seat that a given-up call still occupies answers BUSY: nothing is sent, try again shortly.
+- AI seats on the card stream keep what they remember: the stream is not moved. A late answer to
+  the given-up call stays in that seat's memory, and lines written after the save may be heard twice.
 - The choice is kept for a day in hg-live and gives way to a save like the rest of that key. If it is
   lost, or an older game-core opens the page, the game is as it was before and it can be pressed again.
 
