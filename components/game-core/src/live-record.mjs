@@ -105,8 +105,10 @@ export function createLiveRecord(save, { game, limits, continues }) {
    * meanwhile for its next call stays. Never rejects. */
   const drop = (conversation, row) => (row ? inTurn(async () => {
     if (callOf(rows()[conversation]) !== callOf(row)) return;
-    sent.push(Date.now());
-    await keep(others(conversation), leaves());
+    const rest = others(conversation);
+    // Taking the last row away costs a turn nothing of its writes a minute.
+    if (Object.keys(rest).length) sent.push(Date.now());
+    await keep(rest, leaves());
   }).catch(() => {}) : Promise.resolve());
 
   /** Note a give-up beside the conversation's row. Resolves to false without room for it; rejects

@@ -7,6 +7,7 @@
 //   the events on the current chain after its previous call on that chain, filtered by
 //   audience tags (any shared tag) and kinds, rendered with render; then vars;
 // - its history is its own calls on the current chain (calls on another branch are gone);
+// - context.list shows such a context's calls on the current chain only, answered or not;
 // - the whole request (preset overhead, history, input) must fit contextBudget, or the run
 //   is refused before spending with LIMIT_REACHED, as the stage reports context_over_capacity;
 // - unpin and moving the head drop what no pointer reaches (live() counts what is kept).
@@ -138,9 +139,20 @@ export function createChannelHost() {
     head = node.id;
   }
 
+  // Where each call was admitted, by its request key: a call stays on the line it was sent on.
+  const admitted = new Map();
+  function admit(key) {
+    if (!key || admitted.has(key)) return;
+    const node = { id: nextId++, parent: head, type: 'admission' };
+    nodes.set(node.id, node);
+    head = node.id;
+    admitted.set(key, node.id);
+  }
+  const onLine = (key) => !admitted.has(key) || chain().some((node) => node.id === admitted.get(key));
+
   const host = {
-    channel, prepare, record, stats, busyOnRestore: 0,
-    live: () => nodes.size,
+    channel, prepare, record, admit, onLine, stats, busyOnRestore: 0,
+    live: () => [...nodes.values()].filter((node) => node.type !== 'admission').length,
     checkpoints: () => pins.length,
     /** The prompt rows a context instance has on the current chain (for assertions). */
     seen(decl, instance = '') {
@@ -165,7 +177,14 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const onStream = (id) => declared.get(id)?.history?.from === 'channel' ? declared.get(id) : null;
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
+  const list = sdk.context.list?.bind(sdk.context);
   wrapped.context = Object.assign(Object.create(sdk.context), {
+    async list(id, ...rest) {
+      const page = await list(id, ...rest);
+      if (!onStream(id)) return page;
+      const gone = new Set(page.entries.filter((e) => e.role === 'user' && !host.onLine(e.vars?.hg?.operation)).map((e) => e.callId));
+      return { ...page, entries: page.entries.filter((e) => !gone.has(e.callId)) };
+    },
     async quote(id, vars, opts = {}) {
       const decl = onStream(id);
       if (decl && !fits(decl, opts?.instance ?? '', vars).ok) { host.stats.refusedQuotes += 1; throw fail('LIMIT_REACHED', 'context_over_capacity'); }
@@ -190,6 +209,7 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
         throw fail('LIMIT_REACHED', 'context_over_capacity');
       }
       host.lastRun = { id, instance, input, history, used };
+      host.admit(opts.idempotencyKey);
       const response = await run(id, vars, opts);
       if (response?.status === 'complete') {
         const reply = response.text || JSON.stringify(response.toolCall?.args ?? null);

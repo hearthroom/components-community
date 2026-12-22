@@ -140,7 +140,16 @@ createGame(definition, sdk, { slots: true }) keeps each game in one compressed
 save key, hg-s0 to hg-s9; without the option nothing changes. Each conversation
 plays one slot, its autosave, written every turn as before. { slots: { label } }
 also names the game: label(state) runs at every write, so the autosave and the
-copies made from it read "Day 2, night" instead of a turn number. game.slots:
+copies made from it read "Day 2, night" instead of a turn number.
+{ slots: { max } } (1.9.0, a whole number from 1 to 10, default 10; anything else throws
+when the game is created): no new slot is taken once the card uses max save keys. Every
+key counts, also the card's own, other games' and the 1.x ones, but not hg-live. usage()
+gives totalKeys: max, and freeSlots 0 from there on; a new game in a chat without a slot,
+saveAs() to a new key and that chat's first turn are refused with slots_full, before
+anything is sent. Slots beyond max, saved before it was set, are listed, played,
+overwritten and deleted as usual. At most 8 leaves the two free keys hg-live needs (see
+below), so a page that goes away during a call can take its answer back even with every
+slot taken, unless the 1 MB is used up or an older game-core took more keys. game.slots:
 - list() rows: { key, label, turn, conversation, origin, savedAt, unsettled,
   bytes, percent, current }; { key: 'legacy', legacy: true, keys } counts 1.x
   keys; { key, newer: true } is a slot a newer game-core wrote (never read or
@@ -202,6 +211,12 @@ contexts declare history from the card stream remember through the platform.
   empty and the game's kept record is written again); startNew starts an empty
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
+- After a move the platform lists only the calls on the line it moved to. hg-channel keeps
+  left, how far each seat's calls went at the game's last move, so a call up to there that is
+  no longer listed does not lock the game (1.9.1; before it, the first turn after a load, a
+  new game or a next match in the same chat ended in progress_unverified, or was charged once
+  without its answer, and a reload did not help). A game that an older version left locked
+  plays on after a reload; one that was charged offers game.save.continueFromSave().
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,

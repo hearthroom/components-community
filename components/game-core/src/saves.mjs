@@ -787,7 +787,9 @@ export function saveSystem(runtime) {
         includesPaid(statePosition, { ...cursor, settled: true });
       return cursor.operation === operation.key || alreadySettled ? { ...cursor, settled: true } : cursor;
     });
-    const settled = { ...position, paid };
+    // A seat the stream move left behind is no longer listed; the state holds its calls all the same.
+    const held = sameRoute(statePosition, position) ? statePosition.paid ?? [] : [];
+    const settled = { ...position, paid: latestPaid([...paid, ...held]) };
     adoptPosition(settled);
     return settled;
   }
@@ -1540,9 +1542,23 @@ export function saveSystem(runtime) {
   }
 
   function contextAnchorsMatch(old, now) {
+    const own = runtime.slots?.active()?.conversation === old.conversation;
     return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
       contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )));
+    )) || Boolean(own && runtime.channel?.leftBehind(key, seq)));
+  }
+
+  /** The number of the last call this page knows of, per seat of the conversation being played. */
+  function lastCalls() {
+    const last = {};
+    const conversation = runtime.slots?.active()?.conversation;
+    for (const position of [currentPosition, statePosition]) {
+      if (!position || position.conversation !== conversation) continue;
+      for (const { key, seq } of [...(position.contexts ?? []), ...(position.paid ?? [])]) {
+        if (seq > (last[key] ?? 0)) last[key] = seq;
+      }
+    }
+    return last;
   }
 
   function positionMatches(old, now) {
@@ -2371,9 +2387,10 @@ export function saveSystem(runtime) {
     const represented = representedPosition(now.position);
     const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
     const turn = store.unsettledName();
-    // The save holds everything by now, or something was sent after the press: the press no
-    // longer says what the player wants, so the page stays as it opened.
-    if ((!unknown.length && !turn) || (turn && turn !== mark.turn) ||
+    // The save holds everything by now and connects to the conversation, or something was sent
+    // after the press: the press no longer says what the player wants, so the page stays as it
+    // opened. A save whose last call or reply is gone does not connect, and locks the next turn.
+    if ((!unknown.length && !turn && positionMatches(statePosition, now)) || (turn && turn !== mark.turn) ||
         unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0) && paid.operation !== mark.call)) {
       await store.clearLeave();
       return false;
@@ -2381,7 +2398,9 @@ export function saveSystem(runtime) {
     const undo = store.closeUnsettled();
     const before = statePosition;
     try {
-      const position = { ...now.position, paid: now.position.paid.map((entry) => (
+      // With the save's own calls, listed or not: one that is gone is still part of the save.
+      const known = [...now.position.paid, ...paidByConversation.get(now.position.conversation)?.values() ?? []];
+      const position = { ...now.position, paid: latestPaid(known).map((entry) => (
         { ...entry, settled: true, terminalSeq: entry.terminalSeq ?? entry.seq })) };
       adoptPosition(position);
       const saved = store.savedGame(store.active().key);
@@ -2393,7 +2412,7 @@ export function saveSystem(runtime) {
       await adoptSlot(saved);
       // The stream moves before the next call or copy, not now: opening the page stops no call.
       runtime.channel?.owe(saved.channel);
-      runtime.leftEpoch = runtime.epoch;
+      if (unknown.length || turn) runtime.leftEpoch = runtime.epoch;
     } catch (error) {
       undo();
       statePosition = before;
@@ -2438,7 +2457,7 @@ export function saveSystem(runtime) {
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     noteLeave, adoptSlot, startNewGame: startNew, canSwitch: () => !(runtime.busy || runtime.progressLock || identityBlocked || stateBehind()) && Boolean(currentPosition),
-    capture, captureOutcome, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
+    capture, captureOutcome, lastCalls, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {

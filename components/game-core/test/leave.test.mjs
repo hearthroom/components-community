@@ -382,3 +382,85 @@ test('pressed, then the answer arrives on that page after all: nothing is given 
   assert.deepEqual([c.state.value, c.turn.pending(), live(p)], [10, null, null]);
   assert.deepEqual(rows(await c.turn.run(step)), applied);
 });
+
+for (const gone of [1, 2]) {
+  test(`the save's last ${gone === 1 ? 'reply' : 'call'} is gone from the conversation: the game goes on from the save, and nothing was given up`, async () => {
+    const p = platform();
+    const [A] = await p.begin();
+    die(A);
+    p.transcript.contexts.splice(-gone);
+    const b = await reopen(p);
+    await b.turn.run(step).catch(() => {});
+    assert.equal(b.locked, 'progress_unverified');
+    assert.equal(await b.slots.leave(), true);
+    const c = await reopen(p);
+    assert.deepEqual([c.state.value, c.locked, c.slots.left], [3, null, false]);
+    assert.deepEqual(rows(await c.turn.run(step)), applied);
+    await c.save.checkpoint();
+    const d = await reopen(p);
+    assert.deepEqual([d.state.value, d.locked], [6, null]);
+    assert.deepEqual(rows(await d.turn.run(step)), applied);
+  });
+}
+
+test('a card with a stream: every play after a give-up is applied', async () => {
+  const p = platform();
+  const host = createChannelHost();
+  const { open, play } = p;
+  p.open = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
+  p.play = (tab, def = channelDefinition()) => play(tab, def);
+  const [, b] = await locked(p);
+  await b.slots.leave();
+  let page = await reopen(p);
+  for (const value of [6, 9, 12]) {
+    assert.deepEqual(rows(await page.turn.run(step)), applied);
+    assert.equal(page.state.value, value);
+    await page.save.checkpoint();
+    page = await reopen(p);
+    assert.equal(page.state.value, value);
+  }
+});
+
+test('turns of a conversation without other rows do not use up the record: the fifteenth call in a minute is still taken back', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  for (let i = 0; i < 14; i++) { await a.turn.run(step); await a.save.checkpoint(); }
+  const { call } = await p.running(A, a);
+  die(A);
+  call.settle(7);
+  const b = await reopen(p);
+  assert.deepEqual(rows(await b.turn.resume({ manual: true })), applied);
+  assert.equal(b.state.value, 3 + 14 * 3 + 7);
+});
+
+test('known limitation: two pages open at once after a press, and the slower clean-up puts the save back over what the faster one has played since', async () => {
+  const p = platform();
+  const [, b] = await locked(p);
+  await b.slots.leave();
+  const C = p.open();
+  const slow = C.sdk.save.set;
+  let release; const held = new Promise((resolve) => { release = resolve; });
+  C.sdk.save.set = async (...args) => { await held; return slow(...args); };
+  const opening = p.play(C);
+  await sleep(50);
+  const d = await reopen(p);
+  await d.turn.run(step);
+  await d.save.checkpoint();
+  assert.equal(p.saved(), 6);
+  release();
+  await opening;
+  await sleep(50);
+  assert.equal(p.saved(), 3);
+  assert.equal(p.ops.size, p.sends, 'nothing is charged twice');
+});
+
+test('known limitation: a press on a page open since before replaces the record another conversation has written meanwhile', async () => {
+  const p = platform();
+  const q = platform({ disk: p.disk, id: 'other' });
+  const [, b] = await locked(p);
+  const [Q, g] = await q.begin();
+  await q.running(Q, g);
+  assert.ok(Object.keys(live(p).rows).length);
+  await b.slots.leave();
+  assert.deepEqual(Object.keys(live(p).rows ?? {}), []);
+});

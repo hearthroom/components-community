@@ -5,14 +5,20 @@
 //
 // How far the stream holds the game's events lives in the slot under MARK, beside the game
 // rather than in its state: state changes only through commands, and the replay checks hash it.
-// MARK = { seq, at?, token?, restore? }:
+// MARK = { seq, at?, token?, restore?, left? }:
 // - seq: the game's events up to this table seq are in the stream;
 // - at: what the game held at seq when it was written (the outbox's id for it), handed back
 //   to the outbox; when it says the state no longer holds that line (a new match, an
 //   imported or otherwise replaced state) the stream starts over from the kept record;
 // - token: in a saved copy, the stream checkpoint taken when it was saved;
 // - restore: a stream move a load or a new game still owes (a token, or null for a new
-//   stream), done before the next write so a reload in between still makes it.
+//   stream), done before the next write so a reload in between still makes it;
+// - left: { [seat]: seq }, how far each seat's calls went when this game last moved the
+//   stream. The platform lists only the calls on the line it moved to, so one up to here
+//   that is no longer listed was left behind by the game itself: the record is as the game
+//   made it. Later calls have higher numbers and are checked as ever. A mark without it was
+//   written before 1.9.1, which did not say whether it had moved the stream: the save's own
+//   anchors are taken as they are, once, and the mark's next write says how far that reached.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -27,10 +33,12 @@ function readMark(value) {
   const at = seq > 0 && typeof value?.at === 'string' ? { at: value.at } : {};
   const restore = value && Object.hasOwn(value, 'restore') && (value.restore === null || typeof value.restore === 'string')
     ? { restore: value.restore } : {};
-  return { seq, token, ...at, ...restore };
+  const left = value?.left && typeof value.left === 'object' ? { left: value.left } : {};
+  return { seq, token, ...at, ...restore, ...left };
 }
 
-export function channelSystem(def, sdk, slots) {
+/** seats(): the number of each seat's last call this page knows of, { [seat]: seq }. */
+export function channelSystem(def, sdk, slots, seats = () => ({})) {
   /** On only with a channel definition, save slots, and a host that has the stream. */
   function enabled() {
     if (!def.channel || typeof def.channel.outbox !== 'function' || !slots) return false;
@@ -48,8 +56,22 @@ export function channelSystem(def, sdk, slots) {
   function setMark(next) {
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
-    const { seq, token, at, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest });
+    // A move this game has made stays on record until the game is left.
+    const { seq, token, at, left = unsaid() ? seats() : mark().left ?? {}, ...rest } = next;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, left });
+  }
+
+  /** A mark from before `left`: whether that game moved its stream is not known. */
+  function unsaid() {
+    const value = slots?.active()?.keys.get(CHANNEL_MARK);
+    return Boolean(value && typeof value === 'object') && !mark().left;
+  }
+
+  /** What the coming move leaves behind, on top of what earlier ones did. */
+  function leaving() {
+    const left = { ...mark().left };
+    for (const [seat, seq] of Object.entries(seats())) if (seq > (left[seat] ?? 0)) left[seat] = seq;
+    return left;
   }
 
   // One stream move at a time: two calls flushing together would both write the same events,
@@ -67,7 +89,7 @@ export function channelSystem(def, sdk, slots) {
     const from = readMark(saved);
     // Without a checkpoint (a save from before the stream, or none) the stream starts over and
     // the game's kept record goes again from the start.
-    setMark(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null });
+    setMark({ ...(from.token ? { seq: from.seq, at: from.at, restore: from.token } : { seq: 0, restore: null }), left: leaving() });
   }
 
   // Counts this page's stream moves: a move changes which context entries are listed, so a
@@ -79,6 +101,9 @@ export function channelSystem(def, sdk, slots) {
     const current = mark();
     if (!Object.hasOwn(current, 'restore')) return;
     let { seq, at } = current;
+    const left = leaving();
+    // Before the move, so that whatever is read while it is made is read with it.
+    setMark({ ...current, left });
     moved += 1;
     try {
       await sdk.channel.restore(current.restore);
@@ -91,8 +116,11 @@ export function channelSystem(def, sdk, slots) {
     } finally {
       moved += 1;
     }
-    setMark({ seq, at });
+    setMark({ seq, at, left });
   }
+
+  /** Whether a move of this game left this seat's call behind. */
+  const leftBehind = (seat, seq) => enabled() && (unsaid() || seq <= (mark().left?.[seat] ?? 0));
 
   /** Make the stream move a load or a new game owes. */
   function settle() {
@@ -157,5 +185,5 @@ export function channelSystem(def, sdk, slots) {
     try { return def.channel.outbox(state, 0) !== null; } catch { return false; }
   }
 
-  return { enabled, hears, mark, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
+  return { enabled, hears, mark, leftBehind, owe, settle, flush, checkpoint, unpin, full, moves: () => moved };
 }
