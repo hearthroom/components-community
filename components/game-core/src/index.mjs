@@ -149,7 +149,8 @@ export function createGame(def, sdk, options = {}) {
   runtime.savedAt = () => slots?.active()?.savedAt ?? null;
   // definition.channel (multi-context-table tableChannel()): seats that remember through the
   // card stream. Needs save slots; off on hosts without sdk.channel.
-  const channel = channelSystem(def, sdk, slots, () => saves.lastCalls());
+  const channel = channelSystem(def, sdk, slots, { seats: () => saves.lastCalls(), listing: (conversation) => saves.listing(conversation),
+    epoch: () => runtime.epoch });
   runtime.channel = channel;
   const saves = saveSystem(runtime);
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
@@ -191,10 +192,7 @@ export function createGame(def, sdk, options = {}) {
   // The stream follows a load or a new game now when it can; if it cannot (a call still
   // stopping, the network), the next turn does it first.
   async function moveStream() {
-    const before = channel.moves();
-    try { await channel.settle(); } catch { return; /* owed in the slot; the next turn settles it */ }
-    // Read what the stream lists now, so that a move another page makes later is noticed.
-    if (channel.moves() !== before) await saves.capture({ context: true }).catch(() => null);
+    try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
   }
   // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
   // has a slot replaces its game there in the background; a chat only opening the card takes

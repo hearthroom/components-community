@@ -318,3 +318,258 @@ test('known limitation: the page goes away between the stream\'s move for a next
   await b.turn.run(step).catch(() => {});
   assert.deepEqual([p.sends, b.locked], [sent, 'progress_unverified'], 'nothing is charged; a new chat with the same saves plays on');
 });
+
+/** The same for the reads that follow the page's next stream move. */
+function readsAfterMove(p, tab, options) {
+  const { restore } = p.host.channel;
+  const state = { count: 0, release: () => {} };
+  p.host.channel.restore = async (token) => {
+    p.host.channel.restore = restore;
+    await restore(token);
+    const seen = reads(tab, options);
+    Object.defineProperty(state, 'count', { get: () => seen.count });
+    state.release = seen.release;
+  };
+  return state;
+}
+
+/** The page's next reads of the seats' records: `fail` refuses the first ones, `hold` keeps the first. */
+function reads(tab, { fail = 0, hold = false } = {}) {
+  const { context } = tab.sdk;
+  const { list } = context;
+  let release;
+  const gate = hold ? new Promise((resolve) => { release = resolve; }) : null;
+  const state = { count: 0, release: () => release?.() };
+  context.list = async (...args) => {
+    state.count += 1;
+    if (state.count <= fail) throw Object.assign(new Error('down'), { code: 'NETWORK' });
+    if (state.count === 1) await gate;
+    return list(...args);
+  };
+  return state;
+}
+
+for (const [when, prepare] of Object.entries({
+  'has just been opened on an older version\'s save': async (p) => { byOlderVersion(p); const tab = p.open(); reads(tab, { fail: 1 }); return p.play(tab); },
+  'has loaded the newest save': async (p, a, A) => { await a.slots.saveAs('hg-s4'); const seen = readsAfterMove(p, A, { fail: 1 }); await a.slots.load('hg-s4'); assert.ok(seen.count > 0); return a; },
+  'was opened on a save that still owes its move': async (p, a, A) => {
+    await a.slots.saveAs('hg-s4'); await a.slots.load('hg-s4'); die(A);
+    assert.ok('restore' in marks(p));
+    const tab = p.open(); reads(tab, { fail: 1 }); return p.play(tab);
+  },
+})) for (const [what, [, move]] of Object.entries(elsewhere)) {
+  test(`a page that ${when} and could not read the calls, and another that ${what}: the first one sends nothing and writes nothing over it`, async () => {
+    const p = streamPlatform();
+    const [A, a] = await ahead(p);
+    await a.save.checkpoint();
+    const first = await prepare(p, a, A);
+    await sleep(20);
+    const other = await p.play(p.open());
+    await move(other);
+    const [sent, saved] = [p.sends, p.saved()];
+    await first.turn.run(step).catch(() => {});
+    await first.save.checkpoint().catch(() => {});
+    assert.deepEqual([p.sends, p.saved()], [sent, saved]);
+    await plays(p, other, other.state.value);
+  });
+}
+
+test('the calls cannot be read right after a load or a new game: the next turn is refused, not charged, and a reload plays on', async () => {
+  for (const [from, move] of [moves['a loaded save'], moves['a new game']]) {
+    const p = streamPlatform();
+    const [A, a] = await ahead(p);
+    const seen = readsAfterMove(p, A, { fail: 1 });
+    await move(a);
+    assert.equal(seen.count, 1);
+    const sent = p.sends;
+    await a.turn.run(step).catch(() => {});
+    assert.deepEqual([p.sends, a.locked], [sent, 'progress_unverified']);
+    const b = await p.play(p.open());
+    await plays(p, b, from);
+  }
+});
+
+test('the calls cannot be read once while a next match moves the stream: read again, and the game plays on', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  a.dispatch('rematch', {});
+  const seen = readsAfterMove(p, A, { fail: 1 });
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.ok(seen.count > 1);
+  await plays(p, a, 12);
+});
+
+for (const how of ['stop', 'cancel']) test(`${how}() while a turn waits for a new game's calls to be read: it ends at once, unsent, and the game plays on`, async () => {
+  for (const move of [(a) => a.save.startNew(), (a) => { a.dispatch('rematch', {}); }]) {
+    const p = streamPlatform();
+    const [A, a] = await ahead(p);
+    await a.save.checkpoint();
+    const held = readsAfterMove(p, A, { hold: true });
+    const sent = p.sends;
+    move(a);
+    const run = a.turn.run(step).then(rows, (error) => error.code);
+    for (let i = 0; !held.count && i < 200; i++) await sleep(5);
+    assert.ok(held.count);
+    a.turn[how]();
+    const ended = await Promise.race([run, sleep(500).then(() => 'still waiting')]);
+    assert.notEqual(ended, 'still waiting');
+    assert.equal(p.sends, sent);
+    held.release();
+    await sleep(20);
+    await plays(p, a, a.state.value);
+    assert.equal((await a.save.checkpoint()).ok, true);
+  }
+});
+
+test('a slow read on a page opened on such a save: the turn waits for it, is saved, and plays on', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  await a.slots.startNew();
+  await a.save.checkpoint();
+  die(A);
+  byOlderVersion(p);
+  const B = p.open();
+  const held = reads(B, { hold: true });
+  const b = await p.play(B);
+  const run = b.turn.run(step);
+  await sleep(50);
+  assert.equal(p.ops.size, 3);
+  held.release();
+  assert.deepEqual(rows(await run), applied);
+  assert.equal((await b.save.checkpoint()).ok, true);
+  await plays(p, b, 3);
+});
+
+test('known limitation: another page starts a new game while this one is still reading the calls after its own load', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  await a.slots.saveAs('hg-s4');
+  const held = readsAfterMove(p, A, { hold: true });
+  const loading = a.slots.load('hg-s4');
+  for (let i = 0; !held.count && i < 200; i++) await sleep(5);
+  const b = await p.play(p.open());
+  await b.slots.startNew();
+  held.release();
+  await loading;
+  assert.deepEqual(rows(await a.turn.run(step)), applied, 'both moves look like its own');
+  assert.equal(p.ops.size, p.sends, 'nothing is charged twice');
+});
+
+test('a new game after a stream move, then another conversation with no save: a game can start there', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  await a.ai.call('resolve');
+  await a.save.checkpoint();
+  die(A);
+  const B = p.open();
+  const b = await p.play(B);
+  assert.equal(b.save.startNew(), true);
+  await sleep(50);
+  const before = { ...p.transcript };
+  Object.assign(p.transcript, { id: 'other', messages: [], contexts: [] });
+  B.f.emit('conversation:switch', { conversationId: 'other' });
+  await sleep(300);
+  assert.equal(b.save.startNew(), true);
+  assert.deepEqual([b.locked, b.state.value], [null, 0]);
+  assert.ok(before.contexts.length > 0);
+});
+
+test('the calls cannot be read at all while a next match moves the stream: nothing is sent or charged, and a reload plays on', async () => {
+  const p = streamPlatform();
+  const [A, a] = await ahead(p);
+  a.dispatch('rematch', {});
+  readsAfterMove(p, A, { fail: 3 });
+  const sent = p.sends;
+  assert.deepEqual(rows(await a.turn.run(step)), [['stopped', 'NETWORK', 0]]);
+  assert.equal(p.sends, sent);
+  await a.save.checkpoint();
+  const b = await p.play(p.open());
+  assert.equal(b.state.value, 9);
+  await plays(p, b, 9);
+});
+
+test('a narration right after a load moves the stream first, and the game plays on', async () => {
+  const p = streamPlatform();
+  const [, a] = await ahead(p);
+  await a.slots.load('hg-s3');
+  const sent = p.sends;
+  assert.ok(await a.ai.narrate('turn', { hello: 1 }));
+  assert.equal(p.sends, sent + 1);
+  await plays(p, a, 3);
+});
+
+/** The next append reaches the stream; its answer is kept until released. */
+function holdAppend(p) {
+  const { append } = p.host.channel;
+  const state = { reached: false };
+  const gate = new Promise((resolve) => { state.release = resolve; });
+  p.host.channel.append = async (events) => {
+    p.host.channel.append = append;
+    const out = await append(events);
+    state.reached = true;
+    await gate;
+    return out;
+  };
+  return state;
+}
+
+test('the player goes to another conversation while the stream is being written: that one keeps its record', async () => {
+  // One stream per conversation, as on the platform.
+  const p = platform();
+  const hosts = new Map();
+  const streamOf = (id) => { if (!hosts.has(id)) hosts.set(id, createChannelHost()); return hosts.get(id); };
+  const host = new Proxy({}, { get: (_, key) => streamOf(p.transcript.id)[key], set: (_, key, value) => { streamOf(p.transcript.id)[key] = value; return true; } });
+  const { open } = p;
+  p.host = host;
+  const page = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
+  const second = page();
+  const b = await p.play(second, channelDefinition());
+  b.save.startNew();
+  await plays(p, b, 0);
+  await b.save.checkpoint();
+  second.close();
+  const there = { ...p.transcript };
+  Object.assign(p.transcript, { id: 'first', messages: [], contexts: [] });
+  const A = page();
+  const a = await p.play(A, channelDefinition());
+  assert.equal(a.save.startNew(), true);
+  a.dispatch('note', { text: 'first' });
+  const held = holdAppend(p);
+  const run = a.turn.run(step).catch((error) => error.code);
+  for (let i = 0; !held.reached && i < 200; i++) await sleep(5);
+  assert.ok(held.reached);
+  Object.assign(p.transcript, there);
+  A.f.emit('conversation:switch', { conversationId: there.id });
+  await run;
+  await sleep(300);
+  held.release();
+  await sleep(50);
+  assert.equal(a.state.value, 6);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal(streamOf(there.id).stats.restores, 1, 'only its own new game moved it');
+  assert.equal(streamOf(there.id).seen(seat).length, 6, 'its seat still remembers the calls before');
+  assert.equal(streamOf('first').stats.appends, 1);
+});
+
+for (const how of ['stop', 'cancel']) test(`${how}() while the stream is being written, then an earlier save or a new game: the stream follows that one`, async () => {
+  for (const [name, [from, move]] of Object.entries(moves).slice(0, 3)) {
+    const p = streamPlatform();
+    const [, a] = await ahead(p);
+    a.dispatch('note', { text: 'later' });
+    const held = holdAppend(p);
+    const run = a.turn.run(step).catch((error) => error.code);
+    for (let i = 0; !held.reached && i < 200; i++) await sleep(5);
+    assert.ok(held.reached);
+    a.turn[how]();
+    await run;
+    const { restore } = p.host.channel;
+    const asked = [];
+    p.host.channel.restore = (token) => { asked.push(token); return restore(token); };
+    const moving = move(a);
+    await sleep(50);
+    held.release();
+    await moving;
+    await plays(p, a, from);
+    assert.deepEqual(asked.map((token) => token === null), [name === 'a new game'], name);
+  }
+});

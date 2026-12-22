@@ -211,14 +211,15 @@ contexts declare history from the card stream remember through the platform.
   empty and the game's kept record is written again); startNew starts an empty
   stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
-- After a move the platform lists only the calls on the line it moved to. hg-channel keeps
-  left, how far each seat's calls went at the game's last move, so a call up to there that is
-  no longer listed does not lock the game (1.9.1; before it, the first turn after a load, a
-  new game or a next match in the same chat ended in progress_unverified, or was charged once
-  without its answer, and a reload did not help). A game that an older version left locked
-  plays on after a reload; one that was charged offers game.save.continueFromSave().
-  A call this page has seen listed since its own last move is never excused: when it goes,
-  another page has moved the stream, and this page locks instead of playing over it.
+- After a move the platform lists only the calls on the line it moved to. The game reads the
+  seats' records right after its own move, and hg-channel keeps which calls it left behind
+  (left): those no longer lock the game when they are not listed (1.9.1; before it, the
+  first turn after a load, a new game or a next match in the same chat ended in
+  progress_unverified, or was charged once without its answer, and a reload did not help).
+  Any other call that goes means another page has moved the stream: this page locks instead of
+  playing over it. If the records cannot be read right after a load or a new game, the next
+  turn locks uncharged and a reload plays on. A game that an older version left locked plays on
+  after a reload; one that was charged offers game.save.continueFromSave().
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,
