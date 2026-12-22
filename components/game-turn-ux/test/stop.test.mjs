@@ -13,13 +13,13 @@ const plain = { ...base, steps: { ...base.steps, resolve } };
 const steps = [{ step: 'resolve' }, { step: 'resolve' }];
 const settled = (status, charged = 0) => [0, { status, charged, toolCall: undefined }];
 
-async function begin({ refuse = null, onStatusChange } = {}) {
+async function begin({ refuse = null, retryAfter = 30, onStatusChange } = {}) {
   const p = platform();
   const tab = p.open();
   const { run } = tab.sdk.context;
   let refused = 0;
   tab.sdk.context.run = async (context, vars, opts) => {
-    if (refuse && !refused++) throw Object.assign(new Error(refuse), { code: refuse, data: { retryAfter: 30 } });
+    if (refuse && !refused++) throw Object.assign(new Error(refuse), { code: refuse, data: { retryAfter } });
     const done = run(context, vars, { ...opts, signal: undefined });
     const { last } = p;
     opts.signal?.addEventListener('abort', () => { if (!last.settled) last.settle(...settled('stopped', 1)); });
@@ -165,4 +165,15 @@ test('until the stopped call has settled the bar says it is stopping, not that i
   t.p.last.settle(...settled('stopped', 1));
   await turn;
   assert.deepEqual([t.ux.getState().status, t.ux.getState().stopping], ['failed_charged', undefined]);
+});
+
+// The platform names the wait (a countdown), or does not (a fixed pause).
+for (const [name, wait, nth] of [['the countdown appears', 30, 1], ['it ticks', 30, 2], ['a wait without a number appears', undefined, 1]]) test(`a stop from the status callback as ${name}: the turn is not sent when the time is up`, async () => {
+  let seen = 0;
+  const answers = [];
+  const t = await begin({ refuse: 'RATE_LIMITED', retryAfter: wait, onStatusChange: (state) => { if (state.status === 'rate_limited' && ++seen === nth) answers.push(t.ux.stop()); } });
+  await t.ux.execute(steps);
+  for (let i = 0; i < 40; i++) { fire(t); await new Promise((done) => setTimeout(done, 0)); }
+  assert.deepEqual([answers, t.p.sends, t.timers.size, t.ux.getState().canRetry], [[true], 0, 0, true]);
+  assert.equal(await goesOn(t), 2);
 });

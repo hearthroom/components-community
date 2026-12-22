@@ -290,26 +290,29 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   const QUIET_WAIT_MS = 15000;
   function quietWait(code) {
     stopTimer();
-    set({ status: 'rate_limited', code });
+    // The timer comes before the news of it: a stop pressed right then has it to clear.
     timer = setTimer(() => {
       timer = null;
       finishCooldown(code);
     }, QUIET_WAIT_MS);
+    set({ status: 'rate_limited', code });
   }
 
   function countdown(seconds, code) {
     stopTimer();
     let left = seconds;
-    set({ status: 'rate_limited', retryAfterSec: left, code });
     const tick = () => {
       timer = null;
       if (!live || state.status !== 'rate_limited') return;
       left -= 1;
       if (left <= 0) { finishCooldown(code); return; }
-      set({ status: 'rate_limited', retryAfterSec: left, code });
-      timer = setTimer(tick, 1000);
+      show();
     };
-    timer = setTimer(tick, 1000);
+    const show = () => {
+      timer = setTimer(tick, 1000);
+      set({ status: 'rate_limited', retryAfterSec: left, code });
+    };
+    show();
   }
 
   function lockStatus() {
