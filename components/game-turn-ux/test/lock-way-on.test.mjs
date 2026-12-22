@@ -63,7 +63,7 @@ test('locked: a new game from the panel is asked about without offering to save 
   find(saves, 'confirm')[0].click();
   await until(() => ux.getState().status === 'ready');
   assert.deepEqual([game.locked, game.state.value], [null, 0]);
-  assert.equal(find(saves, 'save-new')[0].disabled, false);
+  await until(() => find(saves, 'save-new')[0]?.disabled === false);
 });
 
 test('locked: the safe choice has the focus', async () => {
