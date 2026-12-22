@@ -2380,9 +2380,11 @@ export function saveSystem(runtime) {
     if (!now || epoch !== runtime.epoch || runtime.busy || runtime.progressLock) return false;
     const represented = representedPosition(now.position);
     const unknown = (now.position.paid ?? []).filter((paid) => !includesPaid(represented, paid));
+    const call = runtime.slots.unsettledCall();
     // The save already holds everything, or something was sent after the press: the press no
     // longer says what the player wants, so the page opens as it would without it.
-    if (!unknown.length || unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0))) {
+    if ((!unknown.length && !call) || (call && call !== mark.call) ||
+        unknown.some((paid) => paid.seq > (mark.upTo[paid.key] ?? 0))) {
       await runtime.slots.clearLeave();
       return false;
     }
@@ -2390,16 +2392,24 @@ export function saveSystem(runtime) {
     adoptPosition({ ...now.position, paid });
     observePaid({ ...now.position, paid });
     identityBlocked = false;
-    const key = runtime.slots.active().key;
-    const saved = key ? runtime.slots.savedGame(key) : null;
-    if (saved?.record || saved?.tasks.length) {
-      await adoptSlot(saved);
-      // The stream moves before the next call or copy, not now: opening the page stops no call.
-      runtime.channel?.owe(saved.channel);
+    // The turn given up goes; the steps it had settled, and the game it started from, stay.
+    const dropped = runtime.slots.dropUnsettled();
+    try {
+      const key = runtime.slots.active().key;
+      const saved = key ? runtime.slots.savedGame(key) : null;
+      const tasks = [...(saved?.tasks ?? []), ...(dropped ? [dropped.task] : [])];
+      if (saved?.record || tasks.length) {
+        await adoptSlot({ ...saved, tasks });
+        // The stream moves before the next call or copy, not now: opening the page stops no call.
+        runtime.channel?.owe(saved?.channel ?? null);
+      }
+      // One write of the slot: the game goes on from the save and the mark is gone.
+      await runtime.slots.clearLeave({ write: false });
+      await runtime.replacePlaying();
+    } catch (error) {
+      dropped?.undo();
+      throw error;
     }
-    // One write of the slot: the game goes on from the save and the mark is gone.
-    await runtime.slots.clearLeave({ write: false });
-    await runtime.replacePlaying();
     await runtime.slots.clearLeave();
     return true;
   }

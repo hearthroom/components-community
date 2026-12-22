@@ -69,8 +69,8 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       if (options.wrap) tab.sdk = options.wrap(f.sdk);
       return tab;
     },
-    async play(tab, def = definition()) {
-      const game = createGame(def, tab.sdk, { seed: 'seed', slots: true });
+    async play(tab, def = definition(), { slots = true } = {}) {
+      const game = createGame(def, tab.sdk, { seed: 'seed', ...(slots ? { slots } : {}) });
       await game.save.restore();
       return game;
     },

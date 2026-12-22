@@ -524,6 +524,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       try {
         const response = await invoke(signal);
         if (response.settled && Number.isSafeInteger(response.charged) && response.charged >= 0) return response;
+        if (response.settled) outcome.noCharge = true;
       } catch (error) {
         if (!submitted && signal?.aborted) return { status: 'admission_denied', error: 'cancelled', settled: true, charged: 0 };
         const reason = code(error);
@@ -584,9 +585,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   async function recordBeforeSend(task, epoch) {
     if (!runtime.slots?.canRecord() || !saves.roomToRecord()) return;
     try {
+      // Not counted as saved: the record can be lost, so an unknown outcome or a finished turn is
+      // written to the slot as it is without one.
       await runtime.slots.recordOnly(() => saves.writePending(task));
-      persistedInFlightKey = task.inFlight.key;
-      inFlightWasPersisted = true;
     } catch (error) {
       if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') throw error;
       // Nothing of this conversation is stored and the platform has no place for it: once paid
@@ -606,8 +607,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       syncTaskState(task);
       await saves.validatePending(task, { reserve });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-      retryState = null;
       await recordBeforeSend(task, epoch);
+      retryState = null;
       return;
     }
     try {
@@ -632,6 +633,32 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       throw error;
     }
+  }
+
+  // The platform answered this key, but the call is not on the list (charged: null when it did not
+  // say what it cost): sending it again would only bring the same answer. Kept for the check that
+  // follows, over any record of this call already written.
+  function answeredBefore(task, charged) {
+    if (task.inFlight) task.inFlight.charged = charged;
+    persistedInFlightKey = null;
+  }
+
+  // What a confirmed retry needs to send the very same request, with the seats as they were then.
+  function resendOf({ confirmed: _confirmed, recovery: _recovery, recoveryRefused: _refused, retryAfter: _wait, error: _error, ...operation }, task) {
+    return { operation, contexts: task.position.contexts };
+  }
+
+  // A request sent again was refused. While its call is not on the list nothing was charged for it,
+  // so the turn stops like any refused one and can be retried, with the same request.
+  async function confirmedRefusal(task, refusal, epoch) {
+    const now = await captureAgainIfUnavailable(epoch, taskScopes(task));
+    if (epoch !== runtime.epoch || !saves.positionMatches(task.position, now)) return 'unknown';
+    if (hasLaterAdmission(task, now)) return 'stale';
+    if (contextAdmission(task, now) !== 'missing') return refusal;
+    // The seat or the key is taken for now, perhaps by this very request: it stays to be checked.
+    if (refusal.error === 'BUSY') return 'unknown';
+    if (refusal.error === 'CONFLICT') { answeredBefore(task, null); return 'unknown'; }
+    return { ...refusal, status: 'admission_denied', settled: true, charged: 0 };
   }
 
   async function contextStep(task, step, item, offset, epoch, pendingOperation = null) {
@@ -719,7 +746,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
 
       const outcome = {};
-      const response = operation.admissionError
+      let response = operation.admissionError
         ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
         : await invokeContext(operation, signal, task.repairError, outcome);
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
@@ -727,7 +754,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // The result is unknown because the server did not answer: say so, so the player sees that
         // the server is not answering, not only that the result is unconfirmed.
         if (outcome.network && task.inFlight) task.inFlight.error = 'NETWORK';
+        if (outcome.noCharge && operation.confirmed) answeredBefore(task, null);
         return 'unknown';
+      }
+      if (response.status === 'receipt_unavailable' && operation.confirmed) {
+        const refused = await confirmedRefusal(task, response, epoch);
+        if (typeof refused === 'string') return refused;
+        response = refused;
       }
       if (response.status === 'receipt_unavailable') {
         delete task.inFlight.retryAfter;
@@ -775,8 +808,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           // Answered, but not on the list: asking again with this key would only bring the same
           // answer. What it was charged is kept for the check that follows, over any record of
           // this call already written.
-          if (task.inFlight) task.inFlight.charged = response.charged;
-          persistedInFlightKey = null;
+          answeredBefore(task, response.charged);
           return 'unknown';
         }
         if (response.status === 'complete' || modelFailures.has(response.status)) {
@@ -790,7 +822,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (response.status === 'admission_denied') {
         if (response.error !== 'cancelled') {
           task.contextAdmissionError = response.error;
-          task.failedAt ??= { offset, error: response.error, channel: 'context' };
+          task.failedAt ??= { offset, error: response.error, channel: 'context',
+            ...(operation.confirmed ? { resend: resendOf(operation, task) } : {}) };
         }
         // A seat on the card stream is refused once its history no longer fits the model.
         const full = runtime.channel?.full(response.error, runtime.machine.state) ? { reason: 'context_full' } : {};
@@ -1251,6 +1284,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       note(task, row(task, offset, 'stopped', 0, true, task.stopReason ?? 'previous_step_stopped'));
     }
     task.offset = task.steps.length;
+    runtime.slots?.turnSettled();
     if (!task.compact) {
       try { await persist(task, epoch); } catch (error) {
         if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) throw error;
@@ -1381,7 +1415,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK') {
+  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK', resend = null) {
     const rows = steps.map((item, idx) => {
       const channel = getStep(item.step)?.channel ?? 'context';
       return {
@@ -1402,11 +1436,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         turn,
         steps: clone(steps),
         baseOffset,
-        retryCount: retryCount > 0 ? retryCount : 1,
+        retryCount: retryCount > 0 || resend ? retryCount : 1,
+        ...(resend ? { resend } : {}),
         maxCharge,
         error: code,
         channel: rows[0]?.channel ?? 'context',
-        charge: 'none',
+        charge: resend ? 'unknown' : 'none',
       };
     }
     const result = { rows: clone(rows), charged: 0 };
@@ -1589,6 +1624,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     } else if (maxCharge !== null && maxCharge < 1) {
       throw turnError('invalid_plan', 'Turn requires a positive charge limit');
     }
+    // With a limit the request goes through a batch, which the first one did not: another request.
+    const resend = maxCharge === null ? saved.resend ?? null : null;
+    const retryCount = saved.resend && !resend ? saved.retryCount + 1 : saved.retryCount;
     const myCancel = cancelToken;
     const startEpoch = runtime.epoch;
     const startRevision = runtime.revision;
@@ -1631,7 +1669,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       if (!start) {
         if (transientNetwork) {
-          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, saved.retryCount, maxCharge, epoch, transientCode);
+          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, transientCode, resend);
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }
@@ -1649,20 +1687,21 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       const task = {
         version: 1, compact: true, game: def.id, execution: saved.execution, turn: saved.turn,
-        baseOffset: saved.baseOffset, retryCount: saved.retryCount,
+        baseOffset: saved.baseOffset, retryCount,
         position, frame, startG: runtime.machine.g,
         steps: clone(saved.steps), maxCharge, spent: 0, batch: null, offset: 0, attempt: 0,
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
       sending.started = true;
-      if (saved.resend) {
+      if (resend) {
         // The very request again. The seats count as they were when it was first sent: a call that
         // has arrived since is this one.
-        task.inFlight = { ...clone(saved.resend.operation), confirmed: true };
-        task.position = { ...task.position, contexts: clone(saved.resend.contexts) };
+        task.inFlight = { ...clone(resend.operation), confirmed: true };
+        task.position = { ...task.position, contexts: clone(resend.contexts) };
         task.attempt = task.inFlight.attempt;
         if (contextAdmission(task, start) === 'missing') await persistBeforeSend(task, epoch);
-        return reconcile(task, start, epoch);
+        // Not saved yet, whatever the record holds: an outcome still unknown is.
+        return reconcile(task, start, epoch, true);
       }
       return advance(task, epoch);
     });
@@ -1767,7 +1806,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           // Never answered, it may still be on its way, and outside a batch nothing holds it off:
           // the confirmed retry sends this very request, so whichever arrives first is the only
           // one charged.
-          const resend = task.maxCharge == null && !operation.batch && operation.charged === undefined ? { operation, contexts: task.position.contexts } : null;
+          const resend = runtime.slots && task.maxCharge == null && !operation.batch && operation.charged === undefined ? resendOf(operation, task) : null;
           task.failedAt ??= { offset, error: task.stopReason, channel: 'context', ...(resend ? { resend } : {}) };
           note(task, row(task, offset, 'stopped', null, null, task.stopReason));
           status = 'done';

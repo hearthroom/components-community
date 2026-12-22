@@ -20,10 +20,11 @@ const LEAVE = 'hg-leave';
 
 export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   const live = createLiveRecord(save, { game, limits });
-  const store = createSlotStore(save, { game, limits, spare: { key: LIVE_KEY, free: () => live.spare(active?.conversation) } });
+  const store = createSlotStore(save, { game, limits, spare: { key: LIVE_KEY, free: live.spare } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
   //   recorded: the turn whose journal is in the live record rather than in the slot,
-  //   lastDone: the completed journal that turn replaced, still written until a checkpoint covers it }
+  //   lastDone: when that turn was taken from the record after a reload, the completed journal it
+  //   stands before here, still written until a checkpoint covers it }
   let active = null;
   // Names this page in the records it writes.
   const page = Math.random().toString(36).slice(2);
@@ -139,15 +140,20 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   function persist(slot, key, value) {
     const had = slot.keys.has(key);
     const before = slot.keys.get(key);
+    // The checkpoint index written after the recorded turn has settled holds that turn.
+    const { recorded, lastDone } = slot;
+    const covers = key === META && value !== GONE && Boolean(recorded) && slot.settled === recorded;
+    if (covers) Object.assign(slot, { recorded: null, lastDone: null });
     const undo = () => {
+      if (covers && slot.recorded === null) Object.assign(slot, { recorded, lastDone });
       if (value === GONE ? slot.keys.has(key) : slot.keys.get(key) !== value) return;
       if (had) slot.keys.set(key, before); else slot.keys.delete(key);
     };
     if (value === GONE) slot.keys.delete(key); else slot.keys.set(key, value);
     // A slot that does not fit beside the record takes the record's bytes, not its key.
-    if (live.canShrink(slot.conversation) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
+    if (live.canShrink() && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
-      return Promise.resolve(live.shrink(slot.conversation)).then(() => { slot.recorded = null; return persist(slot, key, value); });
+      return Promise.resolve(live.shrink()).then(() => persist(slot, key, value));
     }
     let started;
     try {
@@ -159,7 +165,10 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
       undo();
       return Promise.reject(error);
     }
-    const done = started.then((written) => { onWrite?.(written); return live.reserve(); }, (error) => { undo(); throw error; });
+    const done = started.then((written) => {
+      onWrite?.(written);
+      return covers ? dropRow(slot) : live.reserve();
+    }, (error) => { undo(); throw error; });
     queue = done.catch(() => {});
     return done;
   }
@@ -176,39 +185,45 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     : store.list().filter((row) => !row.legacy && row.conversation === conversation)
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0]?.key ?? null);
 
-  /** The journal of the turn being played. While the turn is on its way it goes to the record,
-   * and the slot is left alone; `strict` refuses with 'no_record' instead of using the slot. */
-  async function setPending(slot, value) {
-    const task = rowsOf(value).find((row) => isLive(row) && ownTurn(slot, row));
-    // With one key left and no slot yet, a capped turn takes its slot now, as it did before the
-    // record existed: the record may give way to another save, and nothing else of this
-    // conversation would be stored. Never with keys to spare: the key this page takes for free
-    // may hold a game another tab has saved since the page opened.
-    const lastKey = task && !slot.key && task.maxCharge != null && store.usage().freeSlots <= 1;
-    if (task && !lastKey && live.canWrite()) {
-      const before = slot.recorded;
-      const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
-      try {
-        await live.setRow(slot.conversation, { page, on, task, channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() },
-          (conversation, row) => continuesSlot(slotKeyOf(conversation), row));
-      } catch (error) {
-        slot.recorded = before;
-        if (slot.strict) throw Object.assign(new Error('The record of this turn was not written'), { code: 'no_record', cause: error });
-        return persist(slot, PENDING, value);
-      }
-      slot.recorded = idOf(task);
-      const done = rowsOf(slot.keys.get(PENDING)).find((row) => row?.completed === true && ownTurn(slot, row));
-      if (done) slot.lastDone = done;
-      slot.keys.set(PENDING, value);
-      return undefined;
+  /** The slot holds the recorded turn now; until it was written, the record was all there is. */
+  async function dropRow(slot) {
+    if (live.rows()[slot.conversation]) await live.setRow(slot.conversation, null, () => true).catch(() => {});
+  }
+
+  const doneOf = (slot) => rowsOf(slot.keys.get(PENDING)).find((row) => row?.completed === true && ownTurn(slot, row)) ?? null;
+
+  /** Record the turn about to be sent, leaving the slot alone. Rejects with 'no_record'. */
+  async function recordTurn(slot, task) {
+    const before = slot.recorded;
+    const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
+    try {
+      if (!live.canWrite()) throw turnError('save_unavailable', 'No key for the record');
+      await live.setRow(slot.conversation, { page, on, task, channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() },
+        (conversation, row) => continuesSlot(slotKeyOf(conversation), row));
+    } catch (error) {
+      slot.recorded = before;
+      throw Object.assign(new Error('The record of this turn was not written'), { code: 'no_record', cause: error });
     }
-    const hadRow = Boolean(live.rows()[slot.conversation]);
+    // This page's copy of the slot keeps the journals it had: it stands for what is stored there.
+    slot.recorded = idOf(task);
+  }
+
+  /** The journal of the turn being played goes to the slot; before a call without a cap
+   * (recordOnly) it goes to the record instead, and the slot is left alone. */
+  async function setPending(slot, value) {
+    const task = slot.strict ? rowsOf(value).find((row) => isLive(row) && ownTurn(slot, row)) : null;
+    if (task) return recordTurn(slot, task);
+    const { recorded, lastDone } = slot;
     slot.recorded = null;
     slot.lastDone = null;
-    if (value !== undefined) await persist(slot, PENDING, value);
-    else if (slot.keys.has(PENDING)) await persist(slot, PENDING, GONE);
-    // After the slot: until it is written, the record is all there is.
-    if (!task && hadRow) await live.setRow(slot.conversation, null, () => true).catch(() => {});
+    try {
+      if (value !== undefined) await persist(slot, PENDING, value);
+      else if (slot.keys.has(PENDING)) await persist(slot, PENDING, GONE);
+    } catch (error) {
+      if (slot.recorded === null) Object.assign(slot, { recorded, lastDone });
+      throw error;
+    }
+    await dropRow(slot);
     return undefined;
   }
 
@@ -330,6 +345,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     const row = live.rows()[active.conversation];
     if (!row) return;
     const others = rowsOf(active.keys.get(PENDING)).filter((task) => !ownTurn(active, task));
+    active.lastDone = doneOf(active);
     active.keys.set(PENDING, packed([...others, row.task]));
     active.recorded = idOf(row.task);
     if (row.channel) active.keys.set(CHANNEL_MARK, row.channel);
@@ -338,29 +354,43 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   /** The calls the player gave up in this conversation ({ upTo }), or null. */
   const leaveMark = () => (active ? live.leaves()[active.conversation] ?? active.keys.get(LEAVE) ?? null : null);
 
+  const callOf = (task) => task?.inFlight?.key ?? task?.inFlight?.userId ?? idOf(task);
+  const liveTask = () => rowsOf(active.keys.get(PENDING)).find((task) => isLive(task) && ownTurn(active, task)) ?? null;
+
+  /** Drop the unsettled turn from this page's copy of the slot; the next write stores that.
+   * Returns { task, undo }, or null when there is none. */
   function dropUnsettled() {
-    const rest = rowsOf(active.keys.get(PENDING)).filter((task) => !isLive(task) || !ownTurn(active, task));
+    const task = liveTask();
+    if (!task) return null;
+    const { recorded, lastDone } = active;
+    const before = active.keys.get(PENDING);
+    const rest = rowsOf(before).filter((row) => row !== task);
+    if (lastDone) rest.push(lastDone);
     if (rest.length) active.keys.set(PENDING, packed(rest)); else active.keys.delete(PENDING);
     active.recorded = null;
     active.lastDone = null;
+    const slot = active;
+    return { task: clone(task), undo() { slot.keys.set(PENDING, before); Object.assign(slot, { recorded, lastDone }); } };
   }
 
-  /** Note what the player gives up; the page is reloaded after this. */
+  /** Note what the player gives up; the page is reloaded after this. `call` names the unsettled
+   * turn given up with it, if any. */
   async function noteLeave(upTo) {
+    const task = liveTask();
+    const mark = { upTo, ...(task ? { call: callOf(task) } : {}) };
     if (live.canWrite()) {
-      await live.setLeave(active.conversation, upTo);
+      await live.setLeave(active.conversation, mark);
       dropUnsettled();
       return;
     }
     // No key to note it in: the game's own slot carries the mark. That writes the slot as this
     // page read it, so only a page in front of the player ever since may do it.
     if (hiddenSinceOpen) throw turnError('reload_first', 'Reload the page, then give the turn up again');
-    const before = new Map(active.keys);
-    dropUnsettled();
+    const dropped = dropUnsettled();
     try {
-      await persist(active, LEAVE, { upTo });
+      await persist(active, LEAVE, mark);
     } catch (error) {
-      active.keys = before;
+      dropped?.undo();
       throw error;
     }
   }
@@ -380,9 +410,13 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   }
 
   return { save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable,
-    recordedTurn, takeRecord, leaveMark, noteLeave, clearLeave, pageHidden,
+    recordedTurn, takeRecord, leaveMark, noteLeave, clearLeave, pageHidden, dropUnsettled,
+    /** The recorded turn has its outcome: the next checkpoint or journal stands for it. */
+    turnSettled() { if (active) active.settled = active.recorded; },
+    /** The unsettled turn of this conversation, as a give-up names it, or null. */
+    unsettledCall: () => { const task = active && liveTask(); return task ? callOf(task) : null; },
     canRecord: () => Boolean(active) && live.canWrite(),
-    /** Run fn with a turn's journal going to the record or nowhere. */
+    /** Run fn with the journal of a turn on its way going to the record or nowhere. */
     async recordOnly(fn) {
       const slot = active;
       slot.strict = true;

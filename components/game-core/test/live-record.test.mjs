@@ -16,46 +16,44 @@ const realNow = Date.now;
 let skew = 0;
 Date.now = () => realNow() + skew;
 
-for (const options of caps) {
-  test(`release condition: a turn sent from one tab leaves the paid turn another tab has just saved, ${capName(options)}`, async () => {
-    const p = platform();
-    await p.begin();
-    const [A, B] = [p.open(), p.open()];
-    const [a, b] = [await p.play(A), await p.play(B)];
-    // B has read the call list; before it writes anything, A plays a paid turn and saves it.
-    B.afterList = async () => {
-      B.afterList = null;
-      await a.turn.run(step, options);
-      await a.save.checkpoint();
-      assert.equal(p.saved(), 6);
-    };
-    await b.turn.run(step, options).catch(() => {});
-    B.close();
-    await sleep(50);
-    assert.equal(p.saved(), 6, 'the paid turn is still in the slot');
-    const again = await p.play(p.open());
-    assert.ok(again.state.value >= 6, `reopened at ${again.state.value}`);
-  });
+test('release condition: a turn sent from one tab leaves the paid turn another tab has just saved', async () => {
+  const p = platform();
+  await p.begin();
+  const [A, B] = [p.open(), p.open()];
+  const [a, b] = [await p.play(A), await p.play(B)];
+  // B has read the call list; before it writes anything, A plays a paid turn and saves it.
+  B.afterList = async () => {
+    B.afterList = null;
+    await a.turn.run(step);
+    await a.save.checkpoint();
+    assert.equal(p.saved(), 6);
+  };
+  await b.turn.run(step).catch(() => {});
+  B.close();
+  await sleep(50);
+  assert.equal(p.saved(), 6, 'the paid turn is still in the slot');
+  const again = await p.play(p.open());
+  assert.ok(again.state.value >= 6, `reopened at ${again.state.value}`);
+});
 
-  for (const own of [0, 8]) test(`a first call leaves the game another tab started and saved after this page opened, ${capName(options)}, the card holding ${own} keys`, async () => {
-    const p = platform({ own });
-    const A = p.open();
-    const a = await p.play(A);
-    a.save.startNew();
-    const z = await p.play(p.open());
-    z.save.startNew();
-    A.afterList = async () => {
-      A.afterList = null;
-      await z.turn.run(step);
-      await z.save.checkpoint();
-      A.hang = true;
-    };
-    void a.turn.run(step, options).catch(() => {});
-    await until(() => p.sends === 2, 'both calls');
-    await sleep(20);
-    assert.equal(p.saved(), 3);
-  });
-}
+for (const own of [0, 8]) test(`a first call leaves the game another tab started and saved after this page opened, the card holding ${own} keys`, async () => {
+  const p = platform({ own });
+  const A = p.open();
+  const a = await p.play(A);
+  a.save.startNew();
+  const z = await p.play(p.open());
+  z.save.startNew();
+  A.afterList = async () => {
+    A.afterList = null;
+    await z.turn.run(step);
+    await z.save.checkpoint();
+    A.hang = true;
+  };
+  void a.turn.run(step).catch(() => {});
+  await until(() => p.sends === 2, 'both calls');
+  await sleep(20);
+  assert.equal(p.saved(), 3);
+});
 
 for (const gone of ['closed', 'killed']) for (const answered of ['before', 'after']) for (const wait of [0, 61_000]) {
   test(`the page is ${gone} with a call on its way and answered ${answered} the reload, ${wait / 1000} s later: taken back, paid once`, async () => {
@@ -367,27 +365,28 @@ test('a game that runs a turn cannot be given up', async () => {
   assert.deepEqual(rows(await result), applied);
 });
 
-// Conversation A's first capped turn is on its way: the record is all that is stored of it.
+// Conversation A's first capped turn is on its way: its slot holds the journal.
 async function onlyCopy() {
   const p = platform({ own: 7 });
   const A = p.open();
   const a = await p.play(A);
   a.save.startNew();
   const { call } = await p.running(A, a, { maxCharge: 50 });
-  assert.deepEqual(p.keys(), ['hg-live']);
+  assert.deepEqual(p.keys(), ['hg-live', 'hg-s0']);
   for (let i = 0; p.disk.size < 10; i++) p.disk.set(`more-${i}`, 'x');
   const q = platform({ disk: p.disk, id: 'other' });
   const save = async () => {
     const b = await q.play(q.open());
     b.save.startNew();
-    return codeOf(b.turn.run(step));
+    return codeOf(b.turn.run(step).then(() => b.save.checkpoint()));
   };
   return { p, A, call, save };
 }
 
-test('the only stored copy of a capped first turn is not pushed out by another conversation\'s save', async () => {
+test('a capped first turn is not pushed out by another conversation\'s save, which takes the reserved key', async () => {
   const { p, A, call, save } = await onlyCopy();
-  assert.equal(await save(), 'slots_full');
+  assert.equal(await save(), null);
+  assert.deepEqual(p.keys(), ['hg-s0', 'hg-s1']);
   die(A);
   call.settle(7);
   const c = await p.play(p.open());
@@ -395,11 +394,31 @@ test('the only stored copy of a capped first turn is not pushed out by another c
   assert.equal(c.state.value, 7);
 });
 
-test('after a day it gives way, so an abandoned turn never holds the last key for good', async () => {
-  const { p, save } = await onlyCopy();
-  skew += 25 * 60 * 60_000;
-  assert.equal(await save(), null);
-  assert.deepEqual(p.keys(), ['hg-s0']);
+test('a turn that has settled leaves no record behind, whichever write stores it', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const left = () => expandValue(p.disk.get('hg-live')).rows;
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  assert.deepEqual(left(), {});
+  await a.turn.run(step);
+  A.close();
+  await sleep(50);
+  assert.deepEqual(left(), {});
+  const b = await p.play(p.open());
+  assert.deepEqual([b.turn.pending(), b.state.value], [null, 9]);
+});
+
+test('a move of the player\'s own while a call is on its way is kept, and so is the call', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call } = await p.running(A, a);
+  await a.save.checkpoint().catch(() => {});
+  die(A);
+  call.settle(7);
+  const b = await p.play(p.open());
+  assert.deepEqual(rows(await b.turn.resume({ manual: true })), applied);
+  assert.deepEqual([b.state.value, p.ops.size], [10, 2]);
 });
 
 test('the record leaves writes for the saves: with 48 of a minute used, a turn goes out at once without one', async () => {
@@ -672,14 +691,13 @@ test('known limitation: a free move saved in one tab is replaced by a paid turn 
   assert.equal(p.saved(), 6);
 });
 
-test('known limitation: when its record cannot be written, a capped turn is stored in the slot before it is sent, over what another tab has just saved', async () => {
+test('known limitation: a capped turn is stored in its slot before it is sent, over what another tab has just saved', async () => {
   const p = platform();
   await p.begin();
   const [A, B] = [p.open(), p.open()];
   const [a, b] = [await p.play(A), await p.play(B)];
   b.dispatch('move', { by: 20 });
   await b.save.checkpoint();
-  A.fail = (key) => (key === 'hg-live' ? offline() : null);
   await p.running(A, a, { maxCharge: 50 });
   assert.equal(p.saved(), 3);
 });

@@ -297,11 +297,17 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 
 ## A page that goes away during a paid call (1.7.0, with { slots: true })
 
-- Before a paid context call goes out, the turn is recorded in a save key of its own, hg-live.
-  A page opened later takes the turn up again: game.turn.pending() is set right after
-  restore(), and game.turn.resume({ manual: true }) reads the answer, with nothing sent or
-  charged again. The save slot is no longer written before a call, so a tab opened earlier does
-  not put its older game over what another tab has just saved.
+- A turn run without maxCharge used to be stored nowhere until it settled. Now it is recorded
+  right before each paid context call, in a save key of its own, hg-live. A page opened later
+  takes the turn up again: game.turn.pending() is set right after restore(), and
+  game.turn.resume({ manual: true }) reads the answer, with nothing sent or charged again. The
+  save slot is not written for this, so a tab opened earlier does not put its older game over
+  what another tab has just saved.
+- A turn with maxCharge is stored in the save slot before each call, as in 1.6.3. A tab opened
+  earlier can therefore still replace what another tab has just saved.
+- The record is best effort. All chats of the card share the key, so a call sent from another
+  chat at the same moment, or a save that needs the room, can replace it. The turn is then where
+  it was in 1.6.3: a page that goes away during the call may find the game locked.
 - If the call cannot be found, the row stops with error 'confirmation_required' and nothing is
   sent. game.turn.retry(), once the player confirms, sends the very same request with the same
   idempotency key: should the first one still arrive, only one of the two is charged. Outside a
@@ -317,8 +323,6 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - A chat with no slot yet, on a platform that says the store is full, throws slots_full before
   the first paid call (sent: false, charged: 0): the call could be neither saved nor taken
   back. Any other failed write (network, rate limit, an older platform) does not stop the call.
-- Another chat's save is refused as full while the key or the bytes it needs hold the only
-  stored copy of a capped turn less than a day old.
 - game.slots.leave() is the way out when a call can be neither read nor confirmed (game.locked,
   or a pending turn that stays BUSY). Say first that calls this game gives up may have been
   charged and that another tab waiting for one is interrupted. It resolves to true once the

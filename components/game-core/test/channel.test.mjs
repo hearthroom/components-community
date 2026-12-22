@@ -144,7 +144,9 @@ test('a load that cannot move the stream yet owes it, and the next turn settles 
   assert.equal(markIn(f).restore, markIn(f, 'hg-s3').token, 'the owed move is written with the loaded game');
   await turn(game);
   assert.equal(inputs(host).length, 3, 'the replaced turn is not in the seat history');
-  assert.equal(Object.hasOwn(markIn(f), 'restore'), false, 'a settled turn that was recorded writes the slot at once, so the move is not owed again');
+  assert.equal(Object.hasOwn(markIn(f), 'restore'), true, 'not written again until the next save');
+  await game.save.checkpoint();
+  assert.equal(Object.hasOwn(markIn(f), 'restore'), false);
 });
 
 test('a stream write that fails stops the step unsent and uncharged; a retry writes once', async () => {
