@@ -78,8 +78,12 @@ async function opened(p, options = {}) {
 }
 
 // Turn 1 plays and is saved; turn 2 is the plan where the server goes down at its fourth call.
-async function ownerShape({ lose, slots }) {
+// record: whether game-core may keep a record of a turn on its way. Without one (here the card
+// uses that key for data of its own) the paid answers come back from the platform's records.
+const noRecord = (p) => p.f.sdk.save.set('hg-live', { mine: true });
+async function ownerShape({ lose, slots, record = false }) {
   const p = platform();
+  if (!record) await noRecord(p);
   const first = await opened(p, { slots });
   assert.equal(first.save.startNew(), true);
   assert.deepEqual((await first.turn.run([{ step: 'vote_a' }])).rows.map((r) => r.status), ['applied']);
@@ -221,6 +225,7 @@ test('snapshot-input seats (inputs without commands, like wolf6) whose save fell
 // multi-context-table seat), so the game can only go on from the save.
 test('reported save shape: writes fail for several paid turns, the last call is lost, the page closes', async () => {
   const p = platform();
+  await noRecord(p);
   const def = seats();
   const steps = Object.fromEntries(Object.entries(def.steps).map(([name, step]) => [name, { ...step, replay: 'none' }]));
   const make = () => createGame({ ...def, steps }, p.f.sdk, { seed: 'seed', slots: true });
@@ -269,6 +274,24 @@ test('a save written moments ago may belong to a tab still playing: it locks, an
   const game = await opened(p, { slots: true });
   const adopted = await game.turn.run(plan());
   assert.ok(adopted.rows.every((r) => r.error === 'progress_adopted'), JSON.stringify(adopted.rows));
+  assert.equal(game.locked, null);
+});
+
+for (const lose of [false, true]) test(`with a record the reopened game already shows the answers that arrived, and the plan goes on once confirmed (last answer ${lose ? 'paid but lost' : 'never sent'})`, async () => {
+  const { p, saved } = await ownerShape({ lose, slots: true, record: true });
+  const game = await opened(p, { slots: true });
+  assert.equal(game.state.value, saved + 6, 'the three answers are back without waiting a minute');
+  const before = p.charged();
+  const checked = await game.turn.resume({ manual: true });
+  if (lose) assert.equal(checked.rows.at(-1).status, 'applied', JSON.stringify(checked.rows));
+  else {
+    assert.equal(checked.rows.at(-1).error, 'confirmation_required', JSON.stringify(checked.rows));
+    assert.equal(p.charged(), before, 'nothing is sent before the player confirms');
+    const sent = await game.turn.retry();
+    assert.equal(sent.rows.at(-1).status, 'applied', JSON.stringify(sent.rows));
+  }
+  assert.equal(game.state.value, saved + 10);
+  assert.equal(p.charged(), before + (lose ? 0 : 2), 'only an answer never sent is paid for');
   assert.equal(game.locked, null);
 });
 

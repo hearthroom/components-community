@@ -1,0 +1,125 @@
+{
+ "writtenBy": "game-core 1.6.3",
+ "key": "hg:fixture-game:c5268e95-cb29-48da-9757-9fd757f5ea11:2:0:0",
+ "vars": {
+  "before": 3,
+  "hg": {
+   "base": {
+    "g": 0,
+    "kind": "initial",
+    "seed": "93582872-be27-444f-ac6a-1fca0b5ba5bf"
+   },
+   "commands": [
+    {
+     "args": {
+      "by": 3
+     },
+     "g": 1,
+     "name": "move",
+     "source": "model",
+     "turn": 1
+    }
+   ],
+   "execution": "c5268e95-cb29-48da-9757-9fd757f5ea11",
+   "from": 1,
+   "operation": "hg:fixture-game:c5268e95-cb29-48da-9757-9fd757f5ea11:2:0:0",
+   "through": 1
+  }
+ },
+ "callId": "context-3",
+ "contexts": [
+  {
+   "role": "user",
+   "seq": 1,
+   "callId": "context-1",
+   "vars": {
+    "before": 0,
+    "hg": {
+     "base": {
+      "g": 0,
+      "kind": "initial",
+      "seed": "93582872-be27-444f-ac6a-1fca0b5ba5bf"
+     },
+     "commands": [],
+     "execution": "c5268e95-cb29-48da-9757-9fd757f5ea11",
+     "from": 1,
+     "operation": "hg:fixture-game:c5268e95-cb29-48da-9757-9fd757f5ea11:1:0:0",
+     "through": 0
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "seq": 2,
+   "content": "ok",
+   "status": "complete",
+   "charged": 2,
+   "settled": true,
+   "callId": "context-1",
+   "toolCall": {
+    "valid": true,
+    "name": "move",
+    "args": {
+     "by": 3
+    }
+   }
+  },
+  {
+   "role": "user",
+   "seq": 3,
+   "callId": "context-3",
+   "vars": {
+    "before": 3,
+    "hg": {
+     "base": {
+      "g": 0,
+      "kind": "initial",
+      "seed": "93582872-be27-444f-ac6a-1fca0b5ba5bf"
+     },
+     "commands": [
+      {
+       "args": {
+        "by": 3
+       },
+       "g": 1,
+       "name": "move",
+       "source": "model",
+       "turn": 1
+      }
+     ],
+     "execution": "c5268e95-cb29-48da-9757-9fd757f5ea11",
+     "from": 1,
+     "operation": "hg:fixture-game:c5268e95-cb29-48da-9757-9fd757f5ea11:2:0:0",
+     "through": 1
+    }
+   }
+  }
+ ],
+ "disk": {
+  "hg-s0": {
+   "h": {
+    "conversation": "opaque",
+    "turn": 1,
+    "unsettled": true,
+    "game": "fixture-game",
+    "rev": 5,
+    "savedAt": 1797929498677,
+    "v": 2
+   },
+   "z": "z1:7VbJjtw2EP0XIscWop2SjjGyIQcDkyCXmTkUqWI3YYmUKaozjUH/e4qiehbDBsZjA1ngS0sskcXHV+8V+569w9PMunt22CcjegivaLzTSNHreyZOPrzxKt8xac0R3QxeW8M6Zid4vyDbMW087p32Jwoix5rXquK8zdumFIqXuQKsUaS5aEXf8iJvBYe2lU1dpzytZCNVDjxFJdMqpXQR0XVAlLHbHZvsrOOW95+EcNCzt+70GwYM2yB5+DqCNlcoUU+edWYZhmehKzzqec0XP02g+/XsEobhV3oNu3q88wRnRUeR6xvmF2du2O6GrT8SXH/DbmmCndBd8B32ndJ3NBOTPYzYySqvG2yrRIq8Tcqmh6TlFU9a1dNDVQhZ1mVd2gUeZnzPuiw8vR+QcHi34I55dKM2MPwePufn2zPNGCwdjFVl1asW8iQr6iYp61pSYtUnOUoh6Kx12Ye8ATglPhO1ARQtfIqRJgSGV/wZ5aYqTGh6bfaBf/Aex8BiumMCZnyrFMHbhl4eKFl8buO3tPYROpHkiD2iFtx+VZ2gYUG7UHI6qYlwRnsMMGa7OBnHPQ7PgUs7jmD6oJM4mkASjLgN3qFctgq8hHFKrdy6dRDYOFlDDvgzkrCitEppqWH4PhCUSOtoauDmFRt9nPER5EGbFcB3oZikTOuC8l5UUkLygUeCWqN/X6fhVXqkrU97/msabsR5hj2d/j/rPzjippe4woPHX2AOdsj6shBUvCota1E2TVlBn4qC84xz6oAtTyEjDGVaSIoBVKoXPCt42pSYpnUVqvtx0Wjz06D3B2L4Q18+N6I8gDFkoAceQ2x766KpLrS+iq9848tbGzbZ3HsEFx2OavVLEVrJGqC2EZ40ILDvtAkV1obkC8HkMwaqWVtUTd7wPBGY86QsS5WArCHJlIRUVAIqoQI1TxrBl3eVVzUOO667fLHsHmg8OLvsqYDZ+UxnGOHuzYEORpAr4ota0aXhfvP8P+l5h4TZ/eicdZdDUGiA0w+k72Fr5l9H4w69O72xi4l1d/av7d6b6Z764yIX+jLTbRvnUAdy/uetGeEUdaHNtDzUJoQJg8PZDtGwj7d+SO3tdIUwP1Ys+oT+Bj6ZuIILV9VquxddVv+GOzb2BRf+0mQ8bYu2qZry88qyNfmQ7fOWHWEgu6zt6dJ5vln5/3x9n89/Aw=="
+  },
+  "hg-s1": {
+   "h": {
+    "conversation": null,
+    "origin": "opaque",
+    "turn": 1,
+    "unsettled": false,
+    "game": "fixture-game",
+    "rev": 1,
+    "savedAt": 1797929498673,
+    "v": 2
+   },
+   "z": "z1:1VRNj9sgEP0vnIOKMRjjX9Cqt63Uy2YPAx4SVH9kbRIlivzfOzjZqlW70rbqZS+BDMybN483vrJveJlZc2X7He8xQd7ikKaIFH28MndJeWe03DA/DiecZkhxHFjDxgM8H5FtWBwS7qaYLhREg5WpgjbGSlsrF4ySAbBCJ6SzrrWmlNYZsNbXVSWM0L72QYIRGLzQguBujB4zo4I9bdhhnOOt5PVVCvs4p3G6fMbM4f6H/zjtIQ4P6DEeEmuGY9f9EnrAU5xXvNvRAWK79u6h6z7RNldNeE5EZ2VHkcctS8dp2LLNlq0/HqZ2y57ownjA6YXffteEeKabyHfQY+O1rGq0mnsnLVd1C9wabbgNLS1BIxRFUzSiyTrM+MyaIq8pdUg80nTEDUs49XGA7ks+lsvTQje6kRpjWuk2WJC8KKuaq6ryBBxaLtE7R71Wqs24mTgBLyRtJkWJP3OkC1nhlX+xEPiEfpza1SNvKrC+Un8YB7LR1xvSmjyGEH2E7kOuwgmTKheEj2f0x7teb9GHCP6Zdg9+Hwc6uLLdKtw05NUIW9pa1yormWVkttS1rI3kDqXhSqnAwVfAi+BBOO1Au5D1T5BWtL9LO0FHpmtKau1F6d88nN10m69/89hqDXr712fyfw5Ej/MMO+rp3c4HnPBuxVtGftmPMO+JQtGq0pGdtVCVU3WtNLTClcYUxtAXyhoBBXFQovQUA9ChdaYojagVClFptizLdw=="
+  }
+ }
+}

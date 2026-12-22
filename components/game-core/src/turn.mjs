@@ -626,6 +626,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       syncTaskState(task);
       await saves.validatePending(task, { reserve });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+      // Stored nowhere else before it settles. The write is on its way before the call and the call
+      // does not wait for it: in that time another tab could play on, and both would be charged.
+      // Without the record (no room, a failed write) the call goes out all the same.
+      void runtime.slots?.recordTurn(task);
       retryState = null;
       return;
     }
@@ -749,6 +753,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const response = operation.admissionError
         ? { status: 'admission_denied', error: operation.admissionError, settled: true, charged: 0 }
         : await invokeContext(operation, signal, task.repairError, outcome);
+      // Refused, or cancelled before it was sent: there is no call to take back.
+      // Not waited for: removing the record queues behind any earlier write of it, and the player
+      // must learn of the refusal now.
+      if (response?.status === 'admission_denied') void runtime.slots?.forgetTurn(task);
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (!response) {
         // The result is unknown because the server did not answer: say so, so the player sees that
@@ -1279,6 +1287,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       note(task, row(task, offset, 'stopped', 0, true, task.stopReason ?? 'previous_step_stopped'));
     }
     task.offset = task.steps.length;
+    runtime.slots?.turnSettled();
     if (!task.compact) {
       try { await persist(task, epoch); } catch (error) {
         if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) throw error;

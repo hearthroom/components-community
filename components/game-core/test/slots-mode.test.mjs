@@ -39,6 +39,7 @@ test('a reload resumes the game from its slot', async () => {
   assert.equal(again.state.value, value);
   const result = await again.turn.run(await again.turn.plan(planSteps));
   assert.deepEqual(result.rows.map((row) => row.status), ['applied']);
+  await again.save.checkpoint();
   assert.deepEqual([...f.stored.keys()], ['hg-s0']);
 });
 

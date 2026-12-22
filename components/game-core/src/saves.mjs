@@ -1837,6 +1837,12 @@ export function saveSystem(runtime) {
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
       hasLocal = Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
       matchesLocal = journalMatches;
+      const recorded = !slot && now ? runtime.slots?.recordedTurn() : null;
+      if (recorded && positionMatches(recorded.position, now) && await pendingBase(recorded, now, epoch)) {
+        runtime.slots.takeRecord();
+        return true;
+      }
+      if (stale()) return false;
       if (!slot && journal?.compact && journalMatches) {
         // When both a completed compact journal and a matching checkpoint exist for this
         // conversation with equal paid progress, prefer the checkpoint if it is ahead.

@@ -11,7 +11,9 @@ export const SLOT_KEYS = Object.freeze(Array.from({ length: MAX_KEYS }, (_, i) =
 export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }, (_, i) => 'hg-' + i),
   'hg-pending', 'hg-pending-1', 'hg-pending-2']);
 
-export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
+/** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
+ * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes. */
+export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
@@ -19,7 +21,14 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
   const header = (key) => readHeader(save.get(key));
   // The most this key may store now: other keys (other games, old-format keys, the card's own)
   // take their share of the stage's total first.
-  const room = (key) => roomFor(save, limits, key);
+  const spareFree = () => Boolean(spare) && save.get(spare.key) !== undefined && spare.free();
+  const withoutSpare = () => {
+    const skip = spareFree();
+    return { get: (key) => save.get(key), keys: () => keys().filter((key) => !skip || key !== spare.key) };
+  };
+  const room = (key) => roomFor(withoutSpare(), limits, key);
+  // As it is right now, with the record still in place.
+  const roomNow = (key) => roomFor(save, limits, key);
 
   function legacyKeys() {
     const present = new Set(keys());
@@ -27,7 +36,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
   }
 
   function usage() {
-    const all = keys();
+    const all = withoutSpare().keys();
     const legacy = legacyKeys().length;
     return { usedKeys: all.length, totalKeys: MAX_KEYS, legacyKeys: legacy, freeSlots: MAX_KEYS - all.length };
   }
@@ -35,7 +44,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
   function list() {
     const rows = [];
     // Measured once for every row: each slot's room is what the others leave.
-    const sizes = limits.maxTotalBytes == null ? null : keySizes(save);
+    const sizes = limits.maxTotalBytes == null ? null : keySizes(withoutSpare());
     const roomOf = (key) => (sizes ? roomIn(sizes, limits, key) : limits.maxValueBytes);
     for (const key of SLOT_KEYS) {
       const stored = save.get(key);
@@ -92,6 +101,10 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
     const before = seen.get(key);
     seen.set(key, next);
     try {
+      // The last key goes to the save, not to the record.
+      if (!exists && keys().length >= MAX_KEYS && spareFree()) {
+        await spare.giveWay();
+      }
       await save.set(key, stored);
     } catch (error) {
       if (seen.get(key) === next) seen.set(key, before);
@@ -117,5 +130,5 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS } = {}) {
     return storedBytes(encodeSlot({ ...fields, game, rev: Number.MAX_SAFE_INTEGER, savedAt: Date.now() }, body));
   }
 
-  return { list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
+  return { roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
 }
