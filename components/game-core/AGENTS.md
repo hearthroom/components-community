@@ -40,6 +40,8 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   another kind (a timeout after a repair) is named after itself, not after the earlier attempt.
   Main-channel steps are not marked.
   Throw new turn errors through turnError() in src/errors.mjs; a test checks the list.
+- A stopped call whose fallback move the game refuses is still named 'stopped' on its row and in
+  retryable().error (1.6.1), not after the refusal: a stopped call is not sent again on its own.
 - Step `fallback` is optional: omit it by default so AI failures (upstream 5xx,
   network, or exhausted repair) do not silently substitute deterministic rules.
   Inspect `game.turn.retryable()` and call `game.turn.retry()` on a player click
