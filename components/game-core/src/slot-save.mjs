@@ -15,9 +15,9 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
+export function createSlotSaves(save, { game, onWrite, name, limits, max } = {}) {
   const live = createLiveRecord(save, { game, limits, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
-  const store = createSlotStore(save, { game, limits, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
+  const store = createSlotStore(save, { game, limits, max, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
   //   recorded: the turn that only the live record holds, settled: it has its outcome }
   let active = null;
@@ -137,7 +137,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
       if (had) slot.keys.set(key, before); else slot.keys.delete(key);
     };
     if (value === GONE) slot.keys.delete(key); else slot.keys.set(key, value);
-    if (live.ours() && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
+    // A write that finds no slot fails below, without costing the record its place.
+    if (live.ours() && (slot.key || store.freeKey()) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
       return live.giveWay().then(() => persist(slot, key, value));
     }

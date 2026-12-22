@@ -12,8 +12,9 @@ export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }
   'hg-pending', 'hg-pending-1', 'hg-pending-2']);
 
 /** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
- * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes. */
-export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null } = {}) {
+ * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes.
+ * `max`: no new slot is taken once the card uses this many keys; the slots there are stay usable. */
+export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
@@ -38,7 +39,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
   function usage() {
     const all = withoutSpare().keys();
     const legacy = legacyKeys().length;
-    return { usedKeys: all.length, totalKeys: MAX_KEYS, legacyKeys: legacy, freeSlots: MAX_KEYS - all.length };
+    return { usedKeys: all.length, totalKeys: max, legacyKeys: legacy, freeSlots: Math.max(0, max - all.length) };
   }
 
   function list() {
