@@ -146,6 +146,27 @@ test('the confirmed request is the very same one; if it fails, the next try is a
   assert.equal(p.ops.size, 3, 'a new key, or the platform would answer with the failure again');
 });
 
+for (const charged of [0, 2]) test(`an answer whose call is not on the list is not asked for again and again (charged ${charged})`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call } = await p.running(A, a);
+  A.close();
+  call.settle(7, { charged });
+  p.transcript.contexts.splice(-2); // another tab moved the stream to an earlier save
+  const b = await p.play(p.open());
+  assert.equal((await b.turn.resume({ manual: true })).rows.at(-1).error, 'confirmation_required');
+  assert.equal((await b.turn.retry()).rows.at(-1).status, 'unknown');
+  assert.equal(p.ops.size, 2, 'the same request, answered as before');
+  // Also after a reload: that it was answered is on record.
+  const c = await p.play(p.open());
+  const checked = (await c.turn.resume({ manual: true })).rows.at(-1);
+  assert.deepEqual([checked.status, checked.error, checked.charged],
+    charged ? ['failed', 'discarded', 2] : ['stopped', 'confirmation_required', null]);
+  assert.equal(p.ops.size, 2);
+  assert.deepEqual(rows(await c.turn.retry()), applied);
+  assert.deepEqual([p.ops.size, c.state.value, c.locked], [3, 6, null]);
+});
+
 test('a copied conversation does not pick up the turn of the one it was copied from', async () => {
   const p = platform();
   const [A, a] = await p.begin();

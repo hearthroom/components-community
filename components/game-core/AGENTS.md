@@ -306,6 +306,10 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   sent. game.turn.retry(), once the player confirms, sends the very same request with the same
   idempotency key: should the first one still arrive, only one of the two is charged. Outside a
   batch (maxCharge) this is new; a batch is closed instead, as before.
+- An answer whose call is not on the seat's list (another tab moved the stream) is never
+  applied. If it was charged, the next check reports the row as failed, error 'discarded', with
+  that charge, and retry() is a new call; charged nothing, it is 'confirmation_required' and
+  retry() is a new call too.
 - hg-live is one of the card's 10 save keys. It is taken with the first save, counts as free in
   slots.usage(), and gives way to the tenth save. A card that keeps keys of its own should not
   use names starting with hg-, and should leave one key free: with none left a page that goes

@@ -763,18 +763,22 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
       }
       if (response.status !== 'admission_denied') {
-        if (operation.recovery) {
-          // An answer fetched again counts only if the list, read afresh, still holds the call.
-          saves.forgetReads();
-          if (task.inFlight && Number.isSafeInteger(response.charged)) task.inFlight.charged = response.charged;
-        }
+        // An answer fetched again counts only if the list, read afresh, still holds the call.
+        if (operation.recovery) saves.forgetReads();
         const confirmed = await saves.capture({ scopes: taskScopes(task) });
         if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
         if (!saves.positionMatches(task.position, confirmed)) return 'unknown';
         if (hasLaterAdmission(task, confirmed)) return 'stale';
         if (response.callId && !confirmed.contexts.some((scope) => (scope.source ?? 'card') === 'card' &&
           scope.context === operation.context && (scope.instance ?? '') === (operation.instance ?? '') &&
-          scope.entries.some((entry) => entry.callId === response.callId))) return 'unknown';
+          scope.entries.some((entry) => entry.callId === response.callId))) {
+          // Answered, but not on the list: asking again with this key would only bring the same
+          // answer. What it was charged is kept for the check that follows, over any record of
+          // this call already written.
+          if (task.inFlight) task.inFlight.charged = response.charged;
+          persistedInFlightKey = null;
+          return 'unknown';
+        }
         if (response.status === 'complete' || modelFailures.has(response.status)) {
           task.admitted = true;
           task.position = saves.settlePosition(confirmed.position, operation);
@@ -1744,7 +1748,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.batch = closing;
           return keepUnresolved(task, epoch);
         }
-        const lost = admission === 'missing' ? chargedOffRecord(task, batchReceipt) : 0;
+        const lost = admission === 'missing' ? chargedOffRecord(task, batchReceipt) || (operation.charged ?? 0) : 0;
         if (lost > 0) {
           // It was charged, but its answer belongs to a record this game is no longer on: name
           // the charge, so sending the step again is a choice to pay again.
@@ -1754,15 +1758,16 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.failedAt ??= { offset, error: 'discarded', channel: 'context' };
           note(task, row(task, offset, 'failed', lost, true, 'discarded'));
           status = 'done';
-        } else if (admission === 'missing' && operation.confirmed) {
+        } else if (admission === 'missing' && operation.confirmed && operation.charged === undefined) {
           status = await contextStep(task, step, item, offset, epoch, operation);
         } else if (admission === 'missing') {
           // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
           task.inFlight = null;
           task.stopReason = 'confirmation_required';
-          // It may still be on its way, and outside a batch nothing holds it off: the confirmed
-          // retry sends this very request, so whichever arrives first is the only one charged.
-          const resend = task.maxCharge == null && !operation.batch ? { operation, contexts: task.position.contexts } : null;
+          // Never answered, it may still be on its way, and outside a batch nothing holds it off:
+          // the confirmed retry sends this very request, so whichever arrives first is the only
+          // one charged.
+          const resend = task.maxCharge == null && !operation.batch && operation.charged === undefined ? { operation, contexts: task.position.contexts } : null;
           task.failedAt ??= { offset, error: task.stopReason, channel: 'context', ...(resend ? { resend } : {}) };
           note(task, row(task, offset, 'stopped', null, null, task.stopReason));
           status = 'done';
