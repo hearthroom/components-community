@@ -626,13 +626,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       syncTaskState(task);
       await saves.validatePending(task, { reserve });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-      // Stored nowhere else before it settles. Without the record (no room, a failed write) the
-      // call goes out all the same.
-      await runtime.slots?.recordTurn(task);
-      if (epoch !== runtime.epoch) {
-        await runtime.slots?.forgetTurn(task);
-        throw turnError('conversation_changed', 'Conversation changed');
-      }
+      // Stored nowhere else before it settles. The write is on its way before the call and the call
+      // does not wait for it: in that time another tab could play on, and both would be charged.
+      // Without the record (no room, a failed write) the call goes out all the same.
+      void runtime.slots?.recordTurn(task);
       retryState = null;
       return;
     }

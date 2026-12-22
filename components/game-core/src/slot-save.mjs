@@ -19,10 +19,12 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   const live = createLiveRecord(save, { game, limits, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
   const store = createSlotStore(save, { game, limits, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
-  //   recorded: the turn on its way that only the live record holds }
+  //   recorded: the turn that only the live record holds, settled: it has its outcome }
   let active = null;
   // Names this page in the records it writes.
   const page = Math.random().toString(36).slice(2);
+  // The call of the newest record.
+  let lastRecorded = null;
   let queue = Promise.resolve();
 
   function rowsOf(value) {
@@ -123,13 +125,14 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   function persist(slot, key, value) {
     const had = slot.keys.has(key);
     const before = slot.keys.get(key);
-    // A journal written to the slot takes the record's place.
-    const { recorded } = slot;
-    if (key === PENDING) slot.recorded = null;
+    // A journal written to the slot takes the record's place; so does the index of a checkpoint
+    // made since the turn settled. The parts of that checkpoint, stored before it, do not.
+    const { recorded, settled: over } = slot;
+    if (key === PENDING || (over && key === META)) { slot.recorded = null; slot.settled = false; }
     // What this write stands for once it is stored: a call recorded after it is not part of it.
     const settled = slot.recorded ? null : live.rows()[slot.conversation];
     const undo = () => {
-      if (key === PENDING && !slot.recorded) slot.recorded = recorded;
+      if (recorded && !slot.recorded) { slot.recorded = recorded; slot.settled = over; }
       if (value === GONE ? slot.keys.has(key) : slot.keys.get(key) !== value) return;
       if (had) slot.keys.set(key, before); else slot.keys.delete(key);
     };
@@ -170,24 +173,27 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
     return row.on === fingerprint(save.get(key)) || h.live === `${row.page}:${idOf(row.task)}`;
   }
 
-  /** Record the turn about to be sent, leaving the slot alone. Never rejects. */
+  /** Record the turn about to be sent, leaving the slot alone. The write is on its way when this
+   * returns (after one still under way); the promise is its outcome and never rejects. */
   async function recordTurn(task) {
     const slot = active;
     if (!slot) return;
     const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
     slot.recorded = idOf(task);
+    slot.settled = false;
+    const before = live.rows()[slot.conversation];
+    const { key } = task.inFlight;
+    lastRecorded = key;
     if (await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() })) return;
     // What is on record is then an earlier step of this turn, which no longer tells where it is.
-    if (slot.recorded === idOf(task)) slot.recorded = null;
-    await live.drop(slot.conversation, live.rows()[slot.conversation]);
+    if (lastRecorded === key) slot.recorded = null;
+    await live.drop(slot.conversation, before);
   }
 
   /** The recorded turn was not sent after all. */
   async function forgetTurn(task) {
     if (active?.recorded === idOf(task)) active.recorded = null;
-    const { conversation } = task.position;
-    const row = live.rows()[conversation];
-    if (row && idOf(row.task) === idOf(task)) await live.drop(conversation, row);
+    await live.drop(task.position.conversation, { task: { inFlight: { ...task.inFlight } } });
   }
 
   /** The recorded turn this conversation goes on with, or null. */
@@ -311,7 +317,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits } = {}) {
   }
 
   return { recordTurn, forgetTurn, recordedTurn, takeRecord,
-    /** The recorded turn has its outcome: the next write of the slot stands for it. */
-    turnSettled() { if (active) active.recorded = null; },
+    /** The recorded turn has its outcome: the next checkpoint stands for it. */
+    turnSettled() { if (active) active.settled = true; },
     save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

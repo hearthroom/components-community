@@ -325,8 +325,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   of its own should not use names starting with hg-.
 - The record is best effort. It is left out when fewer than two keys or 64 KB are free, when it
   cannot be written, and past 28 writes a minute; another chat of the card can replace it. The call
-  is sent all the same, and a page that goes away is then where it was before 1.8.0.
+  does not wait for it and is sent all the same, and a page that goes away is then where it was
+  before 1.8.0.
 - A turn with maxCharge is stored in the save slot before each call, as before.
+- Known limitation, with the game open in two tabs: a turn cancelled before it was sent can show as
+  on its way after a reload. resume({ manual: true }) ends it; nothing is sent or charged.
 - When the call cannot be found, resume() ends the step with error 'confirmation_required' and
   nothing is sent. retry(), once the player confirms, is a new request. If the first one was only
   late, both are charged, as before.

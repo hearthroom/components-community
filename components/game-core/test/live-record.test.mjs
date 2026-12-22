@@ -138,6 +138,107 @@ for (const options of caps) test(`cancelled after any save or right after the ca
   assert.ok(points >= 2, `${points} points`);
 });
 
+for (const saved of [false, true]) test(`the page dies between the two writes of a save made right after the turn: the turn is there, once (the next page ${saved ? 'saves' : 'does not save'})`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { set } = A.sdk.save;
+  await a.turn.run(step);
+  A.sdk.save.set = async (key, value) => { await set(key, value); if (key === 'hg-s0') die(A); };
+  await a.save.checkpoint().catch(() => {});
+  assert.equal(p.saved(), 3);
+  for (let i = 0; i < 2; i++) {
+    const b = await p.play(p.open());
+    if (i === 0 || b.turn.pending()) await b.turn.resume({ manual: true });
+    assert.deepEqual([b.locked, b.state.value, p.ops.size], [null, 6, 2]);
+    if (saved) await b.save.checkpoint();
+  }
+  const c = await p.play(p.open());
+  await c.turn.resume({ manual: true }).catch(() => {});
+  assert.deepEqual(rows(await c.turn.run(step)), applied);
+  assert.deepEqual([c.state.value, p.ops.size], [9, 3]);
+});
+
+test('the record is on its way before the call, and the call does not wait for it', async (t) => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  t.after(() => A.close());
+  const order = [];
+  const { set } = A.sdk.save;
+  const { run } = A.sdk.context;
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  A.sdk.save.set = async (key, value) => { if (key === 'hg-live') order.push('record'); await set(key, value); if (key === 'hg-live') await answered; };
+  A.sdk.context.run = (...args) => { order.push('call'); return run(...args); };
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.deepEqual(order, ['record', 'call']);
+  answer();
+  await a.save.checkpoint();
+  await sleep(20);
+  assert.deepEqual(p.keys(), ['hg-s0']);
+});
+
+test('the platform is slow to store the record and another tab plays meanwhile: one turn is paid, as in 1.6.3', async (t) => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const B = p.open();
+  const b = await p.play(B);
+  t.after(() => { A.close(); B.close(); });
+  const { set } = B.sdk.save;
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  B.sdk.save.set = async (key, value) => { await set(key, value); if (key === 'hg-live') await answered; };
+  const { call, result } = await p.running(B, b);
+  await a.turn.run(step, { maxCharge: 50 }).catch(() => {});
+  answer();
+  call.settle(3);
+  assert.deepEqual(rows(await result), applied);
+  await b.save.checkpoint();
+  assert.equal(p.ops.size, 2);
+  for (let i = 0; i < 2; i++) {
+    const c = await p.play(p.open());
+    assert.deepEqual([c.locked, c.turn.pending(), c.state.value], [null, null, 6]);
+    if (i) assert.deepEqual(rows(await c.turn.run(step)), applied);
+  }
+});
+
+// Known limitation: two tabs in two conversations. Removing the record of a turn that was never
+// sent can be undone by the other tab, which still has it. One check gets the player out.
+for (const how of ['another conversation writes it back', 'its removal fails']) test(`a cancelled turn whose record stays (${how}): one check ends it, nothing is sent or charged`, async (t) => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const q = platform({ disk: p.disk, id: 'other' });
+  const { set } = A.sdk.save;
+  let B;
+  A.sdk.save.set = async (key, value) => {
+    await set(key, value);
+    if (key !== 'hg-live') return;
+    if (how === 'its removal fails') A.fail = (k) => (k === 'hg-live' ? offline() : null);
+    else B = q.open();
+    void a.turn.cancel();
+  };
+  await a.turn.run(step).catch(() => {});
+  await sleep(20);
+  let calls = p.ops.size;
+  assert.equal(calls, 1);
+  if (B) {
+    assert.equal(p.disk.has('hg-live'), false);
+    const b = await q.play(B);
+    b.save.startNew();
+    const { call, result } = await q.running(B, b);
+    t.after(async () => { call.settle(3); await result; });
+  }
+  A.close();
+  for (let i = 0; i < 3; i++) {
+    const c = await p.play(p.open());
+    if (i === 0) {
+      assert.ok(c.turn.pending());
+      await c.turn.resume({ manual: true });
+    }
+    assert.deepEqual([c.turn.pending(), c.locked, c.state.value, p.ops.size], [null, null, 3, calls], `page ${i + 1}`);
+    if (i === 2) assert.deepEqual(rows(await c.turn.run(step)), applied);
+  }
+});
+
 test('stopped with the record written and the call not yet sent: nothing is sent, and nothing is left to confirm', async () => {
   const p = platform();
   const [A, a] = await p.begin();
