@@ -89,7 +89,7 @@ node my-game/demo-counter.mjs
 | `game.log()`、`game.replay(log)`、`hashState(state)` | 匯出操作紀錄、從相同起點重播並比對狀態雜湊，方便排查 bug |
 | `game.turn.run(steps)` | 玩家按下行動後直接執行 AI 回合；不向玩家顯示預估或上限積分，實際花費由平台卡片操作紀錄顯示 |
 | `game.turn.resume({ manual: true })` | 付費回合送出結果不明時，等玩家點擊核對後繼續確認狀態 |
-| `game.turn.stop()` | 給卡片自己的停止鍵用：停掉送出中的呼叫，照已用量扣點，後面不再送出。有預設動作的步驟會照預設動作走完，其他步驟可用 `game.turn.retry()` 從停下的地方繼續。沒有呼叫在跑時回傳 `false`。已知限制：停止 `ai.call` 的同時剛好斷線，已扣點的結果可能取不回；回合不受影響 |
+| `game.turn.stop()` | 給卡片自己的停止鍵用：停掉送出中的呼叫，照已用量扣點，後面不再送出。有預設動作的步驟會照預設動作走完，其他步驟可用 `game.turn.retry()` 從停下的地方繼續。沒有呼叫在跑時回傳 `false`。`ai.call` 沒收到結果、以 `unknown` 結束時，在遊戲狀態沒變的情況下再呼叫一次同樣的內容，就會拿回第一次的結果，不會重複扣點 |
 | `game.save.continueFromSave()` | 回合丟出 `unsaved_progress`（存檔之後的付費回合無法重播，例如 `replay: 'none'` 的步驟）時，從存檔接著玩；之後再跑一次該回合 |
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 讀取目前對話的存檔、開新局，或主動存下一個檢查點 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 從素材清單查詢網址，或預先載入一整組素材 |

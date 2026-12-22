@@ -310,8 +310,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - Do not use game.turn.cancel() for a stop button: it gives the turn up and leaves nothing to retry.
 - A reply in the main chat is stopped with the chat's own stop button, not with this.
 - With game-turn-ux call turnUx.stop() instead: it also ends the pause before an automatic retry.
-- Known limitation: when ai.call is stopped just as the connection drops, its result can be lost
-  although it was charged. A turn is not affected: its call is checked later.
+- When the answer of an ai.call is lost (a dropped connection, also at the very moment of a stop) it
+  returns status 'unknown' and nothing more is sent. Make the same call again (same step, input,
+  instance and batch, no move in between) to get that answer: since 1.8.1 the very same request goes
+  out, so it is charged once whether or not the first one arrived. The page remembers only the last
+  such call, until it is reloaded or a save is loaded.
 
 ## A page that goes away during a paid call (1.8.0, with { slots: true })
 
@@ -334,8 +337,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - Known limitation, with the game open in two tabs: a turn cancelled before it was sent can show as
   on its way after a reload. resume({ manual: true }) ends it; nothing is sent or charged.
 - When the call cannot be found, resume() ends the step with error 'confirmation_required' and
-  nothing is sent. retry(), once the player confirms, is a new request. If the first one was only
-  late, both are charged, as before.
+  nothing is sent. Since 1.8.1 retry(), once the player confirms, sends the very same request, so if
+  the first one was only late the two count as one and are charged once. Its result was asked for
+  with the game as it was then. When that request fails, the next retry() is a new one.
+- retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
+  the first one was only late, both are charged. The same goes for games without { slots: true }.
 
 ## When the server stops answering (1.2.0–1.2.2)
 
