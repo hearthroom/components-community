@@ -147,10 +147,12 @@ export function createChannelHost() {
     if (!key || admitted.has(key)) return;
     admitted.set(key, chain().findLast((node) => node.type !== 'call').id);
   }
+  // callId -> the request key it was sent with, as far as an answer or its entry told.
+  const calls = new Map();
   const onLine = (key) => !admitted.has(key) || chain().some((node) => node.id === admitted.get(key));
 
   const host = {
-    channel, prepare, record, admit, onLine, stats, busyOnRestore: 0,
+    channel, prepare, record, admit, onLine, calls, stats, busyOnRestore: 0,
     live: () => nodes.size,
     checkpoints: () => pins.length,
     /** The prompt rows a context instance has on the current chain (for assertions). */
@@ -166,7 +168,8 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const run = sdk.context.run.bind(sdk.context);
   const wrapped = Object.create(sdk);
   wrapped.capabilities = () => ({ ...sdk.capabilities(), channels: true });
-  wrapped.channel = host.channel;
+  let replaced = null;
+  Object.defineProperty(wrapped, 'channel', { get: () => replaced ?? host.channel, set: (value) => { replaced = value; }, enumerable: true });
   // The server prices a quote with the same request as the run, so both refuse.
   const fits = (decl, instance, vars) => {
     const { history, input } = host.prepare(decl, instance, vars);
@@ -177,7 +180,6 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
   const quote = sdk.context.quote?.bind(sdk.context);
   const quoteMany = sdk.context.quoteMany?.bind(sdk.context);
   const list = sdk.context.list?.bind(sdk.context);
-  const lines = new Map(); // callId -> the request key it was sent with
   wrapped.context = Object.assign(Object.create(sdk.context), {
     async list(id, options = {}) {
       if (!onStream(id)) return list(id, options);
@@ -186,10 +188,10 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       let afterSeq = options.afterSeq ?? 0;
       for (;;) {
         const page = await list(id, { ...options, afterSeq });
-        const keep = (e) => { if (e.role === 'user') lines.set(e.callId, e.vars?.hg?.operation); };
+        const keep = (e) => { if (e.role === 'user' && !host.calls.has(e.callId)) host.calls.set(e.callId, e.vars?.hg?.operation); };
         page.entries.forEach(keep);
         // A page that starts at an answer: its question, and with it the call's place, is before it.
-        if (page.entries.some((e) => !lines.has(e.callId))) {
+        if (page.entries.some((e) => !host.calls.has(e.callId))) {
           for (let at = 0; at < afterSeq;) {
             const before = await list(id, { ...options, afterSeq: at });
             before.entries.forEach(keep);
@@ -198,7 +200,7 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
           }
         }
         for (const e of page.entries) {
-          if (host.onLine(lines.get(e.callId))) entries.push(e);
+          if (host.onLine(host.calls.get(e.callId))) entries.push(e);
         }
         const more = Number.isSafeInteger(page.nextAfterSeq) && page.nextAfterSeq > afterSeq && page.entries.length >= limit;
         if (entries.length >= limit) return { ...page, entries: entries.slice(0, limit), nextAfterSeq: entries[limit - 1].seq };
@@ -232,6 +234,7 @@ export function withChannel(sdk, { contexts, tokens = estimateTokens, overhead =
       host.lastRun = { id, instance, input, history, used };
       host.admit(opts.idempotencyKey);
       const response = await run(id, vars, opts);
+      if (response?.callId) host.calls.set(response.callId, opts.idempotencyKey);
       if (response?.status === 'complete') {
         const reply = response.text || JSON.stringify(response.toolCall?.args ?? null);
         host.record(decl, instance, input, reply);

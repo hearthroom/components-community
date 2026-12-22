@@ -497,3 +497,79 @@ test('a narration right after a load moves the stream first, and the game plays 
   assert.equal(p.sends, sent + 1);
   await plays(p, a, 3);
 });
+
+/** The next append reaches the stream; its answer is kept until released. */
+function holdAppend(p) {
+  const { append } = p.host.channel;
+  const state = { reached: false };
+  const gate = new Promise((resolve) => { state.release = resolve; });
+  p.host.channel.append = async (events) => {
+    p.host.channel.append = append;
+    const out = await append(events);
+    state.reached = true;
+    await gate;
+    return out;
+  };
+  return state;
+}
+
+test('the player goes to another conversation while the stream is being written: that one keeps its record', async () => {
+  // One stream per conversation, as on the platform.
+  const p = platform();
+  const hosts = new Map();
+  const streamOf = (id) => { if (!hosts.has(id)) hosts.set(id, createChannelHost()); return hosts.get(id); };
+  const host = new Proxy({}, { get: (_, key) => streamOf(p.transcript.id)[key], set: (_, key, value) => { streamOf(p.transcript.id)[key] = value; return true; } });
+  const { open } = p;
+  p.host = host;
+  const page = () => open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) });
+  const second = page();
+  const b = await p.play(second, channelDefinition());
+  b.save.startNew();
+  await plays(p, b, 0);
+  await b.save.checkpoint();
+  second.close();
+  const there = { ...p.transcript };
+  Object.assign(p.transcript, { id: 'first', messages: [], contexts: [] });
+  const A = page();
+  const a = await p.play(A, channelDefinition());
+  assert.equal(a.save.startNew(), true);
+  a.dispatch('note', { text: 'first' });
+  const held = holdAppend(p);
+  const run = a.turn.run(step).catch((error) => error.code);
+  for (let i = 0; !held.reached && i < 200; i++) await sleep(5);
+  assert.ok(held.reached);
+  Object.assign(p.transcript, there);
+  A.f.emit('conversation:switch', { conversationId: there.id });
+  await run;
+  await sleep(300);
+  held.release();
+  await sleep(50);
+  assert.equal(a.state.value, 6);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal(streamOf(there.id).stats.restores, 1, 'only its own new game moved it');
+  assert.equal(streamOf(there.id).seen(seat).length, 6, 'its seat still remembers the calls before');
+  assert.equal(streamOf('first').stats.appends, 1);
+});
+
+for (const how of ['stop', 'cancel']) test(`${how}() while the stream is being written, then an earlier save or a new game: the stream follows that one`, async () => {
+  for (const [name, [from, move]] of Object.entries(moves).slice(0, 3)) {
+    const p = streamPlatform();
+    const [, a] = await ahead(p);
+    a.dispatch('note', { text: 'later' });
+    const held = holdAppend(p);
+    const run = a.turn.run(step).catch((error) => error.code);
+    for (let i = 0; !held.reached && i < 200; i++) await sleep(5);
+    assert.ok(held.reached);
+    a.turn[how]();
+    await run;
+    const { restore } = p.host.channel;
+    const asked = [];
+    p.host.channel.restore = (token) => { asked.push(token); return restore(token); };
+    const moving = move(a);
+    await sleep(50);
+    held.release();
+    await moving;
+    await plays(p, a, from);
+    assert.deepEqual(asked.map((token) => token === null), [name === 'a new game'], name);
+  }
+});
