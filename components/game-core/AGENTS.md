@@ -421,7 +421,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   after it opened, and for steps with replay: 'none' (every multi-context-table seat). They are
   adopted when they were asked about the very states this game goes through, all of them or none.
   The save has to have been left alone for a minute, the calls have to be of one page and to have
-  been over when this page opened, and none may have been made since. Games already locked by an
+  been over when this page opened, and none may have been made since. The page has to restore its
+  save within half a minute of opening: it never sees a save written after that. Games already locked by an
   older version come back too.
 - Calls of the save's own line that do not fit the game as it is now (the player has moved
   differently since): the next game.turn.run() throws unsaved_progress (sent: false, charged: 0) and
@@ -431,7 +432,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   page's, whose save this one cannot see; a call that was running when the page opened (until it is
   over and the page is reloaded); calls made by another page since; calls of several pages; a last
   call that failed in a step with a fallback, which may have been played; seats declared
-  visible: false (their calls are not in the listing); a new game that had no save yet; and a card
+  visible: false (their calls are not in the listing); a new game that had no save
+  yet, in a browser that cannot keep the record; and a card
   that writes a checkpoint before its first turn after opening. The way on that always works is a
   new chat; the stuck game stays as it is. In the same chat another save or a new game works only
   after a reload and before the next turn starts (above): once game.locked is set both reject. A
@@ -440,3 +442,6 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - Known limitation: a page opened while another device receives an answer, after a minute without a
   save, takes the same answer. Whoever plays on first goes on, and the other locks as before. A move
   the other player made in those seconds, after the answer, is then lost.
+- Known limitation, for steps with replay: 'none': the state's hash does not cover the position of
+  the random numbers. After two different moves that leave the same state but draw a different
+  number of times, the adopted answer can roll other numbers than the page that was lost showed.

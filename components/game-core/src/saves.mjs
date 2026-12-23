@@ -134,6 +134,8 @@ const READ_WAIT_MAX_MS = 30_000;
 const READ_WAIT_DEFAULT_MS = 1_000;
 // How long a turn waits for the list of seats before it goes without it.
 const SEATS_WAIT_MS = 10_000;
+// How long after it opened a page may still take what the platform lists for what its saves know.
+const SEATS_OPENING_MS = 30_000;
 
 function readGate(signals) {
   return { until: 0, since: 0, signals: signals.filter(Boolean) };
@@ -401,15 +403,16 @@ export function saveSystem(runtime) {
   let restoredExecution = null;
   // Two clocks: one can be set back, the other may stand still while the device sleeps.
   const [openedAt, openedTick] = [Date.now(), performance.now()];
-  const justOpened = () => {
+  const justOpened = (ms = JUST_OPENED_MS) => {
     const open = Date.now() - openedAt;
-    return open >= 0 && Math.max(open, performance.now() - openedTick) <= JUST_OPENED_MS;
+    return open >= 0 && Math.max(open, performance.now() - openedTick) <= ms;
   };
   // Whether the restored save had sat unchanged for QUIET_MS: only then are the paid calls of
   // the line that wrote it taken as this game's own, and not as another tab still playing.
   let restoredQuiet = false;
   // The seats as they were when the page had just read its save (seatsAtOpening).
   let opening = null;
+  let firstSeats = null;
   // Paid calls of this game line that could not be adopted: the player may choose to go on from
   // the save without them (game.save.continueFromSave()).
   let unadoptable = null;
@@ -2393,10 +2396,12 @@ export function saveSystem(runtime) {
     return { represented, candidates };
   }
 
-  /** The tools a context's steps are answered with. */
-  const stepTools = (context) => new Set(Object.values(def.steps ?? {})
-    .filter((step) => step.channel === 'context' && step.context === context && typeof step.tool === 'string')
-    .map((step) => step.tool.trim()));
+  /** Whether a step of this context is answered with this tool. One that names none takes any. */
+  const stepsOf = (context) => Object.values(def.steps ?? {}).filter((step) => step.channel === 'context' && step.context === context);
+  const answers = (context, name) => stepsOf(context).some((step) => {
+    const tool = typeof step.tool === 'string' ? step.tool.trim() : '';
+    return !tool || tool === name;
+  });
 
   function takeCalls(represented, cursors, machine, adopted) {
     const paid = latestPaid([...(represented.paid ?? []), ...cursors]);
@@ -2419,10 +2424,16 @@ export function saveSystem(runtime) {
   // A page cannot see what other pages save after it opened. A call may therefore be taken for a
   // lost one only if it was over when this page read its save, and that save had been left alone
   // for QUIET_MS: whoever is still playing writes theirs within seconds of an answer.
-  function seatsAtOpening() {
+  // The page reads the store once, when it opens, and never sees it change. So the seats are read
+  // once too, right then: read later, they would vouch for calls that a newer save already holds.
+  function seatsAtOpening(restored) {
     opening = null;
-    if (!runtime.slots || !restoredQuiet || !runtime.capabilities().contexts || !sdk.context?.instances) return;
-    opening = { epoch: runtime.epoch, g: runtime.machine.g, seats: seatsNow().catch(() => null) };
+    const conversation = currentPosition?.conversation ?? null;
+    if (!firstSeats) {
+      const now = restored && restoredQuiet && runtime.slots && justOpened(SEATS_OPENING_MS) && runtime.capabilities().contexts && sdk.context?.instances;
+      firstSeats = { conversation: now ? conversation : null, seats: now ? seatsNow().catch(() => null) : null };
+    }
+    if (restored && restoredQuiet && conversation && firstSeats.conversation === conversation) opening = { epoch: runtime.epoch, seats: firstSeats.seats };
   }
 
   /** Whether these calls had all been answered when the page opened, and none was made since. */
@@ -2450,14 +2461,19 @@ export function saveSystem(runtime) {
     const calls = candidates.map((c) => {
       const { execution, base, commands, from, through } = c.hg;
       const rest = c.cursor.operation.slice(prefix.length);
-      const turn = typeof execution === 'string' && rest.startsWith(`${execution}:`) ? Number(rest.slice(execution.length + 1).split(':')[0]) : NaN;
+      // turn:step:attempt, and rN for the Nth time the player had the turn tried again.
+      const [turn, offset, attempt, again = 'r0'] = typeof execution === 'string' && rest.startsWith(`${execution}:`)
+        ? rest.slice(execution.length + 1).split(':') : [];
+      const order = [turn, offset, again.slice(1), attempt].map(Number);
       const replay = Array.isArray(commands) && Number.isSafeInteger(from) && through - from + 1 === commands.length;
       // at: the number of moves in the game when the call was made.
-      return { ...c, base, turn, replay, at: replay ? through : commands === undefined && base?.kind === 'snapshot' ? base.g : NaN };
-    }).sort((a, b) => a.at - b.at || a.cursor.seq - b.cursor.seq);
-    // One page's calls, all answered, none from before this page's save.
-    if (!calls.length || calls.some((c) => c.hg.broken || !c.cursor.settled || !Number.isSafeInteger(c.turn) || c.turn < 1 ||
-      !(c.at >= opening.g) || c.hg.execution !== calls[0].hg.execution)) return null;
+      return { ...c, base, turn: order[0], order, replay, at: replay ? through : commands === undefined && base?.kind === 'snapshot' ? base.g : NaN };
+    });
+    // One page's calls, all answered.
+    if (!calls.length || calls.some((c) => c.hg.broken || !c.cursor.settled || !c.order.every(Number.isSafeInteger) || c.turn < 1 ||
+      c.hg.execution !== calls[0].hg.execution)) return null;
+    // As they were made: seats count their calls apart, so their numbers say nothing here.
+    calls.sort((a, b) => a.order.map((n, i) => n - b.order[i]).find(Boolean) ?? 0);
     const { epoch, revision } = runtime;
     const same = () => {
       if (signals.some((signal) => signal.aborted)) throw abortError();
@@ -2486,21 +2502,21 @@ export function saveSystem(runtime) {
         } catch { return null; }
       }
       if (c.at !== machine.g) return null;
+      machine.turn = Math.max(machine.turn, c.turn); // counts as a turn whatever came of it
       if (!c.replay) {
         const hash = await hashState(machine.state);
         if (!same() || c.base.hash !== hash) return null;
         bases.add(canonical(c.base));
       }
       const tool = c.terminal.toolCall;
-      const steps = Object.values(def.steps ?? {}).filter((step) => step.channel === 'context' && step.context === c.context);
-      if (c.terminal.status === 'complete' && tool?.valid && stepTools(c.context).has(tool.name)) {
+      if (c.terminal.status === 'complete' && tool?.valid && typeof tool.name === 'string' && answers(c.context, tool.name)) {
         try {
-          take({ name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1, turn: Math.max(machine.turn, c.turn) });
+          take({ name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1, turn: machine.turn });
           continue;
         } catch { /* the game refused the move then too */ }
       }
       // Asked again, or its fallback was played: the next call shows which. The last one does not.
-      if (i === calls.length - 1 && steps.some((step) => step.fallback)) return null;
+      if (i === calls.length - 1 && stepsOf(c.context).some((step) => step.fallback)) return null;
     }
     return takeCalls(represented, calls.map((c) => c.cursor), machine, adopted);
   }
@@ -2548,7 +2564,7 @@ export function saveSystem(runtime) {
         const tool = c.terminal.toolCall;
         // The step's own tool only: a reply that called something else was not applied then either.
         if (c.terminal.status !== 'complete' || !tool?.valid || typeof tool.name !== 'string' ||
-            !stepTools(c.context).has(tool.name)) continue;
+            !answers(c.context, tool.name)) continue;
         const row = { name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1,
           turn: Math.max(machine.turn, c.turn) };
         try {
@@ -2567,7 +2583,7 @@ export function saveSystem(runtime) {
 
   async function open(slot, options) {
     const restored = await restore(slot, options);
-    if (restored) seatsAtOpening();
+    seatsAtOpening(restored);
     // The next turn waits for this; a listing that cannot be read excuses nothing.
     if (restored && !slot && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
     return restored;

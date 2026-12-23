@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
+import { createGame } from '../src/index.mjs';
 import { createLiveRecord } from '../src/live-record.mjs';
 import { channelDefinition } from './support/channel-game.mjs';
 import { browser, die, offline, platform, rows, sleep, step } from './support/tabs.mjs';
@@ -514,4 +515,148 @@ test('a page of another chat does not remove a record it cannot judge', async ()
   assert.ok(next.turn.pending());
   assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
   assert.equal(next.state.value, 14);
+});
+
+for (const [again, first, wait] of [['reads its save again minutes later', true, 120_000], ['reads its save again seconds later', true, 10_000],
+  ['reads its save for the first time minutes later', false, 120_000]]) {
+  test(`a page ${again}: what another page has saved since is not written over`, async (t) => {
+    const def = definition();
+    const p = platform();
+    (await p.begin(def))[0].close();
+    later(t, 61_000);
+    const tab = p.open();
+    const here = first ? await p.play(tab, def) : createGame(def, tab.sdk, { seed: 'seed', storage: null, slots: true });
+    await sleep(10);
+    later(t, wait / 2);
+    const [, other] = await reopen({ p, def });
+    turnTo(other);
+    assert.deepEqual(rows(await other.turn.run(step)), applied);
+    other.dispatch('move', { by: 9 });
+    await other.save.checkpoint();
+    assert.equal(p.saved(), 16);
+    later(t, wait / 2);
+    await here.save.restore();
+    turnTo(here);
+    assert.deepEqual(rows(await here.turn.run(step)), locked);
+    await here.save.checkpoint();
+    assert.deepEqual([p.saved(), p.ops.size], [16, 2]);
+  });
+}
+
+test('a page that reads its save twice right after it opened still takes a lost call over', async (t) => {
+  const cut = await cutOff({ def: channelDefinition() });
+  later(t, 61_000);
+  const [, game] = await reopen(cut);
+  await game.save.restore();
+  turnTo(game);
+  assert.deepEqual(rows(await game.turn.run(step)), adopted);
+  assert.deepEqual([game.state.value, cut.p.ops.size], [11, cut.sends]);
+});
+
+for (const [who, reopened] of [['a page just opened', true], ['the page that saved', false]]) {
+  test(`a step that leaves the tool to the model, sent by ${who}: its answer counts`, async (t) => {
+    const def = definition();
+    def.steps = { ...def.steps, resolve: { ...def.steps.resolve, tool: undefined, fallback: undefined } };
+    const cut = await cutOff({ def, reopened });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    turnTo(game);
+    assert.deepEqual(rows(await game.turn.run(step)), adopted);
+    assert.equal(game.state.value, 11);
+  });
+}
+
+test('a failed call that is taken over counts as a turn, as on the page that made it', async (t) => {
+  const def = definition();
+  const { apply } = def.commands.move;
+  def.commands = { ...def.commands, move: { ...def.commands.move, apply: (state, args, env) => { state.at = env.turn; return apply(state, args, env); } } };
+  def.steps = { ...def.steps, resolve: { ...def.steps.resolve, fallback: undefined } };
+  const cut = await cutOff({ def, settle: false });
+  cut.p.last.settle(0, { status: 'failed', toolCall: null });
+  later(t, 61_000);
+  const [, game] = await reopen(cut);
+  turnTo(game);
+  assert.deepEqual(rows(await game.turn.run(step)), adopted);
+  await game.turn.run(step);
+  assert.equal(game.state.at, 3);
+});
+
+test('two seats asked in the same state: their calls are put in the order they were made', async (t) => {
+  const def = definition();
+  const seat = (id) => ({ ...def.steps.resolve, context: id, fallback: undefined, vars: () => ({ seat: id }) });
+  def.steps = { ...def.steps, resolve: seat('turn'), second: seat('second') };
+  const p = platform();
+  // Each seat numbers its own calls: the first has been asked before, the second has not.
+  const entries = (id) => {
+    const calls = new Set(p.transcript.contexts.filter((entry) => entry.vars?.seat === id).map((entry) => entry.callId));
+    return p.transcript.contexts.filter((entry) => calls.has(entry.callId)).map((entry, i) => ({ ...entry, seq: i + 1 }));
+  };
+  const open = async () => {
+    const tab = p.open();
+    tab.sdk.context.instances = async () => ['second', 'turn'].map((context) => ({ context, instance: '', source: 'card', active: false,
+      callCount: entries(context).filter((entry) => entry.role === 'user').length }));
+    tab.sdk.context.list = async (id, { afterSeq = 0 } = {}) => ({ entries: entries(id).filter((entry) => entry.seq > afterSeq), nextAfterSeq: 0 });
+    return [tab, await p.play(tab, def)];
+  };
+  const [first, saved] = await open();
+  saved.save.startNew();
+  await saved.turn.run(step);
+  await saved.save.checkpoint();
+  first.close();
+  const [tab, game] = await open();
+  tab.fail = offline;
+  const { call, result } = await p.running(tab, game);
+  call.settle(0, { status: 'failed', toolCall: null });
+  await result;
+  tab.hang = false;
+  await game.turn.run([{ step: 'second' }]);
+  assert.equal(game.state.value, 6);
+  tab.close();
+  later(t, 61_000);
+  const [, next] = await open();
+  assert.deepEqual(rows(await next.turn.run(step)), adopted);
+  assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 6, 3]);
+});
+
+test('known limitation: two moves that leave the same state but draw differently are not told apart in a step that sends no commands', async (t) => {
+  const def = channelDefinition();
+  const plain = { schema: { type: 'object' } };
+  def.commands = { ...def.commands,
+    draw: { ...plain, apply(state, _, { rng }) { rng.next(); return []; } }, pass: { ...plain, apply() { return []; } } };
+  const p = platform();
+  (await p.begin(def))[0].close();
+  const [tab, game] = await reopen({ p, def });
+  game.dispatch('draw', {});
+  tab.fail = offline;
+  await game.turn.run(step).catch(() => {});
+  tab.close();
+  later(t, 61_000);
+  const [, next] = await reopen({ p, def });
+  next.dispatch('pass', {});
+  assert.deepEqual(rows(await next.turn.run(step)), adopted);
+  assert.deepEqual([next.state.value, p.ops.size], [6, 2]);
+});
+
+test('gone to another chat on the same page: the seats seen when it opened say nothing there; opened anew, the call is taken over', async (t) => {
+  const cut = await cutOff();
+  const stuck = { ...cut.p.transcript };
+  // The chat the page is opened in has had as many calls.
+  Object.assign(cut.p.transcript, { id: 'here', messages: [], contexts: [] });
+  const [tab, game] = await cut.p.begin();
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  tab.close();
+  later(t, 61_000);
+  const [page, open] = await reopen(cut);
+  await sleep(10);
+  Object.assign(cut.p.transcript, stuck);
+  page.f.emit('navigate');
+  assert.equal(await open.save.restore(), true);
+  turnTo(open);
+  assert.deepEqual([open.state.value, rows(await open.turn.run(step))], [4, locked]);
+  page.close();
+  const [, next] = await reopen(cut);
+  turnTo(next);
+  assert.deepEqual(rows(await next.turn.run(step)), adopted);
+  assert.equal(next.state.value, 11);
 });
