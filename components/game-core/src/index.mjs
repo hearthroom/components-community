@@ -162,11 +162,21 @@ export function createGame(def, sdk, options = {}) {
   // loading copies it back into the autosave, so it can be loaded again. Every change runs
   // between turns and writes the playing game first.
   let slotOps = Promise.resolve();
+  let slotOpsLeft = 0, afterSlotOps = null;
   function slotOp(run) {
-    const next = slotOps.then(run);
+    slotOpsLeft += 1;
+    const next = slotOps.then(run).finally(() => {
+      slotOpsLeft -= 1;
+      if (slotOpsLeft || !afterSlotOps) return;
+      const then = afterSlotOps;
+      afterSlotOps = null;
+      then();
+    });
     slotOps = next.catch(() => {});
     return next.finally(() => emit('slots:change', {}));
   }
+  /** Runs once no change of the saves is under way or waiting: at once when there is none. */
+  runtime.betweenSlotOps = (run) => { if (slotOpsLeft) afterSlotOps = run; else run(); };
   function checkKey(key) {
     if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Not a save slot');
   }

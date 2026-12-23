@@ -1485,7 +1485,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // The turn before is not saved, and the store has no room for it or still has it as on its
       // way: it is saved first. Before anything is written or planned, so that nothing is lost.
       const unsavedBefore = sends && !controller.signal.aborted ? saves.holdSending() : null;
-      if (unsavedBefore) throw markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' });
+      if (unsavedBefore) throw Object.assign(markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' }), { heldBySave: true });
       return await operation(epoch);
     } catch (error) {
       if (error?.progressResult) return error.progressResult;

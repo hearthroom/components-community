@@ -69,7 +69,9 @@ function createLocalRecord(storage, game) {
   function read() {
     try {
       const value = expandValue(JSON.parse(storage.getItem(key)));
-      return value?.v === 1 && value.game === game && value.rows ? value.rows : {};
+      if (value?.v !== 1 || value.game !== game || !value.rows) return {};
+      // A record of a call on its way names it.
+      return Object.fromEntries(Object.entries(value.rows).filter(([, row]) => callOf(row)));
     } catch { return {}; }
   }
   function write(next) {

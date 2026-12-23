@@ -32,6 +32,7 @@ const QUIET_MS = 60_000;
 const JUST_OPENED_MS = 120_000;
 const COALESCE_MAX_WAIT_MS = 10_000;
 const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
+const WORTH_TELLING_MS = 2000;
 const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
 const COALESCE_MAX_FAILURES = 5;
 // After those, a turn the store refuses is tried again this often for as long as the page is open.
@@ -390,6 +391,18 @@ export function saveSystem(runtime) {
   const writes = [];
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
+  // A write waits for the platform's limit, others behind it: what they hold is on this page only.
+  let waitingInLine = false;
+  const waitInLine = (delay, signal) => {
+    if (delay >= WORTH_TELLING_MS && !waitingInLine) { waitingInLine = true; emit('save:waiting', {}); }
+    return waitAbortable(delay, signal);
+  };
+  function leaveLine() {
+    writeQueueActive -= 1;
+    if (writeQueueActive || !waitingInLine) return;
+    waitingInLine = false;
+    if (!runtime.disposed) emit('save:caught-up', {});
+  }
   let dirtyPending = null;
   // The last turn that ended without reaching the store, until a save holds it: { error, epoch,
   // held, room, moves }. held: the store still has this very turn as one on its way, so a page opened later
@@ -914,7 +927,7 @@ export function saveSystem(runtime) {
       }
       retryAttempt += 1;
       const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
-      await waitAbortable(Math.min(delay, remaining), waitSignal);
+      await waitInLine(Math.min(delay, remaining), waitSignal);
       return true;
     }
 
@@ -936,7 +949,7 @@ export function saveSystem(runtime) {
           pruneWrites(now);
           if (writes.length < SAVE_RATE_LIMIT) break;
           const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
-          await waitAbortable(delay, waitSignal);
+          await waitInLine(delay, waitSignal);
         }
       }
 
@@ -1001,7 +1014,7 @@ export function saveSystem(runtime) {
           epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made,
         });
       } finally {
-        writeQueueActive -= 1;
+        leaveLine();
       }
     });
     writeQueue = next.catch(() => {});
@@ -1140,7 +1153,7 @@ export function saveSystem(runtime) {
                 throw error;
               },
             ).finally(() => {
-              writeQueueActive -= 1;
+              leaveLine();
             });
             writeQueue = Promise.all([writeQueue, started, tracked]).then(() => {}, () => {});
             lastDetachedFlush = tracked.then(() => true, (error) => error);
@@ -1251,7 +1264,7 @@ export function saveSystem(runtime) {
           refuse(error, dirtyPending.task);
         }
       } finally {
-        writeQueueActive -= 1;
+        leaveLine();
         if (coalescedFlushInFlight === job) coalescedFlushInFlight = null;
         if (dirtyPending) armDirtyTimer({ afterFailure: failed });
       }
@@ -1279,7 +1292,10 @@ export function saveSystem(runtime) {
     if (!failure) return;
     const told = failing();
     failure = null;
-    if (told) emit('save:recovered', {});
+    if (!told) return;
+    // A card may start a turn when it hears this. Not in the middle of loading another game: that
+    // turn would be sent for the game about to be replaced.
+    runtime.betweenSlotOps(() => { if (!runtime.disposed && !failing()) emit('save:recovered', {}); });
   }
 
   const tooLarge = (error) => error?.tooLarge === true || TOO_LARGE.test(String(error?.message ?? ''));
@@ -2653,6 +2669,8 @@ export function saveSystem(runtime) {
       /** Try to save it now; the game also does so by itself. Resolves to { ok }. While a turn is
        * running nothing is tried: that turn's own save carries it. */
       retry: async () => ({ ok: runtime.busy ? !failing() : await saveRefused() }),
+      /** Whether writes are waiting for the platform's limit (20 a minute). */
+      waiting: () => waitingInLine,
       checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew: (seed) => startNew(seed),
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
