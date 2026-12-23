@@ -393,8 +393,9 @@ export function saveSystem(runtime) {
   let writeQueueActive = 0;
   // A write waits for the platform's limit, others behind it: what they hold is on this page only.
   let waitingInLine = false;
-  const waitInLine = (delay, signal) => {
-    if (delay >= WORTH_TELLING_MS && !waitingInLine) { waitingInLine = true; emit('save:waiting', {}); }
+  // before: how long the same write has waited already.
+  const waitInLine = (delay, signal, before = 0) => {
+    if (before + delay >= WORTH_TELLING_MS && !waitingInLine) { waitingInLine = true; emit('save:waiting', {}); }
     return waitAbortable(delay, signal);
   };
   function leaveLine() {
@@ -912,7 +913,11 @@ export function saveSystem(runtime) {
       if (allowPostEpoch && runtime.progressLock) return false;
       const now = Date.now();
       firstRateLimitAt ??= now;
-      if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) throw error;
+      if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) {
+        // The write is given up: refused like any other.
+        if (error && typeof error === 'object') refusedWrites.add(error);
+        throw error;
+      }
       const retryAfterSec = Number(error?.data?.retryAfter ?? error?.retryAfter);
       let delay;
       if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
@@ -927,7 +932,7 @@ export function saveSystem(runtime) {
       }
       retryAttempt += 1;
       const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
-      await waitInLine(Math.min(delay, remaining), waitSignal);
+      await waitInLine(Math.min(delay, remaining), waitSignal, now - firstRateLimitAt);
       return true;
     }
 
@@ -2404,8 +2409,9 @@ export function saveSystem(runtime) {
     try {
       const data = JSON.parse(text);
       const machine = parseSnapshot(data);
+      const { epoch } = runtime;
       const hash = await hashState(machine.state);
-      if (runtime.busy || runtime.progressLock || identityBlocked) return false;
+      if (epoch !== runtime.epoch || runtime.busy || runtime.progressLock || identityBlocked) return false;
       const position = currentPosition && { ...currentPosition, paid: [] };
       if (paidConflict(position)) return false;
       discardDirty();

@@ -2,8 +2,9 @@
 // the step held back says why, and a write that waits in line is told.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { decodeSlot } from '../src/slot-codec.mjs';
 import { createLiveRecord } from '../src/live-record.mjs';
-import { browser, codeOf, platform, rows, step, until } from './support/tabs.mjs';
+import { browser, codeOf, platform, rows, sleep, step, until } from './support/tabs.mjs';
 
 const full = () => Object.assign(new Error('saves are full: 10 keys or 1 MB in total'), { code: 'INVALID_ARGS' });
 const applied = ['applied', null, 2];
@@ -101,4 +102,131 @@ test('a row in the browser\'s record that names no call is not taken for one', (
   const save = { get: () => undefined, set: async () => {}, remove: async () => {}, keys: () => [] };
   const record = createLiveRecord(save, { game: 'g', limits: { maxValueBytes: 1e6 }, continues: () => true, storage });
   assert.deepEqual(Object.keys(record.rows()), ['a']);
+});
+
+// Two chats with a game each; the page is in the first one, whose last turn is saved or not.
+async function twoChats(refused) {
+  const p = platform({ id: 'A' });
+  const [tab, game] = await p.begin();
+  p.first = { ...p.transcript };
+  const chats = new Map();
+  const go = (id) => {
+    chats.set(p.transcript.id, { ...p.transcript });
+    Object.assign(p.transcript, chats.get(id) ?? { id, messages: [], contexts: [], revision: '1' });
+    tab.f.emit('conversation:switch', { conversationId: id });
+  };
+  const missing = new Promise((resolve) => { game.on('save:missing', resolve); });
+  go('B');
+  await missing;
+  game.save.startNew();
+  game.dispatch('move', { by: 100 });
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  const other = await game.slots.saveAs();
+  go('A');
+  await until(() => game.state.value === 3, 'the first chat');
+  if (refused) {
+    let on = true;
+    tab.fail = (k) => (on && k.startsWith('hg') ? full() : null);
+    await game.turn.run(step);
+    await until(() => game.save.failure(), 'the refusal');
+    on = false;
+    tab.travel = 30;
+  }
+  return { p, tab, game, go, other };
+}
+
+for (const refused of [false, true]) for (const [name, act] of [
+  ['a new game', ({ game }) => game.slots.startNew()],
+  ['another save', ({ game, other }) => game.slots.load(other)],
+  ['a copy', ({ game }) => game.slots.saveAs()],
+]) for (const after of [0, 1, 3, 10, 'later']) {
+  if (after === 'later' && !refused) continue;
+  test(`the player asks for ${name} and goes to another chat at once (${refused ? 'the last turn is not saved' : 'all saved'}, ${after}): that chat's game stays`, async () => {
+    const page = await twoChats(refused);
+    const { p, tab, game, go } = page;
+    const before = p.keys();
+    const asked = codeOf(act(page));
+    if (after === 'later') await sleep(15); else for (let i = 0; i < after; i++) await null;
+    go('B');
+    const code = await asked;
+    await sleep(150);
+    assert.ok([null, 'not_ready', ...(name === 'a copy' ? ['save_unavailable'] : [])].includes(code), code);
+    assert.deepEqual([game.state.value, p.saved('hg-s1'), game.locked], [103, 103, null]);
+    if (name === 'a copy' && code) assert.deepEqual(p.keys(), before);
+    tab.close();
+  });
+}
+
+for (const [name, act] of [['a new game', ({ game }) => game.slots.startNew()], ['another save', ({ game, other }) => game.slots.load(other)]])
+  for (const after of [5, 30, 50, 70, 90, 120, 160]) test(`the player asks for ${name} and goes to a chat with a call on its way while it is written (${after} ms): that call is still known there`, async () => {
+    const { p, tab: old, game: before, go: leave, other } = await twoChats(false);
+    leave('B');
+    await until(() => before.state.value === 103, 'the second chat');
+    const { call } = await p.running(old, before);
+    const B = { ...p.transcript };
+    old.close();
+    const A = { id: 'A', messages: [], contexts: p.first.contexts, revision: '1' };
+    Object.assign(p.transcript, A);
+    const tab = p.open();
+    const game = await p.play(tab);
+    assert.equal(game.state.value, 3);
+    const go = () => { Object.assign(p.transcript, B); tab.f.emit('conversation:switch', { conversationId: 'B' }); };
+    tab.travel = 40;
+    const page = { game, other };
+    const asked = codeOf(act(page));
+    await sleep(after);
+    go('B');
+    await asked;
+    await sleep(200);
+    assert.equal(decodeSlot(p.disk.get('hg-s1')).body.keys['hg-pending']?.inFlight?.key ?? null, call.opts.idempotencyKey);
+    call.settle(7);
+    if (game.turn.pending()) await game.turn.resume({ manual: true });
+    assert.deepEqual([game.state.value, game.locked], [110, null]);
+    tab.close();
+  });
+
+test('the player goes to another chat while a game is being imported: that chat keeps its own', async () => {
+  const { tab, p, game, go } = await twoChats(false);
+  const text = game.save.export();
+  const { digest } = crypto.subtle;
+  let first = true;
+  crypto.subtle.digest = async function (...args) { if (first) { first = false; go('B'); await until(() => game.state.value === 103, 'the other chat'); } return digest.apply(crypto.subtle, args); };
+  try { assert.equal(await game.save.import(text), false); } finally { delete crypto.subtle.digest; }
+  await sleep(100);
+  assert.deepEqual([game.state.value, p.saved('hg-s1')], [103, 103]);
+  tab.close();
+});
+
+test('the save of a finished turn waits for the limit until it gives up: the turn counts, says it is not saved, and is saved later', async (t) => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const now = Date.now;
+  let skew = 0, busy = true, tries = 0;
+  t.mock.method(Date, 'now', () => now() + skew);
+  const { set } = tab.sdk.save;
+  tab.sdk.save.set = (key, value) => {
+    if (busy && key === 'hg-s0' && decodeSlot(value).body.keys['hg-pending']?.completed) {
+      if (++tries >= 2) skew = 66_000;
+      return Promise.reject(Object.assign(new Error('save rate limit'), { code: 'RATE_LIMITED', data: { retryAfter: 0.005 } }));
+    }
+    return set(key, value);
+  };
+  assert.deepEqual(rows(await game.turn.run(step, { maxCharge: 50 })), [applied]);
+  assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure()?.code], [6, null, 'RATE_LIMITED']);
+  busy = false;
+  assert.deepEqual(rows(await game.turn.run(step)), [applied]);
+  await game.save.checkpoint();
+  assert.deepEqual([game.state.value, p.sends, game.save.failure(), p.saved()], [9, 3, null, 9]);
+});
+
+test('several short waits of one write add up: it is told once they pass two seconds', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const seen = [];
+  for (const type of ['save:waiting', 'save:caught-up']) game.on(type, () => seen.push(type));
+  let busy = 2;
+  tab.fail = (key) => (key === 'hg-s0' && busy-- > 0 ? Object.assign(new Error('slow down'), { code: 'RATE_LIMITED', data: { retryAfter: 1 } }) : null);
+  await game.save.checkpoint();
+  assert.deepEqual(seen, ['save:waiting', 'save:caught-up']);
 });

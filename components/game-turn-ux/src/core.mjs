@@ -171,7 +171,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       ...(f?.step ? { step: f.step } : {}), ...(f?.actorLabel ? { actorLabel: f.actorLabel } : {}),
       ...(raw ? { raw } : {}),
       ...(f?.reason ? { reason: f.reason } : {}), ...(f?.rowStatus ? { rowStatus: f.rowStatus } : {}),
-      ...(f?.sent === false ? { sent: false } : {}),
+      ...(f?.sent === false ? { sent: false } : {}), ...(f?.heldBySave ? { heldBySave: true } : {}),
       ...(f?.name ? { name: f.name } : {}), ...(f?.message ? { message: f.message } : {}),
       ...(autoUsed > 0 ? { attempts: autoUsed } : {}),
     });
@@ -200,7 +200,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       : typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
     failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
-      ...(error?.sent === false ? { sent: false } : {}), thrown: true,
+      ...(error?.sent === false ? { sent: false } : {}), ...(error?.heldBySave ? { heldBySave: true } : {}), thrown: true,
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
   }
 
@@ -456,6 +456,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return state; }
     const pending = pendingInfo();
     if (ownsPending(pending)) { set({ status: 'needs_reconcile' }); return state; }
+    if (state.continues) return state;
     const retryInfo = retryableInfo();
     if (retryInfo && !(barrier && retryInfo.channel === 'main')) {
       if (state.status === 'ready' || state.status === 'needs_reconcile' || state.status === 'locked') {
@@ -695,6 +696,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     failure = null;
     running = { steps, index: 0, turn };
     set({ status: 'running', actorLabel: labelOf(steps, 0) });
+    if (!live) { running = null; return null; }
     const plain = steps.map(({ step, input, instance }) => ({ step, ...(input === undefined ? {} : { input }), ...(instance === undefined ? {} : { instance }) }));
     let result;
     try {
@@ -770,6 +772,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const retrySteps = retryStepsOf(retryableInfo());
     running = { steps: retrySteps, index: 0, turn: turnNo };
     set({ status: 'running', actorLabel: labelOf(retrySteps, 0) });
+    if (!live) { running = null; return null; }
     let result;
     try {
       result = await begin(() => game.turn.retry());
@@ -839,15 +842,19 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
     if (typeof onSkip !== 'function' || !state.canSkip) return false;
     skipping = true;
-    const snapshot = state;
+    // The state may change while the card answers (the save gets through, a move is made): what is
+    // skipped is the failure, as long as it is still the one shown.
+    const about = failure;
+    const { status } = state;
     try {
-      const out = await onSkip(snapshot);
+      const out = await onSkip(state);
       if (out === false) return false;
       streak = { id: null, n: 0 };
-      if (live && !running && state === snapshot) dismiss();
+      if (live && !running && failure === about && state.status === status) dismiss();
       return true;
     } finally {
       skipping = false;
+      goOnWhenSaved();
     }
   }
 

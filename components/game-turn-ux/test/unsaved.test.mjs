@@ -149,6 +149,67 @@ for (const [name, act] of Object.entries({
   page.ux.dispose();
 });
 
+for (const [name, act] of Object.entries({
+  'stops it': ({ ux }) => ux.stop(),
+  'makes another move': ({ game }) => game.dispatch('move', { by: 100 }),
+})) test(`the player ${name}, then deletes a save: the bar does not send the held step`, async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const key = await game.slots.saveAs();
+  let room = false;
+  const { remove } = tab.sdk.save;
+  tab.sdk.save.remove = async (k) => { await remove(k); if (k === key) room = true; };
+  tab.fail = (k) => (!room && k === 'hg-s0' ? full() : null);
+  const ux = createTurnUx({ game, autoRetry: 0 });
+  ux.renderBanner(fakeDom().container);
+  await ux.execute(step);
+  await until(() => game.save.failure(), 'the refusal');
+  await assert.rejects(ux.execute(step));
+  act({ ux, game });
+  await game.slots.remove(key);
+  await sleep(50);
+  assert.deepEqual([p.ops.size, game.save.failure(), ux.getState().canRetry], [2, null, true]);
+  await ux.retry();
+  assert.equal(p.ops.size, 3);
+  ux.dispose();
+});
+
+test('the card asks the bar to look again while a step waits: it still goes on by itself', async () => {
+  const { p, gate, game, ux } = await held();
+  ux.refresh();
+  assert.deepEqual(heldAs(ux.getState()), HELD('slots_full', 'full'));
+  gate.on = false;
+  await game.save.retry();
+  await until(() => ux.getState().status === 'ready', 'the step');
+  assert.equal(p.ops.size, 3);
+  ux.dispose();
+});
+
+for (const [name, skips, saved] of [['skips', true, true], ['skips with a move of the card', 'move', true], ['skips before the save gets through', true, false], ['does not skip after all', false, true]]) test(`the save gets through while the card is asked about a skip, which ${name}`, async () => {
+  const answer = Promise.withResolvers();
+  const { p, gate, game, ux } = await held(full, { onSkip: () => answer.promise });
+  const skipping = ux.skip();
+  gate.on = false;
+  if (saved) await game.save.retry();
+  if (skips === 'move') game.dispatch('move', { by: 100 });
+  answer.resolve(skips !== false);
+  assert.equal(await skipping, skips !== false);
+  if (!saved) await game.save.retry();
+  await sleep(50);
+  assert.deepEqual([ux.getState(), p.ops.size], [{ status: 'ready' }, skips === false ? 3 : 2]);
+  ux.dispose();
+});
+
+test('the bar is closed at the very moment the held step goes on: it is not sent', async () => {
+  let closing = null;
+  const { p, gate, game, ux } = await held(full, { onStatusChange: (s) => { if (closing && s.status === 'running') closing(); } });
+  closing = () => ux.dispose();
+  gate.on = false;
+  await game.save.retry();
+  await sleep(50);
+  assert.equal(p.ops.size, 2);
+});
+
 for (const [name, act, value] of [
   ['loads another game', (game, key) => game.slots.load(key), 3],
   ['starts a new game', (game) => game.slots.startNew(), 0],

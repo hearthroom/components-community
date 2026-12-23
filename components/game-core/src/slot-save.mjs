@@ -327,6 +327,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     }
     const named = label ?? name?.();
     if (named !== undefined) copy.label = String(named).slice(0, 100);
+    // The copy is of the game as it was asked for, whatever is played by the time it is written.
     await queue;
     await store.write(key, header(copy), body(copy), { overwrite: exists });
   }

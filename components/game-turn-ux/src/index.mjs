@@ -360,6 +360,8 @@ export function createTurnUx(options = {}) {
     const stopSlots = game?.slots ? game.on?.('slots:change', () => {
       const now = core.getState();
       if (now.error?.key !== 'slots_full') retriedFreed = false;
+      // Held until the turn before it is saved: the core sends it then, or the player took it back.
+      else if (now.error.heldBySave) { /* not the bar's to retry */ }
       else if (now.canRetry && !retriedFreed) {
         let usage = null;
         try { usage = game.slots.usage(); } catch { /* host gone */ }

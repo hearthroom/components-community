@@ -191,23 +191,26 @@ export function createGame(def, sdk, options = {}) {
     if (!saves.canSwitch(pass)) throw turnError('not_ready', 'Restore the game first');
     if (slots.unsettled()) throw turnError('slot_busy', 'This game has a turn that has not settled');
   }
-  // For the conversation it was asked in: one that waited behind another while the player went
-  // to another conversation does not touch the game there.
-  function replaceOp(run) {
+  // For the conversation it was asked in: one that waited, behind another or for a write, while the
+  // player went to another conversation does not touch the game there. The rule for everything here:
+  // after each wait, still() before the next write or change.
+  function hereOp(run) {
     const { routes } = runtime;
-    return slotOp(() => {
+    const still = () => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');
-      return run();
-    });
+    };
+    return slotOp(() => { still(); return run(still); });
   }
   // The player replaces the game: what would keep the conversation from being played on is passed
   // over with it. A turn still waiting for its result is not; the player retries that first.
-  async function readyToReplace() {
+  async function readyToReplace(still) {
     await saveRefusedFirst();
+    still();
     const { epoch } = runtime;
     const pass = runtime.busy || slots.unsettled() ? null : await saves.passOver().catch((error) => {
       throw epoch === runtime.epoch ? error : turnError('not_ready', 'Another game or conversation was opened meanwhile');
     });
+    still();
     readyToSwitch(pass);
     return pass;
   }
@@ -221,7 +224,10 @@ export function createGame(def, sdk, options = {}) {
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
   async function replacePlaying() {
+    const { epoch } = runtime;
     await storePlaying();
+    // The journals of the conversation opened meanwhile are its own.
+    if (epoch !== runtime.epoch) return;
     await saves.clearPending(undefined, true);
   }
   // The stream follows a load or a new game now when it can; if it cannot (a call still
@@ -262,10 +268,12 @@ export function createGame(def, sdk, options = {}) {
     },
     /** Save a copy of the playing game into key, or the first free slot; resolves to the key.
      * A slot that holds a game is replaced only with { overwrite: true }. */
-    saveAs: (key, { label, overwrite = false } = {}) => slotOp(async () => {
+    saveAs: (key, { label, overwrite = false } = {}) => hereOp(async (still) => {
       await saveRefusedFirst();
+      still();
       readyToSwitch();
       await storePlaying();
+      still();
       const target = key ?? slots.store.freeKey();
       if (!target) throw turnError('slots_full', 'No free save slot');
       checkKey(target);
@@ -274,6 +282,7 @@ export function createGame(def, sdk, options = {}) {
       const replaced = slots.channelMark(target);
       const mark = await channel.checkpoint();
       try {
+        still();
         await slots.copyTo(target, { label, overwrite, keys: { [CHANNEL_MARK]: mark } });
       } catch (error) {
         // No copy holds the checkpoint: drop it so it does not push out a real save's.
@@ -286,22 +295,25 @@ export function createGame(def, sdk, options = {}) {
     /** Play the game saved in key: it replaces the game in this conversation's slot, and the
      * save itself stays as it is. Progress not saved elsewhere is replaced. The slot being played
      * changes nothing. */
-    load: (key) => replaceOp(async () => {
+    load: (key) => hereOp(async (still) => {
       checkKey(key);
       if (slots.active()?.key === key) return;
-      const pass = await readyToReplace();
+      const pass = await readyToReplace(still);
+      still();
       slots.checkPlayable(key);
       let saved;
       try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
       await saves.adoptSlot(saved, pass);
+      still();
       channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
       await writeReplaced(true);
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
-    startNew: ({ seed } = {}) => replaceOp(async () => {
-      const pass = await readyToReplace();
+    startNew: ({ seed } = {}) => hereOp(async (still) => {
+      const pass = await readyToReplace(still);
+      still();
       if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       const replacing = Boolean(slots.active()?.key);
       if (!saves.startNewGame(seed, pass)) throw turnError('not_ready', 'A new game cannot start now');
