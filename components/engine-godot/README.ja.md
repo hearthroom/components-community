@@ -10,17 +10,28 @@ Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot
 
 ゲーム機能は現在、テスト対象のアカウントのみ利用できます。一般公開は[アップデート情報](https://sukisuki.ai/updates)でお知らせします。
 
+[Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 以降と [Godot の標準エディター](https://godotengine.org/download/) 4.3 以降を使用します。**Editor → Manage Export Templates** でエディターと同じバージョンのテンプレートをインストールします。
+
 コミュニティ版コアを使うカードのフォルダーに追加します。**Godot で開く前に `.author/templates/starter/godot/` をカードのフォルダーの外へコピーしてください。**
 
 ```sh
 hearthroom auth login
+hearthroom card init my-game --language en
 hearthroom component add community/engine-godot@1.0.1 --dir my-game
 cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+```
+
+ファイルマネージャーによっては `.author` が非表示になります。macOS の Finder では **Command + Shift + .** で隠しファイルを表示します。Windows PowerShell では、下のコピーコマンドを使用してください。
+
+```powershell
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
 ```
 
 `community/game-core` も一緒にインストールされます。バージョン付きのフォルダーには実行用アダプターと編集用ファイルが入ります。素材一覧に含まれるのは実行用ファイルです。
 
 インストール先で直接プロジェクトを開くと、`.godot/` などの追加ファイルにより `component update` が停止する場合があります。変更を残すには、インストール済みのバージョンフォルダー全体をカードのフォルダーの外に移動します。`hearthroom component restore my-game` で検証済みの組み合わせに戻してから更新してください。編集は別のプロジェクトで続けます。
+
+エクスポート前に [Lantern Pier のカード設定](STARTER-CARD.md)を行います。ゲーム宣言、素材キー、起動ルールと AI コンテキストを作成します。
 
 1. 既存のプロジェクトに組み込む場合は、コンポーネントの `.author/addons/hearthroom/` をプロジェクトの `addons/hearthroom/` にコピーします。**Project → Project Settings → Plugins** で **Hearthroom Bridge** を有効にすると `Hearthroom` Autoload が登録されます。
 2. プロジェクト設定でレンダラーを **Compatibility**（`gl_compatibility`）にし、モバイルや Safari でのメモリ消費を抑えるため **ETC2/ASTC** VRAM テクスチャ圧縮を有効にします。
@@ -32,7 +43,7 @@ hearthroom media manifest my-game
 hearthroom game check my-game
 ```
 
-サイト内の素材ライブラリ（`library`）と GitHub ホスティング（`github`）は、どちらも 1 ファイル 100 MiB までの `.js`、`.wasm`、`.pck` に対応しています。Godot の `.wasm` は非圧縮で約 30 MiB あるため、大きなビルドでは 2 GiB の素材ライブラリ枠を圧迫しないよう `card.json` で `github` ホスティングを選ぶことをおすすめします。マニフェストで `dist/index.mjs` に短いキー名（例：`engine/godot`）を付けておくと、将来のアップデートで起動スクリプトを書き換えずに済みます。
+サイト内の素材ライブラリ（`library`）と GitHub ホスティング（`github`）は、どちらも 1 ファイル 100 MiB までの `.js`、`.wasm`、`.pck` に対応しています。Godot の `.wasm` は非圧縮で約 30 MiB あるため、大きなビルドでは 2 GiB の素材ライブラリ枠を圧迫しないよう `card.json` で `github` ホスティングを選ぶことをおすすめします。サンプルは CLI が生成した素材キーを使います。起動スクリプトを自作する場合は、`dist/index.mjs` に `engine/godot` などの短いキーを付けられます。
 
 ## 最小サンプル
 
@@ -62,7 +73,7 @@ await adapter.mount(sdk.stage.el(), game);
 
 `url(key)` はカードの素材マニフェストから URL を取得する関数（`game.assets.url(key)` など）、`game` は `community/game-core` の `createGame` が返すインスタンスです。お使いの Godot バージョンで音声 Worklet ファイルが出力されない場合は、`worklet` や `positionWorklet` を省略してください。
 
-Godot のシーンスクリプト（GDScript。動作する完全な例は `templates/starter/godot/main.gd` にあります）：
+Godot のシーンスクリプト（GDScript。動作する完全な例は `.author/templates/starter/godot/main.gd` にあります）：
 
 ```gdscript
 extends Control

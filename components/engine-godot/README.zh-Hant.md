@@ -10,17 +10,28 @@ Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同�
 
 遊戲功能目前只開放給測試名單內的帳號，開放消息會刊登在[更新說明](https://sukisuki.ai/updates)。
 
+使用 [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 或更新版，以及 [Godot 標準編輯器](https://godotengine.org/download/) 4.3 或更新版。在 **Editor → Manage Export Templates** 安裝同版匯出範本。
+
 在使用社群核心組件的卡片資料夾安裝。**先把 `.author/templates/starter/godot/` 複製到卡片資料夾外，再用 Godot 開啟。**
 
 ```sh
 hearthroom auth login
+hearthroom card init my-game --language en
 hearthroom component add community/engine-godot@1.0.1 --dir my-game
 cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+```
+
+有些檔案管理員會隱藏 `.author`。在 macOS Finder 按 **Command + Shift + .** 顯示隱藏檔。在 Windows PowerShell 用下方的複製指令。
+
+```powershell
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
 ```
 
 安裝也會帶入 `community/game-core`。版本資料夾包含遊玩時載入的適配程式和作者在本機編輯用的檔案。素材清單只收遊玩用檔案。
 
 如果直接開啟安裝的專案，`component update` 可能會因 `.godot/` 等額外檔案停下。把整個已安裝的版本資料夾移到卡片資料夾外，保留你的修改。執行 `hearthroom component restore my-game` 還原已驗證的組件後再更新。之後在外部專案繼續編輯。
+
+匯出前，先照 [Lantern Pier 卡片設定](STARTER-CARD.md) 填好新卡。這份範例會建立遊戲宣告、素材鍵、啟動規則和 AI context。
 
 1. 如果已有 Godot 專案，把組件的 `.author/addons/hearthroom/` 複製到你專案的 `addons/hearthroom/`，再到 **Project → Project Settings → Plugins** 啟用 **Hearthroom Bridge**，註冊 `Hearthroom` Autoload。
 2. 在專案設定將渲染器設為 **Compatibility**（`gl_compatibility`），並開啟 **ETC2/ASTC** 貼圖壓縮以降低行動裝置與 Safari 的顯示記憶體用量。
@@ -32,7 +43,7 @@ hearthroom media manifest my-game
 hearthroom game check my-game
 ```
 
-站內素材庫（`library`）與 GitHub 託管（`github`）都支援單檔 100 MiB 以內的 `.js`、`.wasm` 與 `.pck`。由於 Godot 的 `.wasm` 未壓縮約 30 MiB，建議大型專案在 `card.json` 選用 `github` 託管，避免佔用 2 GiB 的素材庫空間。在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `engine/godot`），之後升級組件就不必改啟動腳本。
+站內素材庫（`library`）與 GitHub 託管（`github`）都支援單檔 100 MiB 以內的 `.js`、`.wasm` 與 `.pck`。由於 Godot 的 `.wasm` 未壓縮約 30 MiB，建議大型專案在 `card.json` 選用 `github` 託管，避免佔用 2 GiB 的素材庫空間。入門範例會使用 CLI 產生的素材鍵。自行寫啟動規則時，可以替 `dist/index.mjs` 指定 `engine/godot` 等短鍵名。
 
 ## 最小範例
 
@@ -62,7 +73,7 @@ await adapter.mount(sdk.stage.el(), game);
 
 `url(key)` 從卡片的素材清單取得網址（例如 `game.assets.url(key)`），`game` 是 `community/game-core` 的 `createGame` 建立的實例。若你的 Godot 版本沒有產出音訊 Worklet 檔案，省略 `worklet` 或 `positionWorklet` 即可。
 
-Godot 場景腳本（GDScript，可直接對照 `templates/starter/godot/main.gd`）：
+Godot 場景腳本（GDScript，可直接對照 `.author/templates/starter/godot/main.gd`）：
 
 ```gdscript
 extends Control

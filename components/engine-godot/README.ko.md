@@ -10,17 +10,28 @@ Godot의 `.js` 로더, `.wasm`, `.pck`, 오디오 Worklet은 같은 Godot 버전
 
 게임 기능은 현재 테스트 명단에 있는 계정만 사용할 수 있어요. 전체 공개 소식은 [업데이트 안내](https://sukisuki.ai/updates)에 게시됩니다.
 
+[Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 이상과 [Godot 표준 편집기](https://godotengine.org/download/) 4.3 이상을 사용하세요. **Editor → Manage Export Templates**에서 편집기와 같은 버전의 템플릿을 설치하세요.
+
 커뮤니티 코어를 쓰는 카드 폴더에 추가합니다. **Godot에서 열기 전에 `.author/templates/starter/godot/`을 카드 폴더 밖에 복사하세요.**
 
 ```sh
 hearthroom auth login
+hearthroom card init my-game --language en
 hearthroom component add community/engine-godot@1.0.1 --dir my-game
 cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+```
+
+일부 파일 관리자에서는 `.author` 폴더가 숨겨집니다. macOS Finder에서 **Command + Shift + .**를 누르면 숨긴 파일을 볼 수 있습니다. Windows PowerShell에서는 아래 복사 명령을 사용하세요.
+
+```powershell
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
 ```
 
 `community/game-core`도 함께 설치됩니다. 버전이 표시된 폴더에는 실행용 어댑터와 로컬 편집용 파일이 들어 있습니다. 에셋 목록에는 게임 실행에 필요한 파일만 들어갑니다.
 
 설치된 프로젝트를 바로 열면 `.godot/` 같은 추가 파일 때문에 `component update`가 중단될 수 있습니다. 변경 내용을 보존하려면 설치된 버전 폴더 전체를 카드 폴더 밖으로 옮기세요. `hearthroom component restore my-game`으로 검증된 버전을 복원한 뒤 업데이트하고, 편집은 별도 프로젝트에서 이어 가세요.
+
+내보내기 전에 [Lantern Pier 카드 설정](STARTER-CARD.md)에 따라 새 카드를 설정하세요. 게임 선언, 에셋 키, 실행 규칙, AI 컨텍스트를 만듭니다.
 
 1. 기존 프로젝트에서는 컴포넌트의 `.author/addons/hearthroom/`을 프로젝트의 `addons/hearthroom/`에 복사하세요. **Project → Project Settings → Plugins**에서 **Hearthroom Bridge**를 켜면 `Hearthroom` Autoload가 등록됩니다.
 2. 프로젝트 설정에서 렌더러를 **Compatibility**(`gl_compatibility`)로 맞추고, 모바일 브라우저와 Safari의 메모리 사용량을 줄이도록 **ETC2/ASTC** VRAM 텍스처 압축을 켜세요.
@@ -32,7 +43,7 @@ hearthroom media manifest my-game
 hearthroom game check my-game
 ```
 
-사이트 내 미디어 라이브러리(`library`)와 GitHub 호스팅(`github`) 모두 파일당 100 MiB 이하의 `.js`, `.wasm`, `.pck`를 지원해요. 압축 전 Godot `.wasm` 파일이 약 30 MiB이므로, 용량이 큰 프로젝트는 2 GiB 미디어 라이브러리 한도를 아낄 수 있게 `card.json`에서 `github` 호스팅을 고르는 편이 좋아요. 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `engine/godot`)을 붙여 두면 나중에 컴포넌트를 올려도 실행 스크립트를 고치지 않아도 돼요.
+사이트 내 미디어 라이브러리(`library`)와 GitHub 호스팅(`github`) 모두 파일당 100 MiB 이하의 `.js`, `.wasm`, `.pck`를 지원해요. 압축 전 Godot `.wasm` 파일이 약 30 MiB이므로, 용량이 큰 프로젝트는 2 GiB 미디어 라이브러리 한도를 아낄 수 있게 `card.json`에서 `github` 호스팅을 고르는 편이 좋아요. 입문 예제는 CLI가 생성한 에셋 키를 사용합니다. 실행 스크립트를 직접 작성한다면 `dist/index.mjs`에 `engine/godot` 같은 짧은 키를 붙일 수 있습니다.
 
 ## 최소 예제
 
@@ -62,7 +73,7 @@ await adapter.mount(sdk.stage.el(), game);
 
 `url(key)`는 카드의 에셋 매니페스트에서 주소를 찾는 함수(`game.assets.url(key)` 등)이고, `game`은 `community/game-core`의 `createGame`으로 만든 인스턴스예요. 사용 중인 Godot 버전에서 오디오 Worklet 파일이 나오지 않았다면 `worklet`이나 `positionWorklet`은 생략하세요.
 
-Godot 씬 스크립트(GDScript, 바로 실행 가능한 전체 예제는 `templates/starter/godot/main.gd`에 있어요):
+Godot 씬 스크립트(GDScript, 바로 실행 가능한 전체 예제는 `.author/templates/starter/godot/main.gd`에 있어요):
 
 ```gdscript
 extends Control
