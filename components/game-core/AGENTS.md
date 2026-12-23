@@ -432,8 +432,11 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   over and the page is reloaded); calls made by another page since; calls of several pages; a last
   call that failed in a step with a fallback, which may have been played; seats declared
   visible: false (their calls are not in the listing); a new game that had no save yet; and a card
-  that writes a checkpoint before its first turn after opening. Another save or a new game is the
-  way on (above).
+  that writes a checkpoint before its first turn after opening. The way on that always works is a
+  new chat; the stuck game stays as it is. In the same chat another save or a new game works only
+  after a reload and before the next turn starts (above): once game.locked is set both reject. A
+  card that starts the next AI turn by itself after opening locks again before the player can choose,
+  so its lock screen should send the player to a new chat.
 - Known limitation: a page opened while another device receives an answer, after a minute without a
   save, takes the same answer. Whoever plays on first goes on, and the other locks as before. A move
   the other player made in those seconds, after the answer, is then lost.
