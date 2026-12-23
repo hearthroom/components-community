@@ -338,6 +338,9 @@ async function cutOffWithSaves({ def = definition(), played = 1, first = false, 
     assert.equal(p.sends, at);
   }
   const { value } = game.state;
+  const onItsWay = () => JSON.stringify(p.disk.get('hg-s0')) !== JSON.stringify(tab.sdk.save.get('hg-s0'));
+  // On a busy machine the write may not have begun yet; a slow one is still under way after this.
+  if (travel > TRAVEL) await until(onItsWay, 'the save to be on its way');
   const known = structuredClone(tab.sdk.save.get('hg-s0'));
   const { run } = tab.sdk.context;
   let out = false;
