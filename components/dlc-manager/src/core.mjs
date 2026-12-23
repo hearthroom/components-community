@@ -70,10 +70,13 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   // finds its visit gone does not touch the list.
   //   epoch    moves when a switch starts or ends: a list asked for before that is out of date
   //   loading  the reading under way
-  //   attempt  the last switch: whether it may still leave a note, and the note it left
+  //   scope    what the last list was about: 'chat', 'new' for future chats, null before the first
   //   unknown  the switch whose answer was lost, until a list tells
-  const newVisit = () => ({ epoch: 0, loading: null, attempt: null, unknown: null, timer: null });
+  const newVisit = () => ({ epoch: 0, loading: null, scope: null, unknown: null });
   let visit = newVisit(), wanted = false;
+  // Switches that may still save the game or have left a note. They outlive the visit when the first
+  // chat starts, since the game is the same; another chat or dispose() ends them.
+  const attempts = new Set();
 
   function update(patch) {
     state = Object.freeze({ ...state, ...patch });
@@ -105,7 +108,8 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   }
   /** No reload comes of this switch: it leaves no note, and only its own is removed. */
   function close(attempt) {
-    if (!attempt) return;
+    attempts.delete(attempt);
+    clearTimeout(attempt.timer);
     attempt.open = false;
     try { if (attempt.note && store.get(NOTE) === attempt.note) store.remove(NOTE); } catch { /* nothing was kept */ }
     attempt.note = null;
@@ -120,18 +124,23 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     } catch { return null; }
   }
 
-  function leave(patch) {
-    clearTimeout(visit.timer);
+  function leave(rows) {
     visit = newVisit();
-    update({ ...NOTHING, ...patch });
+    if (rows) visit.scope = rows.scope;
+    update({ ...NOTHING, ...rows });
+  }
+  /** Shows a list, and tells whether `mine` is still the visit. */
+  function list(mine, rows, more) {
+    mine.scope = rows.scope;
+    return show(mine, { ...rows, ...more });
   }
   /** The list was about future chats and this one is about a chat: one has started. */
-  const started = (rows) => state.phase === 'ready' && state.scope === 'new' && rows.scope === 'chat';
+  const started = (rows) => visit.scope === 'new' && rows.scope === 'chat';
 
   /** The list told what became of the switch whose answer was lost. */
-  function conclude(mine, { id, on }) {
+  function conclude(mine, { attempt, id, on }) {
     const item = find(id);
-    if (item?.on !== on || item.state !== 'reload') close(mine.attempt);
+    if (item?.on !== on || item.state !== 'reload') close(attempt);
     mine.unknown = null;
     show(mine, { busy: null, notice: outcome(item, id, on, 'other') });
   }
@@ -152,7 +161,7 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
       if (!error) {
         const rows = rowsOf(answer);
         if (started(rows)) return leave(rows);
-        if (!show(mine, rows)) return;
+        if (!list(mine, rows)) return;
         break;
       }
       if (error.code !== 'HOST_DENIED') { if (state.phase !== 'ready') update({ phase: 'error' }); return; }
@@ -187,7 +196,9 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     const key = error && failureKey(error);
     // After a lost answer the page may still be about to reload, so that note stays.
     if (error ? key !== 'network' : answer.applied.display !== 'reload') close(attempt);
+    attempt.settled = true;
     if (mine !== visit) {
+      if (!error && attempt.open) attempt.timer = setTimeout(() => close(attempt), reloadTimeoutMs);
       // The list read since may be older than this switch.
       if (!visit || state.busy) return;
       visit.epoch += 1;
@@ -197,8 +208,8 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
 
     if (!error) {
       const { items, applied } = answer, reloading = applied.display === 'reload';
-      if (reloading) mine.timer = setTimeout(() => { close(attempt); show(mine, { busy: null }); }, reloadTimeoutMs);
-      if (!show(mine, { ...rowsOf({ items }), busy: reloading ? { id, on, reloading: true } : null }) || reloading) return;
+      if (reloading) attempt.timer = setTimeout(() => { close(attempt); show(mine, { busy: null }); }, reloadTimeoutMs);
+      if (!list(mine, rowsOf({ items }), { busy: reloading ? { id, on, reloading: true } : null }) || reloading) return;
       const item = find(id);
       if (item) show(mine, { notice: changed(item, { lore: applied.lore === 'next_send', opening: byKinds(item).opening }) });
       return;
@@ -214,9 +225,9 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     if (mine !== visit) return;
     const rows = fresh && rowsOf(fresh);
     if (rows && started(rows)) return leave(rows);
-    if (rows && !show(mine, rows)) return;
-    if (fresh) conclude(mine, { id, on });
-    else { mine.unknown = { id, on }; show(mine, { busy: null, notice: failed(key, id, on) }); }
+    if (rows && !list(mine, rows)) return;
+    if (fresh) conclude(mine, { attempt, id, on });
+    else { mine.unknown = { attempt, id, on }; show(mine, { busy: null, notice: failed(key, id, on) }); }
   }
 
   /**
@@ -226,8 +237,9 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   function set(id, on) {
     const mine = visit, item = find(id);
     if (!mine || state.busy || !item || (item.locked && !(item.locked === 'default' && on))) return Promise.resolve();
-    close(mine.attempt);
-    const attempt = mine.attempt = { open: true, note: null, scope: state.scope };
+    for (const earlier of [...attempts]) if (earlier.settled) close(earlier);
+    const attempt = { open: true, settled: false, note: null, timer: null, scope: state.scope };
+    attempts.add(attempt);
     mine.epoch += 1;
     mine.unknown = null;
     let call;
@@ -250,7 +262,7 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   // The list belongs to the chat on screen.
   const unlisten = [sdk?.on?.('conversation:switch', () => {
     if (!visit) return;
-    close(visit.attempt);
+    for (const attempt of [...attempts]) close(attempt);
     leave();
     if (wanted) void load();
   }),
@@ -258,9 +270,9 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   // chat, and the first one not at all. Its messages arriving is the sign.
   sdk?.on?.('message:mount', () => {
     if (!visit) return;
-    // Nothing is on screen yet: the reading under way asks once more.
-    if (state.phase !== 'ready') { visit.epoch += 1; return; }
-    if (state.scope !== 'new') return;
+    // No list yet: the reading under way asks once more.
+    if (visit.scope === null) visit.epoch += 1;
+    if (visit.scope !== 'new') return;
     leave();
     void load();
   })];
@@ -272,9 +284,11 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     dismiss() { if (visit) visit.unknown = null; if (state.notice) update({ notice: null }); },
     dispose() {
       if (!visit) return;
-      clearTimeout(visit.timer);
-      // A note already written is for the reload that is coming; a save still under way comes too late.
-      if (visit.attempt && !visit.attempt.note) visit.attempt.open = false;
+      for (const attempt of attempts) {
+        clearTimeout(attempt.timer);
+        // A note already written is for the reload that is coming; a save still under way comes too late.
+        if (!attempt.note) attempt.open = false;
+      }
       visit = null;
       listeners.clear();
       for (const stop of unlisten) if (typeof stop === 'function') stop();

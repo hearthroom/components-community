@@ -719,3 +719,65 @@ test('a lost answer about future chats is not judged by the chat that has starte
     assert.deepEqual([back, next.getState().notice], [['settings'], null]);
   }
 });
+
+/** beforeChat with both signs: start() makes the first chat, move() goes to another one. */
+const firstThenAnother = (more) => {
+  const host = beforeChat(more), on = {};
+  host.sdk.on = (event, run) => { on[event] = run; return () => {}; };
+  host.start = () => { host.rows[0].enabled = false; on['message:mount'](); };
+  host.move = () => { on['conversation:switch']({}); };
+  return host;
+};
+
+test('a switch from before the first chat is refused once that chat, or the panel, is left', async () => {
+  for (const exit of ['move', 'dispose']) for (const when of ['before the save', 'during the save']) {
+    const host = firstThenAnother({ kinds: ['display'] }), store = memoryStore();
+    let saves = 0, ask, saved;
+    const core = make(host, { store, beforeReload: () => { saves += 1; return new Promise((r) => { saved = r; }); } });
+    await core.load();
+    host.sdk.workshop.dlc.set = (id, on, options) => { ask = options.beforeReload; return new Promise(() => {}); };
+    void core.set(view(core, 1).id, true);
+    const early = when === 'during the save' ? ask() : null;
+    host.start();
+    await tick();
+    if (exit === 'move') host.move(); else core.dispose();
+    const answer = early ?? ask();
+    saved?.();
+    await assert.rejects(answer, `${exit} ${when}`);
+    assert.deepEqual([saves, store.kept.size], [early ? 1 : 0, 0], `${exit} ${when}`);
+  }
+});
+
+test('a reload that never came leaves no note, whichever chat is on screen by then', async () => {
+  for (const exit of ['time', 'move']) {
+    const host = firstThenAnother({ kinds: ['display'] }), store = memoryStore();
+    const core = make(host, { store, reloadTimeoutMs: exit === 'time' ? 20 : 5000 });
+    await core.load();
+    await core.set(view(core, 1).id, true);
+    host.start();
+    await tick();
+    assert.equal(store.kept.size, 1, 'the reload may still come');
+    if (exit === 'move') host.move(); else await tick(40);
+    assert.equal(store.kept.size, 0, exit);
+    core.dispose();
+  }
+});
+
+test('the first chat starts while the list cannot be read: the old answer still says nothing about it', async () => {
+  for (const order of ['retry first', 'answer first']) {
+    const host = beforeChat(), core = make(host);
+    await core.load();
+    const old = structuredClone(host.rows), finish = holdSet(host), pressed = core.set(view(core, 1).id, true);
+    host.listError = refuse('HOST_DENIED');
+    await core.load();
+    assert.equal(core.getState().phase, 'unsupported');
+    host.start();
+    await tick();
+    host.listError = null;
+    old[0].enabledForNew = true;
+    const answer = async () => { finish({ items: old, applied: { display: 'none', lore: 'none', opening: 'none' } }); await pressed; };
+    if (order === 'retry first') { await core.load(); await answer(); } else { await answer(); await core.load(); }
+    await tick();
+    assert.deepEqual([core.getState().phase, core.getState().scope, view(core, 1).on, core.getState().busy], ['ready', 'chat', false, null], order);
+  }
+});
