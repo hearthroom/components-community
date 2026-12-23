@@ -472,7 +472,7 @@ test('a record names no other saves once they have arrived', async () => {
 
 test('a record whose list of saves is damaged is not used, and the game opens', async () => {
   for (const before of [{}, 'x', 7]) {
-    const cut = await cutOffWithSaves();
+    const cut = await cutOffWithSaves({ travel: 1000 });
     const key = [...cut.storage.kept.keys()][0];
     const value = expandValue(JSON.parse(cut.storage.kept.get(key)));
     for (const row of Object.values(value.rows)) row.before = before;
