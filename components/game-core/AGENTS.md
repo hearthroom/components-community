@@ -429,8 +429,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   those calls are lost, and nothing is charged again.
 - Still locked as newer_progress: a call that was running when the page opened (until it is over and
   the page is reloaded), calls made by another page since, calls of several pages, seats declared
-  visible: false (their calls are not in the listing), a call of ai.call, and a card that writes a
-  checkpoint before its first turn after opening. Another save or a new game is the way on (above).
+  visible: false (their calls are not in the listing), and a card that writes a checkpoint before
+  its first turn after opening. Another save or a new game is the way on (above).
 - Known limitation: a page opened in the second between another device's answer and its save, after
   a minute without a save, takes the same answer. Both hold the same move; whoever plays on first
   goes on, and the other locks as before.
