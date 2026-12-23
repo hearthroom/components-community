@@ -149,6 +149,41 @@ test('played on elsewhere since: the record in this browser is not taken up', as
   assert.deepEqual([here.state.value, cut.p.ops.size], [17, cut.sends + 2]);
 });
 
+for (const [kind, define] of Object.entries(kinds)) {
+  test(`${kind}: played on elsewhere without another call, and hg-live is gone: the save counts, not the record left in this browser`, async () => {
+    const cut = await cutOff({ def: define(), storage: browser() });
+    const phone = { ...cut, storage: browser() };
+    phone.storage.setItem([...cut.storage.kept.keys()][0], [...cut.storage.kept.values()][0]);
+    const [, there] = await reopen(phone);
+    assert.deepEqual(rows(await there.turn.resume({ manual: true })), applied);
+    there.dispatch('move', { by: 9 });
+    await there.save.checkpoint();
+    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.kept.size], [20, false, 1]);
+    const [, here] = await reopen(cut);
+    assert.deepEqual([here.locked, Boolean(here.turn.pending()), here.state.value], [null, false, 20]);
+    assert.deepEqual(rows(await here.turn.run(step)), applied);
+    await here.save.checkpoint();
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [23, cut.sends + 1]);
+  });
+}
+
+for (const [kind, define] of Object.entries(kinds)) {
+  test(`${kind}: a new game was started in this chat on another device: the record left in this browser does not bring the old one back`, async () => {
+    const cut = await cutOff({ def: define(), storage: browser() });
+    const [phone, there] = await reopen({ ...cut, storage: null });
+    await there.slots.startNew();
+    there.dispatch('move', { by: 9 });
+    await there.save.checkpoint();
+    phone.close();
+    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.kept.size], [9, false, 1]);
+    const [, here] = await reopen(cut);
+    assert.deepEqual([here.locked, Boolean(here.turn.pending()), here.state.value], [null, false, 9]);
+    assert.deepEqual(rows(await here.turn.run(step)), applied);
+    await here.save.checkpoint();
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [12, cut.sends + 1]);
+  });
+}
+
 // Another device, a frame without storage, or a game locked before 1.9.5: there is no record.
 for (const [kind, define] of Object.entries(kinds)) for (const [who, shared] of [['another device', () => null], ['another tab of this browser', browser]]) {
   test(`${kind}: a call ${who} made after this page opened is not this page's`, async (t) => {
