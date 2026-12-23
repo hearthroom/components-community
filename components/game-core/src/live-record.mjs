@@ -42,6 +42,9 @@ export function fingerprint(value) {
 
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
+// Whether a kept row is that very record. The key alone does not say: two attempts refused before they
+// were sent have the same one. Without a time any record of the call is meant.
+const same = (kept, row) => callOf(kept) === callOf(row) && (row.at === undefined || kept?.at === row.at);
 const fresh = (row) => Date.now() - row.at < DAY_MS;
 /** Whether one record is of a later call than another: the later one of the same page, whatever game
  * it was playing. Devices do not share a clock, so the times of two pages' records do not say; within
@@ -92,8 +95,8 @@ function createLocalRecord(storage, game) {
       return true;
     },
     drop(conversation, row) {
-      if (callOf(known[conversation]) === callOf(row)) delete known[conversation];
-      if (callOf(read()[conversation]) === callOf(row)) write(others(conversation));
+      if (same(known[conversation], row)) delete known[conversation];
+      if (same(read()[conversation], row)) write(others(conversation));
     },
   };
 }
@@ -158,12 +161,12 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
   }).catch(() => false);
 
   /** Remove this very record of a conversation's turn, and the key with the last one: one written
-   * meanwhile for its next call stays. Never rejects. */
+   * meanwhile, for its next call or the same one again, stays. Never rejects. */
   const drop = (conversation, row) => {
     if (!row) return Promise.resolve();
     local.drop(conversation, row);
     return inTurn(async () => {
-      if (callOf(saved()[conversation]) !== callOf(row)) return;
+      if (!same(saved()[conversation], row)) return;
       const rest = others(conversation);
       if (Object.keys(rest).length) {
         sent.push(Date.now());

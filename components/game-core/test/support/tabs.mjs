@@ -67,6 +67,12 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
         async remove(key) {
           const error = tab.fail?.(key);
           if (error) throw error;
+          // The page reads the value until the store has answered.
+          if (tab.travel) {
+            await sleep(tab.travel);
+            const lost = tab.fail?.(key);
+            if (lost) throw lost;
+          }
           snapshot.delete(key);
           disk.delete(key);
         },

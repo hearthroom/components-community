@@ -650,6 +650,40 @@ for (const [kind, define] of Object.entries(kinds)) {
     }));
   });
 
+  // Both attempts have the same key: what ends the record of the one before must not end this one's.
+  for (const [name, refuse] of [
+    ['while the checkpoint made after the second refusal is still being written', null],
+    ['and hg-live does not take its record', 'hg-live'],
+  ]) test(`${kind}: refused twice, then sent again ${name}: the call can be taken up`, async () => {
+    const p = platform();
+    const storage = browser();
+    const def = define();
+    const [tab, game] = await p.begin(def, { storage });
+    const { run } = tab.sdk.context;
+    tab.sdk.context.run = async () => { throw storeError('INSUFFICIENT', 'no credits'); };
+    tab.travel = 500;
+    await game.turn.run(step).catch(() => {});
+    await game.turn.retry().catch(() => {});
+    if (!refuse) {
+      await sleep(150);
+      void game.save.checkpoint();
+      await sleep(450);
+    } else tab.fail = (key) => (key === refuse ? offline() : null);
+    tab.sdk.context.run = run;
+    tab.hang = true;
+    void game.turn.retry().catch(() => {});
+    await until(() => p.ops.size === 2, 'the call to be sent');
+    await sleep(1500);
+    die(tab);
+    tab.close();
+    await sleep(510);
+    p.last.settle(7);
+    const [, next] = await reopen({ p, def, storage });
+    assert.deepEqual([next.locked, Boolean(next.turn.pending())], [null, true]);
+    assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+    assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 10, 2]);
+  });
+
   test(`${kind}: the same in a new chat opened on a page that has played another one`, async () => {
     const p = platform();
     const def = define();
