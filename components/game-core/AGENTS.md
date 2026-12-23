@@ -150,6 +150,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   Only while the store still has that very turn as on its way are they refused before anything
   is sent (sent: false, charged 0, the store's own code): the player retries once it is saved.
   Do not start the step again by yourself on save:recovered; the player may have moved on.
+- Before it saves such a turn again it reads the chat's calls. Played on elsewhere meanwhile, the newer
+  game stays and this page is locked with newer_progress. Known limit: a new game or free moves on
+  another device, with no call since, cannot be seen from here, and this page's save replaces them.
 - The player can always leave: another chat plays on, and coming back brings the paid turn back. A
   move made after it is lost if the store never took it.
 - game.save.waiting() is true while writes wait for the platform's limit (20 a minute), with the
@@ -419,7 +422,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 ### Going on without a press (1.9.8)
 
 - game-turn-ux 1.13.2 does this for a card. For a bar of your own:
-  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone(job) waits for a
+  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone() hands job
+  { permitted }: permitted() is false once another page has stopped or given up the turn; send nothing then. alone(job) waits for a
   restore under way, then runs job() only while no other page of this browser plays a turn of this game;
   it resolves to whether job() ran, and to false as well where the browser has no Web Locks. Another
   device is not seen.

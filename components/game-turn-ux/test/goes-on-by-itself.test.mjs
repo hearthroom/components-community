@@ -464,6 +464,20 @@ test('turned to another chat while its own check waits for a free place in the m
   assert.equal(sends, before);
 });
 
+test('given up on another page while this one checks by itself: the seat on its way counts, the rest is not sent', async () => {
+  const t = await left();
+  t.old.close();
+  const { game: other } = await open(t, { page: screen(false) });
+  const { ux } = await open(t);
+  await until(() => ux.getState().status === 'running', 'its own check');
+  await sleep(50);
+  await other.turn.cancel();
+  t.call.settle(3);
+  await until(() => ux.getState().status !== 'running', 'the check to end');
+  await rest();
+  assert.equal(t.p.ops.size, t.calls);
+});
+
 test('the bar is gone: a page shown again checks nothing', async () => {
   const t = await left();
   t.old.close(); t.call.settle(3);

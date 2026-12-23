@@ -785,8 +785,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     byItself = true;
     void (async () => {
       try {
-        await game.turn.alone(async () => {
-          if (mayCheckByItself()) await checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()), { keep: true });
+        await game.turn.alone(async (turn) => {
+          // Stopped or given up on another page while this one checked: the rest is not sent.
+          const allowed = () => turn?.permitted?.() !== false;
+          if (mayCheckByItself()) await checkThenRetry((checked) => allowed() && onlyUnsent(checked, retryableInfo()), { keep: true });
         });
       } catch { /* the bar says what happened */ } finally { byItself = false; }
     })();

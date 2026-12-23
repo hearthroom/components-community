@@ -1480,6 +1480,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   /** sends: the operation starts new calls, rather than settling one already made. */
+  // Whether this browser still had the last turn played here as its own when it ended.
+  let permitted = false;
   async function exclusive(operation, { sends = null } = {}) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
@@ -1517,6 +1519,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       throw error;
     } finally {
       controller = undefined;
+      // Read before this page lets go of the turn: stopped or given up on another page, it is gone.
+      permitted = Boolean(liveTurn) && runtime.presence.own.has(callsOf(liveTurn.task));
       liveTurn = undefined;
       keeping = null;
       persistedInFlightKey = null;
@@ -2262,7 +2266,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
    * this game. Resolves to whether it ran: false also when the browser cannot tell. */
   async function alone(job) {
     await runtime.restored();
-    return runtime.presence.alone(job);
+    return runtime.presence.alone(() => job({ permitted: () => permitted }));
   }
 
   runtime.flushLiveTurn = ({ sync = true } = {}) => {

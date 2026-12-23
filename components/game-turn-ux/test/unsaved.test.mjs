@@ -215,3 +215,30 @@ for (const lang of LANGS) test(`the bar in ${lang}: writes that wait in line`, (
   assert.equal(bar.hidden, true);
   ux.dispose();
 });
+
+for (const press of [false, true]) test(`a page left with an unsaved turn does not write over what was played on elsewhere since (${press ? 'saved again by hand' : 'by itself'})`, async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { call } = await p.running(A, a);
+  A.close();
+  call.settle(7);
+  const tab = p.open(), gate = { on: true };
+  tab.fail = (key) => (gate.on && key.startsWith('hg-s') ? full() : null);
+  const game = await p.play(tab);
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  await ux.reconcile();
+  assert.equal(ux.getState().unsaved.reason, 'full');
+  gate.on = false;
+  // Another device takes the same answer from the platform and plays a turn more.
+  const phone = await p.play(p.open());
+  await phone.turn.resume({ manual: true });
+  await phone.turn.run(step);
+  await phone.save.checkpoint();
+  const there = phone.state.value;
+  assert.equal(p.saved(), there);
+  if (press) await ux.saveAgain(); else await sleep(2600);
+  assert.equal(p.saved(), there, 'the newer game stays');
+  await until(() => game.locked === 'newer_progress', 'this page to say so');
+  assert.equal((await p.play(p.open())).state.value, there);
+  ux.dispose();
+});

@@ -37,6 +37,8 @@ const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
 const COALESCE_MAX_FAILURES = 5;
 // After those, a turn the store refuses is tried again this often for as long as the page is open.
 const SLOW_RETRY_MS = 60_000;
+// How long a refused save waits to hear whether the game was played on elsewhere.
+const RECHECK_MS = 5_000;
 
 function abortError() {
   return Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
@@ -1056,7 +1058,8 @@ export function saveSystem(runtime) {
     }
     dirtyTimer = setTimeout(() => {
       dirtyTimer = null;
-      void (failing()?.moves ? saveRefused() : flushCoalesced());
+      const again = failing();
+      void (again?.moves ? saveRefused() : again ? playedOnElsewhere().then(() => flushCoalesced()) : flushCoalesced());
     }, delay);
     dirtyTimer?.unref?.();
   }
@@ -1324,11 +1327,31 @@ export function saveSystem(runtime) {
   }
 
   /** Save the refused turn now, with what the player has done since. */
+  /** Before a refused turn is saved again: the store shows this page its saves as they were when it
+   * opened, but the chat's calls can be read again. Whoever played on elsewhere meanwhile has the
+   * newer game, and this page must not write over it. When nothing can be read it is saved as is. */
+  async function playedOnElsewhere() {
+    const { task } = dirtyPending ?? failure;
+    const now = failing();
+    // A later call of this very page is no one else's; what is known already is dealt with where it is written.
+    if (runtime.hasUnsavedTurn?.() || paidConflict(task.position, task.inFlight) === 'newer_progress') return false;
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, RECHECK_MS); });
+    try { await Promise.race([capture(), late]); } catch { /* unread */ } finally { clearTimeout(timer); }
+    if (!now || failing()?.epoch !== now.epoch || runtime.progressLock) return false;
+    if (runtime.hasUnsavedTurn?.() || paidConflict(task.position, task.inFlight) !== 'newer_progress') return false;
+    discardDirty(runtime.epoch);
+    failure = null;
+    runtime.lockProgress('newer_progress');
+    return true;
+  }
+
   async function saveRefused() {
     if (!failing()) return true;
     if (coalescedFlushInFlight) await coalescedFlushInFlight;
     if (!failing()) return true;
-    if (runtime.progressLock) return false;
+    if (runtime.progressLock || await playedOnElsewhere()) return false;
+    if (!failing()) return true;
     // A later turn whose outcome is still unknown stands for this one: it is checked first.
     if (runtime.hasUnsavedTurn?.()) return false;
     // One the player gave up was answered all the same: the platform holds more than this turn, and

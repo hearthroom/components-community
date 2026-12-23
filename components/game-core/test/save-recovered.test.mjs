@@ -150,7 +150,7 @@ for (const refused of [false, true]) for (const [name, act] of [
 // call on its way there is no longer known. Keeping it instead brought the replaced game back when
 // the player returned at once, which 1.9.6 does not do.
 for (const [name, act] of [['a new game', ({ game }) => game.slots.startNew()], ['another save', ({ game, other }) => game.slots.load(other)]])
-  for (const after of [5, 30, 50, 70, 90, 120, 160]) test(`${[50, 70].includes(after) ? 'known: ' : ''}the player asks for ${name} and goes to a chat with a call on its way while it is written (${after} ms): that call is ${[50, 70].includes(after) ? 'not' : 'still'} known there`, async () => {
+  for (const after of [5, 30, 50, 70, 90, 120, 160]) test(`${[50, 70, 90].includes(after) ? 'known: ' : ''}the player asks for ${name} and goes to a chat with a call on its way while it is written (${after} ms): that call is ${[50, 70, 90].includes(after) ? 'not' : 'still'} known there`, async () => {
     const { p, tab: old, game: before, go: leave, other } = await twoChats(false);
     leave('B');
     await until(() => before.state.value === 103, 'the second chat');
@@ -171,7 +171,7 @@ for (const [name, act] of [['a new game', ({ game }) => game.slots.startNew()], 
     await asked;
     await sleep(200);
     const known = decodeSlot(p.disk.get('hg-s1')).body.keys['hg-pending']?.inFlight?.key ?? null;
-    if ([50, 70].includes(after)) {
+    if ([50, 70, 90].includes(after)) {
       // On a busy machine the write may be over before the page turns: the call is known then.
       assert.ok(known === null || known === call.opts.idempotencyKey, String(known));
       assert.deepEqual([game.state.value, game.locked], [103, null]);
