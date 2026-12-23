@@ -106,7 +106,7 @@ test('the record is kept in the browser while hg-live cannot be written, and is 
   const [tab, game] = await p.begin(definition(), { storage });
   tab.fail = (key) => (key === 'hg-live' ? offline() : null);
   const { call, result } = await p.running(tab, game);
-  assert.equal(storage.kept.size, 1);
+  assert.equal(storage.records(), 1);
   call.settle(7);
   assert.deepEqual(rows(await result), applied);
   await game.save.checkpoint();
@@ -136,7 +136,7 @@ test('two tabs of one browser: each knows the records it opened with and its own
   // No room left: the step before it is not left standing for this one.
   storage.setItem = (key, value) => { if (value.includes('b2') || value.length > 40) throw new Error('QuotaExceededError'); storage.kept.set(key, value); };
   assert.equal(b.keep('other chat', row('b2')), false);
-  assert.deepEqual([Object.keys(b.rows()), storage.kept.size], [[], 0]);
+  assert.deepEqual([Object.keys(b.rows()), storage.records()], [[], 0]);
 });
 
 test('played on elsewhere since: the record in this browser is not taken up', async () => {
@@ -162,7 +162,7 @@ for (const [kind, define] of Object.entries(kinds)) {
     assert.deepEqual(rows(await there.turn.resume({ manual: true })), applied);
     there.dispatch('move', { by: 9 });
     await there.save.checkpoint();
-    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.kept.size], [20, false, 1]);
+    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.records()], [20, false, 1]);
     const [, here] = await reopen(cut);
     assert.deepEqual([here.locked, Boolean(here.turn.pending()), here.state.value], [null, false, 20]);
     assert.deepEqual(rows(await here.turn.run(step)), applied);
@@ -179,7 +179,7 @@ for (const [kind, define] of Object.entries(kinds)) {
     there.dispatch('move', { by: 9 });
     await there.save.checkpoint();
     phone.close();
-    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.kept.size], [9, false, 1]);
+    assert.deepEqual([cut.p.saved(), cut.p.disk.has('hg-live'), cut.storage.records()], [9, false, 1]);
     const [, here] = await reopen(cut);
     assert.deepEqual([here.locked, Boolean(here.turn.pending()), here.state.value], [null, false, 9]);
     assert.deepEqual(rows(await here.turn.run(step)), applied);
@@ -291,7 +291,7 @@ for (const ahead of [15_000, 0, -15_000]) {
     await phone.save.checkpoint();
     const second = await p.running(b, phone);
     here();
-    assert.equal(storage.kept.size, 1, 'the record left behind');
+    assert.equal(storage.records(), 1, 'the record left behind');
     const [, back] = await reopen({ p, storage });
     assert.ok(back.turn.pending());
     second.call.settle(9);
@@ -381,7 +381,7 @@ for (const [kind, define] of Object.entries(kinds)) for (const [name, options] o
   assert.deepEqual(rows(await game.turn.run(step)), applied);
   assert.equal((await game.save.checkpoint()).ok, true);
   const [, again] = await reopen(cut);
-  assert.deepEqual([again.locked, again.state.value, cut.p.ops.size, cut.storage.kept.size], [null, cut.value + 10, cut.sends + 1, 0]);
+  assert.deepEqual([again.locked, again.state.value, cut.p.ops.size, cut.storage.records()], [null, cut.value + 10, cut.sends + 1, 0]);
 });
 
 // A checkpoint is several writes of the slot, one after the other: the page goes away between any two.

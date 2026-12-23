@@ -2478,6 +2478,8 @@ export function saveSystem(runtime) {
     runtime.epoch++;
     runtime.clearRetryable?.();
     runtime.abortNarration?.('conversation_changed');
+    // The turn left behind is not to be gone on with.
+    runtime.presence.own.clear();
     emit('route:invalidate', { reason: 'startNew' });
     restoredExecution = null;
     runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });

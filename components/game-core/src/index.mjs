@@ -1,3 +1,4 @@
+import { createPresence } from './presence.mjs';
 import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
 import { saveSystem } from './saves.mjs';
@@ -104,11 +105,17 @@ export function createGame(def, sdk, options = {}) {
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
   const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
+  let restoreEpoch = null;
+  const afterRestore = [];
   const runtime = {
     def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
-    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
+    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
+    get restoreEpoch() { return restoreEpoch; },
+    set restoreEpoch(epoch) { restoreEpoch = epoch; if (epoch === null) for (const go of afterRestore.splice(0)) go(); },
+    /** Resolves once no restore is running. */
+    restored: async () => { while (runtime.restoring) await new Promise((resolve) => { afterRestore.push(resolve); }); },
     get restoring() { return runtime.restoreEpoch !== null && runtime.restoreEpoch === runtime.epoch; },
     adopt(next, base, rows = [], original = next, execution = executionId(), sentThrough = next.g, notify = true) {
       runtime.machine = next;
@@ -153,6 +160,10 @@ export function createGame(def, sdk, options = {}) {
     epoch: () => runtime.epoch });
   runtime.channel = channel;
   const saves = saveSystem(runtime);
+  runtime.presence = createPresence({ storage: options.storage, ...(options.locks === undefined ? {} : { locks: options.locks }), name: () => {
+    const conversation = slots?.active()?.conversation;
+    return conversation ? `hg:${def.id}:${conversation}` : null;
+  } });
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
   runtime.onPlayerDispatch = () => saves.onPlayerDispatch();

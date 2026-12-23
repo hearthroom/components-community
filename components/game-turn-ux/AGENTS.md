@@ -23,9 +23,15 @@ and run every AI turn through it:
 - With community/game-barrier on the card pass barrier: true, so locks and main-chat
   failures show once, in the barrier. Put the banner container inside the barrier
   root so it moves below the barrier strip.
-- The bar reads only local state on load. reconcile() goes to the network only when the
-  player presses "Check progress" (the needs_reconcile button), or as one of the automatic
-  attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
+- A step waiting to be checked when the page is opened, shown again or back on line is checked by the
+  bar itself, once each time, and the turn that was under way is finished (1.13.2, with game-core 1.9.8;
+  autoCheck: false turns it off). The card's next turn is the card's to start: wait for 'ready' as
+  after any turn, and do not call reconcile() on load. It stays needs_reconcile, for the player, when
+  the call has no record, the answer does not come, the player stopped or cancelled the turn, the step is a message to
+  the main chat, the page is hidden, the turn was sent from another browser or device, another page of
+  this browser plays it or has seen it end, or the browser has no Web Locks or storage (an opaque frame).
+  While it checks the game is busy, as in any turn: dispatch() is refused and startNew() returns false. Then reconcile() is what a press on "Check progress" does; the bar also checks as one of the
+  automatic attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
   were certainly never sent (every row after the last applied one is stopped /
   confirmation_required, charged 0, settled) run by themselves (1.13.1, with game-core 1.9.7, whose
   retryable().unsent says each is charged once whichever page sends it); a step that may have been sent, a message to the main chat, a stop or another

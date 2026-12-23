@@ -20,7 +20,9 @@ const refused = (code, message) => Object.assign(new Error(message), { code });
 export function browser() {
   const kept = new Map();
   return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); },
-    removeItem: (key) => { kept.delete(key); }, kept };
+    removeItem: (key) => { kept.delete(key); }, kept,
+    /** The records of calls on their way it holds. */
+    records: () => [...kept.keys()].filter((key) => key.startsWith('hg-live')).length };
 }
 
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */
@@ -93,8 +95,11 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       return tab;
     },
     /** storage: the browser the page is open in; none by default, as in an opaque frame. */
-    async play(tab, def = definition(), { slots = true, storage = null } = {}) {
-      const game = createGame(def, tab.sdk, { seed: 'seed', storage, ...(slots ? { slots } : {}) });
+    async play(tab, def = definition(), { slots = true, storage = null, locks = null } = {}) {
+      const own = locks?.page?.() ?? null;
+      const { close } = tab;
+      if (own) tab.close = () => { close(); own.gone(); };
+      const game = createGame(def, tab.sdk, { seed: 'seed', storage, locks: own, ...(slots ? { slots } : {}) });
       await game.save.restore();
       return game;
     },
@@ -132,6 +137,34 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
   return p;
 }
 
+/** The Web Locks of one browser: shared or exclusive, and ifAvailable as the only way not to wait.
+ * page(): the locks as one page has them; gone() drops what it holds, as closing the page does. */
+export function webLocks() {
+  const held = new Map(), waiting = new Map();
+  const free = (name, mode) => { const now = held.get(name) ?? []; return !now.length || (mode === 'shared' && now.every((m) => m === 'shared')); };
+  const locks = {
+    page() {
+      let gone;
+      const over = new Promise((resolve) => { gone = resolve; });
+      return { gone, request: (name, options, job) => locks.request(name, options, (lock) => Promise.race([Promise.resolve(job(lock)), over])) };
+    },
+    held: (name) => [...(name ? held.get(name) ?? [] : [...held.values()].flat())],
+    async request(name, options, job) {
+      const mode = options.mode ?? 'exclusive';
+      while (!free(name, mode)) {
+        if (options.ifAvailable) return job(null);
+        await new Promise((resolve) => { waiting.set(name, [...(waiting.get(name) ?? []), resolve]); });
+      }
+      held.set(name, [...(held.get(name) ?? []), mode]);
+      try { return await job({ name, mode }); } finally {
+        const now = held.get(name);
+        now.splice(now.indexOf(mode), 1);
+        for (const go of (waiting.get(name) ?? []).splice(0)) go();
+      }
+    },
+  };
+  return locks;
+}
 export const offline = () => refused('NETWORK', 'down');
 export const storeError = (code, message) => refused(code, message);
 /** The page dies: nothing it writes from here on arrives. */

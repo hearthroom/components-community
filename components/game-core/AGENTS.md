@@ -391,6 +391,27 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   retryable().unsent is true for them. With the game open on two pages, or a call that was still on
   its way when its page went, whoever sends such a step sends the same request and it is charged once.
 
+### Going on without a press (1.9.8)
+
+- game-turn-ux 1.13.2 does this for a card. For a bar of your own:
+  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone(job) waits for a
+  restore under way, then runs job() only while no other page of this browser plays a turn of this game;
+  it resolves to whether job() ran, and to false as well where the browser has no Web Locks. Another
+  device is not seen.
+- keep: true ends nothing that is not certain: with no record of the call, or with progress made
+  elsewhere, the turn stays pending, and a resume without it does what it always did.
+- pending().own is true while the turn is this browser's to go on with: it was sent from here, no page
+  here has seen it end, and the player has not stopped or cancelled it. Without it, leave the turn to
+  the player: another device may be playing it. The other way round it cannot tell: a page left open
+  here does not see that another device has ended the turn, unless a call was made there since. It is kept in localStorage (hg-own:<game id>:<chat>), so
+  it is never set in an opaque frame.
+- Turning to another chat during a kept check only stops waiting for the answer; the call goes on. The
+  player's stop() and cancel() end it.
+- const end = game.turn.playing() tells the other pages of this browser that a turn is being played
+  here until end() is called. run(), retry() and resume() do it themselves; use it for a pause between
+  two tries.
+- createGame(definition, sdk, { locks: null }) turns alone() off; locks takes another object with request.
+
 ### Reloaded in the moment the call goes out (1.9.5)
 
 - hg-live is written while the call leaves, not before it, and needs about half a second to arrive.
