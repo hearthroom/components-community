@@ -5,6 +5,10 @@
 //   node components/game-core/test/support/compare-versions.mjs [git ref, default fa033a5 = 1.6.3]
 //   COMPARE_STORAGE=1: every page is in one browser with storage of its own; the default is none
 //   COMPARE_LOST=1: the record of a call (hg-live) never arrives
+//   COMPARE_TRAVEL=40: a write needs that many ms to arrive, and a page that goes away takes with it
+//   the ones on their way: the save before the call too, not only its record. The card then also
+//   plays without waiting for its own checkpoint ('saving'). Which writes there are then depends on
+//   timing: a point only one version reached is checked on its own (goes on, every call paid once)
 //   COMPARE_REOPENED=1: the turns are played by a page that was opened on a saved game
 //   COMPARE_LATER=61000: the page is opened again that many ms later
 //
@@ -30,7 +34,8 @@ async function sweep(dir) {
   const out = {};
   const clock = Date.now;
   const later = Number(process.env.COMPARE_LATER ?? 0);
-  const nap = Number(process.env.COMPARE_WAIT ?? 60);
+  const travel = Number(process.env.COMPARE_TRAVEL ?? 0);
+  const nap = Number(process.env.COMPARE_WAIT ?? 60) + 2 * travel;
 
   // Returns null when the turns were over before the point was reached.
   async function play({ cap, turns, save, answered, breakOff, at, nth }) {
@@ -39,6 +44,7 @@ async function sweep(dir) {
     Date.now = clock;
     if (process.env.COMPARE_REOPENED) (await p.begin(undefined, { storage }))[0].close();
     const tab = p.open();
+    tab.travel = travel;
     let game;
     let count = 0;
     let broken = false;
@@ -73,7 +79,9 @@ async function sweep(dir) {
       for (const steps of turns) {
         await game.turn.run(Array(steps).fill(step[0]), cap ? { maxCharge: cap } : undefined);
         if (broken) return;
-        if (save) await game.save.checkpoint();
+        if (save === 1) await game.save.checkpoint(); else if (save) void game.save.checkpoint().catch(() => {});
+        // Long enough for that save to have left, too short for it to have arrived.
+        if (save === 2) await sleep(travel / 4);
       }
     })().catch(() => {});
     await Promise.race([work.then(() => sleep(nap / 2)), until(() => broken).then(() => sleep(nap)).catch(() => {})]);
@@ -104,11 +112,11 @@ async function sweep(dir) {
   }
 
   for (const at of ['point', 'record']) for (const breakOff of ['dies', 'cancels']) for (const cap of [0, 50])
-    for (const [name, turns] of Object.entries(plays)) for (const save of [0, 1]) for (const answered of ['before', 'after', 'never'])
+    for (const [name, turns] of Object.entries(plays)) for (const save of travel ? [0, 1, 2] : [0, 1]) for (const answered of ['before', 'after', 'never'])
       for (let nth = 1; nth < 40; nth++) {
         const found = await play({ cap, turns, save, answered, breakOff, at, nth });
         if (!found) break;
-        out[[cap ? 'capped' : 'free', at, breakOff, name, save ? 'saved' : 'unsaved', answered, nth].join('/')] = found;
+        out[[cap ? 'capped' : 'free', at, breakOff, name, ['unsaved', 'saved', 'saving'][save], answered, nth].join('/')] = found;
       }
   return out;
 }
@@ -140,16 +148,20 @@ if (process.argv[2] === '--sweep') {
     // After the first page played on where the earlier version could not, the second has that turn more.
     const secondNoWorse = (x, y) => noWorse(x.next === 'applied' && y.next !== 'applied'
       ? { ...x.second, calls: x.second.calls - 1, charged: x.second.charged - 2 } : x.second, y.second);
+    const timed = Boolean(process.env.COMPARE_TRAVEL);
+    const well = (x) => !x.locked && !x.open && x.next === 'applied' && x.charged <= 2 * x.calls;
     for (const [key, x] of Object.entries(now)) {
       const y = before[key];
-      if (key.includes('/record/')) {
+      if (timed && (!y || key.includes('/record/'))) {
+        if (well(x) && well(x.second)) count['on its own'] = (count['on its own'] ?? 0) + 1; else bad.push([key, x, y]);
+      } else if (key.includes('/record/')) {
         const fine = x.calls === x.paid && !x.locked && x.next === 'applied' && x.second.next === 'applied' && !(key.includes('/cancels/') && x.pending);
         if (fine) count['after the record, before the call']++; else bad.push([key, x]);
       } else if (JSON.stringify(x) === JSON.stringify(y)) count[key.startsWith('capped') ? 'capped, the same' : 'free, the same']++;
       else if (!key.startsWith('capped') && y && noWorse(x, y) && secondNoWorse(x, y)) count['free, better']++;
       else bad.push([key, x, y]);
     }
-    for (const key of Object.keys(before)) if (!now[key]) bad.push([key, undefined, before[key]]);
+    for (const key of Object.keys(before)) if (!now[key] && !timed) bad.push([key, undefined, before[key]]);
     console.log(count);
     console.log(`locked after reopening: ${Object.values(before).filter((x) => x.locked).length} before, ${Object.values(now).filter((x) => x.locked).length} now`);
     for (const [key, x] of Object.entries(now)) if (x.locked) console.log(`still locked: ${key} (${x.locked}); second visit: ${x.second.locked ?? x.second.next}`);

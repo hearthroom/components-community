@@ -17,10 +17,11 @@ const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
 export function createSlotSaves(save, { game, onWrite, name, limits, max, storage } = {}) {
   const live = createLiveRecord(save, { game, limits, storage, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
-  const store = createSlotStore(save, { game, limits, max, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
+  const store = createSlotStore(save, { game, limits, max, print: fingerprint, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
-  //   recorded: the turn that only the live record holds, settled: it has its outcome }
+  //   recorded: the turn that only the live record holds, settled: the number of its outcome, if it has one }
   let active = null;
+  let outcomes = 0;
   // Names this page in the records it writes.
   const page = Math.random().toString(36).slice(2);
   // The call of the newest record.
@@ -121,16 +122,33 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
   const GONE = Symbol('removed');
   const unbound = () => Object.assign(new Error('No conversation is bound to a save slot yet'), { code: 'save_unavailable' });
 
-  // On a refused write only this key goes back, so a later write already under way keeps its change.
-  function persist(slot, key, value) {
+  /** Whether a value of hg-pending holds a recorded call: its journal, at that call or past it. A
+   * retry is the same turn from its first step again: the journal of the attempt before is not past it. */
+  const holdsCall = (value, { task }) => rowsOf(value).some((journal) => journal && idOf(journal) === idOf(task) &&
+    (journal.inFlight?.key === task.inFlight?.key || (journal.retryCount ?? 0) >= (task.retryCount ?? 0) &&
+      (journal.completed === true || journal.offset > task.offset)));
+
+  /** The one place that says a sent call's record has done its work: this write puts into the slot
+   * the call itself (its journal), or what came of it (a checkpoint made since: `made` is the number
+   * of outcomes there were), or retires a journal that already stood for it. A write of anything else,
+   * and the removal of an older turn's journal, says nothing about the call: until something above is
+   * stored, the record is all there is of it. */
+  function standsFor(slot, key, value, before, row, made) {
+    if (key === PENDING) return holdsCall(value === GONE ? null : value, row) ||
+      rowsOf(before).some((journal) => journal?.inFlight?.key === row.task.inFlight?.key);
+    if (slot.recorded !== idOf(row.task)) return holdsCall(slot.keys.get(PENDING), row) || row.page !== page && !continuesSlot(slot.key, row);
+    return key === META && slot.settled > 0 && made >= slot.settled;
+  }
+
+  function persist(slot, key, value, { made = 0 } = {}) {
     const had = slot.keys.has(key);
     const before = slot.keys.get(key);
-    // A journal written to the slot takes the record's place; so does the index of a checkpoint
-    // made since the turn settled. The parts of that checkpoint, stored before it, do not.
     const { recorded, settled: over } = slot;
-    if (key === PENDING || (over && key === META)) { slot.recorded = null; slot.settled = false; }
-    // What this write stands for once it is stored: a call recorded after it is not part of it.
-    const settled = slot.recorded ? null : live.rows()[slot.conversation];
+    // Taken now: a call recorded after this write is not part of it.
+    const row = live.rows()[slot.conversation];
+    const done = row && standsFor(slot, key, value, before, row, made) ? row : null;
+    if (done && recorded === idOf(done.task)) { slot.recorded = null; slot.settled = 0; }
+    // On a refused write only this key goes back, so a later write already under way keeps its change.
     const undo = () => {
       if (recorded && !slot.recorded) { slot.recorded = recorded; slot.settled = over; }
       if (value === GONE ? slot.keys.has(key) : slot.keys.get(key) !== value) return;
@@ -140,7 +158,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     // A write that finds no slot fails below, without costing the record its place.
     if (live.ours() && (slot.key || store.freeKey()) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
-      return live.giveWay().then(() => persist(slot, key, value));
+      return live.giveWay().then(() => persist(slot, key, value, { made }));
     }
     let started;
     try {
@@ -152,12 +170,12 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       undo();
       return Promise.reject(error);
     }
-    const done = started.then((written) => {
+    const stored = started.then((written) => {
       onWrite?.(written);
-      void live.drop(slot.conversation, settled);
+      void live.drop(slot.conversation, done);
     }, (error) => { undo(); throw error; });
-    queue = done.catch(() => {});
-    return done;
+    queue = stored.catch(() => {});
+    return stored;
   }
 
   const idOf = (task) => `${task.execution}:${task.turn}`;
@@ -166,12 +184,14 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0]?.key ?? null);
 
   // Whether a record continues the slot as it is stored now: the slot is the very one it was
-  // written on, or names it. Any other write since (this page's settled turn, another tab's
-  // game) wins over the record.
+  // written on, or an earlier one of the same page whose successors never arrived (the record's
+  // journal starts from a whole state, so it needs none of them), or it names the record. Any other
+  // write since (this page's settled turn, another tab's game) wins over the record.
   function continuesSlot(key, row) {
     const h = key && readHeader(save.get(key));
-    if (!h || h.game !== game) return row.on === null;
-    return row.on === fingerprint(save.get(key)) || h.live === `${row.page}:${idOf(row.task)}`;
+    const now = h && h.game === game ? fingerprint(save.get(key)) : null;
+    return row.on === now || (Array.isArray(row.before) && row.before.includes(now)) ||
+      (now !== null && h.live === `${row.page}:${idOf(row.task)}`);
   }
 
   /** Record the turn about to be sent, leaving the slot alone. When this returns the browser holds
@@ -182,11 +202,12 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     if (!slot) return;
     const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
     slot.recorded = idOf(task);
-    slot.settled = false;
+    slot.settled = 0;
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    const row = { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
+    const other = slot.key ? store.mayHold(slot.key) : [];
+    const row = { page, on, ...(other.length ? { before: other } : {}), task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
     const kept = live.keep(slot.conversation, row);
     if (await live.put(slot.conversation, row)) return;
     // What hg-live holds is then an earlier step of this turn, which no longer tells where it is.
@@ -221,12 +242,12 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     keys: () => { save.keys(); return active ? [...active.keys.keys()] : []; },
     // A journal the save layer compressed to fit one plain key is kept plain inside the slot: the
     // slot is compressed as a whole, and reading its rows (unsettled, covered, shrink) needs them plain.
-    set: (key, value) => (active
-      ? persist(active, key, key === PENDING || PARKED.includes(key) ? expandValue(value) : value)
+    set: (key, value, options) => (active
+      ? persist(active, key, key === PENDING || PARKED.includes(key) ? expandValue(value) : value, options)
       : Promise.reject(unbound())),
-    remove: (key) => {
+    remove: (key, options) => {
       if (!active?.keys.has(key)) return Promise.resolve();
-      return persist(active, key, GONE);
+      return persist(active, key, GONE, options);
     },
     // What the slot would store with key set to value (undefined: removed), encoded as written:
     // the save layer's budget, so a turn is refused before it is sent rather than after.
@@ -322,6 +343,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
 
   return { recordTurn, forgetTurn, recordedTurn, takeRecord,
     /** The recorded turn has its outcome: the next checkpoint stands for it. */
-    turnSettled() { if (active) active.settled = true; },
+    turnSettled() { outcomes += 1; if (active) active.settled = outcomes; },
+    /** How many turns have had their outcome: what a checkpoint made now holds. */
+    outcomes: () => outcomes,
     save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

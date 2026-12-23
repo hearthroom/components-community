@@ -615,16 +615,17 @@ for (const ends of ['refused', 'saved']) test(`the next turn ends while a hidden
   hide();
   await until(() => refuseFirst, 'the write');
   await a.turn.run(step);
-  if (ends === 'saved') await until(() => stored() === 3, 'the save of the next turn');
+  // Writes go out one after the other: the next turn's waits for the answer to this one.
+  assert.notEqual(stored(), 3);
   refuseFirst();
-  await sleep(20);
   if (ends === 'saved') {
-    await sleep(600);
-    assert.deepEqual([failed, a.save.failure(), stored()], [[], null, 3]);
+    await until(() => stored() === 3, 'the save of the next turn');
+    await until(() => !a.save.failure(), 'the save to be told');
     die(A);
     assert.equal((await reopened(p)).state.value, 9);
     return;
   }
+  await until(() => a.save.failure(), 'the failed save');
   assert.deepEqual([failed.length > 0, a.save.failure()?.full], [true, true]);
   assert.equal(await codeOf(a.turn.run(step)), 'INVALID_ARGS');
   assert.deepEqual([a.state.value, p.ops.size], [9, 3]);

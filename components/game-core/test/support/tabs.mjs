@@ -1,5 +1,6 @@
 // Several pages (tabs, reloads) of one card over one store and one transcript. Each page reads
-// the store once when it opens, as the stage does; writes reach the shared store at once.
+// the store once when it opens, as the stage does; writes reach the shared store at once, or after
+// tab.travel ms.
 import { createGame } from '../../src/index.mjs';
 import { decodeSlot } from '../../src/slot-codec.mjs';
 import { definition, fixture } from '../../conformance/fixture.mjs';
@@ -41,7 +42,9 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       const f = fixture({ stored: new Map(), transcript: p.transcript });
       const snapshot = new Map(structuredClone([...disk]));
       // fail(key): the error a write gets, if any. hang: calls stay open until settled by hand.
-      const tab = { f, sdk: f.sdk, fail: null, hang: false, afterList: null, close: () => f.emit('dispose') };
+      // travel: ms a write needs to arrive. As in the stage, the page itself reads the new value at once;
+      // a page that is gone by then takes the write with it.
+      const tab = { f, sdk: f.sdk, fail: null, travel: 0, hang: false, afterList: null, close: () => f.emit('dispose') };
       f.sdk.save = {
         get: (key) => structuredClone(snapshot.get(key)),
         keys: () => [...snapshot.keys()],
@@ -51,12 +54,25 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
           if (error) throw error;
           if ((!snapshot.has(key) && snapshot.size >= 10) || (!disk.has(key) && disk.size >= 10)) throw refused('INVALID_ARGS', 'too many save keys');
           if (total && bytes(value) + total - p.free() - (disk.has(key) ? bytes(disk.get(key)) : 0) > total) throw refused('INVALID_ARGS', 'save quota exceeded');
+          const had = snapshot.has(key);
+          const before = snapshot.get(key);
           snapshot.set(key, structuredClone(value));
+          if (tab.travel) {
+            await sleep(tab.travel);
+            const lost = tab.fail?.(key);
+            if (lost) { if (had) snapshot.set(key, before); else snapshot.delete(key); throw lost; }
+          }
           disk.set(key, structuredClone(value));
         },
         async remove(key) {
           const error = tab.fail?.(key);
           if (error) throw error;
+          // The page reads the value until the store has answered.
+          if (tab.travel) {
+            await sleep(tab.travel);
+            const lost = tab.fail?.(key);
+            if (lost) throw lost;
+          }
           snapshot.delete(key);
           disk.delete(key);
         },
