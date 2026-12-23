@@ -99,8 +99,10 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   capabilities to a real SDK read. For shared, pass sharedProbeKey with an
   already declared key.
   save:missing has unread: true when the chat's records did not come (1.9.10): nothing is known
-  about its save then, so say neither that there is none nor that it is kept, start no game, and call
-  restore() again later. game.save.earlier() resolves to 'save', 'some' (earlier progress in the
+  about its save then, so say neither that there is none nor that it is kept, and start no game. When a
+  game of this card is stored on the device it may be this chat's: startNew() is refused then, and the
+  core reads the chat again by itself after 2, 4, 8 and then every 15 seconds, until state:change
+  (reason restore) or a save:missing without unread. restore() asks at once. game.save.earlier() resolves to 'save', 'some' (earlier progress in the
   records alone), 'none', 'unread', or 'unknown' where the platform gives this card no records to
   look in; historyAvailable() is true for 'some', false for 'none' and
   null for the rest. game-barrier 1.3.0 does all of this for a card.
@@ -177,6 +179,12 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
   false; game.slots.startNew() and load() reject with not_ready at once and are not kept for later.
   Disable your New game button from route:invalidate until state:change (reason restore) or
   save:missing, or say that the game is still loading and let the player press again.
+  game.save.import() resolves to false then too. A read that is not answered within 20 seconds
+  (60 for restore from Context history) ends as save:missing.
+  Changed for cards that only do `(await game.save.restore()) || game.save.startNew()`: when the
+  player turns to another chat while the page is still reading, that line gets false from both and
+  no game is there until something starts one. Start it from save:missing (when localSlotMismatch is
+  false) as well; that event also follows every chat switch that finds no save.
 - A save of this chat that cannot be taken out is reported as save:missing with localSlotMismatch.
   A new game then takes a slot of its own; the unreadable save stays, and restore() tries it again.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
