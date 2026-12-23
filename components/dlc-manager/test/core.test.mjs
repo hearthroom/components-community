@@ -112,12 +112,13 @@ test('a save that ends after the platform gave up leaves no note', async () => {
   const host = fakeHost([row(1)]), store = memoryStore();
   let finish;
   const set = host.sdk.workshop.dlc.set;
-  host.sdk.workshop.dlc.set = async (id, on, options) => { void options.beforeReload(); throw refuse('HOST_DENIED', 'reload'); };
+  let late;
+  host.sdk.workshop.dlc.set = async (id, on, options) => { late = options.beforeReload(); throw refuse('HOST_DENIED', 'reload'); };
   const core = make(host, { store, beforeReload: () => new Promise((r) => { finish = r; }) });
   await core.load();
   await core.set(view(core, 1).id, true);
   finish();
-  await new Promise((r) => setTimeout(r, 5));
+  await assert.rejects(late);
   assert.equal(store.kept.size, 0);
   host.sdk.workshop.dlc.set = set;
 });
@@ -359,7 +360,7 @@ test('a core that was disposed of leaves the note to the one that took its place
 
 test("another core's refused switch leaves the note of the one that is reloading", async () => {
   const host = fakeHost([row(1), row(2)]), store = memoryStore();
-  const one = make(host, { store }), two = make(host, { store });
+  const one = make(host, { store, page: 'here' }), two = make(host, { store, page: 'here' });
   await one.load(); await two.load();
   await one.set(view(one, 1).id, true);
   host.setError = refuse('BUSY', 'set');
@@ -459,7 +460,7 @@ test('another chat while the game is saving: the save that ends later writes no 
   void core.set(view(core, 1).id, true);
   host.move(() => {});
   saved();
-  await host.saving;
+  await assert.rejects(host.saving);
   assert.equal(store.kept.size, 0);
 });
 
@@ -537,4 +538,130 @@ test('a chat that starts after the list was read: the first message brings the l
   on['message:mount']();
   await tick();
   assert.equal(host.calls.length, reads, 'in a chat, messages do not ask for the list');
+});
+
+/** No chat yet; start() makes one, as the platform does: without a word but its first message. */
+const beforeChat = (more) => {
+  const host = fakeHost([row(1, { kinds: ['lore'], ...more })], { chat: false }), on = {};
+  host.sdk.on = (event, run) => { on[event] = run; return () => {}; };
+  host.start = () => { host.rows[0].enabled = false; on['message:mount']?.(); };
+  return host;
+};
+
+test('a chat that starts while the list is read, or while a switch is under way, is not missed', async () => {
+  const early = beforeChat(), first = make(early), release = holdList(early), reading = first.load();
+  await tick();
+  early.start();
+  release();
+  await reading;
+  assert.equal(first.getState().scope, 'chat', 'while the first list is read');
+
+  const host = beforeChat(), core = make(host);
+  await core.load();
+  const finish = holdSet(host), old = structuredClone(host.rows), pressed = core.set(view(core, 1).id, true);
+  host.start();
+  finish({ items: old, applied: { display: 'none', lore: 'none', opening: 'none' } });
+  await pressed;
+  await tick();
+  assert.equal(core.getState().scope, 'chat', 'while a switch is under way');
+});
+
+test('a chat has started: the switches of the list without a chat are not sent', async () => {
+  const host = beforeChat(), core = make(host);
+  await core.load();
+  const release = holdList(host);
+  host.start();
+  await tick();
+  host.calls.length = 0;
+  await core.set(view(core, 1).id, true);
+  assert.deepEqual(host.calls, []);
+  release();
+  await tick();
+  assert.equal(core.getState().scope, 'chat');
+  await core.set(view(core, 1).id, true);
+  assert.equal(host.calls.filter((c) => c[0] === 'set').length, 1);
+});
+
+test('a switch whose chat or panel is gone does not save, and is refused', async () => {
+  for (const leave of ['move', 'dispose']) {
+    const host = twoChats([row(1)]), store = memoryStore();
+    let saves = 0, ask;
+    const core = make(host, { store, beforeReload: async () => { saves += 1; } });
+    await core.load();
+    host.sdk.workshop.dlc.set = (id, on, options) => { ask = options.beforeReload; return new Promise(() => {}); };
+    void core.set(view(core, 1).id, true);
+    if (leave === 'move') host.move(() => {}); else core.dispose();
+    await assert.rejects(ask(), leave);
+    assert.deepEqual([saves, store.kept.size], [0, 0], leave);
+  }
+});
+
+test('a note left by a lost answer goes when another switch or another chat follows', async () => {
+  const host = twoChats([row(1), row(2, { kinds: ['lore'] })]), store = memoryStore();
+  const core = make(host, { store });
+  await core.load();
+  const list = host.sdk.workshop.dlc.list;
+  host.writeThenError = host.listError = refuse('NETWORK');
+  await core.set(view(core, 1).id, true);
+  assert.equal(store.kept.size, 1);
+  host.writeThenError = host.listError = null;
+  host.sdk.workshop.dlc.list = list;
+  await core.set(view(core, 2).id, true);
+  host.move(() => {});
+  assert.equal(store.kept.size, 0);
+});
+
+test('a listener that leaves during an update ends the work behind it', async () => {
+  const host = fakeHost([row(1, { enabled: true, loaded: true })]), store = memoryStore();
+  store.set('hr-dlc-manager', JSON.stringify({ id: row(1).workshopId, on: true, screen: 's', page: 'before', at: Date.now() }));
+  let back = 0;
+  const core = make(host, { store, onResume: () => { back += 1; } });
+  core.subscribe((state) => { if (state.phase === 'ready') core.dispose(); });
+  await core.load();
+  assert.deepEqual([back, store.kept.size], [0, 1]);
+
+  const other = twoChats([row(1)]), mover = make(other, { reloadTimeoutMs: 20 });
+  await mover.load();
+  let moved = false;
+  mover.subscribe((state) => { if (state.busy?.reloading && !moved) { moved = true; other.move((rows) => { rows[0].enabled = rows[0].loaded = false; }); } });
+  await mover.set(view(mover, 1).id, true);
+  await tick();
+  holdSet(other);
+  void mover.set(view(mover, 1).id, true);
+  await tick(40);
+  assert.equal(mover.getState().busy?.reloading, false, 'the old timer does not free the new switch');
+});
+
+test('a refusal is told at once, not after the list', async () => {
+  const host = fakeHost([row(1)]), core = make(host);
+  await core.load();
+  host.setError = refuse('BUSY', 'reply');
+  holdList(host);
+  void core.set(view(core, 1).id, true);
+  await tick();
+  assert.deepEqual([core.getState().busy, core.getState().notice?.key], [null, 'busy_reply']);
+});
+
+test('readings of chats left behind ask for nothing more', async () => {
+  const host = twoChats([row(1)]), core = make(host), held = [];
+  const list = host.sdk.workshop.dlc.list;
+  host.sdk.workshop.dlc.list = () => new Promise((yes) => { held.push(async () => yes(await list())); });
+  void core.load();
+  host.move(() => {}); host.move(() => {});
+  assert.equal(held.length, 3);
+  for (const go of [...held].reverse()) { await go(); await tick(); }
+  assert.equal(held.length, 3);
+});
+
+test('a chat starts while a reload is awaited that never comes: the switches work again', async () => {
+  const host = beforeChat({ kinds: ['display'] }), core = make(host, { reloadTimeoutMs: 20 });
+  await core.load();
+  await core.set(view(core, 1).id, true);
+  assert.equal(core.getState().busy?.reloading, true);
+  host.start();
+  await tick(60);
+  assert.deepEqual([core.getState().busy, core.getState().scope], [null, 'chat']);
+  host.calls.length = 0;
+  void core.set(view(core, 1).id, true);
+  assert.equal(host.calls.filter((c) => c[0] === 'set').length, 1);
 });
