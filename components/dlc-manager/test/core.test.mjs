@@ -569,11 +569,11 @@ test('a chat that starts while the list is read, or while a switch is under way,
 test('a chat has started: the switches of the list without a chat are not sent', async () => {
   const host = beforeChat(), core = make(host);
   await core.load();
-  const release = holdList(host);
+  const { id } = view(core, 1), release = holdList(host);
   host.start();
   await tick();
   host.calls.length = 0;
-  await core.set(view(core, 1).id, true);
+  await core.set(id, true);
   assert.deepEqual(host.calls, []);
   release();
   await tick();
@@ -664,4 +664,58 @@ test('a chat starts while a reload is awaited that never comes: the switches wor
   host.calls.length = 0;
   void core.set(view(core, 1).id, true);
   assert.equal(host.calls.filter((c) => c[0] === 'set').length, 1);
+});
+
+test('a chat that starts at any moment around a reading: the switches work on its list', async () => {
+  for (let turns = 0; turns < 12; turns += 1) {
+    const host = beforeChat(), core = make(host);
+    const list = host.sdk.workshop.dlc.list;
+    host.sdk.workshop.dlc.list = () => {
+      host.sdk.workshop.dlc.list = list;
+      const answer = list();
+      let wait = answer;
+      for (let i = 0; i < turns; i += 1) wait = wait.then(() => {});
+      void wait.then(() => host.start());
+      return answer;
+    };
+    await core.load();
+    await tick();
+    assert.equal(core.getState().scope, 'chat', `after ${turns} turns`);
+    host.calls.length = 0;
+    void core.set(view(core, 1).id, true);
+    assert.equal(host.calls.filter((c) => c[0] === 'set').length, 1, `after ${turns} turns`);
+    await tick();
+  }
+});
+
+test('the list has shown the new chat: an older answer for future chats does not put it back', async () => {
+  const host = beforeChat(), core = make(host);
+  await core.load();
+  const finish = holdSet(host), old = structuredClone(host.rows), pressed = core.set(view(core, 1).id, true);
+  host.rows[0].enabled = false; // the chat has started, its first message is still to come
+  await core.load();
+  assert.equal(core.getState().scope, 'chat');
+  old[0].enabledForNew = true;
+  finish({ items: old, applied: { display: 'none', lore: 'none', opening: 'none' } });
+  await pressed;
+  await tick();
+  assert.deepEqual([core.getState().scope, view(core, 1).on, core.getState().busy], ['chat', false, null]);
+});
+
+test('a lost answer about future chats is not judged by the chat that has started since', async () => {
+  for (const kinds of [['lore'], ['display']]) {
+    const host = beforeChat({ kinds }), store = memoryStore(), core = make(host, { store, screen: () => 'settings' });
+    await core.load();
+    host.sdk.workshop.dlc.set = async (id, on, { beforeReload }) => {
+      if (kinds[0] === 'display') await beforeReload();
+      host.rows[0].enabledForNew = on; host.rows[0].enabled = false;
+      throw refuse('NETWORK');
+    };
+    await core.set(view(core, 1).id, true);
+    assert.deepEqual([core.getState().scope, core.getState().busy, core.getState().notice], ['chat', null, null], kinds[0]);
+    if (kinds[0] !== 'display') continue;
+    const back = [], next = make(host, { store, onResume: (screen) => { back.push(screen); } });
+    await next.load();
+    assert.deepEqual([back, next.getState().notice], [['settings'], null]);
+  }
 });
