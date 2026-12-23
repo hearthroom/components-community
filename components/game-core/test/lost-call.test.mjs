@@ -126,6 +126,9 @@ test('two tabs of one browser: each knows the records it opened with and its own
   assert.deepEqual(Object.keys(open().rows()).sort(), ['chat', 'other chat']);
   void a.drop('chat', row('a1'));
   assert.deepEqual([Object.keys(a.rows()), Object.keys(open().rows())], [[], ['other chat']]);
+  assert.equal(open().keep('old chat', { ...row('c1'), at: Date.now() - 25 * 60 * 60_000 }), true);
+  assert.equal(b.keep('other chat', row('b1')), true);
+  assert.deepEqual(Object.keys(open().rows()), ['other chat'], 'a day later nobody takes it up');
   // No room left: the step before it is not left standing for this one.
   storage.setItem = (key, value) => { if (value.includes('b2') || value.length > 40) throw new Error('QuotaExceededError'); storage.kept.set(key, value); };
   assert.equal(b.keep('other chat', row('b2')), false);
@@ -270,21 +273,107 @@ for (const [kind, define] of Object.entries(kinds)) {
     assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
   });
 
-  for (const reopened of [true, false]) {
-    test(`${kind}: a call made by ${reopened ? 'another line' : 'the save\'s line'} from another state is not taken: the player decides to go on from the save`, async (t) => {
-      const cut = await cutOff({ def: define(), reopened });
+  test(`${kind}: a call another line made from another state: locked, and the save is left alone`, async (t) => {
+    const cut = await cutOff({ def: define() });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    assert.ok(game.dispatch('move', { by: 2 }).ok);
+    assert.deepEqual(rows(await game.turn.run(step)), locked);
+    assert.equal(game.save.continueFromSave(), false);
+    await game.save.checkpoint();
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
+  });
+
+  test(`${kind}: a call the save's line made from another state: as before, the player may go on from the save`, async (t) => {
+    const cut = await cutOff({ def: define(), reopened: false });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    assert.ok(game.dispatch('move', { by: 2 }).ok);
+    await assert.rejects(game.turn.run(step), { code: 'unsaved_progress' });
+    assert.deepEqual([game.locked, game.state.value, cut.p.saved()], [null, 5, 3]);
+    assert.equal(game.save.continueFromSave(), true);
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    assert.deepEqual([game.state.value, cut.p.ops.size], [8, cut.sends + 1]);
+  });
+
+  for (const seats of [1, 3]) for (const shared of [false, true]) {
+    test(`${kind}: another page plays ${seats} and saves while this one loads${shared ? ', in the same browser' : ''}: its save is not written over`, async (t) => {
+      const def = define();
+      const p = platform();
+      const options = { storage: shared ? browser() : null };
+      (await p.begin(def, options))[0].close();
       later(t, 61_000);
-      const [, game] = await reopen(cut);
-      assert.ok(game.dispatch('move', { by: 2 }).ok);
-      const kept = [...cut.p.disk].filter(([key]) => /^hg-s\d$/.test(key));
-      for (let i = 0; i < 2; i++) await assert.rejects(game.turn.run(step), { code: 'unsaved_progress' });
-      assert.deepEqual([...cut.p.disk].filter(([key]) => /^hg-s\d$/.test(key)), kept, 'the save is as it was until then');
-      assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, 5, cut.sends]);
-      assert.equal(game.save.continueFromSave(), true);
-      assert.deepEqual(rows(await game.turn.run(step)), applied);
-      assert.deepEqual([game.state.value, cut.p.ops.size], [8, cut.sends + 1]);
+      const tab = p.open(); // the store as it was before the other page played
+      const other = await p.play(p.open(), def, options);
+      turnTo(other);
+      await other.turn.run(three.slice(0, seats));
+      await other.save.checkpoint();
+      const newer = p.saved();
+      const here = await p.play(tab, def, options);
+      assert.ok(here.dispatch('move', { by: 2 }).ok);
+      assert.deepEqual(rows(await here.turn.run(step)), locked);
+      assert.equal(here.save.continueFromSave(), false);
+      await here.save.checkpoint();
+      assert.deepEqual([p.saved(), p.ops.size], [newer, 1 + seats]);
     });
   }
+
+  test(`${kind}: a call that failed and may have been played by its fallback: locked as before`, async (t) => {
+    const cut = await cutOff({ def: define(), settle: false });
+    cut.p.last.settle(0, { status: 'failed', toolCall: null });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    turnTo(game);
+    assert.deepEqual(rows(await game.turn.run(step)), locked);
+    await game.save.checkpoint();
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
+  });
+
+  test(`${kind}: a call that failed in a step without a fallback changed nothing: the game goes on`, async (t) => {
+    const def = define();
+    def.steps = { ...def.steps, resolve: { ...def.steps.resolve, fallback: undefined } };
+    const cut = await cutOff({ def, settle: false });
+    // An answer cut short does not count, whatever is in it.
+    cut.p.last.settle(9, { status: 'interrupted' });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    turnTo(game);
+    assert.deepEqual(rows(await game.turn.run(step)), adopted);
+    assert.deepEqual([game.locked, game.state.value], [null, 4]);
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    assert.deepEqual([game.state.value, cut.p.ops.size], [7, cut.sends + 1]);
+  });
+
+  test(`${kind}: calls of two pages are not taken over, even when they fit`, async (t) => {
+    const def = define();
+    const p = platform();
+    (await p.begin(def))[0].close();
+    const [tab, game] = await reopen({ p, def });
+    turnTo(game);
+    tab.fail = offline;
+    await game.turn.run([...step, ...step]).catch(() => {});
+    tab.close();
+    const { hg } = p.transcript.contexts.findLast((entry) => entry.role === 'user').vars;
+    hg.operation = hg.operation.replace(hg.execution, 'somebody');
+    hg.execution = 'somebody';
+    later(t, 61_000);
+    const [, next] = await reopen({ p, def });
+    turnTo(next);
+    assert.deepEqual(rows(await next.turn.run(step)), locked);
+  });
+
+  test(`${kind}: a call asked before a move this page has made, or of a game that began elsewhere, is not taken over`, async (t) => {
+    const cut = await cutOff({ def: define() });
+    later(t, 61_000);
+    const [, ahead] = await reopen(cut);
+    turnTo(ahead);
+    assert.ok(ahead.dispatch('move', { by: 2 }).ok);
+    assert.deepEqual(rows(await ahead.turn.run(step)), locked);
+    cut.p.transcript.contexts.findLast((entry) => entry.role === 'user').vars.hg.base.hash = 'f'.repeat(64);
+    const [, game] = await reopen(cut);
+    turnTo(game);
+    assert.deepEqual(rows(await game.turn.run(step)), locked);
+  });
 
   test(`known limitation, ${kind}: opened between another device's answer and its save, this page takes the same answer; no move is lost or paid twice`, async (t) => {
     const def = define();
@@ -361,4 +450,68 @@ test('a call asked about the game before its save: locked as before', async (t) 
   const [, game] = await reopen(cut);
   turnTo(game);
   assert.deepEqual(rows(await game.turn.run(step)), locked);
+});
+
+test('a plan of steps with and without commands: every answer is taken over', async (t) => {
+  const def = definition();
+  def.steps = { ...def.steps, secret: { ...def.steps.resolve, replay: 'none' } };
+  const plan = [...step, { step: 'secret' }, ...step, { step: 'secret' }];
+  const p = platform();
+  (await p.begin(def))[0].close();
+  const [tab, game] = await reopen({ p, def });
+  turnTo(game);
+  tab.fail = offline;
+  await game.turn.run(plan).catch(() => {});
+  tab.close();
+  assert.deepEqual([p.ops.size, game.state.value], [5, 16]);
+  later(t, 61_000);
+  const [, next] = await reopen({ p, def });
+  turnTo(next);
+  assert.deepEqual(rows(await next.turn.run(step)), adopted);
+  assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 16, 5]);
+});
+
+test('stopped while the state is being compared: nothing is taken over', async (t) => {
+  const cut = await cutOff({ def: channelDefinition() });
+  later(t, 61_000);
+  const [tab, game] = await reopen(cut);
+  await sleep(10);
+  turnTo(game);
+  const { instances } = tab.sdk.context;
+  let asked = 0;
+  tab.sdk.context.instances = async () => { asked += 1; return instances(); };
+  const { digest } = crypto.subtle;
+  t.after(() => { delete crypto.subtle.digest; });
+  let stopped = 0;
+  crypto.subtle.digest = async (...args) => {
+    if (asked === 2 && !stopped++) game.turn.stop();
+    return digest.apply(crypto.subtle, args);
+  };
+  assert.deepEqual(rows(await game.turn.run(step)), [['stopped', 'stopped', 0]]);
+  assert.deepEqual([stopped, game.locked, game.state.value], [1, null, 4]);
+  assert.deepEqual(rows(await game.turn.run(step)), adopted);
+});
+
+test('a page of another chat does not remove a record it cannot judge', async () => {
+  const storage = browser();
+  const p = platform();
+  const q = platform({ disk: p.disk, id: 'another' });
+  (await p.begin(undefined, { storage }))[0].close();
+  (await q.begin(undefined, { storage }))[0].close();
+  const there = await q.play(q.open(), undefined, { storage });
+  // The save the record belongs to is newer than what the page of the other chat has seen.
+  const [tab, game] = await reopen({ p, storage });
+  game.dispatch('move', { by: 4 });
+  await game.save.checkpoint();
+  tab.fail = (key) => (key === 'hg-live' ? offline() : null);
+  const { call } = await p.running(tab, game);
+  die(tab);
+  tab.close();
+  call.settle(7);
+  await there.turn.run(step);
+  await there.save.checkpoint();
+  const [, next] = await reopen({ p, storage });
+  assert.ok(next.turn.pending());
+  assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+  assert.equal(next.state.value, 14);
 });

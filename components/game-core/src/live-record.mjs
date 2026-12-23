@@ -41,6 +41,7 @@ export function fingerprint(value) {
 
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
+const fresh = (row) => Date.now() - row.at < DAY_MS;
 
 // The same rows in the browser's own storage. A page that is reloaded in the moment a call goes out
 // takes the write of hg-live down with it (it needs about half a second to arrive), while this one is
@@ -64,19 +65,21 @@ function createLocalRecord(storage, game) {
   // As with hg-live, a page knows the records it found when it opened and its own: what another tab
   // of this browser has on its way is not this page's to take up or remove.
   const known = { ...read() };
+  // Whether another chat's record still belongs to its save is for that chat's page to say: this
+  // one may know that save only as it was when it opened.
+  const others = (conversation) => Object.fromEntries(Object.entries(read()).filter(([id, row]) => id !== conversation && fresh(row)));
   return {
     rows: () => known,
-    keep(conversation, row, others) {
-      const rest = others(conversation, read());
+    keep(conversation, row) {
+      const rest = others(conversation);
       delete known[conversation];
       if (!write({ ...rest, [conversation]: row })) { write(rest); return false; }
       known[conversation] = row;
       return true;
     },
-    drop(conversation, row, others) {
+    drop(conversation, row) {
       if (callOf(known[conversation]) === callOf(row)) delete known[conversation];
-      const now = read();
-      if (callOf(now[conversation]) === callOf(row)) write(others(conversation, now));
+      if (callOf(read()[conversation]) === callOf(row)) write(others(conversation));
     },
   };
 }
@@ -95,7 +98,6 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
    * never read as a record, written over or removed. */
   const ours = () => save.get(LIVE_KEY) !== undefined && stored() !== null;
   const saved = () => { const value = stored(); return value?.game === game ? value.rows : {}; };
-  const fresh = (row) => Date.now() - row.at < DAY_MS;
   /** Each conversation's newest record, wherever it is kept. */
   function rows() {
     const all = { ...saved() };
@@ -109,7 +111,7 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
   let queue = Promise.resolve();
   const inTurn = (job) => { const done = queue.then(job); queue = done.catch(() => {}); return done; };
 
-  const others = (conversation, all = saved()) => Object.fromEntries(Object.entries(all)
+  const others = (conversation) => Object.fromEntries(Object.entries(saved())
     .filter(([id, row]) => id !== conversation && fresh(row) && continues(id, row)));
 
   function hasRoom(value) {
@@ -123,7 +125,7 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
   }
 
   /** Record a conversation's turn in the browser: done when this returns. False: it was not kept. */
-  const keep = (conversation, row) => local.keep(conversation, row, others);
+  const keep = (conversation, row) => local.keep(conversation, row);
 
   /** Record a conversation's turn in hg-live. Resolves to whether it was written; never rejects. */
   const put = (conversation, row) => inTurn(async () => {
@@ -141,7 +143,7 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
    * meanwhile for its next call stays. Never rejects. */
   const drop = (conversation, row) => {
     if (!row) return Promise.resolve();
-    local.drop(conversation, row, others);
+    local.drop(conversation, row);
     return inTurn(async () => {
       if (callOf(saved()[conversation]) !== callOf(row)) return;
       const rest = others(conversation);

@@ -2437,53 +2437,81 @@ export function saveSystem(runtime) {
 
   // The first call a page makes after it opened carries a game line (execution) that no save has
   // yet. When that page disappears with the call, and its record with it, nothing names the call as
-  // this game's (2026-12-23: such a game stayed locked as newer progress on every reload). What
-  // was asked about does: commands start from the state this page restored too; a step that sends
-  // none carries the number of moves and the hash of the state, and a call asked about the very
-  // state the game is in is the call this game was about to make. One asked about another state is
-  // not taken: the player decides whether to go on from the save without it. As adoptPaid returns.
+  // this game's (2026-12-23: such a game stayed locked as newer progress on every reload). What it
+  // was asked about does: a step that sends commands starts from the state this page restored too;
+  // one that sends none carries the number of moves and the hash of the state. Calls asked about
+  // the very states this game goes through are the ones it was about to make.
+  // All of them or none: with a single doubt the calls may be another page's, whose save this one
+  // cannot see, and going on from here would write over it. Returns null then: the game locks.
   async function adoptLost(observed, signals) {
     if (!opening) return null;
     const { represented, candidates } = unsavedCalls(observed);
     const prefix = `hg:${def.id}:`;
     const calls = candidates.map((c) => {
-      const { execution, base, commands, broken } = c.hg;
+      const { execution, base, commands, from, through } = c.hg;
       const rest = c.cursor.operation.slice(prefix.length);
       const turn = typeof execution === 'string' && rest.startsWith(`${execution}:`) ? Number(rest.slice(execution.length + 1).split(':')[0]) : NaN;
-      return { ...c, base, turn, replay: Array.isArray(commands),
-        plain: commands === undefined && !broken && base?.kind === 'snapshot' && Number.isSafeInteger(base.g) };
-    }).sort((a, b) => a.base?.g - b.base?.g || a.hg.from - b.hg.from || a.cursor.seq - b.cursor.seq);
-    // One page's calls, all answered.
-    if (!calls.length || calls.some((c) => !c.cursor.settled || !Number.isSafeInteger(c.turn) || c.turn < 1 ||
-      c.hg.execution !== calls[0].hg.execution)) return null;
-    const replay = calls.every((c) => c.replay && canonical(c.base) === canonical(runtime.base)) && calls[0].hg.from === runtime.sentThrough + 1;
-    if (!replay && !calls.every((c) => c.plain && c.base.g >= opening.g)) return null;
+      const replay = Array.isArray(commands) && Number.isSafeInteger(from) && through - from + 1 === commands.length;
+      // at: the number of moves in the game when the call was made.
+      return { ...c, base, turn, replay, at: replay ? through : commands === undefined && base?.kind === 'snapshot' ? base.g : NaN };
+    }).sort((a, b) => a.at - b.at || a.cursor.seq - b.cursor.seq);
+    // One page's calls, all answered, none from before this page's save.
+    if (!calls.length || calls.some((c) => c.hg.broken || !c.cursor.settled || !Number.isSafeInteger(c.turn) || c.turn < 1 ||
+      !(c.at >= opening.g) || c.hg.execution !== calls[0].hg.execution)) return null;
     const { epoch, revision } = runtime;
-    if (!await overAtOpening(calls, signals) || epoch !== runtime.epoch || revision !== runtime.revision) return null;
-    if (replay) return adoptPaid(observed, true);
+    const same = () => {
+      if (signals.some((signal) => signal.aborted)) throw abortError();
+      return epoch === runtime.epoch && revision === runtime.revision;
+    };
+    if (!await overAtOpening(calls, signals) || !same()) return null;
     let machine = clone(runtime.machine);
+    const known = new Map([...runtime.carry, ...runtime.rows].map((row) => [row.g, row]));
     const adopted = [];
-    for (const c of calls) {
-      const same = c.base.g === machine.g && c.base.hash === await hashState(machine.state);
-      if (epoch !== runtime.epoch || revision !== runtime.revision) return null;
-      if (!same) return { cursors: calls.map((call) => call.cursor) };
-      const tool = c.terminal.toolCall;
-      if (c.terminal.status !== 'complete' || !tool?.valid || !stepTools(c.context).has(tool.name)) continue;
-      const row = { name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1,
-        turn: Math.max(machine.turn, c.turn) };
-      try { machine = runtime.engine.apply(machine, row).machine; } catch { continue; }
+    // Where commands may start from: the state this page restored, or one checked on the way.
+    const bases = new Set([canonical(runtime.base)]);
+    const take = (row) => {
+      machine = runtime.engine.apply(machine, row).machine;
+      known.set(row.g, row);
       adopted.push(row);
+    };
+    for (const [i, c] of calls.entries()) {
+      if (c.replay) {
+        if (!bases.has(canonical(c.base))) return null;
+        try {
+          for (const [offset, row] of c.hg.commands.entries()) {
+            if (row?.g !== c.hg.from + offset || row.g > machine.g + 1) return null;
+            if (row.g > machine.g) take(row);
+            else if (canonical(known.get(row.g)) !== canonical(row)) return null;
+          }
+        } catch { return null; }
+      }
+      if (c.at !== machine.g) return null;
+      if (!c.replay) {
+        const hash = await hashState(machine.state);
+        if (!same() || c.base.hash !== hash) return null;
+        bases.add(canonical(c.base));
+      }
+      const tool = c.terminal.toolCall;
+      const steps = Object.values(def.steps ?? {}).filter((step) => step.channel === 'context' && step.context === c.context);
+      if (c.terminal.status === 'complete' && tool?.valid && stepTools(c.context).has(tool.name)) {
+        try {
+          take({ name: tool.name, args: clone(tool.args ?? null), source: 'model', g: machine.g + 1, turn: Math.max(machine.turn, c.turn) });
+          continue;
+        } catch { /* the game refused the move then too */ }
+      }
+      // Asked again, or its fallback was played: the next call shows which. The last one does not.
+      if (i === calls.length - 1 && steps.some((step) => step.fallback)) return null;
     }
     return takeCalls(represented, calls.map((c) => c.cursor), machine, adopted);
   }
 
-  function adoptPaid(observed, lost = false) {
+  function adoptPaid(observed) {
     if (!observed?.contexts || !observed.contextRead) return 0;
     const { represented, candidates } = unsavedCalls(observed);
     const prefix = `hg:${def.id}:`;
     if (!candidates.length) return 0;
     // This game's own calls: ones this page sent, or (after a quiet save) ones of the line that wrote it.
-    const own = (c) => lost || runtime.sentOperations?.has(c.cursor.operation) ||
+    const own = (c) => runtime.sentOperations?.has(c.cursor.operation) ||
       (restoredQuiet && typeof restoredExecution === 'string' && c.hg.execution === restoredExecution);
     // Another page's line, or a call still running: not this save's to adopt or leave behind.
     if (candidates.some((c) => !c.cursor.settled || typeof c.hg.execution !== 'string' || !own(c))) return null;

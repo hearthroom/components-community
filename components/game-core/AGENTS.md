@@ -418,19 +418,22 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   plan again from the new state). A save written moments ago and games without slots
   still lock as newer_progress; reloading a minute later goes on.
 - Since 1.9.5 the same goes for calls whose line no save names, as the first one a page makes
-  after it opened, and for steps with replay: 'none' (every multi-context-table seat): such a
-  call is adopted when it was asked with the game exactly as it is now. The save has to have been
-  left alone for a minute, the calls have to be of one page and to have been over when this page
-  opened, and none may have been made since. Games already locked by an older version come back too.
-- Calls that meet this but were asked about another state of the game (the player has moved
-  differently since), or records that do not line up: the next game.turn.run()
-  throws unsaved_progress (sent: false, charged: 0) and the game is not locked.
-  game.save.continueFromSave() goes on from the save; run the turn again. The moves of
-  those calls are lost, and nothing is charged again.
-- Still locked as newer_progress: a call that was running when the page opened (until it is over and
-  the page is reloaded), calls made by another page since, calls of several pages, seats declared
-  visible: false (their calls are not in the listing), a new game that had no save yet, and a card
-  that writes a checkpoint before its first turn after opening. Another save or a new game is the way on (above).
-- Known limitation: a page opened in the second between another device's answer and its save, after
-  a minute without a save, takes the same answer. Both hold the same move; whoever plays on first
-  goes on, and the other locks as before.
+  after it opened, and for steps with replay: 'none' (every multi-context-table seat). They are
+  adopted when they were asked about the very states this game goes through, all of them or none.
+  The save has to have been left alone for a minute, the calls have to be of one page and to have
+  been over when this page opened, and none may have been made since. Games already locked by an
+  older version come back too.
+- Calls of the save's own line that do not fit the game as it is now (the player has moved
+  differently since): the next game.turn.run() throws unsaved_progress (sent: false, charged: 0) and
+  the game is not locked. game.save.continueFromSave() goes on from the save; run the turn again.
+  The moves of those calls are lost, and nothing is charged again.
+- Still locked as newer_progress: calls of another line that do not fit, as they may be another
+  page's, whose save this one cannot see; a call that was running when the page opened (until it is
+  over and the page is reloaded); calls made by another page since; calls of several pages; a last
+  call that failed in a step with a fallback, which may have been played; seats declared
+  visible: false (their calls are not in the listing); a new game that had no save yet; and a card
+  that writes a checkpoint before its first turn after opening. Another save or a new game is the
+  way on (above).
+- Known limitation: a page opened while another device receives an answer, after a minute without a
+  save, takes the same answer. Whoever plays on first goes on, and the other locks as before. A move
+  the other player made in those seconds, after the answer, is then lost.

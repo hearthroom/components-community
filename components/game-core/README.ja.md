@@ -90,7 +90,7 @@ node my-game/demo-counter.mjs
 | `game.turn.run(steps)` | プレイヤーの操作で AI ターンを直接実行します。見積もりや上限は表示せず、実際の消費はプラットフォームの操作履歴に表示されます |
 | `game.turn.resume({ manual: true })` | 有料ターンの送信結果が不明なとき、プレイヤーの確認操作を受けて状態を再照合します |
 | `game.turn.stop()` | カード独自の停止ボタン用。送信中の呼び出しを止め、使った分だけ課金し、以後は何も送りません。既定の動作があるステップはその動作で終わり、それ以外は `game.turn.retry()` で止めたステップから再開できます。実行中の呼び出しがなければ `false` を返します。`ai.call` の応答が届かず `unknown` になったときは、ゲームの状態を変えずに同じ呼び出しをもう一度行うと、最初の結果を受け取れます。二重には課金されません |
-| `game.save.continueFromSave()` | ターンが `unsaved_progress` を投げたとき（セーブ以降の有料ターンを再生できない。例：`replay: 'none'` のステップ）、セーブから続けます。その後ターンをもう一度実行します |
+| `game.save.continueFromSave()` | ターンが `unsaved_progress` を投げたとき（セーブ以降の有料ターンが今の局面と合わない）、セーブから続けます。その後ターンをもう一度実行します |
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 現在の会話のセーブ読み込み、新規開始、チェックポイント保存を行います |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 素材マニフェストから URL を取得、またはグループ単位で先読みします |
 | `game.locked` | より新しい進行が見つかった、または照合できないためロックされた状態を示します |
