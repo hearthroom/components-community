@@ -26,10 +26,10 @@ export function browser() {
 }
 
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */
-export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque' } = {}) {
+export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque', revs = new Map() } = {}) {
   for (let i = 0; i < own; i++) disk.set(`own-${i}`, 'x');
   const p = {
-    disk, sends: 0, last: null, ops: new Map(), closed: new Set(),
+    disk, revs, sends: 0, last: null, ops: new Map(), closed: new Set(),
     transcript: { id, messages: [], contexts: [], revision: '1' },
     keys: () => [...disk.keys()].filter((key) => key.startsWith('hg')).sort(),
     free: () => total - [...disk.values()].reduce((sum, value) => sum + bytes(value), 0),
@@ -91,6 +91,7 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
         if (isNew && !tab.hang) p.last.settle(3);
         return p.last.done;
       };
+      if (options.guard) guardSaves(p, tab, snapshot);
       if (options.wrap) tab.sdk = options.wrap(f.sdk);
       return tab;
     },
@@ -169,3 +170,39 @@ export const offline = () => refused('NETWORK', 'down');
 export const storeError = (code, message) => refused(code, message);
 /** The page dies: nothing it writes from here on arrives. */
 export const die = (tab) => { tab.fail = offline; };
+
+/** Saves that carry a version (saveGuard): a write that names the version it knows is refused with
+ * OUTDATED when the store has another one, and the page then reads the newest saves. */
+function guardSaves(p, tab, snapshot) {
+  const { sdk } = tab, { save } = sdk, { set, remove } = save;
+  const known = new Map(p.revs);
+  let n = 0;
+  const now = (key) => p.revs.get(key) ?? null;
+  const stamp = (key) => { const rev = `${tab.name ?? 'page'}-${Math.random().toString(36).slice(2, 8)}-${++n}`; p.revs.set(key, rev); known.set(key, rev); };
+  const fresh = () => {
+    snapshot.clear(); known.clear();
+    for (const [key, value] of p.disk) snapshot.set(key, structuredClone(value));
+    for (const [key, rev] of p.revs) known.set(key, rev);
+  };
+  tab.guarded = 0; tab.reads = 0;
+  const { capabilities } = sdk;
+  sdk.capabilities = () => ({ ...capabilities(), saveGuard: true });
+  save.version = (key) => known.get(key) ?? null;
+  save.refresh = async () => { tab.reads++; const error = tab.fail?.('refresh'); if (error) throw error; fresh(); };
+  const checked = (run) => async (key, ...rest) => {
+    const opts = rest.at(-1);
+    if (opts && typeof opts === 'object' && 'ifVersion' in opts) {
+      tab.guarded++;
+      const error = tab.fail?.(key);
+      if (error) throw error;
+      if (tab.travel) await sleep(tab.travel);
+      if (now(key) !== opts.ifVersion) { fresh(); throw refused('OUTDATED', 'This save was written elsewhere since'); }
+    }
+    const { travel } = tab;
+    if (opts && typeof opts === 'object' && 'ifVersion' in opts) tab.travel = 0;
+    try { await run(key, ...rest); } finally { tab.travel = travel; }
+    if (run === remove) { p.revs.delete(key); known.delete(key); } else stamp(key);
+  };
+  save.set = checked(set);
+  save.remove = checked(remove);
+}
