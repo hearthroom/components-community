@@ -3,7 +3,7 @@
 //
 // What is on always comes from list(). The note kept across the reload only says which switch the
 // player pressed, so that the next page can tell how it ended and return to the same screen.
-// It is written by one page for the page after it, so it carries the page, the card and the time.
+// It is written by one page for the page after it, so it carries the page and the time.
 
 const NOTE = 'hr-dlc-manager';
 const NOTE_LIFE_MS = 60000;
@@ -62,16 +62,19 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   if (typeof beforeReload !== 'function') throw new TypeError('dlc-manager: pass beforeReload, the function that saves the game before the page reloads');
   const api = () => { const dlc = sdk?.workshop?.dlc; return typeof dlc?.list === 'function' && typeof dlc?.set === 'function' ? dlc : null; };
   const listeners = new Set();
-  let state = Object.freeze({ phase: 'loading', scope: 'chat', canChange: false, items: [], busy: null, notice: null });
-  let loading = null, timer = null, disposed = false, turn = 0;
-  // `epoch` moves when a switch starts or ends and when the chat changes: a list asked for before
-  // that is out of date. `chat` moves with the chat alone.
-  let epoch = 0, chat = 0;
-  // The note this core wrote, and the switch whose answer was lost.
-  let written = null, unknown = null;
+  const NOTHING = { phase: 'loading', scope: 'chat', canChange: false, items: [], busy: null, notice: null };
+  let state = Object.freeze({ ...NOTHING });
+
+  // Everything under way belongs to one visit to one chat. Going to another chat starts a new
+  // visit, dispose() leaves none; work that finds its visit gone touches nothing.
+  //   epoch    moves when a switch starts or ends: a list asked for before that is out of date
+  //   loading  the reading under way
+  //   attempt  the last switch: whether it may still leave a note, and the note it left
+  //   unknown  the switch whose answer was lost, until a list tells
+  const newVisit = () => ({ epoch: 0, loading: null, attempt: null, unknown: null, timer: null });
+  let visit = newVisit(), wanted = false;
 
   function update(patch) {
-    if (disposed) return;
     state = Object.freeze({ ...state, ...patch });
     for (const listener of [...listeners]) listener(state);
   }
@@ -84,144 +87,122 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     kind: 'changed', id: item.id, name: item.name, on: item.on, scope: state.scope,
     lore: applied.lore, opening: applied.opening, costs: item.on && item.costs,
   });
-  const failed = (key, id, on, name = find(id)?.name ?? '') => ({ kind: 'failed', key, id, name, on });
+  const failed = (key, id, on) => ({ kind: 'failed', key, id, name: find(id)?.name ?? '', on });
   // After a reload or a lost answer there is no `applied` to read; the DLC's own kinds say it.
   const byKinds = (item) => ({ lore: item.kinds.includes('lore'), opening: item.kinds.includes('opening') });
-
-  const card = () => { try { return String(sdk?.role?.get?.()?.name ?? ''); } catch { return ''; } };
-  function writeNote(id, on) {
-    try {
-      written = JSON.stringify({ id, on, screen: screen?.() ?? null, page, card: card(), at: Date.now() });
-      store.set(NOTE, written);
-    } catch { /* the switch matters more */ }
-  }
-  /** Removes the note this core wrote, never another one's. */
-  function dropNote() {
-    try { if (written && store.get(NOTE) === written) store.remove(NOTE); } catch { /* nothing was kept */ }
-    written = null;
-  }
-  /** The note of the page before this one, once. */
-  function takeNote() {
-    try {
-      const raw = store.get(NOTE);
-      if (!raw) return null;
-      const note = JSON.parse(raw), old = !(Math.abs(Date.now() - note.at) < NOTE_LIFE_MS);
-      if (!old && (note.page === page || note.card !== card())) return null;
-      store.remove(NOTE);
-      return !old && typeof note.id === 'string' && typeof note.on === 'boolean' ? note : null;
-    } catch { return null; }
-  }
-  const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
   /** How a switch ended, by the list now shown. A DLC waiting for a reload says so in its row. */
   const outcome = (item, id, on, key) => (item?.on !== on ? failed(key, id, on) : item.state === 'reload' ? null : changed(item, byKinds(item)));
-  /** The list answers for the switch whose answer was lost. */
-  function conclude() {
-    const { id, on } = unknown, item = find(id);
-    unknown = null;
-    if (item?.on !== on || item.state !== 'reload') dropNote();
+
+  function writeNote(attempt, id, on) {
+    try {
+      const note = JSON.stringify({ id, on, screen: screen?.() ?? null, page, at: Date.now() });
+      store.set(NOTE, note);
+      attempt.note = note;
+    } catch { /* the switch matters more */ }
+  }
+  /** No reload comes of this switch: it leaves no note, and only its own is removed. */
+  function close(attempt) {
+    if (!attempt) return;
+    attempt.open = false;
+    try { if (attempt.note && store.get(NOTE) === attempt.note) store.remove(NOTE); } catch { /* nothing was kept */ }
+    attempt.note = null;
+  }
+  /** The note the page before this one left about a DLC of this card, once. */
+  function takeNote() {
+    try {
+      const note = JSON.parse(store.get(NOTE) || 'null');
+      if (!note || note.page === page || !find(note.id) || typeof note.on !== 'boolean') return null;
+      store.remove(NOTE);
+      return Math.abs(Date.now() - note.at) < NOTE_LIFE_MS ? note : null;
+    } catch { return null; }
+  }
+
+  /** The list told what became of the switch whose answer was lost. */
+  function conclude({ id, on }) {
+    const item = find(id);
+    if (item?.on !== on || item.state !== 'reload') close(visit.attempt);
+    visit.unknown = null;
     update({ busy: null, notice: outcome(item, id, on, 'other') });
   }
 
-  async function read() {
+  async function read(mine) {
     if (!api()) return update({ phase: 'unsupported' });
     if (state.phase !== 'ready') update({ phase: 'loading' });
     for (let refused = 0; ;) {
-      const at = epoch;
-      try {
-        const answer = await api().list();
-        if (disposed) return;
-        if (at === epoch) { update(rowsOf(answer)); break; }
+      const at = mine.epoch;
+      let answer, error = null;
+      try { answer = await api().list(); } catch (e) { error = e ?? {}; }
+      if (mine !== visit) return;
+      if (at !== mine.epoch) {
         // Out of date. A switch still under way brings its own list.
         if (state.busy) return;
-      } catch (error) {
-        if (disposed) return;
-        if (error?.code !== 'HOST_DENIED') { if (state.phase !== 'ready') update({ phase: 'error' }); return; }
-        if (refused >= retryDelays.length) return update({ phase: 'unsupported' });
-        await wait(retryDelays[refused]);
-        refused += 1;
+        continue;
       }
+      if (!error) { update(rowsOf(answer)); break; }
+      if (error.code !== 'HOST_DENIED') { if (state.phase !== 'ready') update({ phase: 'error' }); return; }
+      if (refused >= retryDelays.length) return update({ phase: 'unsupported' });
+      await new Promise((resolve) => { setTimeout(resolve, retryDelays[refused]); });
+      if (mine !== visit) return;
+      refused += 1;
     }
     if (state.busy) return;
-    if (unknown) return conclude();
+    if (mine.unknown) return conclude(mine.unknown);
     const note = takeNote();
-    const item = note && find(note.id);
-    if (!item) return;
-    update({ notice: outcome(item, note.id, note.on, 'unchanged') });
+    if (!note) return;
+    update({ notice: outcome(find(note.id), note.id, note.on, 'unchanged') });
     onResume?.(note.screen ?? null);
   }
 
   /** Reads the list. Call it when the page starts, and again when the list is opened. */
   function load() {
-    loading ??= read().finally(() => { loading = null; });
-    return loading;
+    const mine = visit;
+    if (!mine) return Promise.resolve();
+    wanted = true;
+    mine.loading ??= read(mine).finally(() => { mine.loading = null; })
+      // The chat changed on the way: whoever waits is waiting for the list of the chat on screen.
+      .then(() => (mine === visit ? undefined : load()));
+    return mine.loading;
   }
 
-  async function reread() {
-    const at = epoch;
-    try {
-      const answer = await api().list();
-      if (at !== epoch) return false;
-      update(rowsOf(answer));
-      return true;
-    } catch { return false; }
-  }
+  async function settle(mine, attempt, call, id, on) {
+    let answer, error = null;
+    try { answer = await call; } catch (e) { error = e ?? {}; }
+    const key = error && failureKey(error);
+    // After a lost answer the page may still be about to reload, so that note stays.
+    if (error && key !== 'network') close(attempt);
+    if (mine !== visit) return;
+    mine.epoch += 1;
 
-  async function settle(call, id, on) {
-    const here = chat;
-    // The player went to another chat meanwhile: this result is not about what is on screen.
-    const elsewhere = () => { if (here === chat) return false; update({ busy: null }); void load(); return true; };
-    try {
-      const { items, applied } = await call;
-      epoch += 1;
-      if (elsewhere()) return;
-      const reloading = applied.display === 'reload';
-      if (!reloading) dropNote();
+    if (!error) {
+      const { items, applied } = answer, reloading = applied.display === 'reload';
+      if (!reloading) close(attempt);
       update({ ...rowsOf({ items }), busy: reloading ? { id, on, reloading: true } : null });
-      if (reloading) {
-        timer = setTimeout(() => { update({ busy: null }); dropNote(); }, reloadTimeoutMs);
-        return;
-      }
       const item = find(id);
-      if (item) update({ notice: changed(item, { lore: applied.lore === 'next_send', opening: byKinds(item).opening }) });
-    } catch (error) {
-      const key = failureKey(error);
-      epoch += 1;
-      if (key === 'network') {
-        // It may have been saved, and the page may be about to reload: the note stays.
-        if (elsewhere()) return;
-        unknown = { id, on };
-        if (await reread()) return conclude();
-        return update({ busy: null, notice: failed(key, id, on) });
-      }
-      turn += 1;
-      dropNote();
-      if (elsewhere()) return;
-      if (key === 'login') update({ canChange: false, items: state.items.map((item) => ({ ...item, locked: 'login' })) });
-      if (['unavailable', 'login', 'other'].includes(key)) await reread();
-      update({ busy: null, notice: failed(key, id, on) });
+      if (reloading) mine.timer = setTimeout(() => { close(attempt); update({ busy: null }); }, reloadTimeoutMs);
+      else if (item) update({ notice: changed(item, { lore: applied.lore === 'next_send', opening: byKinds(item).opening }) });
+      return;
     }
-  }
 
-  // The list belongs to the chat on screen.
-  const unlisten = sdk?.on?.('conversation:switch', () => {
-    epoch += 1; chat += 1;
-    unknown = null;
-    dropNote();
-    update({ notice: null });
-    if (state.phase === 'ready' && !state.busy) void load();
-  });
+    if (key === 'login') update({ canChange: false, items: state.items.map((item) => ({ ...item, locked: 'login' })) });
+    let fresh = null;
+    try { fresh = await api().list(); } catch { /* the list on screen stays */ }
+    if (mine !== visit) return;
+    if (fresh) update(rowsOf(fresh));
+    if (key === 'network' && fresh) return conclude({ id, on });
+    if (key === 'network') mine.unknown = { id, on };
+    update({ busy: null, notice: failed(key, id, on) });
+  }
 
   /**
    * Switches one DLC. Call it straight from the click: the platform checks for the player's click,
    * so nothing here waits before set(). Resolves when the switch has ended or the reload is coming.
    */
   function set(id, on) {
-    const item = find(id);
-    if (disposed || state.busy || !item || (item.locked && !(item.locked === 'default' && on))) return Promise.resolve();
-    const mine = ++turn;
-    epoch += 1;
-    unknown = null;
+    const mine = visit, item = find(id);
+    if (!mine || state.busy || !item || (item.locked && !(item.locked === 'default' && on))) return Promise.resolve();
+    const attempt = mine.attempt = { open: true, note: null };
+    mine.epoch += 1;
+    mine.unknown = null;
     let call;
     try {
       call = api().set(id, on, { beforeReload: async () => {
@@ -229,18 +210,37 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
         // The game core's checkpoint() does not throw: it answers { ok: false } when it could not.
         if (saved === false || saved?.ok === false) throw new Error('not saved');
         // The platform stops waiting after a few seconds; a save that ends later changes nothing.
-        if (turn === mine) writeNote(id, on);
+        if (attempt.open) writeNote(attempt, id, on);
       } });
     } catch (error) { call = Promise.reject(error); }
     update({ busy: { id, on, reloading: false }, notice: null });
-    return settle(call, id, on);
+    return settle(mine, attempt, call, id, on);
   }
+
+  // The list belongs to the chat on screen.
+  const unlisten = [sdk?.on?.('conversation:switch', () => {
+    if (!visit) return;
+    clearTimeout(visit.timer);
+    close(visit.attempt);
+    visit = newVisit();
+    update(NOTHING);
+    if (wanted) void load();
+  }),
+  // A chat that has just been made is not announced: a new one is told while it is still without a
+  // chat, and the first one not at all. Its messages arriving is the sign.
+  sdk?.on?.('message:mount', () => { if (visit && state.phase === 'ready' && state.scope === 'new' && !state.busy) void load(); })];
 
   return Object.freeze({
     load, set,
     getState: () => state,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    dismiss() { unknown = null; if (state.notice) update({ notice: null }); },
-    dispose() { disposed = true; clearTimeout(timer); listeners.clear(); if (typeof unlisten === 'function') unlisten(); },
+    dismiss() { if (visit) visit.unknown = null; if (state.notice) update({ notice: null }); },
+    dispose() {
+      if (!visit) return;
+      clearTimeout(visit.timer);
+      visit = null;
+      listeners.clear();
+      for (const stop of unlisten) if (typeof stop === 'function') stop();
+    },
   });
 }

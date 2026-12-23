@@ -392,7 +392,7 @@ test('the ability comes late: reading again brings the list', async () => {
 test('the player opens another chat of the card: the list is read again and the old result goes', async () => {
   const host = fakeHost([row(1, { kinds: ['lore'] })]);
   let moved;
-  host.sdk.on = (event, run) => { assert.equal(event, 'conversation:switch'); moved = run; return () => { moved = null; }; };
+  host.sdk.on = (event, run) => { if (event === 'conversation:switch') moved = run; return () => { moved = null; }; };
   const core = make(host);
   await core.load();
   await core.set(view(core, 1).id, true);
@@ -404,4 +404,137 @@ test('the player opens another chat of the card: the list is read again and the 
   assert.equal(core.getState().notice, null);
   core.dispose();
   assert.equal(moved, null);
+});
+
+/** A host whose player can go to another chat of the card: move(rows) is that chat's list. */
+const twoChats = (rows, options) => {
+  const host = fakeHost(rows, options);
+  let run;
+  host.sdk.on = (event, fn) => { if (event === 'conversation:switch') run = fn; return () => {}; };
+  host.move = (change) => { change(host.rows); run({}); };
+  return host;
+};
+/** Answers the next set() by hand: finish(value) or finish(null, error). */
+const holdSet = (host, { save = false } = {}) => {
+  let finish;
+  host.sdk.workshop.dlc.set = (id, on, { beforeReload }) => { host.calls.push(['set', id, on]); if (save) host.saving = beforeReload(); return new Promise((yes, no) => { finish = (value, error) => (error ? no(error) : yes(value)); }); };
+  return (...args) => finish(...args);
+};
+
+test('another chat: nothing can be pressed on the old list while the new one is read', async () => {
+  const host = twoChats([row(1, { kinds: ['lore'] })]);
+  const core = make(host);
+  await core.load();
+  const id = view(core, 1).id, release = holdList(host);
+  host.move((rows) => { rows[0].enabled = false; });
+  await tick();
+  host.calls.length = 0;
+  await core.set(id, true);
+  assert.deepEqual(host.calls.filter((c) => c[0] === 'set'), []);
+  release();
+  await tick();
+  assert.equal(core.getState().phase, 'ready');
+});
+
+test('another chat while a switch is under way: its list is read, and the old result says nothing', async () => {
+  for (const end of ['reload', refuse('NETWORK'), refuse('UNAUTHORIZED', 'login'), refuse('BUSY', 'reply')]) {
+    const host = twoChats([row(1)]), store = memoryStore();
+    const core = make(host, { store });
+    await core.load();
+    const finish = holdSet(host), pressed = core.set(view(core, 1).id, true);
+    if (end === 'reload') { finish({ items: structuredClone(host.rows), applied: { display: 'reload', lore: 'none', opening: 'none' } }); await pressed; }
+    host.move((rows) => { rows[0].enabled = rows[0].loaded = true; });
+    if (end !== 'reload') { finish(null, end); await pressed; }
+    await tick();
+    assert.deepEqual([view(core, 1)?.on, core.getState().busy, core.getState().notice, core.getState().canChange], [true, null, null, true], String(end.message ?? end));
+  }
+});
+
+test('another chat while the game is saving: the save that ends later writes no note', async () => {
+  const host = twoChats([row(1)]), store = memoryStore();
+  let saved;
+  const core = make(host, { store, beforeReload: () => new Promise((r) => { saved = r; }) });
+  await core.load();
+  holdSet(host, { save: true });
+  void core.set(view(core, 1).id, true);
+  host.move(() => {});
+  saved();
+  await host.saving;
+  assert.equal(store.kept.size, 0);
+});
+
+test('taken away while the lost answer is looked up: the note stays for the page that is coming', async () => {
+  const host = fakeHost([row(1)]), store = memoryStore();
+  const core = make(host, { store });
+  await core.load();
+  host.writeThenError = refuse('NETWORK');
+  const release = holdList(host), pressed = core.set(view(core, 1).id, true);
+  await tick();
+  core.dispose();
+  release();
+  await pressed;
+  assert.equal(store.kept.size, 1);
+});
+
+test('a refusal that belongs to an older reading does not hide the list', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })]);
+  const core = make(host);
+  await core.load();
+  const list = host.sdk.workshop.dlc.list;
+  let deny;
+  host.sdk.workshop.dlc.list = () => { host.sdk.workshop.dlc.list = list; return new Promise((_, no) => { deny = no; }); };
+  const late = core.load();
+  await core.set(view(core, 1).id, true);
+  deny(refuse('HOST_DENIED'));
+  await late;
+  assert.equal(core.getState().phase, 'ready');
+  assert.equal(view(core, 1).on, true);
+});
+
+test('dismissing while the lost answer is looked up does not leave the switch busy', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })]);
+  const core = make(host);
+  await core.load();
+  host.writeThenError = refuse('NETWORK');
+  const release = holdList(host), pressed = core.set(view(core, 1).id, true);
+  await tick();
+  core.dismiss();
+  release();
+  await pressed;
+  assert.equal(core.getState().busy, null);
+  assert.equal(view(core, 1).on, true);
+});
+
+test("another card's note is left for that card", async () => {
+  const host = fakeHost([row(1)]), store = memoryStore();
+  store.set('hr-dlc-manager', JSON.stringify({ id: row(9).workshopId, on: true, screen: null, page: 'before', at: Date.now() }));
+  await make(host, { store }).load();
+  assert.equal(store.kept.size, 1);
+});
+
+test('a core that was disposed of asks no more', async () => {
+  const host = fakeHost([row(1)]);
+  host.listError = refuse('HOST_DENIED');
+  const core = make(host, { retryDelays: [10] }), reading = core.load();
+  await tick(2);
+  core.dispose();
+  await reading;
+  await core.load();
+  assert.equal(host.calls.length, 1);
+});
+
+test('a chat that starts after the list was read: the first message brings the list of that chat', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })], { chat: false }), on = {};
+  host.sdk.on = (event, run) => { on[event] = run; return () => {}; };
+  const core = make(host);
+  await core.load();
+  assert.equal(core.getState().scope, 'new');
+  host.rows[0].enabled = false;
+  on['message:mount']();
+  await tick();
+  assert.equal(core.getState().scope, 'chat');
+  const reads = host.calls.length;
+  on['message:mount']();
+  await tick();
+  assert.equal(host.calls.length, reads, 'in a chat, messages do not ask for the list');
 });

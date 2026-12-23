@@ -1,7 +1,8 @@
 // Colours are the card's own (--chat-*). Everything sits in a layer, so a card's plain CSS wins.
 export const DLC_CSS = `@layer hr-comp{
 .hr-dlc{position:relative;container:hr-dlc/inline-size;box-sizing:border-box;width:100%;color:var(--chat-text,#f5f5f7);font-size:14px;line-height:1.5}
-.hr-dlc:focus{outline:none}
+.hr-dlc:focus:not(:focus-visible){outline:none}
+.hr-dlc:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:4px;border-radius:4px}
 .hr-dlc *{box-sizing:border-box}
 .hr-dlc-spoken{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hr-dlc [hidden]{display:none}
