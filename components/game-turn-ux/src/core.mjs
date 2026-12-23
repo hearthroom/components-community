@@ -124,7 +124,7 @@ export function chargeOf(result) {
 // Statuses that name a failure: they carry state.error ({ key, code, ... }) for the code line and the report.
 const ERROR_STATUSES = new Set(['insufficient', 'tool_unsupported', 'needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged']);
 
-export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, errorPrefix = 'HR', setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, autoCheck = true, page = globalThis.document, errorPrefix = 'HR', setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!game || !game.turn || typeof game.turn.run !== 'function' || typeof game.turn.pending !== 'function') {
     throw new TypeError('game-turn-ux: game with turn.run and turn.pending is required');
   }
@@ -139,6 +139,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   let halted = false;
   // Retry is between checking the earlier call and sending the step again.
   let continuing = false;
+  // The bar is checking a step by itself, or waits to be let to.
+  let byItself = false;
   // How many tries in a row of the same step (its place in this turn) ended on the bar as a tool
   // failure. Counted when a try's result is settled, never when a kept failure is shown again;
   // a success, another kind of failure, a model switch, Skip or a new turn starts over.
@@ -669,13 +671,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   }
 
   /** Asks the platform how the unfinished turn ended. Sends nothing new. */
-  async function check() {
+  async function check(options = {}) {
     if (!live || running || skipping || typeof game.turn.resume !== 'function') return null;
     halted = false;
     running = { steps: [], index: 0, turn: turnNo };
     set({ status: 'running' });
     let result;
-    try { result = await begin(() => game.turn.resume({ manual: true })); } catch (error) {
+    try { result = await begin(() => game.turn.resume({ manual: true, ...options })); } catch (error) {
       running = null;
       set({ status: 'needs_reconcile', code: 'error' });
       throw error;
@@ -694,10 +696,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   }
 
   // check(), as the first half of a press that may go on: a stop pressed between the two holds.
-  async function checkThenRetry(follows) {
+  async function checkThenRetry(follows, options) {
     let checked;
     continuing = true;
-    try { checked = await check(); } finally { continuing = false; }
+    try { checked = await check(options); } finally { continuing = false; }
     return follows(checked) && mayFollow(checked) ? retryKept() : checked;
   }
   // Whether the rest may follow a check. Stopped meanwhile, here or in the platform's call list:
@@ -713,6 +715,28 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   async function reconcile() {
     if (!live || running || skipping) return null;
     return checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()));
+  }
+
+  // A step was on its way when the page went or lost the line: opened again, shown again or back on
+  // line, the bar does what a press on the check would, once each time. Not after a stop, not for a
+  // message to the main chat, not on a page nobody sees, and not while another page of this browser
+  // plays the turn. With no record of the call the turn stays as it is, for the player to decide.
+  function mayCheckByItself() {
+    if (!autoCheck || !live || running || skipping || halted || state.status !== 'needs_reconcile') return false;
+    if (typeof game.turn.alone !== 'function' || page?.visibilityState === 'hidden' || lockStatus()) return false;
+    const pending = pendingInfo();
+    return Boolean(pending) && pending.channel !== 'main' && !pending.stopped;
+  }
+  function checkByItself() {
+    if (byItself || !mayCheckByItself()) return;
+    byItself = true;
+    void (async () => {
+      try {
+        await game.turn.alone(async () => {
+          if (mayCheckByItself()) await checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()), { keep: true });
+        });
+      } catch { /* the bar says what happened */ } finally { byItself = false; }
+    })();
   }
 
   /** Only from the player's click: safely retries the unapplied failed tail on the same turn. */
@@ -852,11 +876,17 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (!running) set({ status: 'ready' });
     }));
     offs.push(game.on('state:change', (e) => {
-      if (e?.reason === 'restore' && !running) refresh();
+      if (e?.reason === 'restore' && !running) { refresh(); checkByItself(); }
     }));
+  }
+  for (const [target, type] of [[page, 'visibilitychange'], [page?.defaultView, 'online']]) {
+    if (typeof target?.addEventListener !== 'function') continue;
+    target.addEventListener(type, checkByItself);
+    offs.push(() => target.removeEventListener(type, checkByItself));
   }
 
   refresh();
+  checkByItself();
 
   function getRunLog() { return log.map((r) => ({ ...r })); }
   function getState() { return state; }

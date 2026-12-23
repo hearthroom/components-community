@@ -216,6 +216,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // game line, so the line alone does not tell this page's calls from that tab's.
   const sentOperations = runtime.sentOperations = new Set();
   let unsaved = null;
+  // The turn of a check that ends nothing it is not sure of: resume({ keep: true }).
+  let keeping = null;
   let wakeMain;
   let wakeMainPhase;
   const calls = [];
@@ -235,6 +237,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!underWay++) stopControl = new AbortController();
     try { return await fn(...args); } finally { if (!--underWay) stopControl = null; }
   };
+  /** The browser remembers the player's stop at once: a page opened after this one must not go on by
+   * itself, also when the stop reached neither the platform nor the save before this page went. */
+  function markHalted() {
+    if (controller && liveTurn?.epoch === runtime.epoch) runtime.presence.stopped.add(liveTurn.task.inFlight?.key);
+  }
   /** Stop what is on its way, as the player's stop in the platform's call list does: it settles at
    * what it used, an answer already there is kept, and nothing more is sent. The turn ends on that
    * step. Returns false when there is nothing to stop; true means nothing unsent goes out. */
@@ -242,6 +249,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.disposed) return false;
     const current = [activeNarration?.stop, stopControl].filter(Boolean);
     for (const control of current) control.abort();
+    markHalted();
     return current.length > 0;
   }
   function clearRetryable() {
@@ -1460,6 +1468,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
     runtime.busy = true;
+    const leave = runtime.presence.playing();
     runtime.turns++;
     persistedInFlightKey = null;
     persistedLiveToken = null;
@@ -1490,6 +1499,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       persistedLiveToken = null;
       inFlightWasPersisted = false;
       runtime.busy = false;
+      leave();
       saves.resumeCoalesce();
       runtime.afterTurn?.();
     }
@@ -1888,6 +1898,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.failedAt ??= { offset, error: 'discarded', channel: 'context' };
           note(task, row(task, offset, 'failed', lost, true, 'discarded'));
           status = 'done';
+        } else if (admission === 'missing' && !askedAgain && keeping === task) {
+          // Nobody asked for this check: the record may only be late, so the turn stays as it is.
+          task.batch = closing;
+          return unresolvedResult(task);
         } else if (admission === 'missing' && !askedAgain) {
           // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
           task.inFlight = null;
@@ -1926,7 +1940,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   }
 
   async function resumeTask(task, now, epoch, fromMemory = false) {
-    if (hasLaterAdmission(task, now)) return newerProgress(task);
+    if (hasLaterAdmission(task, now)) return keeping === task ? unresolvedResult(task) : newerProgress(task);
     if (!saves.positionMatches(task.position, now)) {
       if (!fromMemory) await saves.clearPending();
       return null;
@@ -1962,7 +1976,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  async function resume({ manual = false } = {}) {
+  async function resume({ manual = false, keep = false } = {}) {
     if (runtime.progressLock) return reportProgressLock();
     if (!runtime.capabilities().saves) return null;
     if (manual !== true) {
@@ -1977,6 +1991,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const saved = memory && saves.positionMatches(memory.position, now) ? memory : saves.pending(now.position);
       if (!saved) return null;
       const task = clone(saved);
+      runtime.presence.stopped.clear(task.inFlight?.key);
+      if (keep) keeping = task;
       liveTurn = { task, epoch };
       if (saved === memory) {
         // Checked from memory: the journal was never saved, so it is marked as not persisted
@@ -2010,6 +2026,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     retryState = null;
     if (discardPending && !controller) unsaved = null;
     if (controller) {
+      if (discardPending) markHalted();
       controller.abort(discardPending ? USER_CANCEL : undefined);
       return;
     }
@@ -2211,7 +2228,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!channel) return null;
     const state = task.stopReason || task.inFlight?.admissionError || task.offset >= task.steps.length ? 'finished' :
       task.inFlight ? 'in-flight' : 'not-sent';
-    return { step, channel, state };
+    // stopped: the player stopped this turn, so nothing of it goes on until they say so.
+    return { step, channel, state, ...(task.cancelledPending || runtime.presence.stopped.has(task.inFlight?.key) ? { stopped: true } : {}) };
+  }
+  /** Runs job() once no restore is running and while no other page of this browser plays a turn of
+   * this game. Resolves to whether it ran: false also when the browser cannot tell. */
+  async function alone(job) {
+    await runtime.restored();
+    return runtime.presence.alone(job);
   }
 
   runtime.flushLiveTurn = ({ sync = true } = {}) => {
@@ -2246,6 +2270,6 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   /** What the keys of the running turn's calls start with, while one runs. */
   runtime.callsOfTurn = () => (liveTurn?.epoch === runtime.epoch
     ? `${['hg', def.id, liveTurn.task.execution, liveTurn.task.turn].join(':')}:` : null);
-  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, cancel, stop, retryQuote },
+  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, alone, cancel, stop, retryQuote },
     ai: { call: stoppable(call), narrate } };
 }
