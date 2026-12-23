@@ -147,30 +147,58 @@ test('the bar closed as the check ends: nothing is sent', async () => {
   assert.equal(t.p.ops.size, t.calls);
 });
 
-test('the next seat was sent too, but its record was lost with the page: it is not sent again', async () => {
-  // Two seats' calls are on the platform's list; the page's own records name only the first.
+// The page's records still name the first seat as out, while the second one was sent as well: its
+// record was on its way to the store when the page went. (Under a limit a seat is sent only once
+// its record is stored.)
+async function recordLost() {
   const p = platform();
   const [old, before] = await p.begin();
   opened.push(old);
-  const { run } = old.sdk.context;
-  let sent = 0;
-  old.sdk.context.run = (...args) => { if (++sent === 2) { old.hang = true; } return run(...args); };
-  const { set } = old.sdk.save;
-  old.sdk.save.set = async (key, value) => { if (sent >= 1) throw offline(); return set(key, value); };
-  void before.turn.run(seats).catch(() => {});
-  await until(() => sent === 2, 'the second seat');
-  await sleep(30);
-  const call = p.last;
+  const { call: first } = await p.running(old, before, undefined, seats);
+  await sleep(40);
+  old.travel = 30;
+  old.fail = offline;
+  first.settle(3);
+  await until(() => p.last !== first, 'the second seat');
+  await sleep(60);
   old.close();
-  const tab = p.open();
-  opened.push(tab);
-  const game = await p.play(tab);
-  call.settle(3);
+  return { p, second: p.last };
+}
+
+for (const answered of [true, false])
+  test(`the next seat was sent too and its record was lost with the page (${answered ? 'answered since' : 'still running'}): it is not sent again`, async () => {
+    const { p, second } = await recordLost();
+    if (answered) second.settle(3);
+    const tab = p.open();
+    opened.push(tab);
+    const game = await p.play(tab);
+    const ux = createTurnUxCore({ game });
+    ux.refresh();
+    assert.deepEqual([ux.getState().status, game.locked], ['needs_reconcile', null]);
+    const calls = p.ops.size;
+    await ux.reconcile();
+    if (!answered) { second.settle(3); await sleep(60); }
+    // The platform's list names a call the page's record does not: played on elsewhere, as far as it knows.
+    assert.deepEqual([p.ops.size, game.locked], [calls, 'newer_progress']);
+  });
+
+// What a check answers is taken at its word only for steps waiting for a confirmation.
+for (const [what, rows] of [
+  ['refused for another reason', [['applied', null, 2], ['stopped', 'budget_exceeded', 0]]],
+  ['stopped before it was sent', [['applied', null, 2], ['stopped', 'stopped', 0], ['stopped', 'confirmation_required', 0]]],
+  ['with no charge known', [['applied', null, 2], ['stopped', 'confirmation_required', null], ['stopped', 'confirmation_required', 0]]],
+  ['with nothing left', [['applied', null, 2]]],
+]) test(`a check whose next step was ${what}: nothing is sent`, async () => {
+  let pending = { offset: 0, channel: 'context' }, retries = 0;
+  const game = { locked: null, on: () => () => {}, turn: { run: async () => null,
+    pending: () => pending, retryable: () => (pending ? null : { steps: [{ step: 'resolve' }], error: 'x', charge: 'some' }), stop: () => false,
+    resume: async () => { pending = null; return { rows: rows.map(([status, error, charged]) => ({ step: 'resolve', status, ...(error ? { error } : {}), charged, settled: charged === null ? null : true })), charged: 2 }; },
+    retry: async () => { retries++; return { rows: [], charged: 0 }; },
+  } };
   const ux = createTurnUxCore({ game });
   ux.refresh();
-  const calls = p.ops.size;
-  await ux.reconcile().catch(() => {});
-  assert.equal(p.ops.size, calls, JSON.stringify(ux.getState()));
+  await ux.reconcile();
+  assert.equal(retries, 0);
 });
 
 test('the answer of the seat that follows is told as any other: a failure offers Retry', async () => {

@@ -80,7 +80,7 @@ function failingRow(result) {
 function onlyUnsent(result) {
   const rows = Array.isArray(result?.rows) ? result.rows.filter(object) : [];
   const left = rows.slice(rows.findLastIndex((r) => SUCCESS.has(r.status)) + 1);
-  return left.length > 0 && left.every((r) => r.status === 'stopped' && r.error === 'confirmation_required' && r.charged === 0 && r.settled === true);
+  return left.every((r) => r.status === 'stopped' && r.error === 'confirmation_required' && r.charged === 0 && r.settled === true);
 }
 
 /** The heavier of two charge words: 'some' over 'unknown' over 'none'. */
