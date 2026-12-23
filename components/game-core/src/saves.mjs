@@ -399,8 +399,6 @@ export function saveSystem(runtime) {
   let failure = null;
   // Errors of a write itself, told apart from anything else a turn may throw.
   const refusedWrites = new WeakSet();
-  // Errors that keep a step from being sent until the turn before it is saved.
-  const holds = new WeakSet();
   // The game line (execution) of the save this page restored. Paid calls of that line made after
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
@@ -1169,10 +1167,11 @@ export function saveSystem(runtime) {
         if (!written || snap.epoch !== runtime.epoch || runtime.progressLock || runtime.disposed) return;
         if (written === true) {
           if (dirtyPending === snap && snap.seq === seq && g === newestMove() && !partial) { discardDirty(snap.epoch); recovered(); }
-        } else if (!dirtyPending || dirtyPending === snap) {
-          dirtyPending = snap;
-          snap.failures = (snap.failures ?? 0) + 1;
-          refuse(written, snap.task);
+        } else if (dirtyPending || !isDetachedTaskSupersededLocally(snap.task)) {
+          // The next turn may have ended meanwhile: what was refused is then part of what it saves.
+          dirtyPending ??= snap;
+          dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
+          refuse(written, dirtyPending.task);
           armDirtyTimer({ afterFailure: true });
         }
       });
@@ -1287,6 +1286,14 @@ export function saveSystem(runtime) {
     if (runtime.progressLock) return false;
     // A later turn whose outcome is still unknown stands for this one: it is checked first.
     if (runtime.hasUnsavedTurn?.()) return false;
+    // One the player gave up was answered all the same: the platform holds more than this turn, and
+    // the next step takes both from there. Written now, the turn would count as older progress.
+    const { position, inFlight } = (dirtyPending ?? failure).task;
+    if (paidConflict(position, inFlight) === 'newer_progress') {
+      discardDirty(runtime.epoch);
+      recovered();
+      return false;
+    }
     dirtyPending ??= { task: clone(failure.task), epoch: runtime.epoch, firstDirtyAt: Date.now(),
       revision: runtime.revision, failures: failure.tries, seq: ++dirtySeq };
     const paused = dirtyPaused;
@@ -1303,15 +1310,12 @@ export function saveSystem(runtime) {
   }
 
   /** The error for what must be written before anything is sent or replaced, or null: the store said
-   * it has no room, or its copy of the last turn, as one on its way, is the only one there is.
-   * cause: what the write that had to come first was refused with, if not the same. */
-  const holdSending = (cause) => {
+   * it has no room, or its copy of the last turn, as one on its way, is the only one there is. */
+  const holdSending = () => {
     const now = failing();
     if (!now || !now.held && !now.room) return null;
-    const { message, code } = cause ?? now.error;
-    const error = Object.assign(new Error(message), { code });
-    holds.add(error);
-    return error;
+    const { message, code } = now.error;
+    return Object.assign(new Error(message), { code });
   };
 
   /** The code a step stopped by this refusal carries. */
@@ -1866,7 +1870,10 @@ export function saveSystem(runtime) {
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
         await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal });
-        if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
+        // A move the game made while this was written is not in it: an unsaved turn stays unsaved
+        // until that is stored too.
+        if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision &&
+            !(failing() && newestMove() > frame.machine.g)) {
           discardDirty(epoch);
           recovered();
         }
@@ -2631,7 +2638,7 @@ export function saveSystem(runtime) {
     passOver, adoptSlot, startNewGame: startNew, canSwitch,
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
-    pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, keepRefused, saveRefused, supersedeRefused, holdSending, refusalCode, isRefused: (error) => refusedWrites.has(error), isHold: (error) => holds.has(error), isFailing: () => Boolean(failing()),
+    pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, keepRefused, saveRefused, supersedeRefused, holdSending, refusalCode, isRefused: (error) => refusedWrites.has(error), isFailing: () => Boolean(failing()),
     onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {
       const task = currentJournal(position);

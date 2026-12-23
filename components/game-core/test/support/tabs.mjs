@@ -15,6 +15,13 @@ export const codeOf = (promise) => promise.then(() => null, (error) => error.cod
 const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 const refused = (code, message) => Object.assign(new Error(message), { code });
 
+/** The storage of one browser: what a page writes there is kept at once, whatever happens to it. */
+export function browser() {
+  const kept = new Map();
+  return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); },
+    removeItem: (key) => { kept.delete(key); }, kept };
+}
+
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */
 export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque' } = {}) {
   for (let i = 0; i < own; i++) disk.set(`own-${i}`, 'x');
@@ -69,15 +76,16 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       if (options.wrap) tab.sdk = options.wrap(f.sdk);
       return tab;
     },
-    async play(tab, def = definition(), { slots = true } = {}) {
-      const game = createGame(def, tab.sdk, { seed: 'seed', ...(slots ? { slots } : {}) });
+    /** storage: the browser the page is open in; none by default, as in an opaque frame. */
+    async play(tab, def = definition(), { slots = true, storage = null } = {}) {
+      const game = createGame(def, tab.sdk, { seed: 'seed', storage, ...(slots ? { slots } : {}) });
       await game.save.restore();
       return game;
     },
     /** A page that has started a game, played one turn (+3) and saved. */
-    async begin(def) {
+    async begin(def, options) {
       const tab = p.open();
-      const game = await p.play(tab, def);
+      const game = await p.play(tab, def, options);
       game.save.startNew();
       await game.turn.run(step);
       await game.save.checkpoint();

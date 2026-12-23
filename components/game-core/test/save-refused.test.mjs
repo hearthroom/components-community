@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
+import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { noise } from './stored-noise.mjs';
 import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
 import { codeOf, die, platform, rows, sleep, step, until } from './support/tabs.mjs';
@@ -46,6 +47,16 @@ async function takenBack(p, make, { steps = 1, done = 0, live = true } = {}) {
   const gate = refuse(tab, make, { live });
   const game = await p.play(tab);
   return { tab, gate, game, value: 3 + 3 * done + 7 };
+}
+
+// A turn played in the usual way whose save did not get through: the connection dropped. The store
+// has nothing of it and did not say that it is full, so the next step still goes out.
+async function dropped(p, { live = true } = {}) {
+  const [tab, game] = await p.begin();
+  const gate = refuse(tab, refusals.offline, { live });
+  await game.turn.run(step);
+  await until(() => game.save.failure(), 'the failed save');
+  return { tab, game, gate };
 }
 
 async function reopened(p) {
@@ -98,16 +109,21 @@ for (const [name, make] of Object.entries(refusals)) {
     assert.equal((await reopened(p)).state.value, 110);
   });
 
-  for (const end of ['close', 'die']) test(`played on while the store is ${name}, then the page goes away (${end}): every paid answer is there`, async () => {
+  for (const end of ['close', 'die']) test(`the store is ${name} and still has the paid turn as on its way: nothing more is sent, and the page may go away (${end})`, async () => {
     const p = platform();
     const { game, tab } = await takenBack(p, make);
     await game.turn.resume({ manual: true });
-    for (let i = 0; i < 3; i++) assert.deepEqual(rows(await game.turn.run(plan(2))), seatVotes(2));
-    assert.equal(game.state.value, 28);
+    for (const send of [() => game.turn.run(plan(2)), () => game.ai.call('resolve'), () => game.turn.run(step, { maxCharge: 50 })]) {
+      const error = await send().then(() => null, (e) => e);
+      assert.deepEqual([error?.code, error?.sent, error?.charged, error?.step, error?.stepCharge], [make().code, false, 0, 'resolve', 'none']);
+    }
+    assert.deepEqual([game.state.value, game.turn.pending(), game.locked, p.ops.size], [10, null, null, 2]);
     if (end === 'close') tab.close(); else die(tab);
     const c = await reopened(p);
-    assert.deepEqual([c.state.value, c.locked, p.ops.size], [28, null, 8]);
+    assert.deepEqual([c.state.value, c.locked, p.ops.size], [10, null, 2]);
+    assert.deepEqual(rows(await c.turn.run(step)), [applied]);
   });
+
 
   test(`nothing at all can be written (${name}): the next step is not sent, and nothing is lost`, async () => {
     const p = platform();
@@ -198,8 +214,7 @@ test('deleting a save makes room: the unsaved turn is saved right away', async (
 
 test('a later answer that cannot be saved either and is still unknown is checked first, and nothing is lost', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
+  const { gate, game, tab } = await dropped(p);
   const { run } = tab.sdk.context;
   let lose = true;
   tab.sdk.context.run = async (...args) => {
@@ -214,10 +229,10 @@ test('a later answer that cannot be saved either and is still unknown is checked
   assert.ok(game.turn.pending());
   gate.on = false;
   await game.turn.resume({ manual: true });
-  assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure()], [13, null, null]);
+  assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure()], [9, null, null]);
   tab.close();
   const c = await reopened(p);
-  assert.deepEqual([c.state.value, c.locked, p.ops.size], [13, null, 3]);
+  assert.deepEqual([c.state.value, c.locked, p.ops.size], [9, null, 3]);
 });
 
 function hideable(t) {
@@ -267,19 +282,6 @@ test('each refusal is told with how many there have been', async () => {
   await game.save.retry();
   assert.deepEqual(tries, [1, 2, 3]);
   assert.equal(game.save.failure().tries, 3);
-});
-
-test('the record can no longer be written between two seats: the second stops, and is tried again alone', async () => {
-  const p = platform();
-  const { game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  tab.fail = (key) => (key.startsWith('hg-s') || p.ops.size > 2 ? refusals.full() : null);
-  assert.deepEqual(rows(await game.turn.run(plan(2))), [applied, ['stopped', 'save_over_budget', 0]]);
-  assert.equal(game.turn.pending(), null);
-  assert.deepEqual([game.turn.retryable()?.steps?.length, game.turn.retryable()?.error], [1, 'save_over_budget']);
-  tab.fail = null;
-  assert.deepEqual(rows(await game.turn.retry()), [applied]);
-  assert.deepEqual([game.state.value, p.ops.size, game.save.failure()], [16, 4, null]);
 });
 
 test('a checkpoint the card asks for saves the unsaved turn, also when the first try is refused once more', async () => {
@@ -338,8 +340,7 @@ test('the answer no longer fits the room the card has: it counts, and is saved o
 
 test('trying to save while the next turn is out writes nothing: that turn\'s record stands for both', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
+  const { gate, game, tab } = await dropped(p);
   await p.running(tab, game);
   gate.on = false;
   let writes = 0;
@@ -349,13 +350,12 @@ test('trying to save while the next turn is out writes nothing: that turn\'s rec
   die(tab);
   p.last.settle(4);
   const c = await reopened(p);
-  assert.deepEqual([c.state.value, c.locked, p.ops.size], [14, null, 3]);
+  assert.deepEqual([c.state.value, c.locked, p.ops.size], [10, null, 3]);
 });
 
 test('a later answer is unknown: saving the turn before does not write over the record of it', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
+  const { gate, game, tab } = await dropped(p);
   const { run, list } = tab.sdk.context;
   tab.sdk.context.run = async (...args) => {
     run(...args);
@@ -369,16 +369,12 @@ test('a later answer is unknown: saving the turn before does not write over the 
   await sleep(2600);
   die(tab);
   const c = await reopened(p);
-  assert.deepEqual([c.state.value, c.locked, p.ops.size], [13, null, 3]);
+  assert.deepEqual([c.state.value, c.locked, p.ops.size], [9, null, 3]);
 });
 
 test('the player gives up a later answer that is unknown: the turn before it is still saved', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full, { live: false });
-  await game.turn.resume({ manual: true });
-  gate.on = false;
-  const { fail } = tab;
-  tab.fail = (key) => (key === 'hg-live' ? null : refusals.full());
+  const { gate, game, tab } = await dropped(p, { live: false });
   const { run, list } = tab.sdk.context;
   tab.sdk.context.run = async (...args) => {
     run(...args);
@@ -388,26 +384,11 @@ test('the player gives up a later answer that is unknown: the turn before it is 
   assert.equal((await game.turn.run(step)).rows.at(-1).status, 'unknown');
   tab.sdk.context.list = list;
   tab.sdk.context.run = run;
-  tab.fail = fail;
+  gate.on = false;
   await game.turn.cancel();
   assert.equal((await game.save.retry()).ok, true);
-  assert.equal(game.state.value, 10);
+  assert.equal(game.state.value, 6);
   assert.equal(game.save.failure(), null);
-});
-
-test('another conversation is opened while the record of the next call is written: nothing is sent', async () => {
-  const p = platform();
-  const { game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  const { set } = tab.sdk.save;
-  let release;
-  tab.sdk.save.set = async (key, value) => { if (key === 'hg-live') await new Promise((resolve) => { release = resolve; }); return set(key, value); };
-  const run = codeOf(game.turn.run(step));
-  await until(() => release, 'the record');
-  tab.f.emit('conversation:switch', { conversationId: 'other' });
-  release();
-  assert.ok(await run);
-  assert.equal(p.ops.size, 2);
 });
 
 for (const cap of [0, 50]) for (const steps of [1, 3]) for (const live of [true, false]) {
@@ -459,25 +440,9 @@ test('the store takes writes again: the next turn saves the one before it before
   assert.equal(unsaved, null);
 });
 
-test('the record of the next call is refused: the record of the turn before stays, and goes once that is saved', async () => {
-  const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  await game.turn.run(step);
-  const { set } = tab.sdk.save;
-  tab.sdk.save.set = async (key, value) => { if (gate.on) throw refusals.full(); return set(key, value); };
-  const record = structuredClone(p.disk.get('hg-live'));
-  assert.ok(record);
-  assert.equal(await codeOf(game.turn.run(step)), 'INVALID_ARGS');
-  assert.deepEqual(p.disk.get('hg-live'), record);
-  const other = await reopened(p);
-  assert.deepEqual([other.state.value, other.locked], [13, null]);
-});
-
 test('a later answer is still unknown when it is checked again, and cannot be saved: it stays to be checked', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
+  const { gate, game, tab } = await dropped(p);
   const { run } = tab.sdk.context;
   tab.hang = true;
   tab.sdk.context.run = async (...args) => { run(...args); throw refusals.offline(); };
@@ -490,37 +455,34 @@ test('a later answer is still unknown when it is checked again, and cannot be sa
   p.last.settle(3);
   gate.on = false;
   await game.turn.resume({ manual: true });
-  assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure(), p.ops.size], [13, null, null, 3]);
+  assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure(), p.ops.size], [9, null, null, 3]);
 });
 
 for (const [name, refuseCall] of Object.entries({
   'is refused for credits': (tab) => { tab.sdk.context.run = async () => { throw refusal('INSUFFICIENT', 'no credits')(); }; },
   'is stopped while its record is written': (tab, game) => { recordThen(tab, () => game.turn.stop()); },
   'is cancelled while its record is written': (tab, game) => { recordThen(tab, () => void game.turn.cancel()); },
-})) for (const played of [0, 2]) test(`the next call ${name}, ${played} turns after the refused one: what the store had of them is not given up`, async () => {
+})) test(`the next call ${name}: the turn before it is still saved by itself`, async () => {
   const p = platform();
-  const { game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  for (let i = 0; i < played; i++) await game.turn.run(step);
-  const sent = p.ops.size;
+  const { game, tab, gate } = await dropped(p);
   refuseCall(tab, game);
   await game.turn.run(step).catch(() => {});
   await sleep(50);
-  assert.equal(p.ops.size, sent);
+  assert.deepEqual([game.state.value, p.ops.size], [6, 2]);
+  gate.on = false;
+  await until(() => !game.save.failure(), 'the save');
   die(tab);
-  const c = await p.play(p.open());
-  // What is on record is the paid turn, not the call that was never sent.
-  assert.deepEqual(rows(await c.turn.resume({ manual: true })), [applied]);
-  assert.deepEqual([c.state.value, c.locked, c.turn.pending()], [10 + 3 * played, null, null]);
+  const c = await reopened(p);
+  assert.deepEqual([c.state.value, c.locked], [6, null]);
   assert.deepEqual(rows(await c.turn.run(step)), [applied]);
-  assert.equal(p.ops.size, sent + 1);
+  assert.equal(p.ops.size, 3);
 });
 function recordThen(tab, act) {
   const { set } = tab.sdk.save;
   tab.sdk.save.set = async (key, value) => { if (key === 'hg-live') act(); await sleep(5); return set(key, value); };
 }
 
-test('the next call is refused for credits after the seats were told of the unsaved turn: they are not told twice', async () => {
+for (const live of [true, false]) test(`the next step is held back before the seats are told of the unsaved turn: they are told once${live ? '' : ' (nothing can be written)'}`, async () => {
   const p = platform();
   const host = createChannelHost();
   const seat = { id: 'turn', history: { from: 'channel', select: { audience: ['public'] }, render: '{{speaker}}: {{text}}' } };
@@ -548,11 +510,11 @@ test('the next call is refused for credits after the seats were told of the unsa
   die(A);
   call.settle(7);
   const B = open();
-  refuse(B, refusals.full);
+  refuse(B, refusals.full, { live });
   const b = await p.play(B, def);
   await b.turn.resume({ manual: true });
   B.sdk.context.run = async () => { throw refusal('INSUFFICIENT', 'no credits')(); };
-  await b.turn.run(step);
+  assert.equal(await codeOf(b.turn.run(step)), 'INVALID_ARGS');
   await sleep(50);
   die(B);
   const c = await p.play(open(), def);
@@ -563,9 +525,7 @@ test('the next call is refused for credits after the seats were told of the unsa
 
 test('a call refused after the unsaved turn was saved leaves no record behind', async () => {
   const p = platform();
-  const { gate, game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  await game.turn.run(step);
+  const { gate, game, tab } = await dropped(p);
   const { run } = tab.sdk.context;
   tab.sdk.context.run = async () => { gate.on = false; throw refusal('INSUFFICIENT', 'no credits')(); };
   await game.turn.run(step);
@@ -631,6 +591,73 @@ for (const hidden of [true, false]) test(`the game itself moves while an unsaved
   if (hidden) hide(); else void a.save.retry();
   await until(() => writing, 'the write');
   a.dispatch('move', { by: 100 }, { source: 'system' });
+  await until(() => !a.save.failure(), 'the save');
+  die(A);
+  assert.equal((await p.play(p.open())).state.value, 106);
+});
+
+for (const ends of ['refused', 'saved']) test(`the next turn ends while a hidden page is still writing the one before, which is then refused; the next is ${ends}`, async (t) => {
+  const hide = hideable(t);
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { set } = A.sdk.save;
+  const failed = [];
+  a.on('save:failed', (f) => failed.push(f.full));
+  let refuseFirst, on = ends === 'refused';
+  const stored = () => { const task = expandValue(decodeSlot(p.disk.get('hg-s0')).body.keys['hg-pending']); return task?.completed ? task.turn : null; };
+  A.sdk.save.set = async (key, value) => {
+    if (!key.startsWith('hg-s')) return set(key, value);
+    if (!refuseFirst) await new Promise((resolve, reject) => { refuseFirst = () => reject(refusals.full()); });
+    if (on) throw refusals.full();
+    return set(key, value);
+  };
+  await a.turn.run(step);
+  hide();
+  await until(() => refuseFirst, 'the write');
+  await a.turn.run(step);
+  if (ends === 'saved') await until(() => stored() === 3, 'the save of the next turn');
+  refuseFirst();
+  await sleep(20);
+  if (ends === 'saved') {
+    await sleep(600);
+    assert.deepEqual([failed, a.save.failure(), stored()], [[], null, 3]);
+    die(A);
+    assert.equal((await reopened(p)).state.value, 9);
+    return;
+  }
+  assert.deepEqual([failed.length > 0, a.save.failure()?.full], [true, true]);
+  assert.equal(await codeOf(a.turn.run(step)), 'INVALID_ARGS');
+  assert.deepEqual([a.state.value, p.ops.size], [9, 3]);
+  on = false;
+  await until(() => !a.save.failure(), 'the save');
+  die(A);
+  assert.equal((await reopened(p)).state.value, 9);
+});
+
+test('the game itself moves while a checkpoint is written for an unsaved turn: not saved until that move is', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  const { set } = A.sdk.save;
+  const entry = (value) => decodeSlot(value).body.keys['hg-meta']?.entries?.at(-1)?.slot;
+  const old = entry(p.disk.get('hg-s0'));
+  let refusing = true, writing, release;
+  const gone = new Promise((resolve) => { release = resolve; });
+  A.sdk.save.set = async (key, value) => {
+    if (refusing && key === 'hg-s0' && entry(value) === old && decodeSlot(value).body.keys['hg-pending']?.completed) throw refusals.full();
+    if (key === 'hg-s0' && !writing && entry(value) !== old) { writing = true; await gone; }
+    return set(key, value);
+  };
+  let recovered = 0;
+  a.on('save:recovered', () => recovered++);
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  const saved = a.save.checkpoint();
+  await until(() => writing, 'the checkpoint');
+  a.dispatch('move', { by: 100 }, { source: 'system' });
+  release();
+  await saved;
+  assert.deepEqual([recovered, Boolean(a.save.failure())], [0, true]);
+  refusing = false;
   await until(() => !a.save.failure(), 'the save');
   die(A);
   assert.equal((await p.play(p.open())).state.value, 106);
@@ -703,12 +730,52 @@ test('the platform said it is full, then the connection drops: still no paid tur
   assert.deepEqual([error?.code, error?.sent, error?.charged, p.ops.size], ['NETWORK', false, 0, 2]);
 });
 
-test('the step says why its own record was refused', async () => {
+test('an answer is unknown and the store then says it is full: it can be checked or given up, and another game opened', async () => {
+  for (const act of ['resume', 'cancel']) {
+    const p = platform();
+    const { game, tab, gate } = await dropped(p);
+    const { run } = tab.sdk.context;
+    tab.hang = true;
+    tab.sdk.context.run = async (...args) => { run(...args); throw refusals.offline(); };
+    assert.equal((await game.turn.run(step)).rows.at(-1).status, 'unknown');
+    tab.fail = (key) => (gate.on && key.startsWith('hg-s') ? refusals.full() : null);
+    await game.turn.resume({ manual: true });
+    tab.sdk.context.run = run;
+    tab.hang = false;
+    p.last.settle(3);
+    if (act === 'resume') {
+      await game.turn.resume({ manual: true });
+      assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure()?.full], [9, null, true]);
+      assert.equal(await codeOf(game.turn.run(step)), 'INVALID_ARGS');
+    } else {
+      // The platform answered it all the same: the next step finds it there instead of locking.
+      await game.turn.cancel();
+      assert.deepEqual(rows(await game.turn.run(step)), [['stopped', 'progress_adopted', 0]]);
+      assert.equal(game.state.value, 9);
+    }
+    assert.deepEqual([game.locked, p.ops.size], [null, 3], act);
+    gate.on = false;
+    assert.equal((await game.save.retry()).ok, true, act);
+    await game.slots.startNew();
+    assert.deepEqual(rows(await game.turn.run(step)), [applied], act);
+  }
+});
+
+test('a failed step is kept while the store has no room: Retry sends it once there is', async () => {
   const p = platform();
-  const { game, tab } = await takenBack(p, refusals.full);
-  await game.turn.resume({ manual: true });
-  tab.fail = (key) => (key === 'hg-live' ? refusals.offline() : key.startsWith('hg-s') ? refusals.full() : null);
-  assert.equal(await codeOf(game.turn.run(step)), 'NETWORK');
+  const [tab, game] = await p.begin();
+  const { run } = tab.sdk.context;
+  const gate = refuse(tab, refusals.full);
+  tab.sdk.context.run = async (...args) => { if (p.ops.size === 2) throw refusal('RATE_LIMITED', 'wait')(); return run(...args); };
+  assert.deepEqual((await game.turn.run(plan(2))).rows.map((r) => r.status), ['applied', 'stopped']);
+  await until(() => game.save.failure(), 'the failed save');
+  const error = await game.turn.retry().then(() => null, (e) => e);
+  assert.deepEqual([error?.code, error?.sent, error?.charged, p.ops.size], ['INVALID_ARGS', false, 0, 2]);
+  assert.equal(game.turn.retryable()?.steps?.length, 1, 'it can still be retried');
+  tab.sdk.context.run = run;
+  gate.on = false;
+  assert.deepEqual(rows(await game.turn.retry()), [applied]);
+  assert.deepEqual([game.state.value, p.ops.size], [9, 3]);
 });
 
 test('deleting the saves of an older version makes room too', async () => {

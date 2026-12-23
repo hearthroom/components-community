@@ -99,7 +99,7 @@ export function createGame(def, sdk, options = {}) {
   // key on a newer one.
   const saveLimits = readSaveLimits(sdk.save);
   // save:usage fires when a write leaves the playing game's slot at 80% or more of the room it has.
-  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, max: slotMax, onWrite: ({ key, bytes }) => {
+  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, max: slotMax, storage: options.storage, onWrite: ({ key, bytes }) => {
     const percent = Math.round((bytes / Math.max(1, slots.store.room(key))) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;

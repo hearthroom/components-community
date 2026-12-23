@@ -646,13 +646,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // Stored nowhere else before it settles. The write is on its way before the call and the call
       // does not wait for it: in that time another tab could play on, and both would be charged.
       // Without the record (no room, a failed write) the call goes out all the same.
-      // Unless the turn before is not saved: this record then stands for both.
-      if (!saves.holdSending()) void runtime.slots?.recordTurn(task);
-      else {
-        const put = await runtime.slots?.recordTurn(task, { must: true });
-        if (put !== true) throw saves.holdSending(put || undefined) ?? put;
-      }
-      if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+      void runtime.slots?.recordTurn(task);
       retryState = null;
       return;
     }
@@ -1320,7 +1314,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // stays pending in memory, to be checked with resume() on the same key; a step that was not
   // sent stops the turn there, and retry() sends it and the rest. Returns null to rethrow.
   async function keepAfterSaveFailure(task, epoch, error) {
-    const refused = saves.isHold(error) || error?.sent !== false && saves.isRefused(error);
+    const refused = error?.sent !== false && saves.isRefused(error);
     if (!TRANSIENT.has(error?.code) && !refused || error.progressResult || epoch !== runtime.epoch) return null;
     if (task.inFlight && error.sent !== false) {
       unsaved = { task: clone(task), epoch };
@@ -1466,7 +1460,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }))]);
   }
 
-  async function exclusive(operation) {
+  /** sends: the operation starts new calls, rather than settling one already made. */
+  async function exclusive(operation, { sends = null } = {}) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
@@ -1487,6 +1482,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (saves.isFailing()) await orStopped(saves.saveRefused());
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
+      // The turn before is not saved, and the store has no room for it or still has it as on its
+      // way: it is saved first. Before anything is written or planned, so that nothing is lost.
+      const unsavedBefore = sends && !controller.signal.aborted ? saves.holdSending() : null;
+      if (unsavedBefore) throw markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' });
       return await operation(epoch);
     } catch (error) {
       if (error?.progressResult) return error.progressResult;
@@ -1638,7 +1637,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       };
       sending.started = true;
       return advance(task, epoch);
-    });
+    }, { sends: steps });
   }
 
   // Paid calls of this game that its save does not hold yet are taken from the platform's
@@ -1805,7 +1804,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
       }
       return advance(task, epoch);
-    });
+    }, { sends: saved.steps });
   }
 
   // What a closed batch charged beyond the steps this turn already accounts for: the charge of a
@@ -2131,7 +2130,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         settled: true,
         ...(applied && !applied.ok && applied.error ? { error: applied.error } : {}),
       };
-    });
+    }, { sends: [{ step: stepName }] });
   }
 
   async function narrate(id, variables, options = {}) {
