@@ -168,7 +168,7 @@ for (const [name, [from, move]] of Object.entries(moves)) {
     assert.equal(typeof marks(p).left, 'object', 'the leniency ends with the first write');
   });
 
-  test(`${name}, and a call an older version was charged for without its answer: the save goes on, nothing is charged twice`, async (t) => {
+  test(`${name}, and a call an older version was charged for without its answer: the answer is taken from the platform, nothing is charged twice`, async (t) => {
     const p = streamPlatform();
     const [A, a] = await ahead(p);
     await move(a);
@@ -182,10 +182,9 @@ for (const [name, [from, move]] of Object.entries(moves)) {
     t.mock.method(Date, 'now', () => now() + 600_000);
     const b = await p.play(p.open());
     const sent = p.sends;
-    assert.equal(await codeOf(b.turn.run(step)), 'unsaved_progress');
-    assert.equal(p.sends, sent);
-    assert.equal(b.save.continueFromSave(), true);
-    await plays(p, b, from);
+    assert.deepEqual(rows(await b.turn.run(step)), [['stopped', 'progress_adopted', 0]]);
+    assert.deepEqual([p.sends, b.state.value], [sent, from + 7]);
+    await plays(p, b, from + 7);
     assert.equal(p.ops.size, p.sends);
   });
 }

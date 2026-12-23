@@ -124,3 +124,149 @@ test('played on elsewhere since: the record in this browser is not taken up', as
   assert.deepEqual(rows(await here.turn.run(step)), applied);
   assert.deepEqual([here.state.value, cut.p.ops.size], [17, cut.sends + 2]);
 });
+
+// Another device, a frame without storage, or a game locked before 1.9.5: there is no record.
+for (const [kind, define] of Object.entries(kinds)) for (const reopened of [true, false]) {
+  test(`no record, ${kind}, sent by ${reopened ? 'a page just opened' : 'the page that saved'}: the answer is taken from the platform`, async (t) => {
+    const cut = await cutOff({ def: define(), reopened });
+    later(t, 61_000);
+    const [, game] = await reopen(cut);
+    assert.ok(turnTo(game));
+    assert.deepEqual(rows(await game.turn.run(step)), adopted);
+    assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, 11, cut.sends]);
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    await game.save.checkpoint();
+    assert.deepEqual([game.state.value, cut.p.saved(), cut.p.ops.size], [14, 14, cut.sends + 1]);
+  });
+}
+
+test('no record, state only: three answers of one plan are taken over in order', async (t) => {
+  const def = channelDefinition();
+  const p = platform();
+  let [tab, game] = await p.begin(def);
+  tab.close();
+  tab = p.open();
+  game = await p.play(tab, def);
+  turnTo(game);
+  tab.fail = offline;
+  await game.turn.run(three).catch(() => {});
+  tab.close();
+  assert.equal(p.ops.size, 4);
+  later(t, 61_000);
+  const [, next] = await reopen({ p, def });
+  turnTo(next);
+  assert.deepEqual(rows(await next.turn.run(step)), adopted);
+  assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 13, 4]);
+});
+
+// What the lock is for: somebody else is playing. Their calls are not taken for this page's own.
+for (const [kind, define] of Object.entries(kinds)) {
+  test(`${kind}: another device's call made after this page opened is not this page's`, async (t) => {
+    const def = define();
+    const p = platform();
+    const [first] = await p.begin(def);
+    first.close();
+    later(t, 61_000);
+    const [, here] = await reopen({ p, def });
+    await sleep(10);
+    const [there, other] = await reopen({ p, def });
+    turnTo(other);
+    assert.deepEqual(rows(await other.turn.run(step)), applied);
+    turnTo(here);
+    assert.deepEqual(rows(await here.turn.run(step)), locked);
+    await here.save.checkpoint();
+    await other.save.checkpoint();
+    assert.deepEqual([p.saved(), p.ops.size], [7, 2]);
+    there.close();
+  });
+
+  test(`${kind}: a call still running when this page opened is not taken over`, async (t) => {
+    const def = define();
+    const p = platform();
+    const [first] = await p.begin(def);
+    first.close();
+    later(t, 61_000);
+    const [there, other] = await reopen({ p, def });
+    turnTo(other);
+    const { call, result } = await p.running(there, other);
+    const [, here] = await reopen({ p: { ...p, open: () => { const tab = p.open(); p.disk.delete('hg-live'); return tab; } }, def });
+    await sleep(10);
+    call.settle(7);
+    await result;
+    if (!here.turn.pending()) { turnTo(here); assert.deepEqual(rows(await here.turn.run(step)), locked); }
+    await other.save.checkpoint();
+    assert.deepEqual([p.saved(), p.ops.size], [11, 2]);
+  });
+
+  test(`${kind}: a save written less than a minute ago is somebody playing`, async () => {
+    const cut = await cutOff({ def: define() });
+    const [, game] = await reopen(cut);
+    turnTo(game);
+    assert.deepEqual(rows(await game.turn.run(step)), locked);
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
+  });
+
+  for (const reopened of [true, false]) {
+    test(`${kind}: a call made by ${reopened ? 'another line' : 'the save\'s line'} from another state is not taken: the player decides to go on from the save`, async (t) => {
+      const cut = await cutOff({ def: define(), reopened });
+      later(t, 61_000);
+      const [, game] = await reopen(cut);
+      assert.ok(game.dispatch('move', { by: 2 }).ok);
+      const kept = [...cut.p.disk].filter(([key]) => /^hg-s\d$/.test(key));
+      for (let i = 0; i < 2; i++) await assert.rejects(game.turn.run(step), { code: 'unsaved_progress' });
+      assert.deepEqual([...cut.p.disk].filter(([key]) => /^hg-s\d$/.test(key)), kept, 'the save is as it was until then');
+      assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, 5, cut.sends]);
+      assert.equal(game.save.continueFromSave(), true);
+      assert.deepEqual(rows(await game.turn.run(step)), applied);
+      assert.deepEqual([game.state.value, cut.p.ops.size], [8, cut.sends + 1]);
+    });
+  }
+
+  test(`${kind}: another device plays on while the player decides: its progress is not written over`, async (t) => {
+    const cut = await cutOff({ def: define() });
+    later(t, 61_000);
+    const [, here] = await reopen(cut);
+    assert.ok(here.dispatch('move', { by: 2 }).ok);
+    const [, there] = await reopen(cut);
+    turnTo(there);
+    assert.deepEqual(rows(await there.turn.run(step)), adopted);
+    assert.deepEqual(rows(await there.turn.run(step)), applied);
+    await there.save.checkpoint();
+    assert.equal(cut.p.saved(), 14);
+    assert.deepEqual(rows(await here.turn.run(step)), locked);
+    await here.save.checkpoint().catch(() => {});
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [14, cut.sends + 1]);
+  });
+
+  test(`known limitation, ${kind}: opened between another device's answer and its save, this page takes the same answer; no move is lost or paid twice`, async (t) => {
+    const def = define();
+    const p = platform();
+    const [first] = await p.begin(def);
+    first.close();
+    const there = p.open();
+    const other = await p.play(there, def);
+    later(t, 61_000);
+    turnTo(other);
+    // Every write of the other device is on its way until this page has opened.
+    let arrive;
+    const arrived = new Promise((resolve) => { arrive = resolve; });
+    const { set } = there.sdk.save;
+    there.sdk.save.set = async (...args) => { await arrived; return set(...args); };
+    const theirs = other.turn.run(step);
+    for (let i = 0; i < 200 && p.ops.size < 2; i++) await sleep(5);
+    await sleep(20);
+    const [, here] = await reopen({ p, def });
+    turnTo(here);
+    assert.deepEqual(rows(await here.turn.run(step)), adopted);
+    arrive();
+    assert.deepEqual(rows(await theirs), applied);
+    await other.save.checkpoint();
+    assert.deepEqual([here.state.value, other.state.value, p.ops.size], [7, 7, 2]);
+    assert.deepEqual(rows(await here.turn.run(step)), applied);
+    await here.save.checkpoint();
+    assert.deepEqual([p.saved(), p.ops.size], [10, 3]);
+    assert.deepEqual(rows(await other.turn.run(step)), locked);
+    await other.save.checkpoint().catch(() => {});
+    assert.deepEqual([p.saved(), p.ops.size], [10, 3]);
+  });
+}

@@ -1605,7 +1605,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         return lockProgress('progress_unverified', { steps, offset: 0, rows: [] });
       }
       if (unsavedTask(epoch)) throw turnError('not_ready', 'Resume the unfinished turn first');
-      if (adoptUnsavedProgress(start)) return adoptedResult(steps);
+      if (await adoptUnsavedProgress(start)) return adoptedResult(steps);
       const unresolved = saves.pending(start.position);
       if (unresolved) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');
@@ -1628,9 +1628,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // Paid calls of this game that its save does not hold yet are taken from the platform's
   // records before anything new is sent; the steps asked for were planned on the older state,
   // so they are not sent: the card plans again from the state it now sees.
-  function adoptUnsavedProgress(start) {
+  async function adoptUnsavedProgress(start) {
     if (unsavedTask() || saves.pending(start.position)) return false;
-    const adopted = saves.adoptPaidContinuation(start);
+    const { epoch } = runtime;
+    const adopted = await saves.adoptPaidContinuation(start);
+    if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
     if (adopted === 'own') {
       throw turnError('unsaved_progress', 'Paid turns after the save cannot be restored; continue from the save or reload');
     }
@@ -1749,7 +1751,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }
-      if (adoptUnsavedProgress(start)) return adoptedResult(saved.steps);
+      if (await adoptUnsavedProgress(start)) return adoptedResult(saved.steps);
       const unresolved = saves.pending(start.position);
       if (unresolved) {
         if (saves.positionMatches(unresolved.position, start)) throw turnError('not_ready', 'Resume the unfinished turn first');

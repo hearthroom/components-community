@@ -388,6 +388,18 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
 
+### Reloaded in the moment the call goes out (1.9.5)
+
+- hg-live is written while the call leaves, not before it, and needs about half a second to arrive.
+  A page reloaded, closed or switched to another chat within that time lost the record, and the
+  game locked as newer_progress on every later reload. The record is now also put in the browser's
+  localStorage before the call is sent. That is done at once and the call does not wait for it.
+- It serves the browser the turn was played in, for a day, and is removed with hg-live. An opaque
+  frame has no localStorage, and another device does not see it: there the next section's rules
+  bring the game back. createGame(definition, sdk, { storage: null }) turns it off; storage takes
+  another object with getItem, setItem and removeItem.
+- The key is hg-live:<game id>. A card should not use names starting with hg- there either.
+
 ## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer
@@ -403,10 +415,22 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   line count only when this page sent them (1.2.1: another tab retrying the same turn is not
   this page). They are adopted when
   their requests carry the commands to replay them (rows report error 'progress_adopted';
-  plan again from the new state). A save written moments ago, another page's line, and
-  games without slots still lock as newer_progress; reloading a minute later goes on.
-- When those calls cannot be replayed (replay: 'none' steps, as every
-  multi-context-table seat, or records that do not line up), the next game.turn.run()
+  plan again from the new state). A save written moments ago and games without slots
+  still lock as newer_progress; reloading a minute later goes on.
+- Since 1.9.5 the same goes for calls whose line no save names, as the first one a page makes
+  after it opened, and for steps with replay: 'none' (every multi-context-table seat): such a
+  call is adopted when it was asked with the game exactly as it is now. The save has to have been
+  left alone for a minute, the calls have to be of one page and to have been over when this page
+  opened, and none may have been made since. Games already locked by an older version come back too.
+- Calls that meet this but were asked about another state of the game (the player has moved
+  differently since), or records that do not line up: the next game.turn.run()
   throws unsaved_progress (sent: false, charged: 0) and the game is not locked.
   game.save.continueFromSave() goes on from the save; run the turn again. The moves of
   those calls are lost, and nothing is charged again.
+- Still locked as newer_progress: a call that was running when the page opened (until it is over and
+  the page is reloaded), calls made by another page since, calls of several pages, seats declared
+  visible: false (their calls are not in the listing), a call of ai.call, and a card that writes a
+  checkpoint before its first turn after opening. Another save or a new game is the way on (above).
+- Known limitation: a page opened in the second between another device's answer and its save, after
+  a minute without a save, takes the same answer. Both hold the same move; whoever plays on first
+  goes on, and the other locks as before.
