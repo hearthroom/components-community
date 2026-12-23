@@ -35,8 +35,8 @@ export const DLC_CSS = `@layer hr-comp{
 .hr-dlc-blank b{display:block;font-size:15px}
 .hr-dlc-blank p{margin:4px 0 0;font-size:13px;color:var(--chat-text-muted,#b4b8c5);text-wrap:pretty}
 .hr-dlc-blank .hr-dlc-btn{margin-top:12px}
-.hr-dlc:lang(ja) :is(p,b){word-break:auto-phrase}
-.hr-dlc:lang(ko) :is(p,b){word-break:keep-all}
+.hr-dlc:lang(ja) :is(.hr-dlc-lead,.hr-dlc-state,.hr-dlc-notice p,.hr-dlc-blank p){word-break:auto-phrase}
+.hr-dlc:lang(ko) :is(.hr-dlc-lead,.hr-dlc-state,.hr-dlc-notice p,.hr-dlc-blank p){word-break:keep-all}
 @container hr-dlc (min-width:640px){.hr-dlc-list{grid-template-columns:1fr 1fr}.hr-dlc-row{align-content:center}}
 @media (prefers-reduced-motion:reduce){.hr-dlc-switch i,.hr-dlc-switch i::after{transition:none}}
 }`;

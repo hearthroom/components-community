@@ -46,7 +46,7 @@ function viewOf(row, canChange) {
  * @param {object} options
  * @param {object} options.sdk  the sandbox SDK, or window.stage on an ordinary page
  * @param {(change: { id: string, on: boolean }) => unknown} options.beforeReload  saves the game;
- *   when it fails, nothing is switched
+ *   when it throws, or answers false or { ok: false }, nothing is switched
  * @param {() => unknown} [options.screen]  a small JSON value for the screen the player is on
  * @param {{ get, set, remove }} [options.store]  where the note waits for the next page
  */
@@ -156,7 +156,9 @@ export function createDlcCore({ sdk, beforeReload, screen, store = tabStore(), r
     let call;
     try {
       call = api().set(id, on, { beforeReload: async () => {
-        await beforeReload({ id, on });
+        const saved = await beforeReload({ id, on });
+        // The game core's checkpoint() does not throw: it answers { ok: false } when it could not.
+        if (saved === false || saved?.ok === false) throw new Error('not saved');
         // The platform stops waiting after a few seconds; a save that ends later changes nothing.
         if (turn !== mine) return;
         try { await store.set(NOTE, JSON.stringify({ id, on, screen: screen?.() ?? null })); } catch { /* the switch matters more */ }

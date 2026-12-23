@@ -1,0 +1,92 @@
+# 게임 안 DLC 관리
+
+`community/dlc-manager`는 카드에 공개한 내 DLC를 게임 안에 목록으로 보여 주고, 플레이어가 게임을 떠나지 않고 켜고 끌 수 있게 해 줘요. 페이지를 새로 불러오기 전에 게임을 저장하고, 불러온 뒤에는 보던 화면으로 돌아가 무엇이 바뀌었는지 알려 줘요.
+
+목록에는 카드 작가가 만든 DLC만 나오고, 플레이어가 만든 확장팩은 나오지 않아요. 준비된 목록을 그대로 써도 되고, 상태와 켜고 끄는 기능만 가져와 화면을 직접 그려도 돼요.
+
+**언제 쓰나요**: 캐릭터 팩, 지도, 스토리 같은 DLC를 플레이 중에 찾을 수 있게 하고 싶은 게임에 잘 맞아요. DLC 하나에 들어 있는 세계관 팩만 바꾸려면 `sdk.workshop.packs`를 쓰세요.
+
+![community/dlc-manager로 게임 설정 화면에 표시한 DLC 목록](media/preview.webp)
+
+*`community/dlc-manager`로 게임 설정 화면에 표시한 DLC 목록*
+
+## 설치
+
+```sh
+hearthroom component add community/dlc-manager --dir my-game
+hearthroom media manifest my-game
+```
+
+파일은 `assets/components/community/dlc-manager@<버전>/`에 들어가요. 에셋 매니페스트에서 `dist/index.mjs`에 `dlc-manager` 같은 짧은 키 이름을 붙여 두면 업데이트할 때 코드를 바꾸지 않아도 돼요.
+
+## 최소 예제
+
+```js
+const { createDlcManager } = await import(url('dlc-manager'));
+
+const dlc = createDlcManager({
+  sdk,
+  beforeReload: () => game.save.checkpoint(),  // 게임 저장. 실패하면 바뀌지 않음
+  screen: () => currentScreen,                 // 작은 JSON 값. 새로 불러온 뒤 그대로 돌려받음
+});
+
+await dlc.load();
+const { resumed } = dlc.getState();
+if (resumed) openScreen(resumed.screen);       // DLC를 바꿔서 방금 새로 불러온 경우
+
+// 설정 화면에서:
+const remove = dlc.render(document.querySelector('#dlc'));
+```
+
+## API
+
+### `createDlcManager(options)`
+
+| 옵션 | 필수 | 설명 |
+|---|---|---|
+| `sdk` | 예 | 샌드박스에서는 `sdk`, 일반 페이지에서는 `window.stage` |
+| `beforeReload({ id, on })` | 예 | 게임을 저장해요. 오류를 던지거나 `false` 또는 `{ ok: false }`를 반환하면 바뀌지 않아요. 플랫폼은 최대 5초까지 기다려요. 저장할 것이 없으면 `() => {}`를 넘기세요 |
+| `screen()` | 아니요 | 새로 불러온 뒤 돌아갈 화면을 작은 JSON 값으로 반환해요 |
+| `locale`, `copy` | 아니요 | 언어를 지정하거나 문구를 바꿔요. `copy: { title: '선단 보급' }`이면 제목이 바뀌어요 |
+| `store` | 아니요 | 새로 불러와도 기록을 남기는 `{ get, set, remove }`. 기본값은 이 탭의 `sessionStorage` |
+
+### 메서드
+
+| 메서드 | 설명 |
+|---|---|
+| `render(container, { heading? })` | 목록을 그리고, 제거하는 함수를 반환해요. `heading: false`면 제목을 숨겨요 |
+| `load()` | 목록을 읽어요. 페이지를 시작할 때 호출하세요. `render()`도 호출해요 |
+| `set(id, on)` | DLC 하나를 켜거나 꺼요. 클릭 처리 함수 안에서 바로 호출하세요 |
+| `getState()`, `subscribe(listener)` | 현재 상태와 변경 알림. `subscribe`는 구독을 해제하는 함수를 반환해요 |
+| `dismiss()`, `dispose()` | 결과 알림을 지워요 / 모든 동작을 멈춰요 |
+
+### 상태
+
+| 필드 | 설명 |
+|---|---|
+| `phase` | `loading`, `ready`, `error`. 플랫폼에 이 기능이 없으면 `unsupported` |
+| `scope` | `chat`: 이 대화만 바뀌어요. `new`: 아직 대화가 없어서 앞으로 시작하는 새 대화에 적용돼요 |
+| `canChange` | 로그인하지 않았으면 `false` |
+| `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
+| `busy` | 바꾸는 중이면 `{ id, on, reloading }` |
+| `notice` | 마지막 결과. `{ kind: 'changed', … }` 또는 `{ kind: 'failed', key, … }` |
+| `resumed` | 새로 불러온 직후의 페이지에서는 `{ screen }`, 그 밖에는 `null` |
+
+`createDlcCore`는 `render()`, `locale`, `text`가 없을 뿐 사용법이 같아요. `DLC_TEXT`에는 5개 언어 문구가 들어 있어요.
+
+## 자주 묻는 질문
+
+**눌러도 바뀌지 않는 이유는 뭔가요?**
+화면 내용이 있는 DLC는 페이지를 새로 불러와야 하고, `beforeReload`가 실패하면 원래 설정이 유지돼요. 저장이 5초 안에 끝나는지 확인해 주세요.
+
+**스위치가 없는 DLC가 있는 이유는 뭔가요?**
+기본으로 추가되게 설정한 DLC는 대화를 시작한 뒤에만 끌 수 있어요. 그 전에는 스위치 대신 이유를 보여 줘요.
+
+**진행 중인 게임에 영향이 있나요?**
+페이지를 새로 불러오므로 저장한 데이터에서 게임을 복원하세요. DLC가 캐릭터 같은 데이터를 제공한다면, 판을 시작할 때 필요한 내용을 게임 상태에 복사해 두세요.
+
+**카드 디자인에 맞추려면 어떻게 하나요?**
+목록은 카드의 `--chat-*` 색상을 써요. 스타일은 CSS 레이어 안에 있어서, 카드에서 `.hr-dlc-row` 같은 `.hr-dlc-*`에 쓴 일반 CSS가 우선해요.
+
+**이름과 표지가 없는 DLC가 있는데 오류인가요?**
+아니요. 나이를 확인하기 전에는 플랫폼이 두 가지를 알려 주지 않아요. 목록에는 만 18세 이상으로 표시되고, 플레이어가 켤 때 플랫폼이 나이 확인 창을 열어요.

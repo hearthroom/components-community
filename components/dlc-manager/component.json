@@ -1,0 +1,63 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 33322,
+      "sha256": "bd40018f03f96c352397435c8835079ea36fe176136e58f9796b1ac080e6a754",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/dlc-manager",
+  "keywords": [
+    "dlc",
+    "expansion",
+    "character pack",
+    "settings",
+    "workshop",
+    "extension",
+    "擴充",
+    "人物包",
+    "DLC 管理"
+  ],
+  "kind": "ui",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Lists your card’s DLC inside the game and lets players turn them on or off without leaving. Saves the game first and returns to the same screen, in five languages.",
+    "ja": "カードの DLC をゲーム内に一覧表示し、ゲームを離れずにオン・オフできます。先にゲームを保存し、元の画面に戻ります。5 言語対応。",
+    "ko": "카드의 DLC를 게임 안에 목록으로 보여 주고, 게임을 떠나지 않고 켜고 끌 수 있어요. 먼저 게임을 저장하고 보던 화면으로 돌아가요. 5개 언어 지원.",
+    "zh-Hans": "在游戏里列出这张卡的 DLC，玩家不用离开就能开关。切换前先保存游戏，刷新后回到原来的画面，内置五种语言。",
+    "zh-Hant": "在遊戲裡列出這張卡的 DLC，玩家不必離開就能開關。切換前先存好遊戲，重新載入後回到原本的畫面，五語內建。"
+  },
+  "title": {
+    "en": "In-game DLC manager",
+    "ja": "ゲーム内 DLC 管理",
+    "ko": "게임 안 DLC 관리",
+    "zh-Hans": "游戏内 DLC 管理",
+    "zh-Hant": "遊戲內 DLC 管理"
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,92 @@
+# In-game DLC manager
+
+`community/dlc-manager` lists the DLC you published for your card inside the game, shows which are on, and lets the player switch them without leaving. It saves the game before the page reloads, brings the player back to the same screen, and tells them what changed.
+
+It covers the card author's own DLC only. Add-ons made by players are not listed. You can use the ready-made list, or take the state and the switch and draw your own.
+
+**When to use it**: Choose this when your game has DLC such as character packs, maps or stories that players should find while playing. To switch lore packs inside one DLC, use `sdk.workshop.packs` instead.
+
+![DLC list drawn by community/dlc-manager in a game's settings screen.](media/preview.webp)
+
+*DLC list drawn by `community/dlc-manager` in a game's settings screen.*
+
+## Install
+
+```sh
+hearthroom component add community/dlc-manager --dir my-game
+hearthroom media manifest my-game
+```
+
+Files go to `assets/components/community/dlc-manager@<version>/`. Give `dist/index.mjs` a short key such as `dlc-manager` in the asset manifest, so later upgrades need no code change.
+
+## Minimal example
+
+```js
+const { createDlcManager } = await import(url('dlc-manager'));
+
+const dlc = createDlcManager({
+  sdk,
+  beforeReload: () => game.save.checkpoint(),  // save the game; the switch is dropped if this fails
+  screen: () => currentScreen,                 // a small JSON value, handed back after the reload
+});
+
+await dlc.load();
+const { resumed } = dlc.getState();
+if (resumed) openScreen(resumed.screen);       // the page has just reloaded for a switch
+
+// In the settings screen:
+const remove = dlc.render(document.querySelector('#dlc'));
+```
+
+## API
+
+### `createDlcManager(options)`
+
+| Option | Required | Description |
+|---|---|---|
+| `sdk` | Yes | The sandbox `sdk`, or `window.stage` on an ordinary page |
+| `beforeReload({ id, on })` | Yes | Saves the game. If it throws, returns `false` or returns `{ ok: false }`, nothing is switched. The platform waits up to 5 seconds. Pass `() => {}` if there is nothing to save |
+| `screen()` | No | Returns the screen to come back to, as a small JSON value |
+| `locale`, `copy` | No | The language, and your own wording. `copy: { title: 'Expansions' }` changes the heading |
+| `store` | No | `{ get, set, remove }` for the note kept across the reload. The default is this tab's `sessionStorage` |
+
+### Methods
+
+| Method | Description |
+|---|---|
+| `render(container, { heading? })` | Draws the list and returns a function that removes it. `heading: false` hides the heading |
+| `load()` | Reads the list. Call it when the page starts; `render()` also calls it |
+| `set(id, on)` | Switches one DLC. Call it directly in the click handler |
+| `getState()`, `subscribe(listener)` | The current state, and a callback for changes; `subscribe` returns an unsubscribe function |
+| `dismiss()`, `dispose()` | Clears the result message; stops everything |
+
+### State
+
+| Field | Description |
+|---|---|
+| `phase` | `loading`, `ready`, `error`, or `unsupported` when the platform does not offer the feature |
+| `scope` | `chat`: a switch changes this chat only. `new`: there is no chat yet, so it applies to new chats |
+| `canChange` | `false` when the player is not signed in |
+| `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
+| `busy` | `{ id, on, reloading }` while a switch is in progress |
+| `notice` | The last result: `{ kind: 'changed', … }`, or `{ kind: 'failed', key, … }` |
+| `resumed` | `{ screen }` on the first page after a reload, otherwise `null` |
+
+`createDlcCore` is the same without `render()`, `locale` and `text`. `DLC_TEXT` holds the wording in five languages.
+
+## FAQ
+
+**Why did nothing switch?**
+Display content needs a reload, and the platform keeps the old setting when `beforeReload` fails. Check that your save can finish within 5 seconds.
+
+**Why is there no switch on some DLC?**
+A DLC you set to be added by default can be turned off only after a chat starts. Before that, the list explains this instead of showing a switch.
+
+**Does a switch affect a game in progress?**
+The page reloads, so restore the game from your save. If a DLC supplies data such as characters, copy what a match needs into its state when the match starts.
+
+**How do I match my card's look?**
+The list uses the card's `--chat-*` colours. Its styles are in a CSS layer, so plain rules in your card for `.hr-dlc-row` and the other `.hr-dlc-*` classes take priority.
+
+**A DLC has no name or cover. Is that a bug?**
+No. The platform hides both until the player confirms their age. The list shows an 18+ label, and the platform opens the confirmation when the player turns it on.

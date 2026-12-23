@@ -86,6 +86,17 @@ test('a card that cannot save keeps the DLC as it was, and leaves no note', asyn
   assert.equal(store.kept.size, 0);
 });
 
+test("a save that answers it was not made counts as failed, as the game core's checkpoint() does", async () => {
+  for (const [answer, key] of [[{ ok: false, reason: 'over-budget' }, 'save'], [false, 'save'], [{ ok: true }, null], [undefined, null]]) {
+    const host = fakeHost([row(1)]);
+    const core = make(host, { beforeReload: async () => answer });
+    await core.load();
+    await core.set(view(core, 1).id, true);
+    assert.equal(core.getState().notice?.key ?? null, key, JSON.stringify(answer));
+    assert.equal(host.rows[0].enabled, key === null);
+  }
+});
+
 test('a save that ends after the platform gave up leaves no note', async () => {
   const host = fakeHost([row(1)]), store = memoryStore();
   let finish;
