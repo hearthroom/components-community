@@ -619,6 +619,53 @@ for (const [kind, define] of Object.entries(kinds)) {
     }));
   });
 
+  test(`${kind}: refused twice, then sent again while a checkpoint is being written: the call can be taken up`, async () => {
+    await Promise.all([300, 600, 1500].map(async (at) => {
+      const p = platform();
+      const storage = browser();
+      const def = define();
+      const [tab, game] = await p.begin(def, { storage });
+      const { run } = tab.sdk.context;
+      tab.sdk.context.run = async () => { throw storeError('INSUFFICIENT', 'no credits'); };
+      await game.turn.run(step).catch(() => {});
+      await game.turn.retry().catch(() => {});
+      tab.sdk.context.run = run;
+      tab.travel = 100;
+      tab.hang = true;
+      void game.save.checkpoint();
+      void game.turn.retry().catch(() => {});
+      await until(() => p.ops.size === 2, 'the call to be sent');
+      await sleep(at);
+      die(tab);
+      tab.close();
+      await sleep(110);
+      p.last.settle(7);
+      const [, next] = await reopen({ p, def, storage });
+      assert.deepEqual([next.locked, Boolean(next.turn.pending())], [null, true], `gone ${at} ms after the call`);
+      assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+      assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 10, 2]);
+    }));
+  });
+
+  test(`${kind}: the same in a new chat opened on a page that has played another one`, async () => {
+    const p = platform();
+    const def = define();
+    const [tab, game] = await p.begin(def, { storage: browser() });
+    await game.save.checkpoint();
+    tab.travel = 100;
+    Object.assign(p.transcript, { id: 'chat-b', messages: [], contexts: [], revision: '1' });
+    tab.f.emit('conversation:switch', { conversationId: 'chat-b' });
+    await sleep(300);
+    game.save.startNew();
+    void game.save.checkpoint();
+    void game.save.checkpoint();
+    const { call, result } = await p.running(tab, game);
+    await sleep(1000);
+    call.settle(7);
+    assert.deepEqual(rows(await result), applied);
+    assert.deepEqual([game.locked, game.state.value], [null, 7]);
+  });
+
   test(`${kind}: the first call of a new game is taken up, not the last turn of the game before`, async () => {
     const p = platform();
     const storage = browser();
@@ -666,6 +713,47 @@ for (const [kind, define] of Object.entries(kinds)) {
     });
   }
 }
+
+test('another device plays on in a chat this page has just opened after another one: this page does lock', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin(definition(), { storage: browser() });
+  for (let i = 0; i < 3; i++) await game.turn.run(step);
+  await game.save.checkpoint();
+  Object.assign(p.transcript, { id: 'chat-b', messages: [], contexts: [], revision: '1' });
+  tab.f.emit('conversation:switch', { conversationId: 'chat-b' });
+  await sleep(200);
+  game.save.startNew();
+  tab.travel = 100;
+  const phone = await p.play(p.open());
+  phone.save.startNew();
+  void game.save.checkpoint();
+  const second = game.save.checkpoint();
+  await phone.turn.run(step);
+  await phone.save.checkpoint();
+  assert.equal((await second).ok, false);
+  assert.equal(game.locked, 'newer_progress');
+});
+
+test('without slots: a checkpoint that would lose what another chat has paid for locks, it is not dropped in silence', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin(definition(), { slots: false, storage: browser() });
+  const chatA = { ...p.transcript };
+  const show = async (chat) => {
+    Object.assign(p.transcript, chat);
+    tab.f.emit('conversation:switch', { conversationId: chat.id });
+    await sleep(100);
+  };
+  await show({ id: 'chat-b', messages: [], contexts: [], revision: '1' });
+  game.save.startNew();
+  tab.fail = offline;
+  await game.turn.run(step).catch(() => {});
+  await show(chatA);
+  tab.fail = null;
+  await sleep(200);
+  assert.equal(turnTo(game), true);
+  assert.equal((await game.save.checkpoint()).ok, false);
+  assert.equal(game.locked, 'newer_progress');
+});
 
 test('the journal of a call with a charge limit is not cleared by a checkpoint that was being written when it was sent', async () => {
   // The removal of the old journal waits behind the new one, which is the only record of its call.

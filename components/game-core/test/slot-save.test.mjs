@@ -184,12 +184,12 @@ const callAt = (stepAt, extra = {}) => ({ execution: 'e', turn: 2, offset: stepA
   position: { conversation: 'c1' }, inFlight: { channel: 'context', key: `hg:g:e:2:${stepAt}:0` }, ...extra });
 const room = { maxKeys: 10, maxValueBytes: 64 * 1024, maxTotalBytes: null };
 const shelf = () => { const kept = new Map(); return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, removeItem: (k) => { kept.delete(k); }, kept }; };
-async function recorded(stepAt = 0, { save = fakeSave(), storage = shelf(), before } = {}) {
+async function recorded(stepAt = 0, { save = fakeSave(), storage = shelf(), before, task } = {}) {
   const slots = createSlotSaves(save, { game: 'wolf', storage, limits: room });
   slots.bind('c1');
   await slots.save.set('hg-meta', meta('c1'));
   await before?.(slots);
-  await slots.recordTurn(callAt(stepAt));
+  await slots.recordTurn(callAt(stepAt, task));
   const held = () => [storage.kept.size > 0, save.stored.has('hg-live')];
   assert.deepEqual(held(), [true, true]);
   return { slots, save, storage, held };
@@ -223,6 +223,17 @@ test('the record of a later step stays when the journal of an earlier step of it
   assert.deepEqual(held(), [true, true]);
   await slots.save.set('hg-pending', callAt(1)); await settle();
   assert.deepEqual(held(), [false, false], 'the call itself');
+});
+
+test('the record of a retry stays when the journal of the attempt before is written or removed', async () => {
+  const attempt = (retryCount, extra) => callAt(0, { retryCount, completed: true, inFlight: null, ...extra });
+  const { slots, held } = await recorded(0, { task: { retryCount: 1 }, before: (s) => s.save.set('hg-pending', attempt(1)) });
+  await slots.save.remove('hg-pending'); await settle();
+  assert.deepEqual(held(), [true, true], 'an attempt refused before it was sent has the same number');
+  await slots.save.set('hg-pending', attempt(0)); await settle();
+  assert.deepEqual(held(), [true, true]);
+  await slots.save.set('hg-pending', attempt(1)); await settle();
+  assert.deepEqual(held(), [false, false], 'its own outcome');
 });
 
 test('a refused write that would have held the call leaves its record', async () => {

@@ -134,7 +134,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
    * and the removal of an older turn's journal, says nothing about the call: until something above is
    * stored, the record is all there is of it. */
   function standsFor(slot, key, value, before, row, made) {
-    if (key === PENDING) return holdsCall(value === GONE ? null : value, row) || holdsCall(before, row);
+    if (key === PENDING) return holdsCall(value === GONE ? null : value, row) ||
+      rowsOf(before).some((journal) => journal?.inFlight?.key === row.task.inFlight?.key);
     if (slot.recorded !== idOf(row.task)) return holdsCall(slot.keys.get(PENDING), row) || row.page !== page && !continuesSlot(slot.key, row);
     return key === META && slot.settled > 0 && made >= slot.settled;
   }

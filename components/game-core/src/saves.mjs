@@ -700,8 +700,9 @@ export function saveSystem(runtime) {
     if (conflict) throw Object.assign(new Error('Paid progress could not be preserved by the write'), { code: conflict });
   }
 
-  function newerBundle() {
-    return Object.assign(new Error('The complete save would replace known paid progress'), { code: 'newer_progress' });
+  /** conversation: whose progress would be lost. */
+  function newerBundle(conversation) {
+    return Object.assign(new Error('The complete save would replace known paid progress'), { code: 'newer_progress', conversation });
   }
 
   /** The conversations whose progress a write must not lose. Without slots every conversation's
@@ -729,11 +730,12 @@ export function saveSystem(runtime) {
    * A chat whose first call is still out has no position of its state yet: every call must then be of this turn. */
   const overtaken = (position) => {
     const { conversation } = position ?? {};
-    if (!conversation || (statePosition && statePosition.conversation !== conversation) ||
-        !includesMain(statePosition ?? {}, mainByConversation.get(conversation))) return false;
+    // The position of another chat, played on this page before, says nothing about this one.
+    const own = statePosition?.conversation === conversation ? statePosition : {};
+    if (!conversation || !includesMain(own, mainByConversation.get(conversation))) return false;
     const mine = runtime.callsOfTurn?.();
     return [...(paidByConversation.get(conversation)?.values() ?? [])].every((cursor) =>
-      includesPaid(statePosition, cursor) || Boolean(mine && cursor.operation?.startsWith(mine)));
+      includesPaid(own, cursor) || Boolean(mine && cursor.operation?.startsWith(mine)));
   };
 
   async function savedProgress(entries, conversation) {
@@ -769,12 +771,12 @@ export function saveSystem(runtime) {
         continue;
       }
       const conflict = paidConflict(task.position, task.inFlight);
-      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle();
+      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle(task.position.conversation);
       if (conflict) {
         if (sameRoute(task.position, position) && conflict === 'settled_pending') {
           guardPaid(task.position, task.inFlight);
         }
-        throw newerBundle();
+        throw newerBundle(task.position.conversation);
       }
       retainedRoutes.add(task.position.conversation);
     }
@@ -784,7 +786,7 @@ export function saveSystem(runtime) {
       if (checkpoint && await savedProgress(previousEntries, conversation)) {
         throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
       }
-      throw newerBundle();
+      throw newerBundle(conversation);
     }
   }
 
@@ -845,12 +847,12 @@ export function saveSystem(runtime) {
         continue;
       }
       const conflict = paidConflict(task.position, task.inFlight);
-      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle();
+      if (!includesMain(task.position, mainByConversation.get(task.position.conversation))) throw newerBundle(task.position.conversation);
       if (conflict) {
         if (sameRoute(task.position, position) && conflict === 'settled_pending') {
           guardPaid(task.position, task.inFlight);
         }
-        throw newerBundle();
+        throw newerBundle(task.position.conversation);
       }
       retainedRoutes.add(task.position.conversation);
     }
@@ -867,7 +869,7 @@ export function saveSystem(runtime) {
           entry.position && coversKnownProgress(entry.position, conversation))) {
         throw turnError('save_over_budget', 'The checkpoint index cannot retain all paid saves');
       }
-      throw newerBundle();
+      throw newerBundle(conversation);
     }
     return true;
   }
@@ -938,7 +940,9 @@ export function saveSystem(runtime) {
           ent ?? (key === META ? payload.entries : index().entries), pos, key !== PENDING);
       } catch (error) {
         if (waitSignal?.aborted) throw abortError();
-        if (error?.code === 'newer_progress' && dated && overtaken(pos)) throw abortError();
+        // Without slots the write holds every chat's saves: what it would lose may be another chat's.
+        if (error?.code === 'newer_progress' && dated && (error.conversation ?? pos.conversation) === pos.conversation &&
+            overtaken(pos)) throw abortError();
         if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
           error.progressResult = runtime.lockProgress(error.code);
         }
