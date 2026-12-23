@@ -254,8 +254,8 @@ export function createTurnUx(options = {}) {
           action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
         }
         // The AI failed this step on the bar twice in a row: another model is the likelier way on,
-        // so Switch model comes first and Retry follows it.
-        const switchFirst = state.failedStops >= 2 && TOOL_FAILURE_KEYS.has(key) && state.canSwitchModel && !saving && !fromSave && !contextFull;
+        // so Switch model comes first and Retry follows it. The same for a line out of service.
+        const switchFirst = (key === 'line_down' || (state.failedStops >= 2 && TOOL_FAILURE_KEYS.has(key))) && state.canSwitchModel && !saving && !fromSave && !contextFull;
         if (switchFirst) action.append(makeBtn(text.switchModel, 'switch-model', false, () => { core.switchModel().catch(() => {}); }));
         if (savePanel && typeof options.onOpenSlots === 'function') {
           action.append(makeBtn(slotWords.openSlots, 'open-slots', contextFull, () => options.onOpenSlots()));

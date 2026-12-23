@@ -61,6 +61,7 @@ Creates the turn status controller and returns a frozen object.
 | `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
 | `onOpenSlots()` | No | — | With save slots: when one slot or none is left, the status bar says so between turns with a "View saves" button that calls this; open your save panel here. A turn stopped because every slot is taken shows the same button |
 | `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, toolFailures, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own. An AI that still made no valid move after its repairs is retried on its own only `toolFailures` times (default `0`, at most 5), because each try is charged |
+| `autoCheck` | No | `true` | When the page is opened, shown again or back on line while a step waits to be checked, the bar checks it by itself and finishes the turn that was under way; the card's next turn is not started. `false` leaves it to the player. Needs game-core 1.9.8 |
 | `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
 | `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
 | `errorPrefix` | No | `'HR'` | Prefix of the error codes; `'WG'` shows `WG-SAVE-FULL` |
@@ -78,7 +79,7 @@ Creates the turn status controller and returns a frozen object.
 | `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
 | `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
 | `saveAgain()` | For `state.unsaved` (`{ reason: 'full' \| 'write', saving? }`, any status): the last turn counts but is not saved yet. The game saves again by itself; the bar says so between turns with "Save again". Resolves to `true` once saved. A step the player starts before then may not be sent: the bar says so, and the player retries it once the turn is saved. `state.savesWaiting` says that writes wait for the platform's limit. Needs game-core 1.10.0 |
-| `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
+| `reconcile()` | Connects to verify an unconfirmed step (when the player clicks "Check progress"; the bar also does this by itself, see `autoCheck`). Once it is confirmed, the turn's later steps that were certainly never sent run by themselves, and each is charged as usual; with any doubt it stops and shows Retry |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |
 | `dismiss()` | Closes a failure notice and returns to `ready` |
@@ -119,6 +120,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-AI-BAD-MOVE` | Wrong tool, bad arguments, or the rules rejected the move | Yes |
 | `HR-AI-TOO-LONG` | The output hit its length and was cut off | Yes |
 | `HR-AI-FAILED` | The call ended with no reply (the platform doesn't say whether it timed out) | Yes |
+| `HR-LINE-DOWN` | The AI model's lane is unavailable right now and no reply came; Switch model comes first | Yes |
 | `HR-AI-CUT-OFF` | Part of a reply had arrived when the call ended | Yes |
 | `HR-AI-STOPPED` | The call was stopped, by the player in the AI call panel or by the platform when the chat goes back or branches; it is never sent again on its own | Yes |
 | `HR-AI-BLOCKED` | Content rules stopped the reply | Yes |
@@ -136,7 +138,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 ## FAQ
 
 **Does the status bar hit the network on load to check unfinished turns?**
-No. On load it only reads local state; network reconciliation runs only when the player clicks "Check progress".
+Yes, when a step was on its way as the page went. The check itself is never charged. If the step went through, the rest of that turn, which was never sent, runs and is charged as usual. It is left to the player when the result stays unclear, a step failed or was stopped, the next step is a message to the main chat, another tab of this browser is playing the turn, or the turn was started on another device. `autoCheck: false` turns it off.
 
 **Will it overlap with `community/game-barrier` banners?**
 No. Pass `barrier: true` so startup lock and reconcile prompts aren't duplicated. As long as the status bar's container sits inside `game-barrier`'s `root`, the bar automatically shifts below any `game-barrier` strip.

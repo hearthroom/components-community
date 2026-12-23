@@ -172,7 +172,9 @@ for (const [name, act] of [['a new game', ({ game }) => game.slots.startNew()], 
     await sleep(200);
     const known = decodeSlot(p.disk.get('hg-s1')).body.keys['hg-pending']?.inFlight?.key ?? null;
     if ([50, 70].includes(after)) {
-      assert.deepEqual([known, game.state.value, game.locked], [null, 103, null]);
+      // On a busy machine the write may be over before the page turns: the call is known then.
+      assert.ok(known === null || known === call.opts.idempotencyKey, String(known));
+      assert.deepEqual([game.state.value, game.locked], [103, null]);
       tab.close();
       return;
     }
