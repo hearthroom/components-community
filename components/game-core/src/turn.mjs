@@ -1151,7 +1151,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const remaining = task.steps.slice(start);
     if (!remaining.length) return null;
     const prevRetryCount = Number.isSafeInteger(task.retryCount) && task.retryCount > 0 ? task.retryCount : 0;
-    const advanceRetry = prevRetryCount === 0 || Boolean(task.admitted || task.batchOpened || task.batch);
+    // A key that was refused as another request, or whose answer left the list, answers nothing any more.
+    const advanceRetry = prevRetryCount === 0 || ['CONFLICT', 'discarded'].includes(task.failedAt.error) || Boolean(task.admitted || task.batchOpened || task.batch);
     return {
       execution: task.execution,
       turn: task.turn,
@@ -1785,6 +1786,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
       sending.started = true;
+      // Saved before the turn is reported as over, as any retry is.
+      resending = neverSent;
       if (resend) {
         // The very request again. The seats count as they were when it was first sent: a call that
         // has arrived since is this one.
@@ -1932,8 +1935,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         channel: getStep(task.steps[task.offset].step)?.channel ?? 'context',
         // This page never sent it, but another page of the game may, or a page that is gone may have
         // with its record lost on the way: the step keeps its key, so it is charged once whoever
-        // asks. Under a limit the closed batch refuses the others.
-        ...(task.stopReason === 'confirmation_required' ? { unsent: true } : {}),
+        // asks. Under a limit the closed batch refuses the others. A step waiting to put a wrong
+        // answer right was sent already.
+        ...(task.stopReason === 'confirmation_required' && !task.attempt ? { unsent: true } : {}),
       };
     }
     return finishRemaining(task, epoch);

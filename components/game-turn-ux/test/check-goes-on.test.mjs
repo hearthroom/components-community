@@ -398,3 +398,98 @@ test('the seat was taken back from the platform\'s list and the card played its 
   await t.ux.reconcile();
   assert.equal(t.p.ops.size, t.calls);
 });
+
+const names = (p) => [...p.ops.keys()].map((key) => key.split(':').slice(3).join(':'));
+/** A turn whose first try failed is being tried again, under :r1, on a platform that knows its keys. */
+async function triedAgain() {
+  const p = platform();
+  const [tab, game] = await p.begin(strict());
+  const sent = new Map();
+  opened.push(tab);
+  strictKeys(tab, sent);
+  const first = await p.running(tab, game, undefined, seats);
+  first.call.settle(3, { status: 'failed', toolCall: null, error: 'UPSTREAM' });
+  await first.result;
+  return { p, tab, game, sent };
+}
+/** Press what the bar offers until the turn is over, at most n times. */
+async function press(ux, n) {
+  let i = 0;
+  for (; i < n && ux.getState().status !== 'ready'; i++) await (ux.getState().status === 'needs_reconcile' ? ux.reconcile() : ux.retry()).catch(() => {});
+  return i;
+}
+
+test('the page went before a wrong answer was sent back to be put right: that seat was sent, so Retry is a new request', async () => {
+  const { p, tab: old, game: before, sent } = await triedAgain();
+  before.on('turn:step', (row) => { if (row.status === 'failed') old.close(); });
+  let n = p.sends;
+  const going = before.turn.retry().catch(() => {});
+  await until(() => p.sends > n, 'the first seat');
+  await sleep(20);
+  n = p.sends;
+  p.last.settle(3);
+  await until(() => p.sends > n, 'the second seat');
+  await sleep(20);
+  p.last.settle(0, { toolCall: { valid: true, name: 'move', args: { by: 0 } } });
+  await Promise.race([going, sleep(300)]);
+  const tab = p.open();
+  opened.push(tab);
+  strictKeys(tab, sent);
+  const game = await p.play(tab, strict());
+  const ux = createTurnUxCore({ game });
+  ux.refresh();
+  await press(ux, 3);
+  assert.deepEqual([ux.getState().status, game.state.value, sent.get('refused')], ['ready', 12, undefined], names(p).join(' '));
+});
+
+test('another page sent the seat and its answer left the list since: Retry does not ask for that answer for ever', async () => {
+  const { p, tab: a, game: playing } = await triedAgain();
+  let n = p.sends;
+  const going = playing.turn.retry().catch(() => {});
+  await until(() => p.sends > n, 'the first seat');
+  await sleep(30);
+  const b = p.open();
+  opened.push(b);
+  const game = await p.play(b, strict());
+  const checking = game.turn.resume({ manual: true });
+  await sleep(20);
+  p.last.settle(3);
+  await checking;
+  await until(() => names(p).includes('2:1:0:r1'), 'the second seat');
+  p.last.settle(3);
+  await until(() => names(p).includes('2:2:0:r1'), 'the third seat');
+  a.close();
+  p.last.settle(3);
+  await going;
+  p.transcript.contexts.splice(p.transcript.contexts.findIndex(({ role, vars }) => role === 'user' && vars.hg?.operation.endsWith(':2:1:0:r1')));
+  const ux = createTurnUxCore({ game });
+  ux.refresh();
+  await press(ux, 5);
+  assert.deepEqual([ux.getState().status, game.state.value], ['ready', 12], names(p).join(' '));
+});
+
+for (const slots of [true, false])
+  test(`the seats that followed are saved when the bar is ready again, ${slots ? 'with no room for the record of the call' : 'without save slots'}`, async () => {
+    const p = platform();
+    const [old, before] = await p.begin(definition(), { slots });
+    opened.push(old);
+    const { call } = await p.running(old, before, undefined, seats);
+    old.f.emit('save:flush');
+    await before.save.checkpoint().catch(() => {});
+    old.close();
+    await sleep(40);
+    call.settle(3);
+    const tab = p.open();
+    opened.push(tab);
+    const { set } = tab.sdk.save;
+    tab.sdk.save.set = async (key, value) => { if (key === 'hg-live') throw offline(); return set(key, value); };
+    const game = await p.play(tab, definition(), { slots });
+    const ux = createTurnUxCore({ game });
+    ux.refresh();
+    await ux.reconcile();
+    assert.deepEqual([ux.getState().status, game.state.value], ['ready', 12]);
+    tab.fail = offline;
+    tab.close();
+    const again = await p.play(p.open(), definition(), { slots });
+    assert.deepEqual([again.state.value, (await again.turn.run([{ step: 'resolve' }])).rows.at(-1).status, again.locked], [12, 'applied', null]);
+  });
