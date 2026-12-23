@@ -132,6 +132,8 @@ function settledPrefix(entries) {
 // RATE_LIMITED, and the turn is stopped to be tried again instead of being locked.
 const READ_WAIT_MAX_MS = 30_000;
 const READ_WAIT_DEFAULT_MS = 1_000;
+// How long a turn waits for the list of seats before it goes without it.
+const SEATS_WAIT_MS = 10_000;
 
 function readGate(signals) {
   return { until: 0, since: 0, signals: signals.filter(Boolean) };
@@ -147,6 +149,14 @@ function waitUnless(delay, signals) {
     function off() { for (const signal of signals) signal.removeEventListener('abort', onAbort); }
     for (const signal of signals) signal.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+/** What work resolves to, or null after ms. Rejects once a signal aborts. */
+async function within(ms, signals, work) {
+  const over = new AbortController();
+  try {
+    return await Promise.race([work, waitUnless(ms, [...signals, over.signal]).then(() => null)]);
+  } finally { over.abort(); }
 }
 
 async function paced(gate, read) {
@@ -2324,10 +2334,15 @@ export function saveSystem(runtime) {
   // moves. Returns how many calls were adopted (0: nothing to adopt), 'own' when they are this
   // game's own calls but cannot be replayed (a gap, a mismatch, inputs without commands), or
   // null when they are not this game's to adopt (another page's line, an unsettled call).
-  async function adoptPaidContinuation(observed) {
+  async function adoptPaidContinuation(observed, signals = []) {
     unadoptable = null;
     let result = adoptPaid(observed);
-    if (result === null || typeof result === 'object') result = await adoptLost(observed) ?? result;
+    if (result === null || typeof result === 'object') {
+      try { result = await adoptLost(observed, signals) ?? result; } catch (error) {
+        if (signals.some((signal) => signal.aborted)) return 'stopped';
+        throw error;
+      }
+    }
     if (result && typeof result === 'object') {
       unadoptable = { conversation: observed.position.conversation, epoch: runtime.epoch, cursors: result.cursors };
       return 'own';
@@ -2397,7 +2412,7 @@ export function saveSystem(runtime) {
 
   /** What each seat has been asked, without reading its record: one request. */
   async function seatsNow() {
-    const seats = await sdk.context.instances();
+    const seats = await paced(readGate([epochWaitController.signal]), () => sdk.context.instances());
     return new Map(seats.map((seat) => [contextKey(seat), { calls: seat.callCount, active: seat.active }]));
   }
 
@@ -2411,12 +2426,12 @@ export function saveSystem(runtime) {
   }
 
   /** Whether these calls had all been answered when the page opened, and none was made since. */
-  async function overAtOpening(calls) {
-    if (!opening || opening.epoch !== runtime.epoch) return false;
-    const [then, now] = await Promise.all([opening.seats, seatsNow().catch(() => null)]);
+  async function overAtOpening(calls, signals) {
+    if (opening.epoch !== runtime.epoch) return false;
+    const [then, now] = await within(SEATS_WAIT_MS, signals, Promise.all([opening.seats, seatsNow().catch(() => null)])) ?? [];
     return Boolean(then && now) && calls.every(({ cursor }) => {
       const [before, after] = [then.get(cursor.key), now.get(cursor.key)];
-      return Number.isSafeInteger(before?.calls) && before.active === false && after?.active === false && before.calls === after.calls;
+      return before?.calls >= 1 && before.active === false && before.calls === after?.calls;
     });
   }
 
@@ -2427,8 +2442,8 @@ export function saveSystem(runtime) {
   // none carries the number of moves and the hash of the state, and a call asked about the very
   // state the game is in is the call this game was about to make. One asked about another state is
   // not taken: the player decides whether to go on from the save without it. As adoptPaid returns.
-  async function adoptLost(observed) {
-    if (!restoredQuiet) return null;
+  async function adoptLost(observed, signals) {
+    if (!opening) return null;
     const { represented, candidates } = unsavedCalls(observed);
     const prefix = `hg:${def.id}:`;
     const calls = candidates.map((c) => {
@@ -2442,9 +2457,9 @@ export function saveSystem(runtime) {
     if (!calls.length || calls.some((c) => !c.cursor.settled || !Number.isSafeInteger(c.turn) || c.turn < 1 ||
       c.hg.execution !== calls[0].hg.execution)) return null;
     const replay = calls.every((c) => c.replay && canonical(c.base) === canonical(runtime.base)) && calls[0].hg.from === runtime.sentThrough + 1;
-    if (!replay && !calls.every((c) => c.plain && c.base.g >= (opening?.g ?? Infinity))) return null;
+    if (!replay && !calls.every((c) => c.plain && c.base.g >= opening.g)) return null;
     const { epoch, revision } = runtime;
-    if (!await overAtOpening(calls) || epoch !== runtime.epoch || revision !== runtime.revision) return null;
+    if (!await overAtOpening(calls, signals) || epoch !== runtime.epoch || revision !== runtime.revision) return null;
     if (replay) return adoptPaid(observed, true);
     let machine = clone(runtime.machine);
     const adopted = [];

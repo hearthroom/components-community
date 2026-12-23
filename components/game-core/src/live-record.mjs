@@ -48,7 +48,7 @@ const callOf = (row) => row?.task?.inFlight?.key ?? null;
 // on another device, hg-live is what there is.
 function createLocalRecord(storage, game) {
   const key = `${LIVE_KEY}:${game}`;
-  function rows() {
+  function read() {
     try {
       const value = expandValue(JSON.parse(storage.getItem(key)));
       return value?.v === 1 && value.game === game && value.rows ? value.rows : {};
@@ -61,7 +61,24 @@ function createLocalRecord(storage, game) {
       return true;
     } catch { return false; }
   }
-  return { rows, write };
+  // As with hg-live, a page knows the records it found when it opened and its own: what another tab
+  // of this browser has on its way is not this page's to take up or remove.
+  const known = { ...read() };
+  return {
+    rows: () => known,
+    keep(conversation, row, others) {
+      const rest = others(conversation, read());
+      delete known[conversation];
+      if (!write({ ...rest, [conversation]: row })) { write(rest); return false; }
+      known[conversation] = row;
+      return true;
+    },
+    drop(conversation, row, others) {
+      if (callOf(known[conversation]) === callOf(row)) delete known[conversation];
+      const now = read();
+      if (callOf(now[conversation]) === callOf(row)) write(others(conversation, now));
+    },
+  };
 }
 
 const browserStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -106,7 +123,7 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
   }
 
   /** Record a conversation's turn in the browser: done when this returns. False: it was not kept. */
-  const keep = (conversation, row) => local.write({ ...others(conversation, local.rows()), [conversation]: row });
+  const keep = (conversation, row) => local.keep(conversation, row, others);
 
   /** Record a conversation's turn in hg-live. Resolves to whether it was written; never rejects. */
   const put = (conversation, row) => inTurn(async () => {
@@ -124,8 +141,7 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
    * meanwhile for its next call stays. Never rejects. */
   const drop = (conversation, row) => {
     if (!row) return Promise.resolve();
-    const kept = local.rows();
-    if (callOf(kept[conversation]) === callOf(row)) local.write(others(conversation, kept));
+    local.drop(conversation, row, others);
     return inTurn(async () => {
       if (callOf(saved()[conversation]) !== callOf(row)) return;
       const rest = others(conversation);
