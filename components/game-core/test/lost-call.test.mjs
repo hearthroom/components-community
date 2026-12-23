@@ -125,7 +125,10 @@ test('two tabs of one browser: each knows the records it opened with and its own
   void b.drop('chat', b.rows().chat);
   void b.drop('chat', row('b0'));
   assert.deepEqual(Object.keys(open().rows()).sort(), ['chat', 'other chat']);
-  void a.drop('chat', row('a1'));
+  const [kept] = Object.values(a.rows());
+  void a.drop('chat', { ...kept, at: kept.at - 1 });
+  assert.deepEqual(Object.keys(a.rows()), ['chat'], 'an earlier attempt under the same key is another record');
+  void a.drop('chat', kept);
   assert.deepEqual([Object.keys(a.rows()), Object.keys(open().rows())], [[], ['other chat']]);
   assert.equal(open().keep('old chat', { ...row('c1'), at: Date.now() - 25 * 60 * 60_000 }), true);
   assert.equal(b.keep('other chat', row('b1')), true);
