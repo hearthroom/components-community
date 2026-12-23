@@ -98,6 +98,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   result is unknown or the probe did not apply. Ask before starting a new game. Bind archive and shared
   capabilities to a real SDK read. For shared, pass sharedProbeKey with an
   already declared key.
+  save:missing has unread: true when the chat's records did not come (1.9.9): nothing is known
+  about its save then, so say neither that there is none nor that it is kept, start no game, and call
+  restore() again later. game.save.earlier() resolves to 'save', 'some' (earlier progress in the
+  records alone), 'none' or 'unread'; historyAvailable() is true for 'some', false for 'none' and
+  null for the rest. game-barrier 1.3.0 does all of this for a card.
 - The save writer checks the complete shared journal and snapshot index against
   the highest paid position it knows in every conversation. A settled receipt
   outranks its pending admission. When any conversation cannot be preserved,

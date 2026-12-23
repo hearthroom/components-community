@@ -1528,9 +1528,9 @@ export function saveSystem(runtime) {
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
     const { identity, conflict } = await conversationIdentity(history, archive).catch(() => ({ identity: null, conflict: true }));
     if (!identity || epoch !== runtime.epoch) {
-      const transientNetwork = epoch === runtime.epoch && Boolean(currentPosition) && !identityBlocked &&
-        !conflict && (archive.networkError || historyNetworkError);
-      return { observed: null, transientNetwork };
+      // unread: the chat's records did not come, so nothing is known about its save.
+      const unread = epoch === runtime.epoch && !conflict && (archive.networkError || historyNetworkError);
+      return { observed: null, transientNetwork: unread && Boolean(currentPosition) && !identityBlocked, unread };
     }
     const extraScopes = context ? await collectKnownScopes(identity.conversation, scopes) : [];
     if (epoch !== runtime.epoch) return { observed: null, transientNetwork: false };
@@ -1543,7 +1543,8 @@ export function saveSystem(runtime) {
     if (!contexts || epoch !== runtime.epoch) {
       const transientNetwork = epoch === runtime.epoch && !contexts && (contextNetworkError || refused) &&
         Boolean(currentPosition) && !identityBlocked;
-      return { observed: null, transientNetwork, ...(transientNetwork && refused ? { transientCode: 'RATE_LIMITED' } : {}) };
+      return { observed: null, transientNetwork, unread: epoch === runtime.epoch && !contexts && (contextNetworkError || refused),
+        ...(transientNetwork && refused ? { transientCode: 'RATE_LIMITED' } : {}) };
     }
     if (context) {
       for (const scope of scopes) rememberScope(identity.conversation, scope);
@@ -1886,12 +1887,15 @@ export function saveSystem(runtime) {
     emit('route:invalidate', { reason: 'restore' });
     let hasLocal = false;
     let matchesLocal = false;
+    let unread = false;
     try {
       await pendingFlush;
       if (stale()) return false;
       await settle.wait();
       if (stale()) return false;
-      const now = await capture({ context: manual === true });
+      const seen = await captureOutcome({ context: manual === true });
+      const now = seen.observed;
+      unread = seen.unread === true;
       if (stale()) return false;
       if (now && runtime.slots) runtime.slots.bind(now.position.conversation);
       if (!now) {
@@ -1975,24 +1979,32 @@ export function saveSystem(runtime) {
     }
     if (!stale()) {
       const localSlotMismatch = hasLocal && !matchesLocal;
-      runtime.missingSave = { type: 'save:missing', localSlotMismatch };
-      emit('save:missing', { localSlotMismatch });
+      runtime.missingSave = { type: 'save:missing', localSlotMismatch, ...(unread ? { unread } : {}) };
+      emit('save:missing', { localSlotMismatch, ...(unread ? { unread } : {}) });
     }
     return false;
   }
 
   async function historyAvailable() {
+    const found = await earlier();
+    return found === 'some' ? true : found === 'none' ? false : null;
+  }
+
+  /** What there is of this game in the chat being played, asked read-only: 'save', a save of its own;
+   * 'some', earlier progress in the records alone, as in a fork; 'none', surely nothing; 'unread', the
+   * records did not come, so nothing can be said. */
+  async function earlier() {
     if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition || !runtime.capabilities().saves ||
-        !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return null;
+        !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return 'unread';
     const position = currentPosition;
     const epoch = runtime.epoch;
     const current = () => epoch === runtime.epoch && sameRoute(position, currentPosition);
     const prefix = `hg:${def.id}:`;
     try {
       if (hasLocalJournal(position) !== false ||
-          index().entries.some(entry => entry.conversation === position.conversation)) return null;
+          index().entries.some(entry => entry.conversation === position.conversation)) return 'save';
       const visible = await sdk.context.instances();
-      if (!current()) return null;
+      if (!current()) return 'unread';
       const seen = new Set();
       const targets = [];
       for (const scope of visible) {
@@ -2011,7 +2023,7 @@ export function saveSystem(runtime) {
         seen.add(key);
         targets.push({ scope: normalized, optional: true });
       }
-      if (!current()) return null;
+      if (!current()) return 'unread';
       for (const { scope: { context, instance, source }, optional } of targets) {
         let afterSeq = 0;
         for (;;) {
@@ -2019,21 +2031,21 @@ export function saveSystem(runtime) {
           try {
             page = await sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT });
           } catch (error) {
-            if (!current()) return null;
+            if (!current()) return 'unread';
             if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') break;
             throw error;
           }
-          if (!current()) return null;
+          if (!current()) return 'unread';
           if (page.entries.some(entry => entry.role === 'user' &&
-              typeof entry.vars?.hg?.operation === 'string' && entry.vars.hg.operation.startsWith(prefix))) return true;
+              typeof entry.vars?.hg?.operation === 'string' && entry.vars.hg.operation.startsWith(prefix))) return 'some';
           if (page.entries.length < PAGE_LIMIT) break;
-          if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) return null;
+          if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) return 'unread';
           afterSeq = page.nextAfterSeq;
         }
       }
-      return current() ? false : null;
+      return current() ? 'none' : 'unread';
     } catch {
-      return null;
+      return 'unread';
     }
   }
 
@@ -2487,7 +2499,7 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew: (seed) => startNew(seed),
+    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, earlier, slots, startNew: (seed) => startNew(seed),
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     passOver, adoptSlot, startNewGame: startNew, canSwitch,

@@ -52,6 +52,14 @@ barrier.mounted();
   for example the player went back to a chat that has a save). It never shows while
   `game.locked` is set, or when your optional `canRestore()` returns false (use it for
   a card-level lock the core does not know about).
+- With game-core 1.9.9 a chat whose records do not come is told apart from one without a save
+  (`save:missing` with `unread: true`). From a chat switch until the new chat's save is there, or
+  surely is not, the barrier covers the card, so the game of the chat before is never seen; a chat
+  that answers within a quarter of a second shows no cover. It asks again by itself, after about five
+  seconds shows a panel with Retry and Back to chat, and goes on asking; a line that comes back is
+  enough. `onNewGame()` runs only once it is sure that there is no save. On the first load
+  `whenPlayable()` waits for the same; `restoreOffered` is then true when the save came, so start no
+  game of your own. Do not draw a cover or a panel for this yourself.
 - The barrier reads `save:missing` itself; cards do not inspect it:
   - `localSlotMismatch: true` (a save is here but no longer matches this place, as
     after a rewind or a reopen after one): R, also on the first load.
@@ -102,6 +110,7 @@ barrier.mounted();
 | B2 | `turn:needs-attention` on `channel: 'main'`, or a retry that throws | Dialog: check chat history for the charge, Agent hint, Back to game |
 | Newer progress | `turn:needs-attention` with `error: 'newer_progress'` (or `'progress_unverified'`, the saved progress cannot be verified), any channel | Takes R and the strip away; the rest is the card's. Another page went further in this game and this one stopped, so the card shows the finalised line (zh-Hant「已有較新的遊戲進度，請重新整理網頁，或離開後再進入這張卡片。」, en "There's newer game progress. Reload the page, or leave and reopen this card.") and disables anything that would start or overwrite the game while `game.locked === 'newer_progress'` (it stays set across chat switches, back and restore until a fresh page). Show text only: no reload button, no `location.reload()` and no `save.restore()` in the card. Inside the sandbox frame a frame reload waits on the host and a restore reads the old cache; the player reloads the browser page or leaves the card and comes back. |
 | R | with `onNewGame`: `save:missing` with `localSlotMismatch`, or after `mounted()` when `historyAvailable()` has no answer; or `barrier.offerRestore()` | Dialog: no save for this chat, restoring costs nothing; Restore from chat history (calls `game.save.restore(undefined, { manual: true })`, busy while reading, closes on success) and Start a new run. On failure only Start a new run is left, as the primary. No close button, no Escape. |
+| Reading | after `mounted()`, a chat switch that has not answered yet; or `save:missing` with `unread: true` (also on the first load) | Solid cover with a spinner; after about five seconds without an answer a panel: this chat's progress cannot be read yet, Retry, Back to chat. Never says that there is no save, never offers a new game. Goes by itself once the chat is read. |
 | Strip | with `onNewGame`: no save here and `historyAvailable()` is true (first load: true or unknown); or `barrier.offerHistoryRestore()` | Bar at the top of `root` (below `--hr-game-strip-top`): a short hint and Restore from chat history (busy while reading). Gone on a landed restore, a chat switch, the player's first command or a lock; a failure leaves a muted `aria-live="polite"` line for about four seconds. The return entry wins the place. |
 | Return | `stage:close` after `mounted()` | Bar above `[data-chat="composer"]`; reopens the stage and calls `mount` |
 

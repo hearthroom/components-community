@@ -15,11 +15,11 @@
 //        starts as new, and a quiet strip above the composer offers the same restore.
 
 const TEXT = {
-  "zh-Hant": { errorCode: "錯誤代碼 {code}", close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。" },
-  "zh-Hans": { errorCode: "错误代码 {code}", close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。" },
-  "en": { errorCode: "Error code {code}", close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card." },
-  "ja": { errorCode: "エラーコード {code}", close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。" },
-  "ko": { errorCode: "오류 코드 {code}", close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요." },
+  "zh-Hant": { errorCode: "錯誤代碼 {code}", close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。", reading: "正在讀取這段對話的遊戲進度…", unreadTitle: "暫時讀不到這段對話的進度", unreadBody: "網路可能不穩，連上後會自動繼續讀取。", readAgain: "重試", readingAgain: "正在讀取…" },
+  "zh-Hans": { errorCode: "错误代码 {code}", close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。", reading: "正在读取这段对话的游戏进度…", unreadTitle: "暂时读不到这段对话的进度", unreadBody: "网络可能不稳，连上后会自动继续读取。", readAgain: "重试", readingAgain: "正在读取…" },
+  "en": { errorCode: "Error code {code}", close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card.", reading: "Loading this chat’s game progress…", unreadTitle: "Can’t load this chat’s progress yet", unreadBody: "Your connection may be unstable. Loading resumes once you’re back online.", readAgain: "Retry", readingAgain: "Loading…" },
+  "ja": { errorCode: "エラーコード {code}", close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。", reading: "この会話のゲームの進行状況を読み込み中…", unreadTitle: "この会話の進行状況をまだ読み込めません", unreadBody: "通信が不安定な可能性があります。接続が戻ると自動で読み込みます。", readAgain: "再試行", readingAgain: "読み込み中…" },
+  "ko": { errorCode: "오류 코드 {code}", close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요.", reading: "이 대화의 게임 진행 상황을 불러오는 중…", unreadTitle: "아직 이 대화의 진행 상황을 불러올 수 없어요", unreadBody: "연결이 불안정할 수 있어요. 다시 연결되면 자동으로 이어서 불러와요.", readAgain: "다시 시도", readingAgain: "불러오는 중…" },
 };
 
 import { errorCode, keyOfRow } from '../../game-turn-ux/src/errors.mjs';
@@ -39,6 +39,11 @@ export const BARRIER_TEXT = TEXT;
 const CSS = `
 .hr-game-barrier{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--chat-modal-text)}
 .hr-game-barrier--site{background:var(--chat-modal-bg);outline:none}
+/* Another chat's game must not be seen while this one is read: a solid cover. */
+.hr-game-barrier--reading{background:var(--chat-modal-bg);outline:none}
+.hr-game-barrier--reading .hr-game-barrier__box{align-items:center;padding:4px;text-align:center}
+.hr-game-barrier--reading .hr-game-barrier__icon svg{animation:hr-game-resume-spin .9s linear infinite}
+@media (prefers-reduced-motion:reduce){.hr-game-barrier--reading .hr-game-barrier__icon svg{animation:none}}
 .hr-game-barrier--step{background:color-mix(in srgb,var(--chat-modal-bg) 72%,transparent)}
 .hr-game-barrier .hr-game-barrier__box{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;width:min(360px,100%);max-height:100%;overflow:auto}
 .hr-game-barrier--site .hr-game-barrier__box{align-items:center;padding:4px;text-align:center}
@@ -98,6 +103,11 @@ const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SITE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
 
 let seq = 0;
+// A chat whose records do not come is asked for again this often; the panel comes after these, then
+// it goes on slowly. A chat that answers within COVER_AFTER_MS never shows the cover.
+const READ_DELAYS_MS = [500, 1500, 3000];
+const READ_SLOW_MS = 10_000;
+const COVER_AFTER_MS = 250;
 
 function node(tag, className, text) {
   const n = document.createElement(tag);
@@ -476,7 +486,111 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     if (row.error === 'newer_progress' || row.error === 'progress_unverified') { notSent = false; dropRestore(); return; }
     if (row.channel === 'main') { notSent = false; showStep(false, row); }
   });
+  // Reading the chat the player turned to. Until its save is there, or surely is not, the game on the
+  // screen is another chat's: it is covered. A line that fails is asked again by itself; only after a
+  // few seconds does the player get a panel, and even then a line that comes back is enough.
+  let reading = null; // { n, timer, cover, first, done }
+  function drawReading(unread) {
+    if (blocked || disposed || !reading) return;
+    if (reading.shown === (unread ? 'unread' : 'reading') && panel) return;
+    reading.shown = unread ? 'unread' : 'reading';
+    clearPanel();
+    hideHint();
+    const id = 'hr-game-barrier-' + (++seq);
+    panel = node('div', 'hr-game-barrier hr-game-barrier--reading');
+    panel.lang = lang;
+    panel.dataset.barrier = reading.shown;
+    panel.tabIndex = -1;
+    const box = node('div', 'hr-game-barrier__box');
+    if (!unread) {
+      panel.setAttribute('role', 'status');
+      const icon = node('div', 'hr-game-barrier__icon');
+      icon.innerHTML = SPIN_ICON;
+      box.append(icon, node('p', 'hr-game-barrier__text', t.reading));
+      panel.append(box);
+      root.append(withClose(panel));
+      return;
+    }
+    panel.setAttribute('role', 'alertdialog');
+    panel.setAttribute('aria-labelledby', id + '-title');
+    panel.setAttribute('aria-describedby', id + '-body');
+    const title = node('h2', 'hr-game-barrier__title', t.unreadTitle);
+    title.id = id + '-title';
+    const body = node('p', 'hr-game-barrier__text', t.unreadBody);
+    body.id = id + '-body';
+    const actions = node('div', 'hr-game-barrier__actions');
+    actions.style.width = '100%';
+    const again = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--primary', t.readAgain);
+    again.type = 'button';
+    again.addEventListener('click', () => { void readNow(true); });
+    const back = backButton();
+    back.classList.replace('hr-game-barrier__btn--primary', 'hr-game-barrier__btn--secondary');
+    actions.append(again, back);
+    box.append(title, body, actions);
+    panel.append(box);
+    root.append(withClose(panel));
+    reading.again = again;
+    again.focus({ preventScroll: true });
+  }
+  function startReading({ late = 0, first = false } = {}) {
+    if (reading || disposed) return;
+    const mine = reading = { n: 0, timer: null, cover: null, first, shown: '', again: null, done: () => {} };
+    // A read that answers at once shows nothing.
+    mine.cover = setTimeout(() => { if (reading === mine && !mine.shown) drawReading(false); }, late);
+    // The core reads the chat itself after a switch. Should it say nothing, ask.
+    if (late) mine.timer = setTimeout(() => { if (reading === mine) void readNow(); }, 5000);
+    if (first) probing = new Promise((resolve) => { mine.done = () => { probing = null; resolve(); }; });
+  }
+  function stopReading() {
+    if (!reading) return;
+    const { timer, cover, shown, done } = reading;
+    clearTimeout(timer);
+    clearTimeout(cover);
+    reading = null;
+    if (shown && panel?.dataset.barrier === shown) { clearPanel(); root.focus?.({ preventScroll: true }); }
+    done();
+  }
+  // The records did not come: ask again after a while.
+  function readLater() {
+    if (!reading) startReading({ first: !ready });
+    if (disposed || !reading) return;
+    if (game.locked) { stopReading(); return; }
+    const { n } = reading;
+    if (n >= READ_DELAYS_MS.length) drawReading(true);
+    clearTimeout(reading.timer);
+    reading.timer = setTimeout(() => { void readNow(); }, READ_DELAYS_MS[n] ?? READ_SLOW_MS);
+    reading.n++;
+  }
+  async function readNow(pressed = false) {
+    const mine = reading;
+    if (!mine || mine.asking || disposed || game.locked) return;
+    clearTimeout(mine.timer);
+    mine.asking = true;
+    const { n } = mine;
+    if (mine.again) { mine.again.setAttribute('aria-busy', 'true'); mine.again.textContent = t.readingAgain; }
+    let ok = false;
+    // What it finds arrives as state:change or save:missing, like the read of the chat switch itself.
+    const [found] = await Promise.all([Promise.resolve(game.save.restore()).catch(() => false), pressed ? new Promise((resolve) => { setTimeout(resolve, 400); }) : null]);
+    ok = found;
+    mine.asking = false;
+    if (mine.again) { mine.again.removeAttribute('aria-busy'); mine.again.textContent = t.readAgain; }
+    if (reading !== mine) return;
+    if (ok) { if (mine.first) recovered = true; stopReading(); return; }
+    // Refused, or cut short by another read: nothing was said. Otherwise it is under way already.
+    if (!mine.waiting && mine.n === n) readLater();
+  }
+  // The game of a first load came back while the card waited: the card must not start its own.
+  let recovered = false;
+  const lineBack = () => { if (reading && reading.n) void readNow(); };
+  for (const [target, type] of [[globalThis, 'online'], [globalThis.document, 'visibilitychange']]) {
+    const listener = () => { if (type === 'online' || document.visibilityState === 'visible') lineBack(); };
+    target?.addEventListener?.(type, listener);
+    offs.push(() => target?.removeEventListener?.(type, listener));
+  }
+
   // save:missing, as the core reports it:
+  //   unread            - the chat's records did not come (game-core 1.9.9): nothing is known yet,
+  //                       so it is asked again.
   //   localSlotMismatch - a save is here but no longer matches this place in the chat
   //                       (a rewind, or a reopen after one): R, also on the first load.
   //   no save here      - ask the core, read-only, whether the chat history has earlier
@@ -485,9 +599,10 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   //                       first load the card starts its own game; only the strip is added.
   listen('save:missing', (e) => {
     if (restoring) return;
-    if (e?.localSlotMismatch) { showRestore(); return; }
+    if (e?.unread) { readLater(); return; }
+    if (e?.localSlotMismatch) { stopReading(); showRestore(); return; }
     const probe = game.save?.historyAvailable;
-    if (typeof probe !== 'function' || typeof onNewGame !== 'function') { if (ready) showRestore(); return; }
+    if (typeof probe !== 'function' || typeof onNewGame !== 'function') { stopReading(); if (ready) showRestore(); return; }
     probeHistory(!ready);
   });
   // On the first load the card starts its own game, and startNew() voids an answer
@@ -499,13 +614,25 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     const mine = chat;
     const before = moves;
     let asked;
-    try { asked = game.save.historyAvailable(); } catch { asked = null; }
+    // Records that did not come are asked for again, not taken for a chat without a save.
+    const earlier = first || typeof game.save.earlier !== 'function' ? null : game.save.earlier;
+    if (earlier && reading) reading.waiting = true;
+    try {
+      asked = earlier ? Promise.resolve(earlier()).then((found) => {
+        if (mine !== chat || disposed) return null;
+        if (reading) reading.waiting = false;
+        if (found === 'unread') { readLater(); return 'later'; }
+        return found === 'some' ? true : found === 'none' ? false : null;
+      }) : game.save.historyAvailable();
+    } catch { asked = null; }
     // The first load waits at most historyWaitMs: then the answer counts as unknown (the
     // strip, and the card starts); a later answer only updates the strip (PM).
     let decided = false;
     let timer = null;
     const apply = (found) => {
       if (disposed || mine !== chat || restoring || game.locked) return;
+      if (found === 'later') return;
+      stopReading();
       if (typeof canRestore === 'function' && !canRestore()) return;
       // Under the site panel nothing starts by itself; the player chooses once playable.
       if (blocked) { if (!first) wantRestore = true; return; }
@@ -548,6 +675,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   // stale; its "new game" would overwrite that progress.
   listen('state:change', (e) => {
     if (e?.reason === 'restore' && !restoring) {
+      if (reading?.first) recovered = true;
+      stopReading();
       wantRestore = false;
       if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
     }
@@ -567,6 +696,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     firstAnswer = undefined;
     hideHint();
     if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
+    stopReading();
+    if (ready && !game.locked && typeof game.save?.earlier === 'function') startReading({ late: COVER_AFTER_MS });
   });
   sdk.on?.('stage:close', () => { if (ready && !disposed) showResume(false); });
 
@@ -629,6 +760,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     if (disposed) return;
     disposed = true;
     clearInterval(timer);
+    stopReading();
     for (const off of offs) off();
     hideResume();
     hideHint();
@@ -662,7 +794,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     offerRestore() { showRestore(); },
     // True while R is up or waiting under the site panel: on the first load, do not
     // start your own game then; R lets the player choose.
-    get restoreOffered() { return wantRestore; },
+    get restoreOffered() { return wantRestore || recovered; },
     // Shows the quiet strip, for a forked chat whose history has earlier progress.
     offerHistoryRestore() { showHint(); },
     // A button that takes the player from the full stage back to the chat. Put it in the
