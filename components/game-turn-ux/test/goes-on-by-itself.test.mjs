@@ -406,6 +406,64 @@ test('the player stops its own check: the call is stopped', async () => {
   assert.equal(signals[0].aborted, true);
 });
 
+test('stopped while its own check waits out a rate limit: the next page waits', async () => {
+  const t = await left();
+  t.old.close();
+  const tab = t.p.open(); opened.push(tab);
+  tab.sdk.context.run = () => Promise.reject(Object.assign(new Error('slow down'), { code: 'RATE_LIMITED', retryAfter: 9 }));
+  const ux = bar(await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage }));
+  await until(() => ux.getState().status === 'rate_limited', 'the countdown');
+  assert.equal(ux.stop(), true);
+  tab.close(); t.call.settle(3);
+  const { ux: next } = await open(t);
+  await rest();
+  assert.deepEqual([next.getState().status, t.p.ops.size], ['needs_reconcile', t.calls]);
+});
+
+test('a new game started while a step waits to be checked stays the game', async () => {
+  const p = platform(), storage = browser(), locks = webLocks();
+  const [old, before] = await p.begin(undefined, { locks, storage });
+  let asked = 0;
+  // The call never reaches the platform, so it has no record of it.
+  old.sdk.context.run = () => { asked++; return new Promise(() => {}); };
+  void before.turn.run(seats).catch(() => {});
+  await until(() => asked === 1, 'the call');
+  await sleep(30); old.close();
+  const { game, ux } = await open({ p, def: undefined, locks, storage });
+  await until(() => ux.seen.includes('running') && ux.getState().status === 'needs_reconcile', 'its own check to end');
+  assert.equal(game.save.startNew(), true);
+  await rest();
+  assert.equal(game.state.value, 0);
+});
+
+test('turned to another chat while its own check waits for a free place in the minute: it is not sent there', async (t) => {
+  const p = platform(), storage = browser(), locks = webLocks();
+  const [tab, game] = await p.begin(undefined, { locks, storage }); opened.push(tab);
+  const page = screen(), ux = bar(game, { page });
+  for (let i = 0; i < 27; i++) await game.turn.run([{ step: 'resolve' }]);
+  const { run } = tab.sdk.context; let sends = 0, down = false, drop;
+  tab.sdk.context.run = (...args) => { sends++; return down ? Promise.reject(offline()) : Promise.race([run(...args), new Promise((_, reject) => { drop = () => reject(offline()); })]); };
+  tab.hang = true;
+  const calls = p.ops.size, turn = ux.execute(seats).catch(() => {});
+  await until(() => p.ops.size > calls, 'the first seat');
+  await sleep(20); page.hide(); down = true; drop(); await turn; down = false; tab.hang = false; p.last.settle(3);
+  // The page has used up its calls of the minute: whatever is sent now waits for the next.
+  const { setTimeout: real } = globalThis, { now } = Date, waits = []; let later = 0;
+  t.after(() => { globalThis.setTimeout = real; Date.now = now; });
+  Date.now = () => now() + later;
+  globalThis.setTimeout = (job, ms, ...rest) => { if (ms > 20_000 && ms <= 60_000) { waits.push(job); return real(() => {}, 0); } return real(job, ms, ...rest); };
+  page.show();
+  await until(() => waits.length, 'the check to wait');
+  const before = sends;
+  Object.assign(p.transcript, { id: 'another', messages: [], contexts: [] });
+  tab.f.emit('conversation:switch', { conversationId: 'another' });
+  await rest();
+  later = 61_000;
+  for (const job of waits.splice(0)) job();
+  await rest();
+  assert.equal(sends, before);
+});
+
 test('the bar is gone: a page shown again checks nothing', async () => {
   const t = await left();
   t.old.close(); t.call.settle(3);

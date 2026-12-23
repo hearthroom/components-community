@@ -561,6 +561,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (unasked) signal.addEventListener('abort', cancelled, { once: true });
       try {
         const answer = metered(() => {
+          // It waited for its turn under the page's own limit, and the page has gone on since.
+          if (unasked) signal.throwIfAborted();
           submitted = true;
           wentOut = true;
           sentOperations.add(operation.key);
@@ -1505,8 +1507,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       persistedLiveToken = null;
       inFlightWasPersisted = false;
       runtime.busy = false;
-      if (epoch === runtime.epoch && !runtime.disposed && !pending()) runtime.presence.own.clear();
       leave();
+      if (epoch === runtime.epoch && !runtime.disposed && !pending()) runtime.presence.own.clear();
       saves.resumeCoalesce();
       runtime.afterTurn?.();
     }

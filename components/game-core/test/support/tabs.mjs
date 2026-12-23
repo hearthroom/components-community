@@ -20,7 +20,9 @@ const refused = (code, message) => Object.assign(new Error(message), { code });
 export function browser() {
   const kept = new Map();
   return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); },
-    removeItem: (key) => { kept.delete(key); }, kept };
+    removeItem: (key) => { kept.delete(key); }, kept,
+    /** The records of calls on their way it holds. */
+    records: () => [...kept.keys()].filter((key) => key.startsWith('hg-live')).length };
 }
 
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */

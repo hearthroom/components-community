@@ -402,7 +402,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   elsewhere, the turn stays pending, and a resume without it does what it always did.
 - pending().own is true while the turn is this browser's to go on with: it was sent from here, no page
   here has seen it end, and the player has not stopped or cancelled it. Without it, leave the turn to
-  the player: another device may be playing it. It is kept in localStorage (hg-own:<game id>:<chat>), so
+  the player: another device may be playing it. The other way round it cannot tell: a page left open
+  here does not see that another device has ended the turn, unless a call was made there since. It is kept in localStorage (hg-own:<game id>:<chat>), so
   it is never set in an opaque frame.
 - Turning to another chat during a kept check only stops waiting for the answer; the call goes on. The
   player's stop() and cancel() end it.

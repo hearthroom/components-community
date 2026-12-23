@@ -493,6 +493,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (timer === null || state.status !== 'rate_limited') return false;
       halted = true;
       stopTimer();
+      // Nothing is on its way, but the browser must know that the turn is not to go on by itself.
+      game.turn.stop?.();
       finishCooldown(state.code);
       return true;
     }
