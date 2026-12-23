@@ -871,7 +871,7 @@ export function saveSystem(runtime) {
     return true;
   }
 
-  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, initialRateLimitError = null } = {}) {
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
     const waitSignal = combinedSignal(signal, allowPostEpoch);
@@ -949,13 +949,14 @@ export function saveSystem(runtime) {
       if (allowPostEpoch && runtime.progressLock) return { skipped: true };
 
       if (isRemoval) {
+        if (dated) materialize();
         await sdk.save.remove(key);
         return { skipped: false, meta };
       }
 
       const sentAt = Date.now();
       try {
-        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload);
+        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made });
         writes.push(sentAt);
         return { skipped: false, meta };
       } catch (error) {
@@ -969,7 +970,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false } = {}) {
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false, made } = {}) {
     const epoch = runtime.epoch;
     const materialize = typeof valueOrFn === 'function'
       ? valueOrFn
@@ -978,7 +979,7 @@ export function saveSystem(runtime) {
     const next = writeQueue.then(async () => {
       try {
         await saveSetWithRetry(key, materialize, {
-          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated,
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made,
         });
       } finally {
         writeQueueActive -= 1;
@@ -1668,7 +1669,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision) {
+  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision, made = 0) {
     if (signal?.aborted || !runtime.routeReady || !runtime.capabilities().saves) return { ok: false, reason: 'denied' };
     checkpointInFlight += 1;
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
@@ -1746,15 +1747,12 @@ export function saveSystem(runtime) {
           await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal, dated: true });
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true });
+        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made });
         if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
           discardDirty(epoch);
         }
-        const diskJournal = currentJournal(position);
-        const diskG = diskJournal?.commands?.at(-1)?.g ?? diskJournal?.frame?.machine?.g ?? 0;
-        if (epoch === runtime.epoch && !signal?.aborted && diskJournal?.completed &&
-            diskG <= frame.machine.g && (diskJournal.turn ?? 0) <= frame.machine.turn) {
-          try { await clearPending(position, true, { dated: true }); } catch { /* checkpoint already durable in META */ }
+        if (epoch === runtime.epoch && !signal?.aborted && heldBy(frame.machine)(currentJournal(position))) {
+          try { await clearPending(position, true, { heldBy: heldBy(frame.machine) }); } catch { /* checkpoint already durable in META */ }
         }
         emit('save:written', { slot: entry.slot, bytes: entry.bytes });
         return { ok: true, bytes: entry.bytes, entry, record };
@@ -1776,12 +1774,17 @@ export function saveSystem(runtime) {
     }
   }
 
+  /** Whether a checkpoint of this state holds all a journal says: one of a finished turn, none later. */
+  const heldBy = (machine) => (task) => Boolean(machine && task?.completed) &&
+    (task.commands?.at(-1)?.g ?? task.frame?.machine?.g ?? 0) <= machine.g && (task.turn ?? 0) <= machine.turn;
+
   function checkpoint(label, completion, signal, retryable = runtime.exportRetryable?.() ?? null) {
     const frame = snapshot();
     const framePosition = statePosition ?? null;
     const frameRevision = runtime.revision;
     const epoch = runtime.epoch;
-    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision));
+    const made = runtime.slots?.outcomes();
+    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision, made));
     writer = started.catch(() => {});
     return started;
   }
@@ -1790,14 +1793,9 @@ export function saveSystem(runtime) {
     if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
     const epoch = runtime.epoch;
     const result = await checkpoint(label);
-    const diskJournal = currentJournal();
-    const diskG = diskJournal?.commands?.at(-1)?.g ?? diskJournal?.frame?.machine?.g ?? 0;
-    const savedG = result.record?.machine?.g ?? -1;
-    const savedTurn = result.record?.machine?.turn ?? -1;
-    if (result.ok && epoch === runtime.epoch && diskJournal?.completed &&
-        diskG <= savedG && (diskJournal.turn ?? 0) <= savedTurn) {
+    if (result.ok && epoch === runtime.epoch && heldBy(result.record?.machine)(currentJournal())) {
       try {
-        await clearPending(currentPosition, true, { dated: true });
+        await clearPending(currentPosition, true, { heldBy: heldBy(result.record.machine) });
       } catch (error) {
         if (error?.name === 'AbortError') return result;
         if (!error?.progressResult) throw error;
@@ -2164,7 +2162,9 @@ export function saveSystem(runtime) {
     return value === undefined || byteLength(canonical(value)) <= budget() ? value : compressValue(value);
   }
 
-  async function clearPending(position = currentPosition, includeCompleted = false, { dated = false } = {}) {
+  /** heldBy: the journals a checkpoint made superfluous. By the time their removal has its turn the
+   * next turn may have written its own journal, or be on its way in the live record: neither goes. */
+  async function clearPending(position = currentPosition, includeCompleted = false, { heldBy } = {}) {
     for (const key of PARKED) {
       const parked = get(key);
       if (parked?.position && sameConversation(parked, position) && !(parked.completed && !includeCompleted)) {
@@ -2175,8 +2175,12 @@ export function saveSystem(runtime) {
     const remaining = records.filter((task) => !sameConversation(task, position) || task.completed && !includeCompleted);
     if (remaining.length === records.length) return;
     const represented = representedPosition(position);
-    if (remaining.length) await set(PENDING, packJournals(remaining), represented, undefined, { dated });
-    else await set(PENDING, undefined, represented, undefined, { remove: true, dated });
+    const value = remaining.length ? packJournals(remaining) : undefined;
+    const still = () => {
+      if (heldBy && !pendingJournals().every((task) => !sameConversation(task, position) || heldBy(task))) throw abortError();
+      return { value, position: represented, source: represented };
+    };
+    await set(PENDING, still, represented, undefined, { remove: !remaining.length, dated: Boolean(heldBy) });
   }
 
   async function packet(allowCheckpoint = true, operation, signal, execution = runtime.execution) {

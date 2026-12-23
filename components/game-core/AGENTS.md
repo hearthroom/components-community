@@ -417,6 +417,15 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   has been written (two or three writes, one after the other). That checkpoint is given up with
   { ok: false, reason: 'denied' }, and the next one, or the turn's own save, holds the game as it
   then is. Progress made by another page still locks.
+- The record of a call is removed only by a write that puts the call into the save: its journal, or a
+  checkpoint made after its turn had its outcome. Up to 1.9.5 the last write of a checkpoint, which
+  clears the journal of the turn before, removed the record of the next call too. A game that did not
+  wait for its checkpoint (at daybreak, say) locked when reloaded from then until that call was saved.
+- At more than 20 save writes a minute the writes wait in line, for up to a minute. Reloaded in that
+  time in the same browser, the game goes back to its last call and takes it up; moves made after that
+  call are gone. save:written is sent when a checkpoint has been stored, not when it is asked for.
+- The record is in this browser, so a game reloaded here is taken up; one opened on another device
+  before hg-live was stored still locks.
 - Known limit: a second tab of the same chat, opened in the same browser while a call and its record
   or the save before it are on their way, takes the call up as well. It is not charged twice, but
   if the first tab plays on and saves before the player confirms in the second, the second then

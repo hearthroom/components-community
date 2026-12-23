@@ -520,6 +520,33 @@ for (const [kind, define] of Object.entries(kinds)) test(`${kind}: the next answ
   }));
 });
 
+// The real card at daybreak (2026-12-23): the last write of the checkpoint removes the journal of the turn
+// before. That says nothing about the call made meanwhile, whose record is all there is of it.
+for (const [kind, define] of Object.entries(kinds)) for (const maxCharge of [undefined, 50]) {
+  test(`${kind}${maxCharge ? ', with a charge limit' : ''}: a checkpoint clears the journal of the turn before while the next call runs: the call can still be taken up`, async () => {
+    await Promise.all([0, 60, 120, 180, 240, 300, 360, 420, 480, 600, 900].map(async (at) => {
+      const p = platform();
+      const storage = browser();
+      const def = define();
+      const [tab, game] = await p.begin(def, { storage });
+      assert.deepEqual(rows(await game.turn.run(step)), applied);
+      await until(() => decodeSlot(p.disk.get('hg-s0')).body.keys['hg-pending'], 'the journal to be written');
+      tab.travel = 100;
+      void game.save.checkpoint();
+      const { call } = await p.running(tab, game, maxCharge ? { maxCharge } : undefined);
+      await sleep(at);
+      die(tab);
+      tab.close();
+      await sleep(110);
+      call.settle(7);
+      const [, next] = await reopen({ p, def, storage });
+      assert.deepEqual([next.locked, Boolean(next.turn.pending()), next.state.value], [null, true, 6], `gone ${at} ms after the call`);
+      assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+      assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 13, 3]);
+    }));
+  });
+}
+
 test('a checkpoint still being written while another device has played on: this page does lock', async () => {
   const p = platform();
   const [tab, game] = await p.begin();
