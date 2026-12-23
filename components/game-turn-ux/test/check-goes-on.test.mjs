@@ -47,6 +47,30 @@ for (const options of [undefined, { maxCharge: 60 }])
       assert.deepEqual([t.ux.getState().status, t.game.state.value, t.p.ops.size, t.game.turn.pending()], ['ready', 12, 4, null]);
     });
 
+test('the bar leaves running once when the check has ended, before the next seat is asked', async () => {
+  // A card says "checking" until then, and "thinking" after it.
+  const t = await reloaded(0);
+  const seen = [];
+  const ux = createTurnUxCore({ game: t.game, onStatusChange: ({ status }) => seen.push([status, t.p.ops.size]) });
+  ux.refresh();
+  seen.length = 0;
+  await ux.reconcile();
+  assert.deepEqual(seen, [['running', t.calls], ['failed_charged', t.calls], ['running', t.calls], ['ready', t.calls + 2]]);
+});
+
+test('every seat was applied and the turn still cannot be saved: a check sends none of them again', async () => {
+  const t = await reloaded(2);
+  t.tab.fail = (key) => (key.startsWith('hg') ? offline() : null);
+  await t.ux.reconcile().catch(() => {});
+  assert.equal(t.p.ops.size, t.calls);
+  await t.ux.reconcile().catch(() => {});
+  assert.equal(t.p.ops.size, t.calls);
+  t.tab.fail = null;
+  t.ux.refresh();
+  await t.ux.reconcile().catch(() => {});
+  assert.deepEqual([t.p.ops.size, t.game.state.value], [t.calls, 12], JSON.stringify(t.ux.getState()));
+});
+
 test('a seat that may have been sent is not sent by a check, nor are the seats after it', async () => {
   // The call left the page and the platform has no record of it.
   const p = platform();
