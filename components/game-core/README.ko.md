@@ -92,6 +92,7 @@ node my-game/demo-counter.mjs
 | `game.turn.stop()` | 카드에 직접 만든 중지 버튼용이에요. 보내는 중인 호출을 멈추고 사용한 만큼만 과금하며, 그 뒤로는 아무것도 보내지 않아요. 기본 동작이 있는 단계는 그 동작으로 끝나고, 나머지는 `game.turn.retry()`로 멈춘 단계부터 이어 가요. 실행 중인 호출이 없으면 `false`를 돌려줘요. `ai.call`의 답이 오지 않아 `unknown`으로 끝나면, 게임 상태를 바꾸지 않고 같은 호출을 다시 하세요. 처음 결과를 받아 오고 두 번 과금되지 않아요 |
 | `game.save.continueFromSave()` | 턴이 `unsaved_progress`를 던질 때(저장 이후 유료 턴을 재생할 수 없음, 예: `replay: 'none'` 단계) 저장한 곳부터 이어 갑니다. 그다음 턴을 다시 실행합니다 |
 | `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | 현재 대화의 저장을 불러오거나 새 게임을 시작하고 체크포인트를 남겨요 |
+| `game.save.failure()`, `game.save.retry()`, `game.save.waiting()` | 완료된 턴은 플랫폼에 저장되지 않아도 결과가 유효해요. 저장될 때까지 `failure()`는 `{ code, full, message, tries }`를 반환하고, 평소에는 `null`이에요. 게임이 자동으로 다시 저장하며, `retry()`는 바로 다시 저장해요. 저장되기 전에는 다음 단계가 보내기 전에 멈출 수 있어요(`error.sent === false`, 차감 없음). 저장된 뒤 플레이어가 다시 시도하면 돼요. `waiting()`은 쓰기가 플랫폼의 횟수 제한을 기다리는지 알려 줘요. 이벤트: `save:failed`, `save:recovered`, `save:waiting`, `save:caught-up` |
 | `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
 | `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
 | `TURN_ERROR_CODES` | `game.turn.run()`이 던지는 오류 코드(`err.code`). `err.sent === false`면 이 호출은 모델에 닿지 않았어요 |

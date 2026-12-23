@@ -39,6 +39,7 @@ async function playMain(p, tab, game, id) {
   const before = sent();
   const turn = game.turn.run([{ step: 'main' }]);
   await until(() => sent() > before, 'the player message to be sent');
+  await sleep(20);
   completeMainReply(tab.f, id);
   bump(p);
   await turn;

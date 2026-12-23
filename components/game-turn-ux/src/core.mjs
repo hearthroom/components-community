@@ -248,9 +248,52 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
       rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
-    if (same) return;
-    state = freeze({ ...rest, ...(error ? { error } : {}) });
+    const saves = savesNow();
+    if (same && sameSaves(saves)) return;
+    state = freeze({ ...rest, ...(error ? { error } : {}), ...saves });
+    tell();
+  }
+  function tell() {
     if (typeof onStatusChange === 'function') { try { onStatusChange(state); } catch { /* card bug */ } }
+  }
+
+  // state.unsaved: the last turn counts and the store has not taken it (game-core 1.10.0). It goes
+  // with any status and stops nothing. A single write that did not go through is not worth a word:
+  // the game tries again two seconds later.
+  let savingAgain = false;
+  function unsavedNow() {
+    let f = null;
+    try { f = game.save?.failure?.() ?? null; } catch { /* host gone */ }
+    if (!f || !(f.full || f.tries >= 2)) return null;
+    return freeze({ reason: f.full ? 'full' : 'write', ...(savingAgain ? { saving: true } : {}) });
+  }
+  // state.savesWaiting: writes wait for the platform's limit, and what they hold is on this page only.
+  function savesNow() {
+    const unsaved = unsavedNow();
+    let waiting = false;
+    try { waiting = game.save?.waiting?.() === true; } catch { /* host gone */ }
+    return { ...(unsaved ? { unsaved } : {}), ...(waiting ? { savesWaiting: true } : {}) };
+  }
+  const sameSaves = ({ unsaved, savesWaiting }) => unsaved?.reason === state.unsaved?.reason &&
+    unsaved?.saving === state.unsaved?.saving && savesWaiting === state.savesWaiting;
+  function markSaves() {
+    if (!live) return;
+    const saves = savesNow();
+    if (sameSaves(saves)) return;
+    const { unsaved: _u, savesWaiting: _w, ...rest } = state;
+    state = freeze({ ...rest, ...saves });
+    tell();
+  }
+
+  /** The player's Save again on state.unsaved. Resolves to whether everything is saved now. */
+  async function saveAgain() {
+    if (!live || savingAgain || typeof game.save?.retry !== 'function') return false;
+    savingAgain = true;
+    markSaves();
+    try { return Boolean((await game.save.retry())?.ok); } catch { return false; } finally {
+      savingAgain = false;
+      markSaves();
+    }
   }
   function stopTimer() { if (timer !== null) { clearTimer(timer); timer = null; } }
 
@@ -650,6 +693,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     failure = null;
     busy({ steps, index: 0, turn });
     set({ status: 'running', actorLabel: labelOf(steps, 0) });
+    if (!live) { idle(); return null; }
     const plain = steps.map(({ step, input, instance }) => ({ step, ...(input === undefined ? {} : { input }), ...(instance === undefined ? {} : { instance }) }));
     let result;
     try {
@@ -741,8 +785,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     byItself = true;
     void (async () => {
       try {
-        await game.turn.alone(async () => {
-          if (mayCheckByItself()) await checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()), { keep: true });
+        await game.turn.alone(async (turn) => {
+          // Stopped or given up on another page while this one checked: the rest is not sent.
+          const allowed = () => turn?.permitted?.() !== false;
+          if (mayCheckByItself()) await checkThenRetry((checked) => allowed() && onlyUnsent(checked, retryableInfo()), { keep: true });
         });
       } catch { /* the bar says what happened */ } finally { byItself = false; }
     })();
@@ -771,6 +817,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const retrySteps = retryStepsOf(retryableInfo());
     busy({ steps: retrySteps, index: 0, turn: turnNo });
     set({ status: 'running', actorLabel: labelOf(retrySteps, 0) });
+    if (!live) { idle(); return null; }
     let result;
     try {
       result = await begin(() => game.turn.retry());
@@ -840,12 +887,15 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!['failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'].includes(state.status)) return false;
     if (typeof onSkip !== 'function' || !state.canSkip) return false;
     skipping = true;
-    const snapshot = state;
+    // The state may change while the card answers (the save gets through, a move is made): what is
+    // skipped is the failure, as long as it is still the one shown.
+    const about = failure;
+    const { status } = state;
     try {
-      const out = await onSkip(snapshot);
+      const out = await onSkip(state);
       if (out === false) return false;
       streak = { id: null, n: 0 };
-      if (live && !running && state === snapshot) dismiss();
+      if (live && !running && failure === about && state.status === status) dismiss();
       return true;
     } finally {
       skipping = false;
@@ -884,6 +934,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       lastSteps = null;
       if (!running) set({ status: 'ready' });
     }));
+    for (const type of ['save:failed', 'save:recovered', 'save:waiting', 'save:caught-up', 'route:invalidate']) offs.push(game.on(type, markSaves));
     offs.push(game.on('state:change', (e) => {
       if (e?.reason === 'restore' && !running) { refresh(); checkByItself(); }
     }));
@@ -895,6 +946,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   }
 
   refresh();
+  markSaves();
   checkByItself();
 
   function getRunLog() { return log.map((r) => ({ ...r })); }
@@ -904,5 +956,5 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* ignore */ } }
   }
 
-  return freeze({ execute, stop, retry, reconcile, recheck, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
+  return freeze({ execute, stop, retry, reconcile, recheck, saveAgain, continueFromSave, switchModel, skip, refresh, setInvalid, clearInvalid, dismiss, getRunLog, getState, dispose });
 }

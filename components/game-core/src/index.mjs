@@ -173,35 +173,55 @@ export function createGame(def, sdk, options = {}) {
   // loading copies it back into the autosave, so it can be loaded again. Every change runs
   // between turns and writes the playing game first.
   let slotOps = Promise.resolve();
+  let slotOpsLeft = 0, afterSlotOps = null;
   function slotOp(run) {
-    const next = slotOps.then(run);
+    slotOpsLeft += 1;
+    const next = slotOps.then(run).finally(() => {
+      slotOpsLeft -= 1;
+      if (slotOpsLeft || !afterSlotOps) return;
+      const then = afterSlotOps;
+      afterSlotOps = null;
+      then();
+    });
     slotOps = next.catch(() => {});
     return next.finally(() => emit('slots:change', {}));
   }
+  /** Runs once no change of the saves is under way or waiting: at once when there is none. */
+  runtime.betweenSlotOps = (run) => { if (slotOpsLeft) afterSlotOps = run; else run(); };
   function checkKey(key) {
     if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Not a save slot');
+  }
+  // A turn the store refused is saved first. While that fails and the slot still has it as on its
+  // way, the reason is the store's, not a turn to wait for.
+  async function saveRefusedFirst() {
+    if (runtime.busy || await saves.saveRefused()) return;
+    if (slots.unsettled()) throw saves.holdSending() ?? turnError('slot_busy', 'This game has a turn that has not settled');
   }
   function readyToSwitch(pass = null) {
     if (runtime.busy) throw turnError('BUSY', 'A turn is in progress');
     if (!saves.canSwitch(pass)) throw turnError('not_ready', 'Restore the game first');
     if (slots.unsettled()) throw turnError('slot_busy', 'This game has a turn that has not settled');
   }
-  // For the conversation it was asked in: one that waited behind another while the player went
-  // to another conversation does not touch the game there.
-  function replaceOp(run) {
+  // For the conversation it was asked in: one that waited, behind another or for a write, while the
+  // player went to another conversation does not touch the game there. The rule for everything here:
+  // after each wait, still() before the next write or change.
+  function hereOp(run) {
     const { routes } = runtime;
-    return slotOp(() => {
+    const still = () => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');
-      return run();
-    });
+    };
+    return slotOp(() => { still(); return run(still); });
   }
   // The player replaces the game: what would keep the conversation from being played on is passed
   // over with it. A turn still waiting for its result is not; the player retries that first.
-  async function readyToReplace() {
+  async function readyToReplace(still) {
+    await saveRefusedFirst();
+    still();
     const { epoch } = runtime;
     const pass = runtime.busy || slots.unsettled() ? null : await saves.passOver().catch((error) => {
       throw epoch === runtime.epoch ? error : turnError('not_ready', 'Another game or conversation was opened meanwhile');
     });
+    still();
     readyToSwitch(pass);
     return pass;
   }
@@ -256,9 +276,12 @@ export function createGame(def, sdk, options = {}) {
     },
     /** Save a copy of the playing game into key, or the first free slot; resolves to the key.
      * A slot that holds a game is replaced only with { overwrite: true }. */
-    saveAs: (key, { label, overwrite = false } = {}) => slotOp(async () => {
+    saveAs: (key, { label, overwrite = false } = {}) => hereOp(async (still) => {
+      await saveRefusedFirst();
+      still();
       readyToSwitch();
       await storePlaying();
+      still();
       const target = key ?? slots.store.freeKey();
       if (!target) throw turnError('slots_full', 'No free save slot');
       checkKey(target);
@@ -267,6 +290,7 @@ export function createGame(def, sdk, options = {}) {
       const replaced = slots.channelMark(target);
       const mark = await channel.checkpoint();
       try {
+        still();
         await slots.copyTo(target, { label, overwrite, keys: { [CHANNEL_MARK]: mark } });
       } catch (error) {
         // No copy holds the checkpoint: drop it so it does not push out a real save's.
@@ -279,22 +303,25 @@ export function createGame(def, sdk, options = {}) {
     /** Play the game saved in key: it replaces the game in this conversation's slot, and the
      * save itself stays as it is. Progress not saved elsewhere is replaced. The slot being played
      * changes nothing. */
-    load: (key) => replaceOp(async () => {
+    load: (key) => hereOp(async (still) => {
       checkKey(key);
       if (slots.active()?.key === key) return;
-      const pass = await readyToReplace();
+      const pass = await readyToReplace(still);
+      still();
       slots.checkPlayable(key);
       let saved;
       try { saved = slots.savedGame(key); } catch (error) { throw error?.code ? error : turnError('slot_unreadable', 'That slot cannot be read'); }
       await saves.adoptSlot(saved, pass);
+      still();
       channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
       await writeReplaced(true);
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
-    startNew: ({ seed } = {}) => replaceOp(async () => {
-      const pass = await readyToReplace();
+    startNew: ({ seed } = {}) => hereOp(async (still) => {
+      const pass = await readyToReplace(still);
+      still();
       if (!slots.canWrite()) throw turnError('slots_full', 'No free save slot');
       const replacing = Boolean(slots.active()?.key);
       if (!saves.startNewGame(seed, pass)) throw turnError('not_ready', 'A new game cannot start now');
@@ -304,32 +331,37 @@ export function createGame(def, sdk, options = {}) {
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
-      if (key === 'legacy') return slots.store.removeLegacy();
-      checkKey(key);
-      if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
-      const mark = slots.channelMark(key);
-      await slots.store.remove(key);
-      await channel.unpin(mark);
+      if (key === 'legacy') await slots.store.removeLegacy();
+      else {
+        checkKey(key);
+        if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
+        const mark = slots.channelMark(key);
+        await slots.store.remove(key);
+        await channel.unpin(mark);
+      }
+      // There is room now for a turn that found none.
+      if (!runtime.busy) await saves.saveRefused();
     }),
   };
 
-  function flushBeforeHideOrClose() {
+  function flushBeforeHideOrClose({ hidden = false } = {}) {
     if (runtime.disposed || runtime.progressLock) return;
     if (!runtime.flushLiveTurn?.({ sync: true })) {
-      void saves.flushForLifecycle({ detach: true, sync: true });
+      void saves.flushForLifecycle({ detach: true, sync: true, hidden });
     }
   }
   const onVisibilityChange = () => {
-    if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose();
+    if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose({ hidden: true });
     else if (globalThis.document?.visibilityState === 'visible') saves.forgetReads();
   };
+  const onLeave = () => flushBeforeHideOrClose();
   const cleanupLifecycle = [];
   if (typeof globalThis.addEventListener === 'function' && typeof globalThis.removeEventListener === 'function') {
-    globalThis.addEventListener('pagehide', flushBeforeHideOrClose);
-    globalThis.addEventListener('beforeunload', flushBeforeHideOrClose);
+    globalThis.addEventListener('pagehide', onLeave);
+    globalThis.addEventListener('beforeunload', onLeave);
     cleanupLifecycle.push(() => {
-      globalThis.removeEventListener('pagehide', flushBeforeHideOrClose);
-      globalThis.removeEventListener('beforeunload', flushBeforeHideOrClose);
+      globalThis.removeEventListener('pagehide', onLeave);
+      globalThis.removeEventListener('beforeunload', onLeave);
     });
   }
   if (typeof globalThis.document?.addEventListener === 'function' && typeof globalThis.document?.removeEventListener === 'function') {
@@ -340,7 +372,6 @@ export function createGame(def, sdk, options = {}) {
   }
 
   function restoreAfterNavigation() {
-    flushBeforeHideOrClose();
     saves.abortEpochWaits();
     runtime.routeReady = false;
     runtime.missingSave = null;
@@ -362,11 +393,15 @@ export function createGame(def, sdk, options = {}) {
     void saves.api.restore();
   };
   sdk.on?.('conversation:switch', (payload) => {
+    // Once: a second one would stand in line before the first write of the chat being opened.
     flushBeforeHideOrClose();
     saves.conversation(payload?.conversationId);
     restoreAfterNavigation();
   });
-  sdk.on?.('back', restoreAfterNavigation);
+  sdk.on?.('back', () => {
+    flushBeforeHideOrClose();
+    restoreAfterNavigation();
+  });
   sdk.on?.('dispose', () => {
     if (runtime.disposed) return;
     flushBeforeHideOrClose();

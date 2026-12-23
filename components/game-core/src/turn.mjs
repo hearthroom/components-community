@@ -1199,7 +1199,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       Boolean(retryMeta) ||
       saves.pending(task.position)?.execution === task.execution
     );
-    const canCoalesce = needsCompactPersist &&
+    // With a turn before it still unsaved, this one is written at once.
+    const canCoalesce = needsCompactPersist && !saves.isFailing() &&
       task.maxCharge == null &&
       !task.batch &&
       !task.retryCount &&
@@ -1216,12 +1217,17 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         // The terminal record also serves as the automatic checkpoint.
         task.completed = true;
         if (canCoalesce) {
-          await saves.schedulePending(task, epoch);
+          try { await saves.schedulePending(task, epoch); } catch (error) {
+            if (!saves.keepRefused(task, epoch, error)) throw error;
+          }
         } else {
           try { await persist(task, epoch); } catch (error) {
-            if (TRANSIENT.has(error?.code) && !error.progressResult && epoch === runtime.epoch) {
-              // The turn itself is over; save it again in the background instead of losing
-              // its retry and its result. The next turn's save carries it too.
+            const refusedFirst = task.contextAdmissionError && !task.commands.length && task.frame.machine.g === 0;
+            if ((!refusedFirst || TRANSIENT.has(error?.code)) && saves.keepRefused(task, epoch, error)) {
+              // The turn itself is over and its answers are paid for: it counts, and is saved again
+              // in the background instead of losing its result. The next turn's save carries it too.
+              console.error('[game-core] Saving the finished turn failed; trying again shortly.', error.code, error.message);
+            } else if (TRANSIENT.has(error?.code) && !error.progressResult && epoch === runtime.epoch) {
               console.error('[game-core] Saving the finished turn failed; trying again shortly.', error.code);
               try { await saves.schedulePending(task, epoch); } catch { /* the next save carries it */ }
             } else {
@@ -1327,9 +1333,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // stays pending in memory, to be checked with resume() on the same key; a step that was not
   // sent stops the turn there, and retry() sends it and the rest. Returns null to rethrow.
   async function keepAfterSaveFailure(task, epoch, error) {
-    if (!TRANSIENT.has(error?.code) || error.progressResult || epoch !== runtime.epoch) return null;
+    const refused = error?.sent !== false && saves.isRefused(error);
+    if (!TRANSIENT.has(error?.code) && !refused || error.progressResult || epoch !== runtime.epoch) return null;
     if (task.inFlight && error.sent !== false) {
       unsaved = { task: clone(task), epoch };
+      saves.supersedeRefused();
       console.error('[game-core] Turn outcome unknown and not saved; it can be checked again.', error.code);
       return unresolvedResult(task);
     }
@@ -1341,8 +1349,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     task.inFlight = null;
     if (task.offset < task.steps.length) {
       const offset = task.offset;
-      task.failedAt ??= { offset, error: error.code, channel: getStep(task.steps[offset].step)?.channel ?? 'context' };
-      note(task, row(task, offset, 'stopped', 0, true, error.code));
+      const why = saves.refusalCode(error);
+      task.failedAt ??= { offset, error: why, channel: getStep(task.steps[offset].step)?.channel ?? 'context' };
+      note(task, row(task, offset, 'stopped', 0, true, why));
       task.offset = offset + 1;
       task.repairError = null;
       task.attempt = 0;
@@ -1470,7 +1479,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }))]);
   }
 
-  async function exclusive(operation) {
+  /** sends: the operation starts new calls, rather than settling one already made. */
+  // Whether this browser still had the last turn played here as its own when it ended.
+  let permitted = false;
+  async function exclusive(operation, { sends = null } = {}) {
     if (runtime.busy) throw busyError('A turn is already running');
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
@@ -1489,8 +1501,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // A new game being written, or the stream following it. Stop does not wait for them.
       await orStopped(Promise.all([runtime.replacing, runtime.channel?.idle()]));
       await saves.awaitCoalescedFlush();
+      if (saves.isFailing()) await orStopped(saves.saveRefused());
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
+      // The store still has the turn before as on its way, and does not take its end: another call
+      // now would leave a page opened later with two it cannot tell apart. Nothing is sent, as
+      // before 1.10.0, and the reason is the store's.
+      const unsavedBefore = sends && !controller.signal.aborted ? saves.holdSending() : null;
+      if (unsavedBefore) throw markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' });
       return await operation(epoch);
     } catch (error) {
       if (error?.progressResult) return error.progressResult;
@@ -1501,6 +1519,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       throw error;
     } finally {
       controller = undefined;
+      // Read before this page lets go of the turn: stopped or given up on another page, it is gone.
+      permitted = Boolean(liveTurn) && runtime.presence.own.has(callsOf(liveTurn.task));
       liveTurn = undefined;
       keeping = null;
       persistedInFlightKey = null;
@@ -1646,7 +1666,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       };
       sending.started = true;
       return advance(task, epoch);
-    });
+    }, { sends: steps });
   }
 
   // Paid calls of this game that its save does not hold yet are taken from the platform's
@@ -1816,7 +1836,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
       }
       return advance(task, epoch);
-    });
+    }, { sends: saved.steps });
   }
 
   // What a closed batch charged beyond the steps this turn already accounts for: the charge of a
@@ -2022,7 +2042,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
             persistedInFlightKey = task.inFlight.key ?? '__main__';
             inFlightWasPersisted = true;
           } catch (error) {
-            if (!TRANSIENT.has(error?.code)) throw error;
+            if (!TRANSIENT.has(error?.code) && !saves.isRefused(error)) throw error;
             unsaved = { task: clone(task), epoch };
           }
         }
@@ -2153,7 +2173,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         settled: true,
         ...(applied && !applied.ok && applied.error ? { error: applied.error } : {}),
       };
-    });
+    }, { sends: [{ step: stepName }] });
   }
 
   async function narrate(id, variables, options = {}) {
@@ -2246,7 +2266,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
    * this game. Resolves to whether it ran: false also when the browser cannot tell. */
   async function alone(job) {
     await runtime.restored();
-    return runtime.presence.alone(job);
+    return runtime.presence.alone(() => job({ permitted: () => permitted }));
   }
 
   runtime.flushLiveTurn = ({ sync = true } = {}) => {
@@ -2277,6 +2297,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     return false;
   };
+  runtime.hasUnsavedTurn = () => Boolean(unsavedTask());
+  runtime.liveCall = () => Boolean(liveTurn?.task?.inFlight);
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
   /** What the keys of the running turn's calls start with, while one runs. */
   const callsOf = (task) => `${['hg', def.id, task.execution, task.turn].join(':')}:`;

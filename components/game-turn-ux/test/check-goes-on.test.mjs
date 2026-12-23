@@ -455,11 +455,13 @@ test('another page sent the seat and its answer left the list since: Retry does 
   await sleep(20);
   p.last.settle(3);
   await checking;
+  // By name: on a busy machine the other page's check of the first seat may be the last one sent.
+  const seat = (name) => [...p.ops].find(([key]) => key.endsWith(`:${name}`))[1];
   await until(() => names(p).includes('2:1:0:r1'), 'the second seat');
-  p.last.settle(3);
+  seat('2:1:0:r1').settle(3);
   await until(() => names(p).includes('2:2:0:r1'), 'the third seat');
   a.close();
-  p.last.settle(3);
+  seat('2:2:0:r1').settle(3);
   await going;
   p.transcript.contexts.splice(p.transcript.contexts.findIndex(({ role, vars }) => role === 'user' && vars.hg?.operation.endsWith(':2:1:0:r1')));
   const ux = createTurnUxCore({ game });

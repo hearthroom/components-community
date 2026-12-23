@@ -18,6 +18,14 @@ and run every AI turn through it:
   failed_charged. Disable your action only for running, needs_reconcile, locked and
   rate_limited. rate_limited returns to ready by itself: it counts down retryAfterSec
   when the platform gives a wait time, otherwise it clears after 15 s without a number.
+- state.unsaved ({ reason: 'full' | 'write', saving? }, 1.14.0 with game-core 1.10.0) says the
+  last turn counts and is not saved yet. It can come with any status and is not one: do not
+  disable play for it. The game saves again by itself; a step that must wait for the save ends as
+  failed_uncharged with Retry. The bar shows state.unsaved while the status is ready, with Save again (core.saveAgain()), and View saves (onOpenSlots) when the space is
+  full. A store that is full is shown at once; any other write that failed is not, the second
+  in a row is. A card with its own status line reads state.unsaved in onStatusChange and calls saveAgain() from its button.
+- state.savesWaiting (true, any status): writes wait for the platform's limit of 20 a minute. The bar
+  says that leaving now may cost the last few moves.
 - The bar never shows prices or amounts. getState().charge is 'none', 'some' or
   'unknown'; spending is in the site's Records panel.
 - With community/game-barrier on the card pass barrier: true, so locks and main-chat

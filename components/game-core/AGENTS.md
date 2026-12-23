@@ -134,6 +134,35 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   The browser bundle is self-contained. It does not load code from external
   package CDNs.
 
+### A finished turn the store refuses (1.10.0)
+
+- A turn whose answers are in counts even when its save is refused: the state stays,
+  turn.pending() is null, and nothing is asked for or charged again.
+- game.save.failure() is { code, full, message, tries } until that turn is saved, with what the
+  player has done since, null otherwise. full: there is no room, and deleting a save helps; one
+  value over the platform's limit for a single key is not full. Events: save:failed with the same
+  fields after each refusal, save:recovered once it is saved. save:recovered comes after a load,
+  a new game or a copy that is under way, so a turn may be started from it.
+- The game saves again by itself: a few times quickly, then once a minute, and at the next
+  turn, checkpoint() or slot change. A move the card dispatches meanwhile is saved with it.
+  game.save.retry() tries now and resolves to { ok }.
+- turn.run(), turn.retry() and ai.call() try to save that turn first, then go out either way.
+  Only while the store still has that very turn as on its way are they refused before anything
+  is sent (sent: false, charged 0, the store's own code): the player retries once it is saved.
+  Do not start the step again by yourself on save:recovered; the player may have moved on.
+- Before it saves such a turn again it reads the chat's calls. Played on elsewhere meanwhile, the newer
+  game stays and this page is locked with newer_progress. Known limits: a page that is closed or
+  turns to another chat before the next try cannot ask, and its save replaces what another device did
+  since; so does any save of it when that was a new game or free moves with no call since.
+- The player can always leave: another chat plays on, and coming back brings the paid turn back. A
+  move made after it is lost if the store never took it.
+- game.save.waiting() is true while writes wait for the platform's limit (20 a minute), with the
+  events save:waiting and save:caught-up. What they hold is on this page only: a reload brings back
+  each paid turn, and the player may have to make the free moves after the last one again.
+- Until it is saved, game.save.startNew() may return false, and game.slots.load(), startNew()
+  and saveAs() reject with the store's error; game.slots.remove() works, and saves again.
+- game-turn-ux 1.14.0 shows this as state.unsaved and state.savesWaiting.
+
 ## Save slots (1.1.0, opt in)
 
 createGame(definition, sdk, { slots: true }) keeps each game in one compressed
@@ -394,7 +423,8 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 ### Going on without a press (1.9.8)
 
 - game-turn-ux 1.13.2 does this for a card. For a bar of your own:
-  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone(job) waits for a
+  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone() hands job
+  { permitted }: permitted() is false once another page has stopped or given up the turn; send nothing then. alone(job) waits for a
   restore under way, then runs job() only while no other page of this browser plays a turn of this game;
   it resolves to whether job() ran, and to false as well where the browser has no Web Locks. Another
   device is not seen.

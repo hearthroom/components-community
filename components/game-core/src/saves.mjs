@@ -16,6 +16,10 @@ const OWN_KEYS = Object.freeze([META, ...KEYS, PENDING, ...PARKED]);
 const MAX_HG = 8 * 1024;
 // The stage's refusals for room (moonstage create-sdk.ts save.set).
 const STAGE_FULL = /save value is too large|save quota exceeded/i;
+// One value is over what a single key may hold: deleting other saves does not help.
+const TOO_LARGE = /save value is too large/i;
+// Every way the platform says that a save has no room.
+const NO_ROOM = /save value is too large|too many save keys|save quota exceeded|saves are full/i;
 const PAGE_LIMIT = 100;
 const SAVE_RATE_LIMIT = 20;
 const SAVE_WINDOW_MS = 60_000;
@@ -28,8 +32,13 @@ const QUIET_MS = 60_000;
 const JUST_OPENED_MS = 120_000;
 const COALESCE_MAX_WAIT_MS = 10_000;
 const RATE_LIMIT_BACKOFF_MS = [250, 500, 1000, 2000, 3000, 5000];
+const WORTH_TELLING_MS = 2000;
 const RATE_LIMIT_MAX_WAIT_MS = SAVE_WINDOW_MS + 5_000;
 const COALESCE_MAX_FAILURES = 5;
+// After those, a turn the store refuses is tried again this often for as long as the page is open.
+const SLOW_RETRY_MS = 60_000;
+// How long a refused save waits to hear whether the game was played on elsewhere.
+const RECHECK_MS = 5_000;
 
 function abortError() {
   return Object.assign(new Error('Aborted'), { name: 'AbortError', code: 'ABORTED' });
@@ -384,7 +393,28 @@ export function saveSystem(runtime) {
   const writes = [];
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
+  // A write waits for the platform's limit, others behind it: what they hold is on this page only.
+  let waitingInLine = false;
+  // before: how long the same write has waited already.
+  const waitInLine = (delay, signal, before = 0) => {
+    if (before + delay >= WORTH_TELLING_MS && !waitingInLine) { waitingInLine = true; emit('save:waiting', {}); }
+    return waitAbortable(delay, signal);
+  };
+  function leaveLine() {
+    writeQueueActive -= 1;
+    if (writeQueueActive || !waitingInLine) return;
+    waitingInLine = false;
+    if (!runtime.disposed) emit('save:caught-up', {});
+  }
   let dirtyPending = null;
+  // The last turn that ended without reaching the store, until a save holds it: { error, epoch,
+  // held, room, moves }. held: the store still has this very turn as one on its way, so a page opened later
+  // takes its answer back; writing over that copy without saving the turn would lose it. room: the
+  // store has said since the last save that it has no room; an error of another kind does not undo it.
+  // moves: the turn itself is stored, the player's moves since are too many to go with it.
+  let failure = null;
+  // Errors of a write itself, told apart from anything else a turn may throw.
+  const refusedWrites = new WeakSet();
   // The game line (execution) of the save this page restored. Paid calls of that line made after
   // the save was written, by a page that closed or failed to save before writing them, can be
   // adopted from the platform's records; calls of any other line are another page's progress.
@@ -877,6 +907,12 @@ export function saveSystem(runtime) {
   async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
+    // Since when this write has waited, for the window here or at the platform's word.
+    let waitingSince = null;
+    const waitLine = (delay) => {
+      waitingSince ??= Date.now();
+      return waitInLine(delay, waitSignal, Date.now() - waitingSince);
+    };
     const waitSignal = combinedSignal(signal, allowPostEpoch);
 
     async function sleepForRateLimit(error) {
@@ -885,7 +921,11 @@ export function saveSystem(runtime) {
       if (allowPostEpoch && runtime.progressLock) return false;
       const now = Date.now();
       firstRateLimitAt ??= now;
-      if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) throw error;
+      if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) {
+        // The write is given up: refused like any other.
+        if (error && typeof error === 'object') refusedWrites.add(error);
+        throw error;
+      }
       const retryAfterSec = Number(error?.data?.retryAfter ?? error?.retryAfter);
       let delay;
       if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
@@ -900,7 +940,7 @@ export function saveSystem(runtime) {
       }
       retryAttempt += 1;
       const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
-      await waitAbortable(Math.min(delay, remaining), waitSignal);
+      await waitLine(Math.min(delay, remaining));
       return true;
     }
 
@@ -922,7 +962,7 @@ export function saveSystem(runtime) {
           pruneWrites(now);
           if (writes.length < SAVE_RATE_LIMIT) break;
           const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
-          await waitAbortable(delay, waitSignal);
+          await waitLine(delay);
         }
       }
 
@@ -969,6 +1009,7 @@ export function saveSystem(runtime) {
           continue;
         }
         writes.push(sentAt);
+        if (error && typeof error === 'object') refusedWrites.add(error);
         throw error;
       }
     }
@@ -986,7 +1027,7 @@ export function saveSystem(runtime) {
           epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made,
         });
       } finally {
-        writeQueueActive -= 1;
+        leaveLine();
       }
     });
     writeQueue = next.catch(() => {});
@@ -999,12 +1040,13 @@ export function saveSystem(runtime) {
       discardDirty();
       return;
     }
-    if ((dirtyPending.failures ?? 0) >= COALESCE_MAX_FAILURES) return;
+    if (!failure && (dirtyPending.failures ?? 0) >= COALESCE_MAX_FAILURES) return;
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
     let delay;
     if (afterFailure) {
       const failures = Math.max(1, dirtyPending.failures ?? 1);
-      delay = Math.min(COALESCE_MAX_WAIT_MS, COALESCE_DEBOUNCE_MS * (2 ** (failures - 1)));
+      delay = Math.min(failures > COALESCE_MAX_FAILURES ? SLOW_RETRY_MS : COALESCE_MAX_WAIT_MS,
+        COALESCE_DEBOUNCE_MS * (2 ** (failures - 1)));
     } else {
       const elapsed = Date.now() - dirtyPending.firstDirtyAt;
       const remainingMax = COALESCE_MAX_WAIT_MS - elapsed;
@@ -1016,7 +1058,8 @@ export function saveSystem(runtime) {
     }
     dirtyTimer = setTimeout(() => {
       dirtyTimer = null;
-      void flushCoalesced();
+      const again = failing();
+      void (again?.moves ? saveRefused() : again ? playedOnElsewhere().then(() => flushCoalesced()) : flushCoalesced());
     }, delay);
     dirtyTimer?.unref?.();
   }
@@ -1047,17 +1090,21 @@ export function saveSystem(runtime) {
     }
   }
 
+  const withLatest = (task) => ({
+    ...task,
+    commands: runtime.rows.filter((command) => command.g > task.startG),
+    carry: [...runtime.carry, ...runtime.rows].filter((command) => command.g <= task.startG && command.g > runtime.sentThrough),
+    sentThrough: runtime.sentThrough,
+    replayBaseline: runtime.base,
+  });
+  const newestMove = () => runtime.rows.at(-1)?.g;
+  const latestBytes = (task) => journalBytes(packJournals(journalsWith(withLatest(task))));
+
+  /** The finished turn with what the player has done since, or the same task when that does not fit. */
   function refreshCompletedTask(task, epoch) {
     if (!task?.completed || epoch !== runtime.epoch) return task;
-    const next = {
-      ...task,
-      commands: runtime.rows.filter((command) => command.g > task.startG),
-      carry: [...runtime.carry, ...runtime.rows].filter((command) => command.g <= task.startG && command.g > runtime.sentThrough),
-      sentThrough: runtime.sentThrough,
-      replayBaseline: runtime.base,
-    };
-    const packed = packJournals(journalsWith(next));
-    return journalBytes(packed) <= budget() ? next : task;
+    const next = withLatest(task);
+    return latestBytes(next) <= budget() ? next : task;
   }
 
   function isDetachedTaskSupersededLocally(task) {
@@ -1072,12 +1119,15 @@ export function saveSystem(runtime) {
     return Boolean(localCovers);
   }
 
+  /** Resolves to true once written, to the store's error, or to nothing when it was not tried. */
   function writeDetachedTask(task, { sync = false } = {}) {
     if (!task || !runtime.capabilities().saves || runtime.progressLock) return Promise.resolve();
+    let tried = false;
     const materializeDetached = () => {
       if (isDetachedTaskSupersededLocally(task)) return null;
       const packed = packJournals(journalsWith(task));
       if (journalBytes(packed) > budget()) return null;
+      tried = true;
       return {
         value: packed,
         position: task.position,
@@ -1117,10 +1167,10 @@ export function saveSystem(runtime) {
                 throw error;
               },
             ).finally(() => {
-              writeQueueActive -= 1;
+              leaveLine();
             });
             writeQueue = Promise.all([writeQueue, started, tracked]).then(() => {}, () => {});
-            lastDetachedFlush = tracked.catch(() => {});
+            lastDetachedFlush = tracked.then(() => true, (error) => error);
             return lastDetachedFlush;
           }
         } catch (error) {
@@ -1132,27 +1182,55 @@ export function saveSystem(runtime) {
       }
     }
 
-    const queued = set(PENDING, materializeDetached, task.position, task.inFlight, { allowPostEpoch: true }).catch(() => {});
+    const queued = set(PENDING, materializeDetached, task.position, task.inFlight, { allowPostEpoch: true })
+      .then(() => tried || undefined, (error) => error);
     lastDetachedFlush = queued;
     return queued;
   }
 
-  function flushCoalesced({ detach = false, sync = false } = {}) {
+  function flushCoalesced({ detach = false, sync = false, hidden = false } = {}) {
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
     if (!dirtyPending) return coalescedFlushInFlight ?? Promise.resolve();
+    let partial = false;
     if (dirtyPending.epoch === runtime.epoch) {
-      dirtyPending.task = clone(refreshCompletedTask(dirtyPending.task, dirtyPending.epoch));
+      const latest = refreshCompletedTask(dirtyPending.task, dirtyPending.epoch);
+      partial = latest === dirtyPending.task;
+      dirtyPending.task = clone(latest);
+    }
+    if (hidden && dirtyPending.epoch === runtime.epoch && failing()) {
+      // A page only hidden can still ask first. One that is left cannot, and writes: what this
+      // player did here since is on this page only.
+      armDirtyTimer({ afterFailure: true });
+      return playedOnElsewhere().then((newer) => (newer ? undefined : flushCoalesced()));
     }
     if (detach) {
       const snap = dirtyPending;
-      dirtyPending = null;
-      dirtyStreakSince = null;
-      dirtyStreakEpoch = null;
-      return writeDetachedTask(snap.task, { sync });
+      const { seq } = snap;
+      const g = newestMove();
+      // The page may only be hidden: a turn the store refused stays here to be saved later.
+      if (snap.epoch === runtime.epoch && failing()) armDirtyTimer({ afterFailure: true });
+      else {
+        dirtyPending = null;
+        dirtyStreakSince = null;
+        dirtyStreakEpoch = null;
+      }
+      return writeDetachedTask(snap.task, { sync }).then((written) => {
+        if (!written || snap.epoch !== runtime.epoch || runtime.progressLock || runtime.disposed) return;
+        if (written === true) {
+          if (dirtyPending === snap && snap.seq === seq && g === newestMove() && !partial) { discardDirty(snap.epoch); recovered(); }
+        } else if (dirtyPending || !isDetachedTaskSupersededLocally(snap.task)) {
+          // The next turn may have ended meanwhile: what was refused is then part of what it saves.
+          dirtyPending ??= snap;
+          dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
+          refuse(written, dirtyPending.task);
+          armDirtyTimer({ afterFailure: true });
+        }
+      });
     }
     if (coalescedFlushInFlight) return coalescedFlushInFlight;
 
     const initialEpoch = dirtyPending.epoch;
+    let written;
     let failed = false;
     writeQueueActive += 1;
     const job = writeQueue.then(async () => {
@@ -1165,22 +1243,31 @@ export function saveSystem(runtime) {
             : current.task;
           if (isDetachedTaskSupersededLocally(latestTask)) return null;
           const packed = packJournals(journalsWith(latestTask));
-          if (journalBytes(packed) > budget()) {
-            emit('save:over-budget', { bytes: journalBytes(packed) });
-            throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
+          const bytes = journalBytes(packed);
+          if (bytes > budget()) {
+            emit('save:over-budget', { bytes });
+            throw overBudget(bytes);
           }
+          written = newestMove();
           return {
             value: packed,
             position: latestTask.position,
             operation: latestTask.inFlight,
             source: latestTask.position,
-            meta: { seq: current.seq, epoch: current.epoch },
+            // The turn fits, what the player has done since does not.
+            meta: { seq: current.seq, epoch: current.epoch, partial: current.epoch === runtime.epoch && latestTask === current.task },
           };
         }, { epoch: initialEpoch, allowPostEpoch: false });
-        if (!res.skipped && res.meta && dirtyPending && dirtyPending.seq === res.meta.seq) {
+        if (!res.skipped && res.meta?.partial && dirtyPending?.seq === res.meta.seq && initialEpoch === runtime.epoch) {
+          failed = true;
+          dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
+          refuse(overBudget(latestBytes(dirtyPending.task)), dirtyPending.task, { moves: true });
+        } else if (!res.skipped && res.meta && dirtyPending && dirtyPending.seq === res.meta.seq &&
+            !(failing() && written !== newestMove())) {
           dirtyPending = null;
           dirtyStreakSince = null;
           dirtyStreakEpoch = null;
+          recovered();
         } else if (!res.skipped && res.meta) {
           dirtyStreakSince = Date.now();
           dirtyStreakEpoch = runtime.epoch;
@@ -1188,16 +1275,16 @@ export function saveSystem(runtime) {
       } catch (error) {
         failed = true;
         const terminal = runtime.progressLock || runtime.disposed || initialEpoch !== runtime.epoch ||
-          error?.code === 'save_over_budget' || error?.code === 'ABORTED' ||
-          error?.code === 'newer_progress' || error?.code === 'progress_unverified' ||
+          error?.code === 'ABORTED' || error?.code === 'newer_progress' || error?.code === 'progress_unverified' ||
           error?.message === 'Conversation changed';
         if (terminal) {
           discardDirty(initialEpoch);
         } else if (dirtyPending && dirtyPending.epoch === initialEpoch) {
           dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
+          refuse(error, dirtyPending.task);
         }
       } finally {
-        writeQueueActive -= 1;
+        leaveLine();
         if (coalescedFlushInFlight === job) coalescedFlushInFlight = null;
         if (dirtyPending) armDirtyTimer({ afterFailure: failed });
       }
@@ -1207,13 +1294,120 @@ export function saveSystem(runtime) {
     return job.catch(() => {});
   }
 
+  const roomRefusal = (error) => error?.code === 'save_over_budget' ||
+    (error?.code === 'INVALID_ARGS' && NO_ROOM.test(String(error?.message ?? '')));
+  const failing = () => (failure?.epoch === runtime.epoch ? failure : null);
+
+  function refuse(error, task, { moves = false } = {}) {
+    const stored = currentJournal(task.position);
+    const held = Boolean(stored && !stored.completed);
+    const first = !failing();
+    failure = { error, epoch: runtime.epoch, held, moves, task: clone(task),
+      room: !moves && (roomRefusal(error) || (!first && failure.room)),
+      tries: first ? 1 : failure.tries + 1 };
+    emit('save:failed', reportOf(failure));
+  }
+
+  function recovered() {
+    if (!failure) return;
+    const told = failing();
+    failure = null;
+    if (!told) return;
+    // A card may start a turn when it hears this. Not in the middle of loading another game: that
+    // turn would be sent for the game about to be replaced.
+    runtime.betweenSlotOps(() => { if (!runtime.disposed && !failing()) emit('save:recovered', {}); });
+  }
+
+  const tooLarge = (error) => error?.tooLarge === true || TOO_LARGE.test(String(error?.message ?? ''));
+  const reportOf = ({ error, tries }) => ({ code: error?.code ?? 'failed', full: roomRefusal(error) && !tooLarge(error),
+    message: String(error?.message ?? ''), tries });
+
+  /** The turn is over and the store refused it: it counts, and is saved as soon as the store takes
+   * it. False when the error says something else than that the write failed. */
+  function keepRefused(task, epoch, error) {
+    if (epoch !== runtime.epoch || error?.progressResult || !refusedWrites.has(error)) return false;
+    dirtyPending = { task: clone(task), epoch, firstDirtyAt: Date.now(), revision: runtime.revision, failures: 1, seq: ++dirtySeq };
+    refuse(error, task);
+    armDirtyTimer({ afterFailure: true });
+    return true;
+  }
+
+  /** Save the refused turn now, with what the player has done since. */
+  /** Before a refused turn is saved again: the store shows this page its saves as they were when it
+   * opened, but the chat's calls can be read again. Whoever played on elsewhere meanwhile has the
+   * newer game, and this page must not write over it. When nothing can be read it is saved as is. */
+  async function playedOnElsewhere() {
+    const { task } = dirtyPending ?? failure;
+    const now = failing();
+    // A later call of this very page is no one else's; what is known already is dealt with where it is written.
+    if (runtime.hasUnsavedTurn?.() || paidConflict(task.position, task.inFlight) === 'newer_progress') return false;
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, RECHECK_MS); });
+    try { await Promise.race([capture(), late]); } catch { /* unread */ } finally { clearTimeout(timer); }
+    if (!now || failing()?.epoch !== now.epoch || runtime.progressLock) return false;
+    // Played on here while it asked: that newer call is this page's own.
+    if ((dirtyPending ?? failure).task.turn !== task.turn || runtime.liveCall?.()) return false;
+    if (runtime.hasUnsavedTurn?.() || paidConflict(task.position, task.inFlight) !== 'newer_progress') return false;
+    discardDirty(runtime.epoch);
+    failure = null;
+    runtime.lockProgress('newer_progress');
+    return true;
+  }
+
+  async function saveRefused() {
+    if (!failing()) return true;
+    if (coalescedFlushInFlight) await coalescedFlushInFlight;
+    if (!failing()) return true;
+    if (runtime.progressLock || await playedOnElsewhere()) return false;
+    if (!failing()) return true;
+    // A later turn whose outcome is still unknown stands for this one: it is checked first.
+    if (runtime.hasUnsavedTurn?.()) return false;
+    // One the player gave up was answered all the same: the platform holds more than this turn, and
+    // the next step takes both from there. Written now, the turn would count as older progress.
+    const { position, inFlight } = (dirtyPending ?? failure).task;
+    if (paidConflict(position, inFlight) === 'newer_progress') {
+      discardDirty(runtime.epoch);
+      recovered();
+      return false;
+    }
+    dirtyPending ??= { task: clone(failure.task), epoch: runtime.epoch, firstDirtyAt: Date.now(),
+      revision: runtime.revision, failures: failure.tries, seq: ++dirtySeq };
+    const paused = dirtyPaused;
+    dirtyPaused = false;
+    try { await flushCoalesced(); } finally { if (paused) pauseCoalesce(); }
+    // A checkpoint holds where the game is, not every move that led there.
+    if (failing()?.moves && !runtime.busy && !runtime.restoring) await checkpoint();
+    return !failing();
+  }
+
+  /** A later turn went out and could not be saved either: it takes the refused one's place. */
+  function supersedeRefused() {
+    if (failing()) discardDirty(runtime.epoch);
+  }
+
+  /** The store's error while its copy of the last turn, as one on its way, is the only one there
+   * is; otherwise null. Nothing is sent or replaced until that is written. */
+  const holdSending = () => {
+    const now = failing();
+    if (!now?.held) return null;
+    const { message, code } = now.error;
+    return Object.assign(new Error(message), { code });
+  };
+
+  /** The code a step stopped by this refusal carries. */
+  const refusalCode = (error) => (roomRefusal(error) ? 'save_over_budget' : error?.code);
+
+  // The store still has the turn as on its way; this page has its result, or a later one.
+  const settledSince = (stored) => stored.execution === failure.task.execution &&
+    stored.turn <= failure.task.turn && sameConversation(stored, failure.task.position);
+
   function awaitCoalescedFlush() {
     return coalescedFlushInFlight ?? Promise.resolve();
   }
 
-  function flushForLifecycle({ detach = true, sync = true } = {}) {
+  function flushForLifecycle({ detach = true, sync = true, hidden = false } = {}) {
     if (!dirtyPending) return Promise.resolve();
-    return flushCoalesced({ detach, sync });
+    return flushCoalesced({ detach, sync, hidden });
   }
 
   function onPlayerDispatch() {
@@ -1222,7 +1416,7 @@ export function saveSystem(runtime) {
     dirtyPending.revision = runtime.revision;
     dirtyPending.failures = 0;
     dirtyPending.seq = ++dirtySeq;
-    void flushCoalesced({ detach: false });
+    void (failing() ? playedOnElsewhere().then(() => flushCoalesced()) : flushCoalesced());
   }
 
   function flushTaskNow(task, epoch, { sync = true } = {}) {
@@ -1266,7 +1460,7 @@ export function saveSystem(runtime) {
     const bytes = journalBytes(packed);
     if (bytes > budget()) {
       emit('save:over-budget', { bytes });
-      throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
+      throw overBudget(bytes);
     }
     const firstDirtyAt = dirtyStreakEpoch === epoch && dirtyStreakSince !== null ? dirtyStreakSince : Date.now();
     dirtyStreakSince = firstDirtyAt;
@@ -1752,8 +1946,12 @@ export function saveSystem(runtime) {
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
         await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made });
-        if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
+        // A move the game made while this was written is not in it: an unsaved turn stays unsaved
+        // until that is stored too.
+        if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision &&
+            !(failing() && newestMove() > frame.machine.g)) {
           discardDirty(epoch);
+          recovered();
         }
         if (epoch === runtime.epoch && !signal?.aborted && heldBy(frame.machine)(currentJournal(position))) {
           try { await clearPending(position, true, { heldBy: heldBy(frame.machine) }); } catch { /* checkpoint already durable in META */ }
@@ -1796,6 +1994,9 @@ export function saveSystem(runtime) {
   async function guardedCheckpoint(label) {
     if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
     const epoch = runtime.epoch;
+    // A checkpoint beside a turn still stored as on its way would be taken for an older save.
+    if (failing() && !await saveRefused() && failing()?.held) return { ok: false, reason: failure.room ? 'over-budget' : 'denied' };
+    if (epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
     const result = await checkpoint(label);
     if (result.ok && epoch === runtime.epoch && heldBy(result.record?.machine)(currentJournal())) {
       try {
@@ -2113,7 +2314,26 @@ export function saveSystem(runtime) {
     }
   }
 
-  async function writePending(task, { reserve = 0 } = {}) {
+  async function writePending(task, options) {
+    const kept = failing() && dirtyPending;
+    try {
+      await writeJournal(task, options);
+    } catch (error) {
+      // The turn the store refused before is still not saved.
+      if (kept && !dirtyPending && failing()) dirtyPending = kept;
+      throw error;
+    }
+    recovered();
+  }
+
+  function overBudget(bytes) {
+    const error = turnError('save_over_budget', 'Pending turn exceeds the storage budget');
+    if (limits.maxTotalBytes == null || bytes > limits.maxValueBytes) error.tooLarge = true;
+    refusedWrites.add(error);
+    return error;
+  }
+
+  async function writeJournal(task, { reserve = 0 } = {}) {
     if (dirtyPending && dirtyPending.epoch === runtime.epoch && sameConversation(dirtyPending.task, task.position)) {
       discardDirty(runtime.epoch);
     }
@@ -2124,14 +2344,14 @@ export function saveSystem(runtime) {
     const bytes = journalBytes(initialPacked, limit);
     if (bytes > limit) {
       emit('save:over-budget', { bytes });
-      throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
+      throw overBudget(bytes);
     }
     await set(PENDING, () => {
       const packed = packJournals(journalsWith(snapshotTask, limit));
       const nextBytes = journalBytes(packed, limit);
       if (nextBytes > limit) {
         emit('save:over-budget', { bytes: nextBytes });
-        throw turnError('save_over_budget', 'Pending turn exceeds the storage budget');
+        throw overBudget(nextBytes);
       }
       return {
         value: packed,
@@ -2226,8 +2446,9 @@ export function saveSystem(runtime) {
     try {
       const data = JSON.parse(text);
       const machine = parseSnapshot(data);
+      const { epoch } = runtime;
       const hash = await hashState(machine.state);
-      if (runtime.busy || runtime.progressLock || identityBlocked) return false;
+      if (epoch !== runtime.epoch || runtime.busy || runtime.progressLock || identityBlocked) return false;
       const position = currentPosition && { ...currentPosition, paid: [] };
       if (paidConflict(position)) return false;
       discardDirty();
@@ -2471,7 +2692,7 @@ export function saveSystem(runtime) {
     (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    if (runtime.busy || runtime.progressLock || identityBlocked || failing()?.held || (!pass && stateBehind()) || typeof seed !== 'string') return false;
     pass?.apply();
     discardDirty();
     abortEpochWaits();
@@ -2487,15 +2708,25 @@ export function saveSystem(runtime) {
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew: (seed) => startNew(seed),
+    api: {
+      /** Why the last turn is not saved yet ({ code, full, message, tries }), or null. */
+      failure() { const now = failing(); return now ? reportOf(now) : null; },
+      /** Try to save it now; the game also does so by itself. Resolves to { ok }. While a turn is
+       * running nothing is tried: that turn's own save carries it. */
+      retry: async () => ({ ok: runtime.busy ? !failing() : await saveRefused() }),
+      /** Whether writes are waiting for the platform's limit (20 a minute). */
+      waiting: () => waitingInLine,
+      checkpoint: guardedCheckpoint, restore: open, historyAvailable, slots, startNew: (seed) => startNew(seed),
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
     passOver, adoptSlot, startNewGame: startNew, canSwitch,
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
-    pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
+    pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, keepRefused, saveRefused, supersedeRefused, holdSending, refusalCode, isRefused: (error) => refusedWrites.has(error), isFailing: () => Boolean(failing()),
+    onPlayerDispatch, discardDirty, abortEpochWaits,
     pending: (position) => {
       const task = currentJournal(position);
+      if (task && failing() && settledSince(task)) return null;
       return task?.completed ? null : task;
     },
     conversation(id) {

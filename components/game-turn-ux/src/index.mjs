@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.13.2';
+export const VERSION = '1.14.0';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{
@@ -33,6 +33,7 @@ const CSS = `@layer hr-comp{
 .hr-turn-actions{flex:none;display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:auto}
 .hr-turn-btn,.hr-turn-report-btn{flex:none;box-sizing:border-box;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--chat-accent,#ff6d97) 55%,transparent);background:color-mix(in srgb,var(--chat-accent,#ff6d97) 14%,transparent);color:var(--chat-text,#fff);font:inherit;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;cursor:pointer}
 .hr-turn-btn--secondary,.hr-turn-report-btn{border-color:var(--chat-border,#333);background:var(--chat-bg,#17181a)}
+.hr-turn-btn:disabled{opacity:.45;cursor:default}
 .hr-turn-close{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--chat-text,#fff);cursor:pointer}
 .hr-turn-close::before{content:'';position:absolute;inset:-4px}
 .hr-turn-close svg{width:18px;height:18px}
@@ -206,7 +207,11 @@ export function createTurnUx(options = {}) {
     };
 
     function paint(state) {
+      // Not sent because the turn before is not saved: once it is, the step is the player's to retry.
+      if (state.unsaved && state.error?.key === 'slots_full') retriedFreed = true;
       bar.dataset.status = state.status;
+      if (state.savesWaiting && ['ready', 'running'].includes(state.status)) { paintSavesWaiting(); paintError(state); return; }
+      if (state.status === 'ready' && state.unsaved) { paintUnsaved(state.unsaved); paintError(state); return; }
       if (state.status === 'ready' && paintLow()) { paintError(state); return; }
       if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
       bar.hidden = false;
@@ -277,6 +282,36 @@ export function createTurnUx(options = {}) {
       }
       if (action) bar.append(action);
       paintError(state);
+    }
+
+    // Writes wait for the platform's limit: a step going out waits with them.
+    function paintSavesWaiting() {
+      bar.hidden = false;
+      bar.dataset.status = 'saves_waiting';
+      mark.innerHTML = '<span class="hr-turn-dot hr-turn-dot--run"></span>';
+      bar.setAttribute('aria-live', spoken === 'saves_waiting' ? 'off' : 'polite');
+      spoken = 'saves_waiting';
+      line.textContent = text.saves_waiting;
+      action?.remove(); action = null;
+    }
+
+    // The last turn is not saved yet: said between turns until the store takes it. The game goes on.
+    function paintUnsaved({ reason, saving }) {
+      bar.hidden = false;
+      bar.dataset.status = 'unsaved';
+      mark.innerHTML = '<span class="hr-turn-dot hr-turn-dot--danger"></span>';
+      bar.setAttribute('aria-live', spoken === `unsaved|${reason}` ? 'off' : 'polite');
+      spoken = `unsaved|${reason}`;
+      line.textContent = text[`unsaved_${reason}`];
+      action?.remove();
+      action = doc.createElement('div');
+      action.className = 'hr-turn-actions';
+      const panel = reason === 'full' && typeof options.onOpenSlots === 'function';
+      if (panel) action.append(makeBtn(slotWords.openSlots, 'open-slots', false, () => options.onOpenSlots()));
+      const again = makeBtn(saving ? text.saving : text.saveAgain, 'save-again', panel, () => { core.saveAgain().catch(() => {}); });
+      again.disabled = Boolean(saving);
+      action.append(again);
+      bar.append(action);
     }
 
     // Between turns, a game with slots running out says so until the player opens the save
