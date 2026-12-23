@@ -171,7 +171,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       ...(f?.step ? { step: f.step } : {}), ...(f?.actorLabel ? { actorLabel: f.actorLabel } : {}),
       ...(raw ? { raw } : {}),
       ...(f?.reason ? { reason: f.reason } : {}), ...(f?.rowStatus ? { rowStatus: f.rowStatus } : {}),
-      ...(f?.sent === false ? { sent: false } : {}), ...(f?.heldBySave ? { heldBySave: true } : {}),
+      ...(f?.sent === false ? { sent: false } : {}),
       ...(f?.name ? { name: f.name } : {}), ...(f?.message ? { message: f.message } : {}),
       ...(autoUsed > 0 ? { attempts: autoUsed } : {}),
     });
@@ -200,7 +200,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       : typeof error?.step === 'string' ? Math.max(0, (steps ?? []).findIndex((s) => s?.step === error.step)) : 0;
     failure = { key: keyOfThrown(error), step: typeof error?.step === 'string' ? error.step : steps?.[0]?.step, actorLabel: labelOf(steps, at),
       raw: typeof error?.code === 'string' ? error.code : undefined,
-      ...(error?.sent === false ? { sent: false } : {}), ...(error?.heldBySave ? { heldBySave: true } : {}), thrown: true,
+      ...(error?.sent === false ? { sent: false } : {}), thrown: true,
       name: clip(error?.name || 'Error', 40), message: clip(error?.message ?? error) };
   }
 
@@ -228,7 +228,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
-      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping && rest.continues === state.continues &&
+      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
     const saves = savesNow();
     if (same && sameSaves(saves)) return;
@@ -265,24 +265,6 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const { unsaved: _u, savesWaiting: _w, ...rest } = state;
     state = freeze({ ...rest, ...saves });
     tell();
-  }
-
-  // state.continues: the step was not sent because the turn before it is not saved yet. It goes on
-  // by itself, as if Retry were pressed, once the save gets through. Anything else that happens
-  // first (the player stops, closes the line, skips, moves, goes elsewhere) leaves it to them.
-  function goOnWhenSaved() {
-    if (!live || running || skipping || !state.continues) return;
-    if (lockStatus() || ownsPending(pendingInfo())) { leaveToPlayer(); return; }
-    let unsaved = null;
-    try { unsaved = game.save.failure(); } catch { /* host gone */ }
-    if (!unsaved) retry().catch(() => {});
-  }
-  function leaveToPlayer() {
-    if (!live || !state.continues) return false;
-    const { continues: _c, ...rest } = state;
-    state = freeze(rest);
-    tell();
-    return true;
   }
 
   /** The player's Save again on state.unsaved. Resolves to whether everything is saved now. */
@@ -456,7 +438,6 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (lock) { set(barrier ? { status: 'ready' } : { status: 'locked', code: lock }); return state; }
     const pending = pendingInfo();
     if (ownsPending(pending)) { set({ status: 'needs_reconcile' }); return state; }
-    if (state.continues) return state;
     const retryInfo = retryableInfo();
     if (retryInfo && !(barrier && retryInfo.channel === 'main')) {
       if (state.status === 'ready' || state.status === 'needs_reconcile' || state.status === 'locked') {
@@ -524,10 +505,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const own = ['none', 'some', 'unknown'].includes(error?.stepCharge) ? error.stepCharge : turnOwn;
     const words = withEarlier(own, failure?.step, turnOwn);
     const canRetry = canRetryNow() || Boolean(lastSteps?.length);
-    set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}),
-      ...(error.heldBySave && !halted ? { continues: true } : {}) });
-    // The save may have got through before this was heard of.
-    goOnWhenSaved();
+    set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
   }
 
   /** The card's own stop button. Stops the call on its way (it settles at what it used), a pause
@@ -537,7 +515,6 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live) return false;
     if (!running && continuing) { halted = true; return true; }
     if (!running) {
-      if (leaveToPlayer()) return true;
       if (timer === null || state.status !== 'rate_limited') return false;
       halted = true;
       stopTimer();
@@ -854,7 +831,6 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       return true;
     } finally {
       skipping = false;
-      goOnWhenSaved();
     }
   }
 
@@ -891,10 +867,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (!running) set({ status: 'ready' });
     }));
     for (const type of ['save:failed', 'save:recovered', 'save:waiting', 'save:caught-up', 'route:invalidate']) offs.push(game.on(type, markSaves));
-    offs.push(game.on('save:recovered', goOnWhenSaved));
     offs.push(game.on('state:change', (e) => {
-      // The step was planned before this move: sending it is the player's to say.
-      if (e?.reason === 'command' && !running) leaveToPlayer();
       if (e?.reason === 'restore' && !running) refresh();
     }));
   }

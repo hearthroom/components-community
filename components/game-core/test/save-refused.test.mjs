@@ -158,17 +158,19 @@ for (const [name, make] of Object.entries(refusals)) {
   });
 }
 
-test('the platform says it is full and nothing can be written: no more paid turns on top of an unsaved one', async () => {
+test('the platform says it is full and nothing can be written: the player plays on, as before, and all of it is saved once there is room', async () => {
   const p = platform();
   const [A, a] = await p.begin();
   const gate = refuse(A, refusals.full, { live: false });
   assert.deepEqual(rows(await a.turn.run(step)), [applied]);
   await until(() => a.save.failure(), 'the failed save');
-  assert.equal(await codeOf(a.turn.run(step)), 'INVALID_ARGS');
-  assert.equal(p.ops.size, 2);
-  gate.on = false;
   assert.deepEqual(rows(await a.turn.run(step)), [applied]);
-  assert.equal(a.state.value, 9);
+  assert.deepEqual([a.state.value, a.save.failure()?.full], [9, true]);
+  gate.on = false;
+  assert.deepEqual(await a.save.retry(), { ok: true });
+  A.close();
+  const c = await reopened(p);
+  assert.deepEqual([c.state.value, c.locked, p.ops.size], [9, null, 3]);
 });
 
 test('a dropped connection does not keep the player from playing on, as before', async () => {
@@ -627,7 +629,6 @@ for (const ends of ['refused', 'saved']) test(`the next turn ends while a hidden
   }
   await until(() => a.save.failure(), 'the failed save');
   assert.deepEqual([failed.length > 0, a.save.failure()?.full], [true, true]);
-  assert.equal(await codeOf(a.turn.run(step)), 'INVALID_ARGS');
   assert.deepEqual([a.state.value, p.ops.size], [9, 3]);
   on = false;
   await until(() => !a.save.failure(), 'the save');
@@ -720,17 +721,6 @@ test('a move too large for any save: it is never called saved, and the turn befo
   assert.deepEqual([c.state.value, c.state.vote, c.locked], [6, undefined, null]);
 });
 
-test('the platform said it is full, then the connection drops: still no paid turn on top of an unsaved one', async () => {
-  const p = platform();
-  const [A, a] = await p.begin();
-  refuse(A, refusals.full);
-  await a.turn.run(step);
-  await until(() => a.save.failure(), 'the failed save');
-  A.fail = (key) => (key.startsWith('hg') ? refusals.offline() : null);
-  const error = await a.turn.run(step).then(() => null, (e) => e);
-  assert.deepEqual([error?.code, error?.sent, error?.charged, p.ops.size], ['NETWORK', false, 0, 2]);
-});
-
 test('an answer is unknown and the store then says it is full: it can be checked or given up, and another game opened', async () => {
   for (const act of ['resume', 'cancel']) {
     const p = platform();
@@ -747,7 +737,6 @@ test('an answer is unknown and the store then says it is full: it can be checked
     if (act === 'resume') {
       await game.turn.resume({ manual: true });
       assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure()?.full], [9, null, true]);
-      assert.equal(await codeOf(game.turn.run(step)), 'INVALID_ARGS');
     } else {
       // The platform answered it all the same: the next step finds it there instead of locking.
       await game.turn.cancel();
@@ -762,7 +751,7 @@ test('an answer is unknown and the store then says it is full: it can be checked
   }
 });
 
-test('a failed step is kept while the store has no room: Retry sends it once there is', async () => {
+test('a failed step is kept while the store has no room: Retry sends that step only, as before', async () => {
   const p = platform();
   const [tab, game] = await p.begin();
   const { run } = tab.sdk.context;
@@ -770,13 +759,14 @@ test('a failed step is kept while the store has no room: Retry sends it once the
   tab.sdk.context.run = async (...args) => { if (p.ops.size === 2) throw refusal('RATE_LIMITED', 'wait')(); return run(...args); };
   assert.deepEqual((await game.turn.run(plan(2))).rows.map((r) => r.status), ['applied', 'stopped']);
   await until(() => game.save.failure(), 'the failed save');
-  const error = await game.turn.retry().then(() => null, (e) => e);
-  assert.deepEqual([error?.code, error?.sent, error?.charged, p.ops.size], ['INVALID_ARGS', false, 0, 2]);
-  assert.equal(game.turn.retryable()?.steps?.length, 1, 'it can still be retried');
+  assert.equal(game.turn.retryable()?.steps?.length, 1, 'it can be retried');
   tab.sdk.context.run = run;
-  gate.on = false;
   assert.deepEqual(rows(await game.turn.retry()), [applied]);
-  assert.deepEqual([game.state.value, p.ops.size], [9, 3]);
+  assert.deepEqual([game.state.value, p.ops.size, game.save.failure()?.full], [9, 3, true]);
+  gate.on = false;
+  assert.deepEqual(await game.save.retry(), { ok: true });
+  tab.close();
+  assert.equal((await reopened(p)).state.value, 9);
 });
 
 test('deleting the saves of an older version makes room too', async () => {

@@ -20,14 +20,10 @@ and run every AI turn through it:
   when the platform gives a wait time, otherwise it clears after 15 s without a number.
 - state.unsaved ({ reason: 'full' | 'write', saving? }, 1.14.0 with game-core 1.10.0) says the
   last turn counts and is not saved yet. It can come with any status and is not one: do not
-  disable play for it, a step that must wait is held back by itself. The game saves again by itself. The bar shows it while the status is
-  ready, with Save again (core.saveAgain()), and View saves (onOpenSlots) when the space is
+  disable play for it. The game saves again by itself; a step that must wait for the save ends as
+  failed_uncharged with Retry. The bar shows state.unsaved while the status is ready, with Save again (core.saveAgain()), and View saves (onOpenSlots) when the space is
   full. A store that is full is shown at once; any other write that failed is not, the second
   in a row is. A card with its own status line reads state.unsaved in onStatusChange and calls saveAgain() from its button.
-- state.continues (true, with failed_uncharged or failed_charged) says the step was not sent because
-  the turn before it is not saved. execute() has rejected; do not run the step again yourself. It goes
-  on once the save gets through, as if Retry were pressed. It is left to the player (Retry stays) after
-  stop(), a closed line, Skip, a command dispatched to the game, another chat or another game.
 - state.savesWaiting (true, any status): writes wait for the platform's limit of 20 a minute. The bar
   says that leaving now may cost the last few moves.
 - The bar never shows prices or amounts. getState().charge is 'none', 'some' or

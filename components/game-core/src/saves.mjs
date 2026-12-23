@@ -905,6 +905,12 @@ export function saveSystem(runtime) {
   async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
+    // Since when this write has waited, for the window here or at the platform's word.
+    let waitingSince = null;
+    const waitLine = (delay) => {
+      waitingSince ??= Date.now();
+      return waitInLine(delay, waitSignal, Date.now() - waitingSince);
+    };
     const waitSignal = combinedSignal(signal, allowPostEpoch);
 
     async function sleepForRateLimit(error) {
@@ -932,7 +938,7 @@ export function saveSystem(runtime) {
       }
       retryAttempt += 1;
       const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
-      await waitInLine(Math.min(delay, remaining), waitSignal, now - firstRateLimitAt);
+      await waitLine(Math.min(delay, remaining));
       return true;
     }
 
@@ -954,7 +960,7 @@ export function saveSystem(runtime) {
           pruneWrites(now);
           if (writes.length < SAVE_RATE_LIMIT) break;
           const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
-          await waitInLine(delay, waitSignal);
+          await waitLine(delay);
         }
       }
 
@@ -1348,11 +1354,11 @@ export function saveSystem(runtime) {
     if (failing()) discardDirty(runtime.epoch);
   }
 
-  /** The error for what must be written before anything is sent or replaced, or null: the store said
-   * it has no room, or its copy of the last turn, as one on its way, is the only one there is. */
+  /** The store's error while its copy of the last turn, as one on its way, is the only one there
+   * is; otherwise null. Nothing is sent or replaced until that is written. */
   const holdSending = () => {
     const now = failing();
-    if (!now || !now.held && !now.room) return null;
+    if (!now?.held) return null;
     const { message, code } = now.error;
     return Object.assign(new Error(message), { code });
   };

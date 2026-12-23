@@ -1482,10 +1482,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (saves.isFailing()) await orStopped(saves.saveRefused());
       if (runtime.progressLock) return reportProgressLock();
       if (runtime.epoch !== epoch) throw turnError('conversation_changed', 'Conversation changed');
-      // The turn before is not saved, and the store has no room for it or still has it as on its
-      // way: it is saved first. Before anything is written or planned, so that nothing is lost.
+      // The store still has the turn before as on its way, and does not take its end: another call
+      // now would leave a page opened later with two it cannot tell apart. Nothing is sent, as
+      // before 1.10.0, and the reason is the store's.
       const unsavedBefore = sends && !controller.signal.aborted ? saves.holdSending() : null;
-      if (unsavedBefore) throw Object.assign(markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' }), { heldBySave: true });
+      if (unsavedBefore) throw markNotSent(unsavedBefore, 0, { step: sends[0].step, stepIndex: 0, stepCharge: 'none' });
       return await operation(epoch);
     } catch (error) {
       if (error?.progressResult) return error.progressResult;

@@ -224,10 +224,7 @@ export function createGame(def, sdk, options = {}) {
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
   async function replacePlaying() {
-    const { epoch } = runtime;
     await storePlaying();
-    // The journals of the conversation opened meanwhile are its own.
-    if (epoch !== runtime.epoch) return;
     await saves.clearPending(undefined, true);
   }
   // The stream follows a load or a new game now when it can; if it cannot (a call still
@@ -363,7 +360,6 @@ export function createGame(def, sdk, options = {}) {
   }
 
   function restoreAfterNavigation() {
-    flushBeforeHideOrClose();
     saves.abortEpochWaits();
     runtime.routeReady = false;
     runtime.missingSave = null;
@@ -385,11 +381,15 @@ export function createGame(def, sdk, options = {}) {
     void saves.api.restore();
   };
   sdk.on?.('conversation:switch', (payload) => {
+    // Once: a second one would stand in line before the first write of the chat being opened.
     flushBeforeHideOrClose();
     saves.conversation(payload?.conversationId);
     restoreAfterNavigation();
   });
-  sdk.on?.('back', restoreAfterNavigation);
+  sdk.on?.('back', () => {
+    flushBeforeHideOrClose();
+    restoreAfterNavigation();
+  });
   sdk.on?.('dispose', () => {
     if (runtime.disposed) return;
     flushBeforeHideOrClose();

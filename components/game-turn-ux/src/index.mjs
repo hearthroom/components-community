@@ -207,6 +207,8 @@ export function createTurnUx(options = {}) {
     };
 
     function paint(state) {
+      // Not sent because the turn before is not saved: once it is, the step is the player's to retry.
+      if (state.unsaved && state.error?.key === 'slots_full') retriedFreed = true;
       bar.dataset.status = state.status;
       if (state.savesWaiting && ['ready', 'running'].includes(state.status)) { paintSavesWaiting(); paintError(state); return; }
       if (state.status === 'ready' && state.unsaved) { paintUnsaved(state.unsaved); paintError(state); return; }
@@ -360,8 +362,6 @@ export function createTurnUx(options = {}) {
     const stopSlots = game?.slots ? game.on?.('slots:change', () => {
       const now = core.getState();
       if (now.error?.key !== 'slots_full') retriedFreed = false;
-      // Held until the turn before it is saved: the core sends it then, or the player took it back.
-      else if (now.error.heldBySave) { /* not the bar's to retry */ }
       else if (now.canRetry && !retriedFreed) {
         let usage = null;
         try { usage = game.slots.usage(); } catch { /* host gone */ }
