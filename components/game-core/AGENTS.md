@@ -151,10 +151,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   is sent (sent: false, charged 0, the store's own code): the player retries once it is saved.
   Do not start the step again by yourself on save:recovered; the player may have moved on.
 - Before it saves such a turn again it reads the chat's calls. Played on elsewhere meanwhile, the newer
-  game stays and this page is locked with newer_progress. A page that closes or turns to another chat
-  cannot ask any more and writes nothing: the paid turn is taken back from the platform's record.
-  Known limit: a new game or free moves on
-  another device, with no call since, cannot be seen from here, and this page's save replaces them.
+  game stays and this page is locked with newer_progress. Known limits: a page that is closed or
+  turns to another chat before the next try cannot ask, and its save replaces what another device did
+  since; so does any save of it when that was a new game or free moves with no call since.
 - The player can always leave: another chat plays on, and coming back brings the paid turn back. A
   move made after it is lost if the store never took it.
 - game.save.waiting() is true while writes wait for the platform's limit (20 a minute), with the

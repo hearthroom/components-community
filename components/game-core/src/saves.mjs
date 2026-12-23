@@ -1197,11 +1197,11 @@ export function saveSystem(runtime) {
       partial = latest === dirtyPending.task;
       dirtyPending.task = clone(latest);
     }
-    if (detach && dirtyPending.epoch === runtime.epoch && failing() && failure.error?.code !== 'RATE_LIMITED') {
-      // A page only hidden can still ask first; one that goes cannot. Then the store keeps what it
-      // has, and the paid turn is taken back from the platform's record of it.
+    if (hidden && dirtyPending.epoch === runtime.epoch && failing()) {
+      // A page only hidden can still ask first. One that is left cannot, and writes: what this
+      // player did here since is on this page only.
       armDirtyTimer({ afterFailure: true });
-      return hidden ? playedOnElsewhere().then((newer) => (newer ? undefined : flushCoalesced())) : Promise.resolve();
+      return playedOnElsewhere().then((newer) => (newer ? undefined : flushCoalesced()));
     }
     if (detach) {
       const snap = dirtyPending;

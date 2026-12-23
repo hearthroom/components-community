@@ -216,7 +216,7 @@ for (const lang of LANGS) test(`the bar in ${lang}: writes that wait in line`, (
   ux.dispose();
 });
 
-for (const how of ['saved again by hand', 'by itself', 'a free move', 'hidden', 'closed']) test(`a page left with an unsaved turn does not write over what was played on elsewhere since (${how})`, async (t) => {
+for (const how of ['saved again by hand', 'by itself', 'a free move', 'hidden']) test(`a page left with an unsaved turn does not write over what was played on elsewhere since (${how})`, async (t) => {
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' }), before = globalThis.document;
   globalThis.document = doc;
   t.after(() => { if (before === undefined) delete globalThis.document; else globalThis.document = before; });
@@ -243,10 +243,33 @@ for (const how of ['saved again by hand', 'by itself', 'a free move', 'hidden', 
   if (how === 'by itself') await sleep(2600);
   if (how === 'a free move') game.dispatch('move', { by: 1 });
   if (how === 'hidden') { doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange')); }
-  if (how === 'closed') tab.close();
   await sleep(300);
   assert.equal(p.saved(), there, 'the newer game stays');
-  if (how !== 'closed') await until(() => game.locked === 'newer_progress', 'this page to say so');
+  await until(() => game.locked === 'newer_progress', 'this page to say so');
   assert.equal((await p.play(p.open())).state.value, there);
   ux.dispose();
+});
+
+for (const away of ['another chat', 'back']) test(`a turn the store refused once is there again after ${away}, with the move made since`, async () => {
+  const p = platform();
+  const tab = p.open(), gate = { on: false };
+  tab.fail = (key) => (gate.on && key.startsWith('hg-s') ? full() : null);
+  const game = await p.play(tab);
+  await game.save.startNew?.();
+  const first = { ...p.transcript };
+  gate.on = true;
+  await game.turn.run(step);
+  gate.on = false;
+  game.dispatch('move', { by: 100 });
+  const had = game.state.value;
+  if (away === 'back') tab.f.emit('back');
+  else {
+    Object.assign(p.transcript, { id: 'another', messages: [], contexts: [] });
+    tab.f.emit('conversation:switch', { conversationId: 'another' });
+    await sleep(200);
+    Object.assign(p.transcript, first, { contexts: p.transcript.contexts.length ? p.transcript.contexts : first.contexts });
+    tab.f.emit('conversation:switch', { conversationId: first.id });
+  }
+  await until(() => game.state.value === had, 'the game to be back');
+  assert.equal(game.locked, null);
 });
