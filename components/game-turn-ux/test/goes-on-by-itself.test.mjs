@@ -230,7 +230,8 @@ for (const how of ['shown', 'online'])
     p.last.settle(3);
     if (how === 'online') page.show();
     await rest();
-    assert.equal(ux.getState().status, 'needs_reconcile');
+    // Seen while the line is still bad: it is asking again. In the background it is not.
+    assert.deepEqual([ux.getState().status, ux.getState().rejoining], how === 'online' ? ['running', true] : ['needs_reconcile', undefined]);
     down = false;
     if (how === 'online') page.online(); else page.show();
     await until(() => ux.getState().status === 'ready' && game.state.value === 12, 'the turn to end');
@@ -256,12 +257,12 @@ test('shown again while the answer is still on its way: the turn is not touched'
   assert.deepEqual([ux.getState().status, game.state.value, p.ops.size], ['ready', 12, 4]);
 });
 
-test('still no answer: one check for each return, never in a loop', async () => {
+test('still no answer: a set number of tries for each return, never in a loop', async () => {
   const t = await left();
   t.old.close();
   const page = screen();
-  const { tab, ux } = await open({ ...t, p: { ...t.p, open: () => { const tab = t.p.open(); const { run } = tab.sdk.context; tab.tries = 0; tab.sdk.context.run = (...args) => { tab.tries++; void run; void args; return Promise.reject(offline()); }; return tab; } } }, { page });
-  await until(() => ux.seen.includes('running') && ux.getState().status === 'needs_reconcile', 'the first check to end');
+  const { tab, ux } = await open({ ...t, p: { ...t.p, open: () => { const tab = t.p.open(); const { run } = tab.sdk.context; tab.tries = 0; tab.sdk.context.run = (...args) => { tab.tries++; void run; void args; return Promise.reject(offline()); }; return tab; } } }, { page, ...fast([]) });
+  await until(() => ux.seen.includes('running') && ux.getState().status === 'needs_reconcile' && tab.tries >= 6, 'the first tries to end');
   const { tries } = tab;
   await sleep(400);
   assert.equal(tab.tries, tries);
@@ -463,6 +464,172 @@ test('turned to another chat while its own check waits for a free place in the m
   await rest();
   assert.equal(sends, before);
 });
+
+// The page opens and its first requests get no answer; `up()` brings the platform back.
+const fast = (waits) => ({ setTimer: (job, ms) => { waits.push(ms); return setTimeout(job, ms / 200); }, clearTimer: clearTimeout });
+async function unanswered({ refuse = offline, locks, page = screen(), out = 0 } = {}) {
+  const t = await left(out, { locks });
+  t.old.close(); t.call.settle(3);
+  const tab = t.p.open(); opened.push(tab);
+  const { run } = tab.sdk.context;
+  const net = { down: true, asked: 0, keys: new Set() };
+  tab.sdk.context.run = (...args) => { if (!net.down) return run(...args); net.asked++; net.keys.add(args[2].idempotencyKey); return Promise.reject(refuse()); };
+  const game = await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage });
+  const waits = [];
+  return Object.assign(t, { tab, game, net, waits, page, ux: bar(game, { page, ...fast(waits) }) });
+}
+
+test('opened while the line is bad: the bar asks again by itself, longer apart each time, and the turn ends with nothing pressed', async () => {
+  const t = await unanswered();
+  await until(() => t.net.asked >= 3, 'the third try');
+  assert.deepEqual([t.ux.getState().status, t.ux.getState().rejoining], ['running', true]);
+  t.net.down = false;
+  await until(() => t.ux.getState().status === 'ready' && t.game.state.value === 12, 'the turn to end');
+  await rest();
+  assert.equal(t.net.keys.size, 1, 'the same request every time');
+  assert.deepEqual([t.p.ops.size, paid(t.p), t.game.turn.pending(), t.locks.held().length], [4, 8, null, 0]);
+  // Two seconds, then four, then eight: in steps of one, each try resumes the count.
+  assert.ok(t.waits.length >= 6);
+});
+
+test('the line stays bad: the bar gives up after a set number of tries and leaves the button', async () => {
+  const t = await unanswered();
+  await until(() => t.ux.getState().status === 'needs_reconcile' && t.net.asked > 1, 'the button');
+  const { asked } = t.net;
+  assert.ok(asked <= 8, String(asked));
+  assert.ok(t.waits.reduce((a, b) => a + b, 0) <= 120_000);
+  await rest();
+  assert.deepEqual([t.net.asked, t.ux.getState().code, t.locks.held().length], [asked, 'NETWORK', 0]);
+  t.net.down = false;
+  t.page.show();
+  await until(() => t.game.state.value === 12, 'shown again: from the start');
+});
+
+for (const code of ['CONFLICT', 'BUSY', 'CONTEXT_UNAVAILABLE', 'INVALID_ARGS'])
+  test(`the platform answers with a refusal (${code}): it is not asked again`, async () => {
+    const t = await unanswered({ refuse: () => Object.assign(new Error('no'), { code }) });
+    await until(() => t.net.asked === 1 && t.ux.getState().status !== 'running', 'the refusal');
+    await sleep(400);
+    assert.equal(t.net.asked, 1);
+  });
+
+test('the platform has no record of the call: it is not asked again', async () => {
+  const p = platform(), storage = browser(), locks = webLocks();
+  const [old, before] = await p.begin(undefined, { locks, storage });
+  let asked = 0;
+  old.sdk.context.run = () => { asked++; return new Promise(() => {}); };
+  void before.turn.run(seats).catch(() => {});
+  await until(() => asked === 1, 'the call');
+  await sleep(30); old.close();
+  const tab = p.open(); opened.push(tab);
+  const waits = [], ux = bar(await p.play(tab, undefined, { locks, storage }), fast(waits));
+  await until(() => ux.seen.includes('running') && ux.getState().status === 'needs_reconcile', 'its own check to end');
+  await sleep(300);
+  assert.deepEqual([ux.seen.filter((s) => s === 'running').length, ux.getState().status], [1, 'needs_reconcile']);
+});
+
+for (const [what, act] of [
+  ['stopped', (t) => assert.equal(t.ux.stop(), true)],
+  ['given up', (t) => t.game.turn.cancel()],
+  ['hidden', (t) => t.page.hide()],
+  ['the bar is gone', (t) => t.ux.dispose()],
+  ['another chat', (t) => { Object.assign(t.p.transcript, { id: 'another', messages: [], contexts: [] }); t.tab.f.emit('conversation:switch', { conversationId: 'another' }); }],
+]) test(`${what} between two tries: nothing more is asked`, async () => {
+  const t = await unanswered();
+  await until(() => t.net.asked >= 2 && t.ux.getState().rejoining, 'a pause');
+  const { asked } = t.net, calls = t.p.ops.size;
+  await act(t);
+  t.net.down = false;
+  await sleep(500);
+  assert.deepEqual([t.net.asked, t.p.ops.size], [asked, calls]);
+  if (what !== 'the bar is gone') assert.notEqual(t.ux.getState().status, 'running');
+  assert.equal(t.locks.held().length, 0);
+});
+
+test('stopped between two tries and closed in the same moment: the next page waits for the player', async () => {
+  const t = await unanswered();
+  await until(() => t.ux.getState().rejoining, 'a pause');
+  t.ux.stop(); t.ux.dispose(); t.tab.close();
+  const { ux } = await open(t);
+  await rest();
+  assert.deepEqual([ux.getState().status, t.p.ops.size], ['needs_reconcile', t.calls]);
+});
+
+for (const bad of [false, true]) test(`given up on another page while the answer of this check is on its way${bad ? ', after a bad line' : ''}: the seat counts, the rest is not sent`, async () => {
+  const t = await left();
+  t.old.close();
+  const { game: other } = await open(t, { page: screen(false) });
+  const tab = t.p.open(); opened.push(tab);
+  let down = bad;
+  const { run } = tab.sdk.context;
+  tab.sdk.context.run = (...args) => (down ? Promise.reject(offline()) : run(...args));
+  const game = await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage });
+  const ux = bar(game, fast([]));
+  if (bad) { await until(() => ux.getState().rejoining, 'a pause'); down = false; }
+  await until(() => ux.getState().status === 'running' && !ux.getState().rejoining, 'the check');
+  await sleep(40);
+  await other.turn.cancel();
+  t.call.settle(3);
+  await until(() => ux.getState().status !== 'running', 'the check to end');
+  await rest();
+  assert.equal(t.p.ops.size, t.calls);
+});
+
+test('the game is locked between two tries: the bar keeps saying so', async () => {
+  const t = await unanswered();
+  await until(() => t.ux.getState().rejoining, 'a pause');
+  Object.defineProperty(t.game, 'locked', { configurable: true, get: () => 'newer_progress' });
+  await until(() => !t.ux.getState().rejoining, 'the pause to end');
+  await rest();
+  assert.equal(t.ux.getState().status, 'locked');
+});
+
+test('two tabs, both with a bad line: only one of them asks', async () => {
+  const t = await unanswered();
+  await until(() => t.net.asked >= 1, 'the first tab');
+  const tab = t.p.open(); opened.push(tab);
+  let other = 0;
+  tab.sdk.context.run = () => { other++; return Promise.reject(offline()); };
+  const ux = bar(await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage }), fast([]));
+  await until(() => t.net.asked >= 4, 'more tries of the first');
+  assert.deepEqual([other, ux.getState().status], [0, 'needs_reconcile']);
+});
+
+test('known to be off line: it waits for the line instead of asking, and goes on as it is back', async () => {
+  const page = screen(); page.defaultView.navigator = { onLine: false };
+  const t = await unanswered({ page });
+  await until(() => t.ux.getState().rejoining, 'the wait');
+  const { asked } = t.net;
+  await sleep(100);
+  assert.equal(t.net.asked, asked);
+  t.net.down = false; page.defaultView.navigator.onLine = true; page.online();
+  await until(() => t.game.state.value === 12, 'the turn to end');
+});
+
+// The page as a card opens it: the bar is there before the save is read, and the card asks the game
+// for a turn left over (free, sends nothing) and refreshes the bar, as the guide of game-core says.
+for (const lost of [false, true]) for (const refresh of [true, false])
+  test(`the bar is made before the save is read${lost ? ', the last save never arrived' : ''}, the card calls turn.resume()${refresh ? ' and refresh()' : ''}: the turn ends by itself`, async () => {
+    const p = platform(), storage = browser(), locks = webLocks();
+    const [old, before] = await p.begin(undefined, { locks, storage });
+    opened.push(old);
+    if (lost) { const { set } = old.sdk.save; old.sdk.save.set = (key, value) => (key.startsWith('hg-s') ? new Promise(() => {}) : set(key, value)); }
+    old.hang = true;
+    const calls = p.ops.size;
+    void before.turn.run(seats).catch(() => {});
+    await until(() => p.ops.size > calls, 'the first seat');
+    await sleep(30);
+    old.close(); p.last.settle(3);
+    const tab = p.open(); opened.push(tab);
+    const { createGame } = await import('../../game-core/src/index.mjs');
+    const game = createGame(definition(), tab.sdk, { seed: 'seed', locks, storage, slots: true });
+    const ux = bar(game);
+    await game.save.restore();
+    await game.turn.resume().catch(() => null);
+    if (refresh) ux.refresh();
+    await until(() => ux.getState().status === 'ready' && game.state.value === 12, 'the turn to end');
+    assert.deepEqual([p.ops.size, paid(p)], [4, 8]);
+  });
 
 test('the bar is gone: a page shown again checks nothing', async () => {
   const t = await left();
