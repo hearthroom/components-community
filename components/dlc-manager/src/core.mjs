@@ -196,9 +196,13 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     const key = error && failureKey(error);
     // After a lost answer the page may still be about to reload, so that note stays.
     if (error ? key !== 'network' : answer.applied.display !== 'reload') close(attempt);
-    attempt.settled = true;
+    attempt.lost = key === 'network';
+    // Whatever becomes of the panel, a reload is waited for only so long.
+    if (attempt.open) attempt.timer = setTimeout(() => {
+      close(attempt);
+      if (!error) show(mine, { busy: null });
+    }, reloadTimeoutMs);
     if (mine !== visit) {
-      if (!error && attempt.open) attempt.timer = setTimeout(() => close(attempt), reloadTimeoutMs);
       // The list read since may be older than this switch.
       if (!visit || state.busy) return;
       visit.epoch += 1;
@@ -208,7 +212,6 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
 
     if (!error) {
       const { items, applied } = answer, reloading = applied.display === 'reload';
-      if (reloading) attempt.timer = setTimeout(() => { close(attempt); show(mine, { busy: null }); }, reloadTimeoutMs);
       if (!list(mine, rowsOf({ items }), { busy: reloading ? { id, on, reloading: true } : null }) || reloading) return;
       const item = find(id);
       if (item) show(mine, { notice: changed(item, { lore: applied.lore === 'next_send', opening: byKinds(item).opening }) });
@@ -237,8 +240,8 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   function set(id, on) {
     const mine = visit, item = find(id);
     if (!mine || state.busy || !item || (item.locked && !(item.locked === 'default' && on))) return Promise.resolve();
-    for (const earlier of [...attempts]) if (earlier.settled) close(earlier);
-    const attempt = { open: true, settled: false, note: null, timer: null, scope: state.scope };
+    for (const earlier of [...attempts]) if (earlier.lost) close(earlier);
+    const attempt = { open: true, lost: false, note: null, timer: null, scope: state.scope };
     attempts.add(attempt);
     mine.epoch += 1;
     mine.unknown = null;
@@ -285,7 +288,6 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
     dispose() {
       if (!visit) return;
       for (const attempt of attempts) {
-        clearTimeout(attempt.timer);
         // A note already written is for the reload that is coming; a save still under way comes too late.
         if (!attempt.note) attempt.open = false;
       }

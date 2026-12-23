@@ -781,3 +781,33 @@ test('the first chat starts while the list cannot be read: the old answer still 
     assert.deepEqual([core.getState().phase, core.getState().scope, view(core, 1).on, core.getState().busy], ['ready', 'chat', false, null], order);
   }
 });
+
+test('a reload is on its way: another switch that is refused leaves its note alone', async () => {
+  const host = firstThenAnother({ kinds: ['display'] }), store = memoryStore();
+  host.rows.push(row(2, { kinds: ['lore'], enabled: null, enabledForNew: false }));
+  const core = make(host, { store, screen: () => 'settings' });
+  await core.load();
+  await core.set(view(core, 1).id, true);
+  const note = [...store.kept.values()][0];
+  host.rows[1].enabled = false;
+  host.start();
+  await tick();
+  host.setError = refuse('BUSY', 'reply');
+  await core.set(view(core, 2).id, true);
+  assert.equal(core.getState().notice?.key, 'busy_reply');
+  assert.deepEqual([...store.kept.values()], [note]);
+  core.dispose();
+});
+
+test('no note outlives the wait for the reload: not after a lost answer, not after dispose', async () => {
+  for (const how of ['lost', 'disposed']) {
+    const host = fakeHost([row(1)]), store = memoryStore(), core = make(host, { store, reloadTimeoutMs: 20 });
+    await core.load();
+    if (how === 'lost') host.writeThenError = host.listError = refuse('NETWORK');
+    await core.set(view(core, 1).id, true);
+    if (how === 'disposed') core.dispose();
+    assert.equal(store.kept.size, 1, how);
+    await tick(40);
+    assert.equal(store.kept.size, 0, how);
+  }
+});
