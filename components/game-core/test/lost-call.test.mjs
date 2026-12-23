@@ -559,7 +559,7 @@ test('known limitation: a call cancelled as it leaves takes the turn before it a
   const storage = browser();
   const def = definition();
   const [tab, game] = await p.begin(def, { storage });
-  tab.travel = 100;
+  tab.travel = 1000; // far longer than the page has left
   assert.deepEqual(rows(await game.turn.run(step)), applied);
   await sleep(50);
   tab.sdk.context.run = (_context, _vars, { signal }) => new Promise((_, reject) => {
@@ -572,7 +572,7 @@ test('known limitation: a call cancelled as it leaves takes the turn before it a
   await sleep(30);
   die(tab);
   tab.close();
-  await sleep(110);
+  await sleep(1100);
   const [, next] = await reopen({ p, def, storage });
   assert.deepEqual([next.locked, next.turn.pending(), next.state.value], [null, null, 3], 'the turn that made it 6 is gone');
   assert.deepEqual(rows(await next.turn.run(step)), locked);
