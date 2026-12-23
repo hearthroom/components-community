@@ -25,7 +25,11 @@ and run every AI turn through it:
   root so it moves below the barrier strip.
 - The bar reads only local state on load. reconcile() goes to the network only when the
   player presses "Check progress" (the needs_reconcile button), or as one of the automatic
-  attempts right after a turn this bar ran.
+  attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
+  were certainly never sent (every row after the last applied one is stopped /
+  confirmation_required, charged 0, settled) run by themselves (1.13.1); a step that may have been
+  sent, a stop or another conversation leaves Retry to the player. A card's own check button must
+  not promise that nothing more is charged.
 - A failed AI step is first retried on its own: autoRetry (default 2 attempts, after 1 s
   then 3 s; a number, { attempts, toolFailures, delaysMs }, or 0 to turn it off).
   An AI that still made no valid move after game-core's repairs (isToolFailure: row.toolError,
@@ -65,7 +69,8 @@ and run every AI turn through it:
   once more (1.13.0).
 - What the bar says about a failed call is only what the platform reported (1.12.0):
   HR-AI-CUT-OFF when part of a reply had arrived, HR-AI-FAILED when nothing had (the platform
-  does not say whether that was a timeout). An error code the table does not know is HR-OTHER,
+  does not say whether that was a timeout), HR-LINE-DOWN when nothing had and the platform says
+  the model's line is out of service (1.13.1, error.key line_down; Switch model comes first). An error code the table does not know is HR-OTHER,
   never a guessed cause. state.charge names a step, not a seat: two seats that share one step
   name share it, so the charge line does not say whose charge it was.
 - A thrown game.turn.run()/retry() counts as not sent only when game-core marks it

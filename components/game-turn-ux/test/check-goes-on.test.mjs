@@ -1,0 +1,186 @@
+// One turn may ask several seats. After a reload the player checks the seat whose call was out:
+// the seats after it that were certainly never sent follow by themselves. A seat that may have
+// been sent waits for the player.
+import test, { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { platform, until, sleep, offline } from '../../game-core/test/support/tabs.mjs';
+import { definition } from '../../game-core/conformance/fixture.mjs';
+import { createTurnUxCore } from '../src/core.mjs';
+
+const alive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(alive));
+const opened = [];
+afterEach(() => { for (const tab of opened.splice(0)) tab.close(); });
+const seats = [{ step: 'resolve' }, { step: 'resolve' }, { step: 'resolve' }];
+const FAILED = ['failed_charged', 'failed_uncharged'];
+/** A card whose failed step has no default move. */
+const strict = () => { const d = definition(); const { fallback: _f, ...resolve } = d.steps.resolve; return { ...d, steps: { ...d.steps, resolve } }; };
+
+/** A page that is reloaded while the call of seat `out` (0, 1, 2) is on its way; its answer has come since. */
+async function reloaded(out, { answered = true, options, def = definition() } = {}) {
+  const p = platform();
+  const [old, before] = await p.begin(def);
+  opened.push(old);
+  const { run } = old.sdk.context;
+  let sent = 0;
+  old.sdk.context.run = (...args) => { old.hang = sent++ === out; return run(...args); };
+  void before.turn.run(seats, options).catch(() => {});
+  await until(() => sent === out + 1, 'the seat to be asked');
+  await sleep(30);
+  const call = p.last;
+  old.close();
+  const tab = p.open();
+  opened.push(tab);
+  const game = await p.play(tab, def);
+  if (answered) call.settle(3);
+  const ux = createTurnUxCore({ game });
+  ux.refresh();
+  assert.equal(ux.getState().status, 'needs_reconcile');
+  return { p, tab, game, ux, call, calls: p.ops.size };
+}
+
+for (const options of [undefined, { maxCharge: 60 }])
+  for (const [out, name] of [[0, 'first'], [1, 'middle'], [2, 'last']])
+    test(`reloaded with the ${name} of three seats on its way${options ? ' under a limit' : ''}: one check brings it back and asks the rest once each`, async () => {
+      const t = await reloaded(out, { options });
+      await t.ux.reconcile();
+      assert.deepEqual([t.ux.getState().status, t.game.state.value, t.p.ops.size, t.game.turn.pending()], ['ready', 12, 4, null]);
+    });
+
+test('a seat that may have been sent is not sent by a check, nor are the seats after it', async () => {
+  // The call left the page and the platform has no record of it.
+  const p = platform();
+  const [old, before] = await p.begin();
+  opened.push(old);
+  let tried = 0;
+  old.sdk.context.run = () => { tried++; return new Promise(() => {}); };
+  void before.turn.run(seats).catch(() => {});
+  await until(() => tried === 1, 'the first seat');
+  await sleep(30);
+  old.close();
+  const tab = p.open();
+  opened.push(tab);
+  const game = await p.play(tab);
+  const ux = createTurnUxCore({ game });
+  ux.refresh();
+  const calls = p.ops.size;
+  await ux.reconcile();
+  const { status, charge, canRetry } = ux.getState();
+  assert.deepEqual([p.ops.size, status, charge, canRetry], [calls, 'failed_charged', 'unknown', true]);
+  await ux.retry();
+  assert.deepEqual([ux.getState().status, game.state.value, p.ops.size], ['ready', 12, calls + 3]);
+});
+
+test('a seat still being answered is not passed by', async () => {
+  const t = await reloaded(1, { answered: false });
+  const checking = t.ux.reconcile();
+  await sleep(60);
+  assert.equal(t.p.ops.size, t.calls);
+  t.call.settle(3);
+  await checking;
+  assert.deepEqual([t.ux.getState().status, t.game.state.value, t.p.ops.size], ['ready', 12, 4]);
+});
+
+test('a seat that failed while the page was away waits for the player', async () => {
+  const t = await reloaded(0, { answered: false, def: strict() });
+  t.call.settle(3, { status: 'failed', toolCall: null, error: 'UPSTREAM' });
+  await t.ux.reconcile();
+  assert.deepEqual([t.p.ops.size, t.game.state.value, t.ux.getState().canRetry], [t.calls, 3, true]);
+});
+
+test('stopped during the check: nothing more is sent until the player goes on', async () => {
+  const t = await reloaded(0, { answered: false });
+  const checking = t.ux.reconcile();
+  await sleep(30);
+  assert.equal(t.ux.stop(), true);
+  t.call.settle(3);
+  await checking;
+  assert.equal(t.p.ops.size, t.calls);
+  await t.ux.retry();
+  assert.deepEqual([t.ux.getState().status, t.game.state.value], ['ready', 12]);
+});
+
+test('stopped as the check ends, before the next seat goes: it is not sent', async () => {
+  const t = await reloaded(0);
+  let pressed = false;
+  const ux = createTurnUxCore({ game: t.game, onStatusChange: (state) => {
+    if (!pressed && state.canRetry) { pressed = true; assert.equal(ux.stop(), true); }
+  } });
+  ux.refresh();
+  await ux.reconcile();
+  assert.deepEqual([pressed, t.p.ops.size, ux.getState().canRetry], [true, t.calls, true]);
+});
+
+test('stopped after the check, while the next seat is thinking: the last one is not asked', async () => {
+  const t = await reloaded(0);
+  t.tab.hang = true;
+  const checking = t.ux.reconcile();
+  await until(() => t.p.ops.size === t.calls + 1, 'the second seat');
+  assert.equal(t.ux.stop(), true);
+  t.p.last.settle(3, { status: 'stopped' });
+  await checking;
+  assert.equal(t.p.ops.size, t.calls + 1);
+});
+
+for (const when of ['during the check', 'as the check ends'])
+  test(`gone to another chat ${when}: nothing is sent there`, async () => {
+    const t = await reloaded(0, { answered: when !== 'during the check' });
+    const leave = () => { Object.assign(t.p.transcript, { id: 'B', messages: [], contexts: [{ role: 'user', seq: 1, content: 'other', vars: {} }], revision: '1' }); t.tab.f.emit('conversation:switch', { conversationId: 'B' }); };
+    let ux = t.ux;
+    if (when === 'as the check ends') {
+      let left = false;
+      ux = createTurnUxCore({ game: t.game, onStatusChange: (state) => { if (!left && state.canRetry) { left = true; leave(); } } });
+      ux.refresh();
+    }
+    const checking = ux.reconcile().catch((error) => error.code ?? error);
+    if (when === 'during the check') { await sleep(30); leave(); t.call.settle(3); }
+    await checking;
+    await sleep(60);
+    assert.equal(t.p.ops.size, t.calls);
+  });
+
+test('the bar closed as the check ends: nothing is sent', async () => {
+  const t = await reloaded(0);
+  const ux = createTurnUxCore({ game: t.game, onStatusChange: (state) => { if (state.canRetry) ux.dispose(); } });
+  ux.refresh();
+  await ux.reconcile();
+  assert.equal(t.p.ops.size, t.calls);
+});
+
+test('the next seat was sent too, but its record was lost with the page: it is not sent again', async () => {
+  // Two seats' calls are on the platform's list; the page's own records name only the first.
+  const p = platform();
+  const [old, before] = await p.begin();
+  opened.push(old);
+  const { run } = old.sdk.context;
+  let sent = 0;
+  old.sdk.context.run = (...args) => { if (++sent === 2) { old.hang = true; } return run(...args); };
+  const { set } = old.sdk.save;
+  old.sdk.save.set = async (key, value) => { if (sent >= 1) throw offline(); return set(key, value); };
+  void before.turn.run(seats).catch(() => {});
+  await until(() => sent === 2, 'the second seat');
+  await sleep(30);
+  const call = p.last;
+  old.close();
+  const tab = p.open();
+  opened.push(tab);
+  const game = await p.play(tab);
+  call.settle(3);
+  const ux = createTurnUxCore({ game });
+  ux.refresh();
+  const calls = p.ops.size;
+  await ux.reconcile().catch(() => {});
+  assert.equal(p.ops.size, calls, JSON.stringify(ux.getState()));
+});
+
+test('the answer of the seat that follows is told as any other: a failure offers Retry', async () => {
+  const t = await reloaded(1, { def: strict() });
+  t.tab.hang = true;
+  const checking = t.ux.reconcile();
+  await until(() => t.p.ops.size === t.calls + 1, 'the third seat');
+  t.p.last.settle(3, { status: 'failed', toolCall: null, error: 'UPSTREAM' });
+  await checking;
+  const { status, canRetry } = t.ux.getState();
+  assert.deepEqual([FAILED.includes(status), canRetry, t.game.state.value], [true, true, 9]);
+  assert.equal(t.p.ops.size, t.calls + 1);
+});

@@ -74,6 +74,15 @@ function failingRow(result) {
   return null;
 }
 
+/** Whether a checked turn only waits to go on: every row after the last step that went through is
+ * a step that was never sent (nothing charged, settled). A step that may have been sent has no
+ * settled charge, and the turn waits for the player. */
+function onlyUnsent(result) {
+  const rows = Array.isArray(result?.rows) ? result.rows.filter(object) : [];
+  const left = rows.slice(rows.findLastIndex((r) => SUCCESS.has(r.status)) + 1);
+  return left.length > 0 && left.every((r) => r.status === 'stopped' && r.error === 'confirmation_required' && r.charged === 0 && r.settled === true);
+}
+
 /** The heavier of two charge words: 'some' over 'unknown' over 'none'. */
 function heavierCharge(a, b) {
   if (a === 'some' || b === 'some') return 'some';
@@ -657,8 +666,8 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return tail.result;
   }
 
-  /** Only from the player's click: asks the platform how the unfinished turn ended. */
-  async function reconcile() {
+  /** Asks the platform how the unfinished turn ended. Sends nothing new. */
+  async function check() {
     if (!live || running || skipping || typeof game.turn.resume !== 'function') return null;
     halted = false;
     running = { steps: [], index: 0, turn: turnNo };
@@ -682,6 +691,27 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     return result;
   }
 
+  // check(), as the first half of a press that may go on: a stop pressed between the two holds.
+  async function checkFirst() {
+    continuing = true;
+    try { return await check(); } finally { continuing = false; }
+  }
+  // Whether the rest may follow a check. Stopped meanwhile, here or in the platform's call list:
+  // going on takes another press.
+  function mayFollow(checked) {
+    return Boolean(checked) && live && !halted && !checked.rows?.some((row) => row?.error === 'stopped') &&
+      state.code !== 'discarded' && FAILED.has(state.status) && canRetryNow();
+  }
+
+  /** Only from the player's click: asks the platform how the unfinished turn ended. The steps of
+   * the turn after it that were certainly never sent then follow; with any doubt the bar stops
+   * and shows Retry. */
+  async function reconcile() {
+    if (!live || running || skipping) return null;
+    const checked = await checkFirst();
+    return onlyUnsent(checked) && mayFollow(checked) ? retryKept() : checked;
+  }
+
   /** Only from the player's click: safely retries the unapplied failed tail on the same turn. */
   async function retry() {
     if (!live || running || skipping || lockStatus()) return null;
@@ -690,15 +720,16 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       // Retry on a step still to confirm: confirm it first on the same request (charged once
       // at most), then send it again only if it did not go through. One that was charged and is
       // gone from the record shows its charge first: paying again takes another press.
-      let checked;
-      continuing = true;
-      try { checked = await reconcile(); } finally { continuing = false; }
-      // Stopped meanwhile, here or in the platform's call list: going on takes another press.
-      if (halted || checked?.rows?.some((row) => row?.error === 'stopped')) return checked;
-      if (!checked || !live || state.code === 'discarded' || !['failed_uncharged', 'failed_charged'].includes(state.status) || !canRetryNow()) return checked;
+      const checked = await checkFirst();
+      if (!mayFollow(checked)) return checked;
     }
     // Nothing went out last time and the core kept no failed turn: send the same steps again.
     if (state.code === 'not_sent' && !canRetryNow() && lastSteps?.length) return execute(lastSteps);
+    return retryKept();
+  }
+
+  // Sends the failed tail the game keeps.
+  async function retryKept() {
     if (typeof game.turn.retry !== 'function' || !canRetryNow()) return null;
     stopTimer();
     halted = false;
