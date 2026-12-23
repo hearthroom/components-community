@@ -228,11 +228,11 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
-      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
+      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping && rest.continues === state.continues &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
-    const unsaved = unsavedNow();
-    if (same && sameUnsaved(unsaved, state.unsaved)) return;
-    state = freeze({ ...rest, ...(error ? { error } : {}), ...(unsaved ? { unsaved } : {}) });
+    const saves = savesNow();
+    if (same && sameSaves(saves)) return;
+    state = freeze({ ...rest, ...(error ? { error } : {}), ...saves });
     tell();
   }
   function tell() {
@@ -249,24 +249,50 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!f || !(f.full || f.tries >= 2)) return null;
     return freeze({ reason: f.full ? 'full' : 'write', ...(savingAgain ? { saving: true } : {}) });
   }
-  const sameUnsaved = (a, b) => a?.reason === b?.reason && a?.saving === b?.saving;
-  function markUnsaved() {
-    if (!live) return;
+  // state.savesWaiting: writes wait for the platform's limit, and what they hold is on this page only.
+  function savesNow() {
     const unsaved = unsavedNow();
-    if (sameUnsaved(unsaved, state.unsaved)) return;
-    const { unsaved: _u, ...rest } = state;
-    state = freeze({ ...rest, ...(unsaved ? { unsaved } : {}) });
+    let waiting = false;
+    try { waiting = game.save?.waiting?.() === true; } catch { /* host gone */ }
+    return { ...(unsaved ? { unsaved } : {}), ...(waiting ? { savesWaiting: true } : {}) };
+  }
+  const sameSaves = ({ unsaved, savesWaiting }) => unsaved?.reason === state.unsaved?.reason &&
+    unsaved?.saving === state.unsaved?.saving && savesWaiting === state.savesWaiting;
+  function markSaves() {
+    if (!live) return;
+    const saves = savesNow();
+    if (sameSaves(saves)) return;
+    const { unsaved: _u, savesWaiting: _w, ...rest } = state;
+    state = freeze({ ...rest, ...saves });
     tell();
+  }
+
+  // state.continues: the step was not sent because the turn before it is not saved yet. It goes on
+  // by itself, as if Retry were pressed, once the save gets through. Anything else that happens
+  // first (the player stops, closes the line, skips, moves, goes elsewhere) leaves it to them.
+  function goOnWhenSaved() {
+    if (!live || running || skipping || !state.continues) return;
+    if (lockStatus() || ownsPending(pendingInfo())) { leaveToPlayer(); return; }
+    let unsaved = null;
+    try { unsaved = game.save.failure(); } catch { /* host gone */ }
+    if (!unsaved) retry().catch(() => {});
+  }
+  function leaveToPlayer() {
+    if (!live || !state.continues) return false;
+    const { continues: _c, ...rest } = state;
+    state = freeze(rest);
+    tell();
+    return true;
   }
 
   /** The player's Save again on state.unsaved. Resolves to whether everything is saved now. */
   async function saveAgain() {
     if (!live || savingAgain || typeof game.save?.retry !== 'function') return false;
     savingAgain = true;
-    markUnsaved();
+    markSaves();
     try { return Boolean((await game.save.retry())?.ok); } catch { return false; } finally {
       savingAgain = false;
-      markUnsaved();
+      markSaves();
     }
   }
   function stopTimer() { if (timer !== null) { clearTimer(timer); timer = null; } }
@@ -497,7 +523,10 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const own = ['none', 'some', 'unknown'].includes(error?.stepCharge) ? error.stepCharge : turnOwn;
     const words = withEarlier(own, failure?.step, turnOwn);
     const canRetry = canRetryNow() || Boolean(lastSteps?.length);
-    set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}) });
+    set({ status: words.charge === 'none' ? 'failed_uncharged' : 'failed_charged', ...words, code: 'not_sent', ...retryFlags(), ...(canRetry ? { canRetry: true } : {}),
+      ...(error.heldBySave && !halted ? { continues: true } : {}) });
+    // The save may have got through before this was heard of.
+    goOnWhenSaved();
   }
 
   /** The card's own stop button. Stops the call on its way (it settles at what it used), a pause
@@ -507,6 +536,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     if (!live) return false;
     if (!running && continuing) { halted = true; return true; }
     if (!running) {
+      if (leaveToPlayer()) return true;
       if (timer === null || state.status !== 'rate_limited') return false;
       halted = true;
       stopTimer();
@@ -853,14 +883,17 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       lastSteps = null;
       if (!running) set({ status: 'ready' });
     }));
-    for (const type of ['save:failed', 'save:recovered', 'route:invalidate']) offs.push(game.on(type, markUnsaved));
+    for (const type of ['save:failed', 'save:recovered', 'save:waiting', 'save:caught-up', 'route:invalidate']) offs.push(game.on(type, markSaves));
+    offs.push(game.on('save:recovered', goOnWhenSaved));
     offs.push(game.on('state:change', (e) => {
+      // The step was planned before this move: sending it is the player's to say.
+      if (e?.reason === 'command' && !running) leaveToPlayer();
       if (e?.reason === 'restore' && !running) refresh();
     }));
   }
 
   refresh();
-  markUnsaved();
+  markSaves();
 
   function getRunLog() { return log.map((r) => ({ ...r })); }
   function getState() { return state; }

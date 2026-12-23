@@ -29,6 +29,9 @@ export const TURN_TEXT = Object.freeze({
     proceed: '繼續',
     unsaved_write: "進度還沒存起來，遊戲會自動再試。",
     unsaved_full: "存檔空間滿了，剛才的進度還沒存起來。刪掉一個存檔後，遊戲會再存一次。",
+    held_write: "上一步還沒存好，存好後會自動繼續。",
+    held_full: "存檔空間滿了，上一步還沒存好。刪掉一個存檔後，遊戲會存好並自動繼續。",
+    saves_waiting: "進度還在儲存。現在離開的話，最後幾步操作可能要再做一次。",
     saveAgain: "再存一次",
     saving: "儲存中…",
     e_save_full: "存檔空間滿了，這一步沒有送出。",
@@ -106,6 +109,9 @@ export const TURN_TEXT = Object.freeze({
     proceed: '继续',
     unsaved_write: "进度还没存上，游戏会自动再试。",
     unsaved_full: "存档空间满了，刚才的进度还没存上。删掉一个存档后，游戏会再存一次。",
+    held_write: "上一步还没存好，存好后会自动继续。",
+    held_full: "存档空间满了，上一步还没存好。删掉一个存档后，游戏会存好并自动继续。",
+    saves_waiting: "进度还在保存。现在离开的话，最后几步操作可能要再做一次。",
     saveAgain: "再存一次",
     saving: "正在存档…",
     e_save_full: "存档空间满了，这一步没有送出。",
@@ -183,6 +189,9 @@ export const TURN_TEXT = Object.freeze({
     proceed: 'Continue',
     unsaved_write: "Your progress isn't saved yet. The game keeps trying.",
     unsaved_full: "Save space is full, so your latest progress isn't saved yet. Delete a save and the game will try again.",
+    held_write: "Your last step isn't saved yet. The game continues once it is.",
+    held_full: "Save space is full, so your last step isn't saved yet. Delete a save and the game will save it and continue.",
+    saves_waiting: "Your progress is still being saved. If you leave now, you may have to repeat your last few moves.",
     saveAgain: "Save again",
     saving: "Saving…",
     e_save_full: "Save storage is full, so this step wasn't sent.",
@@ -260,6 +269,9 @@ export const TURN_TEXT = Object.freeze({
     proceed: '続ける',
     unsaved_write: "進行状況をまだ保存できていません。自動でもう一度保存します。",
     unsaved_full: "セーブの空きがなく、直前の進行状況をまだ保存できていません。セーブを1つ削除すると、もう一度保存します。",
+    held_write: "直前のステップをまだ保存できていません。保存できしだい自動で続きます。",
+    held_full: "セーブの空きがなく、直前のステップをまだ保存できていません。セーブを1つ削除すると、保存して自動で続きます。",
+    saves_waiting: "進行状況を保存しています。いま離れると、最後の数手をやり直すことがあります。",
     saveAgain: "もう一度保存",
     saving: "保存中…",
     e_save_full: "セーブの容量がいっぱいのため、このステップは送信されませんでした。",
@@ -337,6 +349,9 @@ export const TURN_TEXT = Object.freeze({
     proceed: '계속하기',
     unsaved_write: "진행 상황이 아직 저장되지 않았어요. 게임이 자동으로 다시 저장해요.",
     unsaved_full: "저장 공간이 가득 차서 방금 진행한 내용이 아직 저장되지 않았어요. 저장을 하나 삭제하면 게임이 다시 저장해요.",
+    held_write: "방금 한 단계가 아직 저장되지 않았어요. 저장되면 자동으로 이어져요.",
+    held_full: "저장 공간이 가득 차서 방금 한 단계가 아직 저장되지 않았어요. 저장을 하나 삭제하면 저장한 뒤 자동으로 이어져요.",
+    saves_waiting: "진행 상황을 저장하고 있어요. 지금 나가면 마지막 몇 번의 조작을 다시 해야 할 수 있어요.",
     saveAgain: "다시 저장",
     saving: "저장 중…",
     e_save_full: "저장 공간이 가득 차서 이 단계는 보내지 않았어요.",
@@ -432,7 +447,8 @@ export function sentence(state, text) {
   // The same step failed on the bar again: say how many times, and point to another model.
   const repeated = state.failedStops >= 2 && ['ai_no_action', 'ai_bad_action'].includes(state.error?.key) && text.e_ai_repeat;
   const reason = (s === 'failed_uncharged' || s === 'failed_charged') && state.error
-    ? (repeated ? text.e_ai_repeat.replace('{n}', String(state.failedStops)) : state.error.key === 'network' && outcomeKnown ? text.e_network_not_done : text['e_' + state.error.key]) : undefined;
+    ? (state.continues ? text[state.error.key === 'slots_full' ? 'held_full' : 'held_write'] : repeated ? text.e_ai_repeat.replace('{n}', String(state.failedStops)) : state.error.key === 'network' && outcomeKnown ? text.e_network_not_done : text['e_' + state.error.key]) : undefined;
+  if (state.continues && state.charge === 'none') return reason;
   if (reason) {
     const charge = state.charge === 'none' ? text.charge_none : state.charge === 'some' ? text.charge_some : text.charge_unknown;
     return charge ? reason + (reason.endsWith('。') ? '' : ' ') + charge : reason;

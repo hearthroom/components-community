@@ -141,16 +141,23 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
 - game.save.failure() is { code, full, message, tries } until that turn is saved, with what the
   player has done since, null otherwise. full: there is no room, and deleting a save helps; one
   value over the platform's limit for a single key is not full. Events: save:failed with the same
-  fields after each refusal, save:recovered once it is saved.
+  fields after each refusal, save:recovered once it is saved. save:recovered comes after a load,
+  a new game or a copy that is under way, so a turn may be started from it.
 - The game saves again by itself: a few times quickly, then once a minute, and at the next
   turn, checkpoint() or slot change. A move the card dispatches meanwhile is saved with it.
   game.save.retry() tries now and resolves to { ok }.
-- Let the player go on. The next step is sent as long as its record can be written (hg-live
-  with { slots: true }). When neither can, it is refused before it is sent, with sent: false,
-  charged 0 and the store's own code; retry the turn after the player made room.
+- turn.run(), turn.retry() and ai.call() save that turn first. While the store has no room, or
+  still has the turn as on its way, they are refused before anything is sent, with heldBySave:
+  true, sent: false, charged 0 and the store's own code. Start the step again on save:recovered,
+  unless the player has done something else since. game-turn-ux does this.
+- The player can always leave: another chat plays on, and coming back brings the paid turn back. A
+  move made after it is lost if the store never took it.
+- game.save.waiting() is true while writes wait for the platform's limit (20 a minute), with the
+  events save:waiting and save:caught-up. What they hold is on this page only: a reload brings back
+  each paid turn, and the player may have to make the free moves after the last one again.
 - Until it is saved, game.save.startNew() may return false, and game.slots.load(), startNew()
   and saveAs() reject with the store's error; game.slots.remove() works, and saves again.
-- game-turn-ux 1.14.0 shows this as state.unsaved.
+- game-turn-ux 1.14.0 shows this as state.unsaved, state.continues and state.savesWaiting.
 
 ## Save slots (1.1.0, opt in)
 

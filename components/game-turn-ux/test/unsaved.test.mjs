@@ -2,7 +2,7 @@
 // can save again, and nothing of the game stops. Run against the real game-core.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { platform, step, until } from '../../game-core/test/support/tabs.mjs';
+import { platform, sleep, step, until } from '../../game-core/test/support/tabs.mjs';
 import { TURN_TEXT } from '../src/copy.mjs';
 import { createTurnUxCore } from '../src/core.mjs';
 import { createTurnUx } from '../src/index.mjs';
@@ -27,25 +27,188 @@ async function reopened(make) {
   return { p, tab, gate, game: await p.play(tab) };
 }
 
-for (const press of ['reconcile', 'retry']) test(`checking a step whose save is refused (${press}): the game goes on, and the bar no longer asks to check`, async () => {
+const HELD = (key, reason) => ['failed_uncharged', key, false, 'none', true, reason];
+const heldAs = ({ status, error, charge, continues, unsaved }) => [status, error?.key, error?.sent, charge, continues, unsaved?.reason];
+
+for (const press of ['reconcile', 'retry']) test(`checking a step whose save is refused (${press}): the bar no longer asks to check; the next step waits for the save, then goes on by itself`, async () => {
   const { p, gate, game } = await reopened(full);
-  const seen = [];
-  const ux = createTurnUxCore({ game, autoRetry: 0, onStatusChange: (s) => seen.push(s) });
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
   assert.equal(ux.getState().status, 'needs_reconcile');
   await ux[press]();
   assert.deepEqual(ux.getState(), { status: 'ready', unsaved: { reason: 'full' } });
   assert.equal(game.state.value, 10);
-  // The next turn is played as usual.
-  await ux.execute(step);
-  assert.deepEqual([ux.getState().status, ux.getState().unsaved?.reason, game.state.value], ['ready', 'full', 13]);
+  // Nothing is sent on top of a turn that is not saved.
+  await assert.rejects(ux.execute(step), (error) => error.sent === false);
+  assert.deepEqual(heldAs(ux.getState()), HELD('slots_full', 'full'));
+  assert.deepEqual([p.ops.size, game.state.value], [2, 10]);
   gate.on = false;
   const saving = ux.saveAgain();
   assert.equal(ux.getState().unsaved.saving, true);
   assert.equal(await ux.saveAgain(), false, 'one at a time');
   assert.equal(await saving, true);
-  assert.deepEqual(ux.getState(), { status: 'ready' });
+  await until(() => ux.getState().status === 'ready', 'the step');
+  assert.deepEqual([ux.getState(), game.state.value, p.ops.size], [{ status: 'ready' }, 13, 3]);
+  ux.dispose();
+});
+
+// A step held back because the turn before is not saved.
+async function held(make = full, options = {}) {
+  const page = await reopened(make);
+  const states = [];
+  const ux = createTurnUxCore({ game: page.game, autoRetry: 0, onStatusChange: (s) => states.push(s), ...options });
+  await ux.reconcile();
+  await assert.rejects(ux.execute(step), (error) => error.sent === false);
+  assert.equal(ux.getState().continues, true);
+  return { ...page, ux, states };
+}
+
+test('the connection drops once: the step is held at the first refusal and goes on without a press', async () => {
+  const { p, gate, game, ux } = await held(offline);
+  assert.equal(p.ops.size, 2);
+  gate.on = false;
+  await until(() => game.state.value === 13 && ux.getState().status === 'ready', 'the step');
+  assert.deepEqual([ux.getState(), p.ops.size], [{ status: 'ready' }, 3]);
+  ux.dispose();
+});
+
+test('the save got through before the bar heard of the held step: it goes on all the same', async () => {
+  const { p, gate, game } = await reopened(full);
+  const { failure } = game.save;
+  let saved = false;
+  const late = { ...game, get state() { return game.state; }, get locked() { return game.locked; },
+    save: { ...game.save, failure: () => (saved ? null : failure()) },
+    turn: { ...game.turn, run: async (plan) => {
+      try { return await game.turn.run(plan); } catch (error) { gate.on = false; await game.save.retry(); saved = true; throw error; }
+    } } };
+  const ux = createTurnUxCore({ game: late, autoRetry: 0 });
+  await ux.reconcile();
+  await assert.rejects(ux.execute(step));
+  await until(() => game.state.value === 13 && ux.getState().status === 'ready', 'the step');
   assert.equal(p.ops.size, 3);
   ux.dispose();
+});
+
+test('a save is deleted from the save panel: the turn is saved and the step goes on', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const key = await game.slots.saveAs();
+  let room = false;
+  const { remove } = tab.sdk.save;
+  tab.sdk.save.remove = async (k) => { await remove(k); if (k === key) room = true; };
+  tab.fail = (k) => (!room && (k === 'hg-s0' || k === 'hg-live') ? full() : null);
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  await ux.execute(step);
+  await until(() => game.save.failure(), 'the refusal');
+  await assert.rejects(ux.execute(step));
+  assert.deepEqual([heldAs(ux.getState()), p.ops.size], [HELD('slots_full', 'full'), 2]);
+  await game.slots.remove(key);
+  await until(() => game.state.value === 9 && ux.getState().status === 'ready', 'the step');
+  assert.equal(p.ops.size, 3);
+  ux.dispose();
+});
+
+test('a retry held back goes on with the failed step only, not with the whole turn', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const { run } = tab.sdk.context;
+  let room = false, busy = true;
+  tab.fail = (k) => (!room && k === 'hg-s0' ? full() : null);
+  tab.sdk.context.run = async (...args) => { if (busy && p.ops.size === 2) throw refusal('RATE_LIMITED', 'wait')(); return run(...args); };
+  const ux = createTurnUxCore({ game, autoRetry: 0, setTimer: (fn) => setTimeout(fn, 5) });
+  await ux.execute([...step, ...step]);
+  await until(() => game.save.failure() && ux.getState().canRetry, 'the refusal');
+  busy = false;
+  await assert.rejects(ux.retry());
+  assert.deepEqual([heldAs(ux.getState()).slice(1, 3), ux.getState().continues, game.state.value, p.ops.size], [['slots_full', false], true, 6, 2]);
+  room = true;
+  await game.save.retry();
+  await until(() => ux.getState().status === 'ready', 'the step');
+  assert.deepEqual([game.state.value, p.ops.size], [9, 3]);
+  ux.dispose();
+});
+
+for (const [name, act] of Object.entries({
+  'stops it': ({ ux }) => assert.equal(ux.stop(), true),
+  'closes the line': ({ ux }) => ux.dismiss(),
+  'makes another move': ({ game }) => game.dispatch('move', { by: 100 }),
+  'skips the step': ({ ux }) => ux.skip(),
+  'leaves for another conversation': async ({ p, tab }) => {
+    Object.assign(p.transcript, { id: 'B', messages: [], contexts: [], revision: '1' });
+    tab.f.emit('conversation:switch', { conversationId: 'B' });
+    await sleep(100);
+  },
+  'closes the page': ({ ux }) => ux.dispose(),
+})) test(`the player ${name} while the step waits: it is not sent when the save gets through`, async () => {
+  const page = await held(full, { onSkip: () => true });
+  await act(page);
+  assert.equal(page.ux.getState().continues && name !== 'closes the page', name === 'closes the page' ? false : undefined);
+  page.gate.on = false;
+  await page.game.save.retry();
+  await sleep(50);
+  assert.equal(page.p.ops.size, 2);
+  page.ux.dispose();
+});
+
+for (const [name, act, value] of [
+  ['loads another game', (game, key) => game.slots.load(key), 3],
+  ['starts a new game', (game) => game.slots.startNew(), 0],
+]) test(`the player ${name} while the step waits: the save gets through on the way, and the old step is not sent`, async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const key = await game.slots.saveAs();
+  let room = false;
+  tab.fail = (k) => (!room && (k === 'hg-s0' || k === 'hg-live') ? full() : null);
+  const ux = createTurnUxCore({ game, autoRetry: 0 });
+  await ux.execute(step);
+  await until(() => game.save.failure(), 'the refusal');
+  await assert.rejects(ux.execute(step));
+  assert.equal(ux.getState().continues, true);
+  room = true;
+  await act(game, key);
+  await sleep(50);
+  assert.deepEqual([game.state.value, p.ops.size, ux.getState()], [value, 2, { status: 'ready' }]);
+  await ux.execute(step);
+  assert.deepEqual([game.state.value, p.ops.size], [value + 3, 3]);
+  ux.dispose();
+});
+
+test('the player presses Retry on a held step that still cannot be saved: it stays held, and is sent once', async () => {
+  const { p, gate, game, ux } = await held();
+  await assert.rejects(ux.retry());
+  assert.deepEqual(heldAs(ux.getState()), HELD('slots_full', 'full'));
+  gate.on = false;
+  await ux.retry();
+  await sleep(50);
+  assert.deepEqual([ux.getState(), game.state.value, p.ops.size], [{ status: 'ready' }, 13, 3]);
+  ux.dispose();
+});
+
+test('a step not sent for another reason is not sent again by itself', async () => {
+  const p = platform({ own: 10 });
+  const game = await p.play(p.open());
+  game.save.startNew();
+  let runs = 0;
+  const counted = { ...game, get state() { return game.state; }, get locked() { return game.locked; },
+    turn: { ...game.turn, run: (plan) => { runs += 1; return game.turn.run(plan); } } };
+  const ux = createTurnUxCore({ game: counted, autoRetry: 0 });
+  await assert.rejects(ux.execute(step));
+  await sleep(50);
+  assert.deepEqual([ux.getState().error.key, ux.getState().continues, runs], ['slots_full', undefined, 1]);
+  ux.dispose();
+});
+
+test('writes wait for the platform\'s limit: the state says so while it lasts', () => {
+  const heard = {};
+  let waiting = false;
+  const game = { turn: { run: async () => null, pending: () => null }, save: { waiting: () => waiting }, on: (type, fn) => { (heard[type] ??= []).push(fn); return () => {}; } };
+  const ux = createTurnUxCore({ game });
+  assert.deepEqual(ux.getState(), { status: 'ready' });
+  waiting = true;
+  for (const fn of heard['save:waiting']) fn({});
+  assert.deepEqual(ux.getState(), { status: 'ready', savesWaiting: true });
+  waiting = false;
+  for (const fn of heard['save:caught-up']) fn({});
+  assert.deepEqual(ux.getState(), { status: 'ready' });
 });
 
 test('the bar is put up after the store said it is full: it says so at once', async () => {
@@ -78,18 +241,6 @@ test('a value too large for one save does not send the player to delete another'
   ux.dispose();
 });
 
-test('nothing can be written at all: the next step says it was not sent, and why', async () => {
-  const { p, tab, game } = await reopened(full);
-  tab.fail = (key) => (key.startsWith('hg') ? full() : null);
-  const ux = createTurnUxCore({ game, autoRetry: 0 });
-  await ux.reconcile();
-  await assert.rejects(ux.execute(step));
-  const state = ux.getState();
-  assert.deepEqual([state.status, state.error.key, state.error.sent, state.unsaved.reason], ['failed_uncharged', 'slots_full', false, 'full']);
-  assert.equal(p.ops.size, 2);
-  ux.dispose();
-});
-
 test('an older game-core without failure(): nothing changes', () => {
   const game = { turn: { run: async () => null, pending: () => null }, save: {}, on: () => () => {} };
   const ux = createTurnUxCore({ game });
@@ -115,5 +266,43 @@ for (const lang of LANGS) test(`the bar in ${lang}: what is wrong, View saves on
   button('save-again').click();
   assert.deepEqual([button('save-again').disabled, button('save-again').textContent], [true, TURN_TEXT[lang].saving]);
   await until(() => bar.hidden, 'the bar to go');
+  ux.dispose();
+});
+
+for (const lang of LANGS) for (const [reason, make] of [['full', full], ['write', offline]]) test(`the bar in ${lang}, a step held back (${reason}): it says it goes on by itself, and how to leave`, async () => {
+  const { container } = fakeDom();
+  const { gate, game } = await reopened(make);
+  let opened = 0;
+  const ux = createTurnUx({ game, locale: lang, autoRetry: 0, onOpenSlots: () => { opened++; }, onSkip: () => true });
+  ux.renderBanner(container);
+  await ux.reconcile();
+  await assert.rejects(ux.execute(step));
+  const bar = container.children[0];
+  const button = (name) => bar.findAll((n) => n.dataset?.action === name)[0];
+  const line = () => bar.findAll((n) => n.className === 'hr-turn-text')[0].textContent;
+  assert.equal(line(), TURN_TEXT[lang][`held_${reason}`]);
+  assert.deepEqual([Boolean(button('open-slots')), Boolean(button('retry')), Boolean(button('dismiss'))], [reason === 'full', true, true]);
+  button('open-slots')?.click();
+  assert.equal(opened, reason === 'full' ? 1 : 0);
+  // A move of the player's own: the step no longer goes by itself, and the line does not promise it.
+  game.dispatch('move', { by: 1 });
+  assert.notEqual(line(), TURN_TEXT[lang][`held_${reason}`]);
+  gate.on = false;
+  ux.dispose();
+});
+
+for (const lang of LANGS) test(`the bar in ${lang}: writes that wait in line`, () => {
+  const { container } = fakeDom();
+  const heard = {};
+  let waiting = true;
+  const game = { turn: { run: async () => null, pending: () => null }, save: { waiting: () => waiting }, on: (type, fn) => { (heard[type] ??= []).push(fn); return () => {}; } };
+  const ux = createTurnUx({ game, locale: lang });
+  ux.renderBanner(container);
+  const bar = container.children[0];
+  assert.deepEqual([bar.hidden, bar.dataset.status], [false, 'saves_waiting']);
+  assert.equal(bar.findAll((n) => n.className === 'hr-turn-text')[0].textContent, TURN_TEXT[lang].saves_waiting);
+  waiting = false;
+  for (const fn of heard['save:caught-up']) fn({});
+  assert.equal(bar.hidden, true);
   ux.dispose();
 });

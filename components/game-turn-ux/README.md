@@ -77,7 +77,7 @@ Creates the turn status controller and returns a frozen object.
 | `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
 | `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
 | `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
-| `saveAgain()` | For `state.unsaved` (`{ reason: 'full' \| 'write', saving? }`, any status): the last turn counts but is not saved yet. The game goes on; the bar says so between turns with "Save again". Resolves to `true` once saved. Needs game-core 1.10.0 |
+| `saveAgain()` | For `state.unsaved` (`{ reason: 'full' \| 'write', saving? }`, any status): the last turn counts but is not saved yet. The game saves again by itself; the bar says so between turns with "Save again". Resolves to `true` once saved. A step the player starts before then may be held back unsent (`state.continues`): it goes on by itself once the save gets through, unless the player stops it, closes the line, skips, moves or goes elsewhere first. `state.savesWaiting` says that writes wait for the platform's limit. Needs game-core 1.10.0 |
 | `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |

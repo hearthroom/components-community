@@ -804,3 +804,24 @@ test('known: the store keeps refusing and the player goes to another conversatio
   await game.turn.resume({ manual: true });
   assert.deepEqual([game.state.value, game.locked, p.ops.size], [10, null, 2]);
 });
+
+test('known: a turn too large for any save stops this chat, as it did before 1.10.0; another chat plays on, and so does this one once it fits', async () => {
+  const p = platform({ id: 'A' });
+  const { gate, game, tab } = await takenBack(p, refusals['too large']);
+  await game.turn.resume({ manual: true });
+  assert.deepEqual([await codeOf(game.turn.run(step)), await codeOf(game.slots.startNew()), p.ops.size], ['INVALID_ARGS', 'INVALID_ARGS', 2]);
+  const chats = { A: { ...p.transcript }, B: { id: 'B', messages: [], contexts: [], revision: '1' } };
+  const go = async (id) => { Object.assign(p.transcript, chats[id]); tab.f.emit('conversation:switch', { conversationId: id }); await sleep(100); };
+  await go('B');
+  tab.fail = (key) => (gate.on && key === 'hg-s0' ? refusals['too large']() : null);
+  game.save.startNew();
+  assert.deepEqual(rows(await game.turn.run(step)), [applied]);
+  await game.save.checkpoint();
+  assert.deepEqual([game.state.value, game.save.failure()], [3, null]);
+  await go('A');
+  gate.on = false;
+  // Coming back says save:missing first; the check brings the paid turn back.
+  await game.turn.resume({ manual: true });
+  assert.deepEqual([game.state.value, game.locked], [10, null]);
+  assert.deepEqual(rows(await game.turn.run(step)), [applied]);
+});

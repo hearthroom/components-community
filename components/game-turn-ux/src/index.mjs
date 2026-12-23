@@ -208,6 +208,7 @@ export function createTurnUx(options = {}) {
 
     function paint(state) {
       bar.dataset.status = state.status;
+      if (state.savesWaiting && ['ready', 'running'].includes(state.status)) { paintSavesWaiting(); paintError(state); return; }
       if (state.status === 'ready' && state.unsaved) { paintUnsaved(state.unsaved); paintError(state); return; }
       if (state.status === 'ready' && paintLow()) { paintError(state); return; }
       if (state.status === 'ready') { bar.hidden = true; spoken = ''; paintError(state); return; }
@@ -279,6 +280,17 @@ export function createTurnUx(options = {}) {
       }
       if (action) bar.append(action);
       paintError(state);
+    }
+
+    // Writes wait for the platform's limit: a step going out waits with them.
+    function paintSavesWaiting() {
+      bar.hidden = false;
+      bar.dataset.status = 'saves_waiting';
+      mark.innerHTML = '<span class="hr-turn-dot hr-turn-dot--run"></span>';
+      bar.setAttribute('aria-live', spoken === 'saves_waiting' ? 'off' : 'polite');
+      spoken = 'saves_waiting';
+      line.textContent = text.saves_waiting;
+      action?.remove(); action = null;
     }
 
     // The last turn is not saved yet: said between turns until the store takes it. The game goes on.

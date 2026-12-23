@@ -92,7 +92,7 @@ node my-game/demo-counter.mjs
 | `game.turn.stop()` | 给卡片自己的停止键用：停掉发出中的调用，按已用量扣点，后面不再发出。有默认动作的步骤会按默认动作走完，其他步骤可用 `game.turn.retry()` 从停下的地方继续。没有调用在跑时返回 `false`。`ai.call` 没收到结果、以 `unknown` 结束时，在游戏状态没变的情况下再调用一次同样的内容，就会拿回第一次的结果，不会重复扣点 |
 | `game.save.continueFromSave()` | 回合抛出 `unsaved_progress`（存档之后的付费回合无法重放，例如 `replay: 'none'` 的步骤）时，从存档接着玩；之后再跑一次该回合 |
 | `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 读取当前对话的存档、开新局，或主动存下一个检查点 |
-| `game.save.failure()`、`game.save.retry()` | 已完成的回合就算没存进平台，结果照样算数。存好之前 `failure()` 返回 `{ code, full, message, tries }`，平常是 `null`；游戏会自动再存，`retry()` 是立刻再存一次。事件：`save:failed`、`save:recovered` |
+| `game.save.failure()`、`game.save.retry()`、`game.save.waiting()` | 已完成的回合就算没存进平台，结果照样算数。存好之前 `failure()` 返回 `{ code, full, message, tries }`，平常是 `null`；游戏会自动再存，`retry()` 是立刻再存一次。存好之前，下一步可能在送出前被拦下（`error.heldBySave`，不扣点），收到 `save:recovered` 再开始即可。`waiting()` 表示写入是否在等平台的次数限制。事件：`save:failed`、`save:recovered`、`save:waiting`、`save:caught-up` |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 从素材清单查询地址，或预先加载一整组素材 |
 | `game.locked` | 进度因发现较新存档或无法核对而锁定时的状态 |
 | `TURN_ERROR_CODES` | `game.turn.run()` 抛出的错误代码（`err.code`）；`err.sent === false` 表示这次调用没有送到模型 |
