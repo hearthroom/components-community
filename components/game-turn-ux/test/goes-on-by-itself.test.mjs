@@ -73,7 +73,7 @@ test('a bar made before the game is restored goes on once it is', async () => {
   t.old.close(); t.call.settle(3);
   const tab = t.p.open(); opened.push(tab);
   const { createGame } = await import('../../game-core/src/index.mjs');
-  const game = createGame(t.def, tab.sdk, { seed: 'seed', storage: null, locks: t.locks, slots: true });
+  const game = createGame(t.def, tab.sdk, { seed: 'seed', storage: t.storage, locks: t.locks, slots: true });
   const ux = bar(game);
   await game.save.restore();
   await until(() => ux.getState().status === 'ready' && game.state.value === 12, 'the turn to end');
@@ -208,7 +208,7 @@ for (const how of ['shown', 'online'])
   test(`the line dropped while the page was in the background: it goes on when the page is ${how}`, async () => {
     const page = screen();
     const p = platform();
-    const [tab, game] = await p.begin(undefined, { locks: webLocks() });
+    const [tab, game] = await p.begin(undefined, { locks: webLocks(), storage: browser() });
     opened.push(tab);
     const ux = bar(game, { page });
     const { run } = tab.sdk.context;
@@ -240,7 +240,7 @@ for (const how of ['shown', 'online'])
 test('shown again while the answer is still on its way: the turn is not touched', async () => {
   const page = screen();
   const p = platform();
-  const [tab, game] = await p.begin(undefined, { locks: webLocks() });
+  const [tab, game] = await p.begin(undefined, { locks: webLocks(), storage: browser() });
   opened.push(tab);
   const ux = bar(game, { page });
   tab.hang = true;
@@ -268,6 +268,142 @@ test('still no answer: one check for each return, never in a loop', async () => 
   page.hide(); page.show();
   await until(() => tab.tries > tries && ux.getState().status === 'needs_reconcile', 'the second');
   assert.equal(t.p.ops.size, t.calls);
+});
+
+// Another device, and another tab of this browser that has seen the turn end.
+/** A second page of the same chat, in this browser or on another device. */
+async function beside(t, device, page = screen()) {
+  const tab = t.p.open(); opened.push(tab);
+  const game = await t.p.play(tab, t.def, device ? { locks: webLocks(), storage: browser() } : { locks: t.locks, storage: t.storage });
+  return { tab, game, page, ux: bar(game, { page }) };
+}
+for (const options of [undefined, { maxCharge: 60 }])
+  test(`opened on another device while this one plays${options ? ' under a limit' : ''}: that one waits for the player, this one is not disturbed`, async () => {
+    const t = await left(0, { options });
+    const other = await beside(t, true);
+    await rest();
+    assert.deepEqual([other.ux.getState().status, other.ux.seen.includes('running')], ['needs_reconcile', false]);
+    t.old.hang = false; t.call.settle(3);
+    await until(() => t.before.state.value === 12, 'the first device');
+    other.page.hide(); other.page.show();
+    await rest();
+    assert.deepEqual([t.before.locked, other.game.locked, t.p.ops.size, paid(t.p)], [null, null, 4, 8]);
+  });
+
+test('a tab left waiting, after another ended the turn and went on without a call: looking at it changes nothing', async () => {
+  const t = await left(2);
+  const idle = await beside(t, false);
+  t.old.hang = false; t.call.settle(3);
+  await until(() => t.before.state.value === 12 && !t.before.turn.pending(), 'the turn to end');
+  await rest();
+  assert.equal(t.before.dispatch('move', { by: 4 }).ok, true);
+  await t.before.save.checkpoint();
+  idle.page.hide(); idle.page.show();
+  await rest();
+  assert.equal(idle.ux.seen.includes('running'), false);
+  idle.tab.close(); t.old.close();
+  assert.equal((await open(t)).game.state.value, 16);
+});
+
+test('stopped with the line down: the bar\'s own check does not make up for it, and the next page waits', async () => {
+  const p = platform(), storage = browser(), locks = webLocks();
+  const [tab, game] = await p.begin(undefined, { locks, storage }); opened.push(tab);
+  const ux = bar(game, { autoRetry: { attempts: 2, delaysMs: [20, 20] } });
+  const { run } = tab.sdk.context; let down = false;
+  tab.hang = true;
+  tab.sdk.context.run = (...args) => (down ? Promise.reject(offline()) : Promise.race([run(...args), new Promise((_, reject) => { tab.drop = () => reject(offline()); })]));
+  const turn = ux.execute(seats).catch(() => {});
+  await until(() => p.ops.size === 2, 'the first seat');
+  await sleep(30);
+  down = true; ux.stop(); tab.drop();
+  await turn; await rest();
+  tab.close(); p.last.settle(3);
+  const next = p.open(); opened.push(next);
+  const after = bar(await p.play(next, undefined, { locks, storage }));
+  await rest();
+  assert.deepEqual([after.getState().status, p.ops.size], ['needs_reconcile', 2]);
+});
+
+test('stopped while its own check still reads the records, and gone at once: the next page waits', async () => {
+  const t = await left();
+  t.old.close();
+  const tab = t.p.open(); opened.push(tab);
+  const game = await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage });
+  const { list } = tab.sdk.context;
+  tab.sdk.context.list = async (...args) => { await sleep(60); return list(...args); };
+  const ux = bar(game);
+  await until(() => ux.getState().status === 'running', 'the check');
+  ux.stop(); tab.close();
+  t.call.settle(3);
+  const { ux: next } = await open(t);
+  await rest();
+  assert.deepEqual([next.getState().status, t.p.ops.size], ['needs_reconcile', t.calls]);
+});
+
+for (const options of [undefined, { maxCharge: 60 }])
+  test(`the player drops a turn that waits to be checked${options ? ' under a limit' : ''}: its rest is not sent`, async () => {
+    const t = await left(0, { options });
+    t.old.close();
+    const { game, ux } = await open(t, { page: screen(false) });
+    t.call.settle(3);
+    await game.turn.cancel();
+    await rest();
+    assert.equal(t.p.ops.size, t.calls);
+    ux.dispose();
+    const again = await open(t);
+    await rest();
+    assert.deepEqual([t.p.ops.size, again.game.locked], [t.calls, null]);
+  });
+
+test('the bar waits between two tries: another tab does not take the turn from it', async () => {
+  const p = platform(), storage = browser(), locks = webLocks();
+  const [tab, game] = await p.begin(undefined, { locks, storage }); opened.push(tab);
+  const ux = bar(game, { autoRetry: { attempts: 2, delaysMs: [400, 400] } });
+  const { run } = tab.sdk.context;
+  // Every send of the first call loses its answer, so the bar pauses before it checks.
+  tab.sdk.context.run = async (...args) => { const answer = await run(...args); if (tab.lossy) throw offline(); return answer; };
+  tab.lossy = true;
+  const turn = ux.execute(seats);
+  await until(() => p.sends >= 3, 'the sends of the first seat');
+  await sleep(100);
+  tab.lossy = false;
+  const second = p.open(); opened.push(second);
+  const other = await p.play(second, undefined, { locks, storage }), otherBar = bar(other);
+  await rest();
+  assert.equal(otherBar.seen.includes('running'), false);
+  await turn;
+  assert.deepEqual([ux.getState().status, game.state.value, game.locked, other.locked, p.ops.size], ['ready', 12, null, null, 4]);
+});
+
+test('turned to another chat during its own check: the call is not stopped, and its answer is there later', async () => {
+  const t = await left();
+  t.old.close();
+  const tab = t.p.open(); opened.push(tab);
+  const { run } = tab.sdk.context; const signals = [];
+  tab.sdk.context.run = (context, vars, opts) => { signals.push(opts.signal); return run(context, vars, opts); };
+  const game = await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage });
+  const ux = bar(game);
+  await until(() => signals.length === 1 && ux.getState().status === 'running', 'the check');
+  tab.close(); game.dispose?.();
+  await rest();
+  assert.equal(signals[0].aborted, false);
+  t.call.settle(3);
+  const next = await open(t);
+  await until(() => next.game.state.value === 12, 'the turn to end');
+  assert.deepEqual([t.p.ops.size, paid(t.p)], [4, 8]);
+});
+
+test('the player stops its own check: the call is stopped', async () => {
+  const t = await left();
+  t.old.close();
+  const tab = t.p.open(); opened.push(tab);
+  const { run } = tab.sdk.context; const signals = [];
+  tab.sdk.context.run = (context, vars, opts) => { signals.push(opts.signal); return run(context, vars, opts); };
+  const ux = bar(await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage }));
+  await until(() => signals.length === 1, 'the check');
+  ux.stop();
+  await sleep(30);
+  assert.equal(signals[0].aborted, true);
 });
 
 test('the bar is gone: a page shown again checks nothing', async () => {

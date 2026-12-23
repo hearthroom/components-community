@@ -160,7 +160,7 @@ export function createGame(def, sdk, options = {}) {
     epoch: () => runtime.epoch });
   runtime.channel = channel;
   const saves = saveSystem(runtime);
-  runtime.presence = createPresence({ game: def.id, storage: options.storage, ...(options.locks === undefined ? {} : { locks: options.locks }), name: () => {
+  runtime.presence = createPresence({ storage: options.storage, ...(options.locks === undefined ? {} : { locks: options.locks }), name: () => {
     const conversation = slots?.active()?.conversation;
     return conversation ? `hg:${def.id}:${conversation}` : null;
   } });

@@ -400,9 +400,15 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   device is not seen.
 - keep: true ends nothing that is not certain: with no record of the call, or with progress made
   elsewhere, the turn stays pending, and a resume without it does what it always did.
-- pending().stopped is true when the player stopped that turn: do not go on by yourself then. The
-  browser remembers the stop (localStorage, hg-stop:<game id>), so it also holds when the page went
-  before the stop reached the platform.
+- pending().own is true while the turn is this browser's to go on with: it was sent from here, no page
+  here has seen it end, and the player has not stopped or cancelled it. Without it, leave the turn to
+  the player: another device may be playing it. It is kept in localStorage (hg-own:<game id>:<chat>), so
+  it is never set in an opaque frame.
+- Turning to another chat during a kept check only stops waiting for the answer; the call goes on. The
+  player's stop() and cancel() end it.
+- const end = game.turn.playing() tells the other pages of this browser that a turn is being played
+  here until end() is called. run(), retry() and resume() do it themselves; use it for a pause between
+  two tries.
 - createGame(definition, sdk, { locks: null }) turns alone() off; locks takes another object with request.
 
 ### Reloaded in the moment the call goes out (1.9.5)

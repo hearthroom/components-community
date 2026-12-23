@@ -137,7 +137,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 ## FAQ
 
 **Does the status bar hit the network on load to check unfinished turns?**
-Yes, when a step was on its way as the page went. The check itself is never charged. If the step went through, the rest of that turn, which was never sent, runs and is charged as usual. It is left to the player when the result stays unclear, a step failed or was stopped, the next step is a message to the main chat, or another tab of this browser is playing the turn. `autoCheck: false` turns it off.
+Yes, when a step was on its way as the page went. The check itself is never charged. If the step went through, the rest of that turn, which was never sent, runs and is charged as usual. It is left to the player when the result stays unclear, a step failed or was stopped, the next step is a message to the main chat, another tab of this browser is playing the turn, or the turn was started on another device. `autoCheck: false` turns it off.
 
 **Will it overlap with `community/game-barrier` banners?**
 No. Pass `barrier: true` so startup lock and reconcile prompts aren't duplicated. As long as the status bar's container sits inside `game-barrier`'s `root`, the bar automatically shifts below any `game-barrier` strip.

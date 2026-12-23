@@ -4,28 +4,32 @@
 const browserStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 const browserLocks = () => { try { return globalThis.navigator?.locks ?? null; } catch { return null; } };
 
-/** The last call the player stopped, by its key, in the browser's own storage. */
-function createStopped(storage, key) {
-  const read = () => { try { return storage.getItem(key); } catch { return null; } };
+/** The turn this browser has on its way, one for each chat: written as a call of the turn goes out,
+ * gone once the turn has ended or the player stops or drops it, on whichever page. A page that finds
+ * it for the turn it waits on may go on with that turn by itself. */
+function createOwn(storage, name) {
+  const key = () => { const id = storage && name(); return id ? `hg-own:${id.slice(3)}` : null; };
   return {
-    has: (call) => Boolean(call) && read() === call,
-    add(call) { if (call) try { storage.setItem(key, call); } catch { /* none */ } },
-    clear(call) { if (this.has(call)) try { storage.removeItem(key); } catch { /* none */ } },
+    has(turn) { try { return Boolean(turn) && storage.getItem(key()) === turn; } catch { return false; } },
+    set(turn) { try { const at = key(); if (at && turn) storage.setItem(at, turn); } catch { /* none */ } },
+    clear() { try { const at = key(); if (at) storage.removeItem(at); } catch { /* none */ } },
   };
 }
 
-export function createPresence({ game, locks = browserLocks(), storage = browserStorage(), name }) {
+export function createPresence({ locks = browserLocks(), storage = browserStorage(), name }) {
   const usable = typeof locks?.request === 'function';
   let held = Promise.resolve();
   return {
-    stopped: createStopped(storage, `hg-stop:${game}`),
-    /** A turn of this page has started. Returns the function that ends it. Nothing waits for it. */
+    own: createOwn(storage, name),
+    /** A turn of this page has started, or a pause between two tries of one. Returns the function that
+     * ends it. Nothing waits for it. */
     playing() {
       const id = usable ? name() : null;
       if (!id) return () => {};
       let end;
       const over = new Promise((resolve) => { end = resolve; });
-      held = (async () => locks.request(id, { mode: 'shared' }, () => over))().catch(() => {});
+      const lock = (async () => locks.request(id, { mode: 'shared' }, () => over))().catch(() => {});
+      held = Promise.all([held, lock]);
       return end;
     },
     /** Runs job() while no other page of this browser plays a turn of the game, and keeps the others

@@ -155,7 +155,7 @@ function follow(...sources) {
     undo.push(() => source.removeEventListener('abort', pass));
   }
   sources.forEach(add);
-  return { signal: link.signal, add, release: () => { for (const off of undo) off(); } };
+  return { signal: link.signal, add, stop: (reason) => link.abort(reason), release: () => { for (const off of undo) off(); } };
 }
 
 function abortError(message = 'Narration aborted') {
@@ -237,11 +237,6 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!underWay++) stopControl = new AbortController();
     try { return await fn(...args); } finally { if (!--underWay) stopControl = null; }
   };
-  /** The browser remembers the player's stop at once: a page opened after this one must not go on by
-   * itself, also when the stop reached neither the platform nor the save before this page went. */
-  function markHalted() {
-    if (controller && liveTurn?.epoch === runtime.epoch) runtime.presence.stopped.add(liveTurn.task.inFlight?.key);
-  }
   /** Stop what is on its way, as the player's stop in the platform's call list does: it settles at
    * what it used, an answer already there is kept, and nothing more is sent. The turn ends on that
    * step. Returns false when there is nothing to stop; true means nothing unsent goes out. */
@@ -249,7 +244,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.disposed) return false;
     const current = [activeNarration?.stop, stopControl].filter(Boolean);
     for (const control of current) control.abort();
-    markHalted();
+    // At once: a page opened after this one must not go on by itself, also when the stop reached
+    // neither the platform nor the save before this page went.
+    runtime.presence.own.clear();
     return current.length > 0;
   }
   function clearRetryable() {
@@ -553,15 +550,21 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     let submitted = Boolean(operation.recovery);
     let wentOut = false;
     const sendVars = materializeOperationVars(operation, repairError);
+    // Nobody asked for this check: a page that turns to another chat, or closes the game, only stops
+    // waiting for the answer. The call goes on, for the player's stop or cancel alone to end.
+    const unasked = Boolean(keeping) && keeping === liveTurn?.task && operation.recovery;
     const invoke = async () => {
       // A call taken back is already running on the platform: it has to be taken back before it
       // can be stopped, so a stop reaches it only once it is. One asked for again is held back.
-      const link = follow(signal, operation.recovery && !askedAgain ? null : stopControl?.signal);
+      const link = follow(unasked ? null : signal, operation.recovery && !askedAgain ? null : stopControl?.signal);
+      const cancelled = () => { if (signal.reason === USER_CANCEL) link.stop(signal.reason); };
+      if (unasked) signal.addEventListener('abort', cancelled, { once: true });
       try {
-        return await metered(() => {
+        const answer = metered(() => {
           submitted = true;
           wentOut = true;
           sentOperations.add(operation.key);
+          if (!operation.recovery || askedAgain) runtime.presence.own.set(runtime.callsOfTurn());
           const running = sdk.context.run(operation.context, clone(sendVars), {
             ...(operation.batch ? { batch: operation.batch } : {}),
             ...(operation.tool ? { tool: operation.tool } : {}),
@@ -572,7 +575,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           if (operation.recovery && !askedAgain) link.add(stopControl?.signal);
           return running;
         }, link.signal);
-      } finally { link.release(); }
+        return await (unasked ? raceAbort(answer, signal, () => abortError('The page went on')) : answer);
+      } finally { link.release(); signal?.removeEventListener('abort', cancelled); }
     };
     const attempts = operation.recovery ? 1 : RECONCILE_ATTEMPTS;
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -1496,10 +1500,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     } finally {
       controller = undefined;
       liveTurn = undefined;
+      keeping = null;
       persistedInFlightKey = null;
       persistedLiveToken = null;
       inFlightWasPersisted = false;
       runtime.busy = false;
+      if (epoch === runtime.epoch && !runtime.disposed && !pending()) runtime.presence.own.clear();
       leave();
       saves.resumeCoalesce();
       runtime.afterTurn?.();
@@ -1995,7 +2001,6 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const saved = memory && saves.positionMatches(memory.position, now) ? memory : saves.pending(now.position);
       if (!saved) return null;
       const task = clone(saved);
-      runtime.presence.stopped.clear(task.inFlight?.key);
       if (keep) keeping = task;
       liveTurn = { task, epoch };
       if (saved === memory) {
@@ -2029,8 +2034,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     cancelToken += 1;
     retryState = null;
     if (discardPending && !controller) unsaved = null;
+    if (discardPending) runtime.presence.own.clear();
     if (controller) {
-      if (discardPending) markHalted();
       controller.abort(discardPending ? USER_CANCEL : undefined);
       return;
     }
@@ -2232,8 +2237,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!channel) return null;
     const state = task.stopReason || task.inFlight?.admissionError || task.offset >= task.steps.length ? 'finished' :
       task.inFlight ? 'in-flight' : 'not-sent';
-    // stopped: the player stopped this turn, so nothing of it goes on until they say so.
-    return { step, channel, state, ...(task.cancelledPending || runtime.presence.stopped.has(task.inFlight?.key) ? { stopped: true } : {}) };
+    // own: this browser sent it, no page of it has seen the turn end, and the player did not stop it.
+    return { step, channel, state, ...(!task.cancelledPending && runtime.presence.own.has(callsOf(task)) ? { own: true } : {}) };
   }
   /** Runs job() once no restore is running and while no other page of this browser plays a turn of
    * this game. Resolves to whether it ran: false also when the browser cannot tell. */
@@ -2272,8 +2277,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   };
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
   /** What the keys of the running turn's calls start with, while one runs. */
-  runtime.callsOfTurn = () => (liveTurn?.epoch === runtime.epoch
-    ? `${['hg', def.id, liveTurn.task.execution, liveTurn.task.turn].join(':')}:` : null);
-  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, alone, cancel, stop, retryQuote },
+  const callsOf = (task) => `${['hg', def.id, task.execution, task.turn].join(':')}:`;
+  runtime.callsOfTurn = () => (liveTurn?.epoch === runtime.epoch ? callsOf(liveTurn.task) : null);
+  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, alone, playing: () => runtime.presence.playing(), cancel, stop, retryQuote },
     ai: { call: stoppable(call), narrate } };
 }
