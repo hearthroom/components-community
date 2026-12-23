@@ -3,6 +3,10 @@
 // the page again and compares what the player finds. Not part of the test run (it takes minutes):
 //
 //   node components/game-core/test/support/compare-versions.mjs [git ref, default fa033a5 = 1.6.3]
+//   COMPARE_STORAGE=1: every page is in one browser with storage of its own; the default is none
+//   COMPARE_LOST=1: the record of a call (hg-live) never arrives
+//   COMPARE_REOPENED=1: the turns are played by a page that was opened on a saved game
+//   COMPARE_LATER=61000: the page is opened again that many ms later
 //
 // At every write of a save slot and every call, the page dies or the player cancels. The call is
 // answered before the page opens again, after that, or never. The page is opened twice, and each
@@ -21,14 +25,19 @@ const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const plays = { one: [1], two: [2], three: [3], oneone: [1, 1] };
 
 async function sweep(dir) {
-  const { platform, sleep, step, die, until } = await import(pathToFileURL(path.join(dir, 'test/support/tabs.mjs')));
+  const { browser, platform, sleep, step, die, until } = await import(pathToFileURL(path.join(dir, 'test/support/tabs.mjs')));
   console.error = console.warn = () => {};
   const out = {};
+  const clock = Date.now;
+  const later = Number(process.env.COMPARE_LATER ?? 0);
   const nap = Number(process.env.COMPARE_WAIT ?? 60);
 
   // Returns null when the turns were over before the point was reached.
   async function play({ cap, turns, save, answered, breakOff, at, nth }) {
     const p = platform();
+    const storage = process.env.COMPARE_STORAGE ? browser() : null;
+    Date.now = clock;
+    if (process.env.COMPARE_REOPENED) (await p.begin(undefined, { storage }))[0].close();
     const tab = p.open();
     let game;
     let count = 0;
@@ -45,7 +54,7 @@ async function sweep(dir) {
     const { run } = context;
     const down = () => breakOff === 'dies' && broken;
     store.set = async (key, value) => {
-      if (down()) throw Object.assign(new Error('down'), { code: 'NETWORK' });
+      if (down() || (key === 'hg-live' && process.env.COMPARE_LOST)) throw Object.assign(new Error('down'), { code: 'NETWORK' });
       await set(key, value);
       reached(key === 'hg-live' ? 'record' : 'point');
     };
@@ -58,8 +67,8 @@ async function sweep(dir) {
       if (broken && answered === 'before' && !mine.settled) mine.settle(3);
       return down() ? new Promise(() => {}) : call;
     };
-    game = await p.play(tab);
-    game.save.startNew();
+    game = await p.play(tab, undefined, { storage });
+    if (!process.env.COMPARE_REOPENED) game.save.startNew();
     const work = (async () => {
       for (const steps of turns) {
         await game.turn.run(Array(steps).fill(step[0]), cap ? { maxCharge: cap } : undefined);
@@ -74,7 +83,9 @@ async function sweep(dir) {
     const charged = () => [...p.ops.values()].reduce((sum, op) => sum + (op.settled ? 2 : 0), 0);
     // Opens the page, confirms what is pending and plays on.
     async function visit(first) {
-      const again = await p.play(p.open());
+      const base = Date.now;
+      if (later) Date.now = () => base() + later;
+      const again = await p.play(p.open(), undefined, { storage });
       const pending = Boolean(again.turn.pending());
       if (first && answered === 'after' && p.last && !p.last.settled) p.last.settle(3);
       await Promise.race([again.turn.resume({ manual: true }).catch(() => {}), sleep(nap * 8)]);

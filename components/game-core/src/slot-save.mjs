@@ -15,8 +15,8 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game, onWrite, name, limits, max } = {}) {
-  const live = createLiveRecord(save, { game, limits, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
+export function createSlotSaves(save, { game, onWrite, name, limits, max, storage } = {}) {
+  const live = createLiveRecord(save, { game, limits, storage, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
   const store = createSlotStore(save, { game, limits, max, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
   //   recorded: the turn that only the live record holds, settled: it has its outcome }
@@ -174,8 +174,9 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     return row.on === fingerprint(save.get(key)) || h.live === `${row.page}:${idOf(row.task)}`;
   }
 
-  /** Record the turn about to be sent, leaving the slot alone. The write is on its way when this
-   * returns (after one still under way); the promise is its outcome and never rejects. */
+  /** Record the turn about to be sent, leaving the slot alone. When this returns the browser holds
+   * it, and the write of hg-live is on its way (after one still under way); the promise is the
+   * outcome of that write and never rejects. */
   async function recordTurn(task) {
     const slot = active;
     if (!slot) return;
@@ -185,9 +186,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    if (await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() })) return;
-    // What is on record is then an earlier step of this turn, which no longer tells where it is.
-    if (lastRecorded === key) slot.recorded = null;
+    const row = { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
+    const kept = live.keep(slot.conversation, row);
+    if (await live.put(slot.conversation, row)) return;
+    // What hg-live holds is then an earlier step of this turn, which no longer tells where it is.
+    if (lastRecorded === key && !kept) slot.recorded = null;
     await live.drop(slot.conversation, before);
   }
 

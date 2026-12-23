@@ -388,6 +388,22 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
 
+### Reloaded in the moment the call goes out (1.9.5)
+
+- hg-live is written while the call leaves, not before it, and needs about half a second to arrive.
+  A page reloaded, closed or switched to another chat within that time lost the record, and the
+  game locked as newer_progress on every later reload. The record is now also put in the browser's
+  localStorage before the call is sent. That is done at once and the call does not wait for it.
+- It serves the browser the turn was played in, for a day, and is removed there with hg-live. A chat
+  played on elsewhere meanwhile leaves it behind: it counts only while it belongs to the save as it
+  is, and hg-live comes first unless this browser's is of a later call of the same turns. An opaque
+  frame has no localStorage, and another device does not see it: there, and in a browser that keeps
+  no data, the game still locks as newer_progress. So does a game an older version left locked. The
+  way on is a new chat; the stuck game stays as it is.
+- createGame(definition, sdk, { storage: null }) turns it off; storage takes another object with
+  getItem, setItem and removeItem.
+- The key is hg-live:<game id>. A card should not use names starting with hg- there either.
+
 ## When the server stops answering (1.2.0–1.2.2)
 
 - A save write that fails with NETWORK or RATE_LIMITED after a call went out no longer
