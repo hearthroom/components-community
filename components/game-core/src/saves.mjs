@@ -1054,6 +1054,7 @@ export function saveSystem(runtime) {
     sentThrough: runtime.sentThrough,
     replayBaseline: runtime.base,
   });
+  const newestMove = () => runtime.rows.at(-1)?.g;
   const latestBytes = (task) => journalBytes(packJournals(journalsWith(withLatest(task))));
 
   /** The finished turn with what the player has done since, or the same task when that does not fit. */
@@ -1155,26 +1156,31 @@ export function saveSystem(runtime) {
     }
     if (detach) {
       const snap = dirtyPending;
+      const { seq } = snap;
+      const g = newestMove();
       // The page may only be hidden: a turn the store refused stays here to be saved later.
-      if (failure?.epoch === snap.epoch && snap.epoch === runtime.epoch) {
-        const { seq } = snap;
-        armDirtyTimer({ afterFailure: true });
-        return writeDetachedTask(snap.task, { sync }).then((written) => {
-          if (dirtyPending !== snap || snap.seq !== seq || snap.epoch !== runtime.epoch) return;
-          if (written === true && !partial) { discardDirty(snap.epoch); recovered(); } else if (written && written !== true) {
-            snap.failures = (snap.failures ?? 0) + 1;
-            refuse(written, snap.task);
-          }
-        });
+      if (snap.epoch === runtime.epoch && failing()) armDirtyTimer({ afterFailure: true });
+      else {
+        dirtyPending = null;
+        dirtyStreakSince = null;
+        dirtyStreakEpoch = null;
       }
-      dirtyPending = null;
-      dirtyStreakSince = null;
-      dirtyStreakEpoch = null;
-      return writeDetachedTask(snap.task, { sync });
+      return writeDetachedTask(snap.task, { sync }).then((written) => {
+        if (!written || snap.epoch !== runtime.epoch || runtime.progressLock || runtime.disposed) return;
+        if (written === true) {
+          if (dirtyPending === snap && snap.seq === seq && g === newestMove() && !partial) { discardDirty(snap.epoch); recovered(); }
+        } else if (!dirtyPending || dirtyPending === snap) {
+          dirtyPending = snap;
+          snap.failures = (snap.failures ?? 0) + 1;
+          refuse(written, snap.task);
+          armDirtyTimer({ afterFailure: true });
+        }
+      });
     }
     if (coalescedFlushInFlight) return coalescedFlushInFlight;
 
     const initialEpoch = dirtyPending.epoch;
+    let written;
     let failed = false;
     writeQueueActive += 1;
     const job = writeQueue.then(async () => {
@@ -1192,6 +1198,7 @@ export function saveSystem(runtime) {
             emit('save:over-budget', { bytes });
             throw overBudget(bytes);
           }
+          written = newestMove();
           return {
             value: packed,
             position: latestTask.position,
@@ -1205,7 +1212,8 @@ export function saveSystem(runtime) {
           failed = true;
           dirtyPending.failures = (dirtyPending.failures ?? 0) + 1;
           refuse(overBudget(latestBytes(dirtyPending.task)), dirtyPending.task, { moves: true });
-        } else if (!res.skipped && res.meta && dirtyPending && dirtyPending.seq === res.meta.seq) {
+        } else if (!res.skipped && res.meta && dirtyPending && dirtyPending.seq === res.meta.seq &&
+            !(failing() && written !== newestMove())) {
           dirtyPending = null;
           dirtyStreakSince = null;
           dirtyStreakEpoch = null;

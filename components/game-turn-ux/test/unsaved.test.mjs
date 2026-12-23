@@ -48,6 +48,15 @@ for (const press of ['reconcile', 'retry']) test(`checking a step whose save is 
   ux.dispose();
 });
 
+test('the bar is put up after the store said it is full: it says so at once', async () => {
+  const { game } = await reopened(full);
+  await game.turn.resume({ manual: true });
+  const seen = [];
+  const ux = createTurnUxCore({ game, autoRetry: 0, onStatusChange: (s) => seen.push(s) });
+  assert.deepEqual([ux.getState(), seen.length], [{ status: 'ready', unsaved: { reason: 'full' } }, 1]);
+  ux.dispose();
+});
+
 test('a dropped write is said only when it happens twice in a row, and goes away by itself', async () => {
   const { gate, game } = await reopened(offline);
   const ux = createTurnUxCore({ game, autoRetry: 0 });

@@ -35,8 +35,11 @@ async function playsOn(p, game, from) {
   assert.equal(p.sends, sent + 2);
 }
 async function playMain(p, tab, game, id) {
+  const sent = () => tab.f.calls.filter(([what]) => what === 'send').length;
+  const before = sent();
   const turn = game.turn.run([{ step: 'main' }]);
-  await sleep(50);
+  await until(() => sent() > before, 'the message to be sent');
+  await sleep(20);
   completeMainReply(tab.f, id);
   bump(p);
   await turn;

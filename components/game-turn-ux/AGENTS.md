@@ -22,8 +22,8 @@ and run every AI turn through it:
   last turn counts and is not saved yet. It can come with any status and is not one: do not
   disable play for it. The game saves again by itself. The bar shows it while the status is
   ready, with Save again (core.saveAgain()), and View saves (onOpenSlots) when the space is
-  full. A single write that failed is not shown; the second in a row is. A card with its own
-  status line reads state.unsaved in onStatusChange and calls saveAgain() from its button.
+  full. A store that is full is shown at once; any other write that failed is not, the second
+  in a row is. A card with its own status line reads state.unsaved in onStatusChange and calls saveAgain() from its button.
 - The bar never shows prices or amounts. getState().charge is 'none', 'some' or
   'unknown'; spending is in the site's Records panel.
 - With community/game-barrier on the card pass barrier: true, so locks and main-chat

@@ -210,7 +210,9 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     if (before && before.key === task.inFlight?.key && slot.conversation === task.position.conversation) {
       if (slot.recorded === idOf(task)) Object.assign(slot, before.was);
       // If this fails the newer record stays, which also has everything played before its call.
-      await live.put(slot.conversation, before.row);
+      // The seats' stream has what was sent to it for the newer one: that is not sent again.
+      const { channel = null } = live.rows()[slot.conversation] ?? before.row;
+      await live.put(slot.conversation, { ...before.row, channel });
       return;
     }
     if (active?.recorded === idOf(task)) active.recorded = null;

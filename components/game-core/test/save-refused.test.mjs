@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
 import { noise } from './stored-noise.mjs';
+import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
 import { codeOf, die, platform, rows, sleep, step, until } from './support/tabs.mjs';
 
 const refusal = (code, message) => () => Object.assign(new Error(message), { code });
@@ -519,6 +520,47 @@ function recordThen(tab, act) {
   tab.sdk.save.set = async (key, value) => { if (key === 'hg-live') act(); await sleep(5); return set(key, value); };
 }
 
+test('the next call is refused for credits after the seats were told of the unsaved turn: they are not told twice', async () => {
+  const p = platform();
+  const host = createChannelHost();
+  const seat = { id: 'turn', history: { from: 'channel', select: { audience: ['public'] }, render: '{{speaker}}: {{text}}' } };
+  const open = () => p.open({ wrap(sdk) {
+    const wrapped = withChannel(sdk, { host, contexts: [seat] });
+    const { run } = wrapped.context;
+    wrapped.context.run = (id, vars, o) => (p.ops.has(o.idempotencyKey) ? sdk.context.run(id, vars, o) : run(id, vars, o));
+    return wrapped;
+  } });
+  const def = definition();
+  def.initial = (seed) => ({ seed, value: 0, lines: [] });
+  const { apply } = def.commands.move;
+  def.commands.move.apply = (state, args) => { state.lines.push(`move ${args.by}`); return apply(state, args); };
+  def.channel = { outbox(state, after) {
+    const fresh = state.lines.slice(after);
+    return { through: state.lines.length, seqs: fresh.map((_, i) => after + i + 1),
+      events: fresh.map((text) => ({ kind: 'speech', audience: ['public'], speaker: 'gm', text })) };
+  } };
+  const A = open();
+  const a = await p.play(A, def);
+  a.save.startNew();
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  const { call } = await p.running(A, a);
+  die(A);
+  call.settle(7);
+  const B = open();
+  refuse(B, refusals.full);
+  const b = await p.play(B, def);
+  await b.turn.resume({ manual: true });
+  B.sdk.context.run = async () => { throw refusal('INSUFFICIENT', 'no credits')(); };
+  await b.turn.run(step);
+  await sleep(50);
+  die(B);
+  const c = await p.play(open(), def);
+  assert.deepEqual(rows(await c.turn.resume({ manual: true })), [applied]);
+  assert.deepEqual(rows(await c.turn.run(step)), [applied]);
+  assert.deepEqual([c.state.value, host.stats.events, host.lastRun.input.match(/move 7/g)?.length], [13, 2, 1]);
+});
+
 test('a call refused after the unsaved turn was saved leaves no record behind', async () => {
   const p = platform();
   const { gate, game, tab } = await takenBack(p, refusals.full);
@@ -555,6 +597,45 @@ for (const taken of [true, false]) test(`the page is hidden with an unsaved turn
   assert.equal((await p.play(p.open())).state.value, 6);
 });
 
+test('the very first save is refused while the page is hidden: it is said, and saved later with the moves made since', async (t) => {
+  const hide = hideable(t);
+  const p = platform();
+  const [A, a] = await p.begin();
+  const gate = refuse(A, refusals.full);
+  const failed = [];
+  a.on('save:failed', (f) => failed.push(f.tries));
+  await a.turn.run(step);
+  assert.deepEqual(failed, [], 'not tried yet');
+  hide();
+  await sleep(50);
+  assert.deepEqual([failed, a.save.failure()?.full], [[1], true]);
+  gate.on = false;
+  a.dispatch('move', { by: 100 });
+  await until(() => !a.save.failure(), 'the save');
+  die(A);
+  assert.equal((await p.play(p.open())).state.value, 106);
+});
+
+for (const hidden of [true, false]) test(`the game itself moves while an unsaved turn is being written${hidden ? ' by a hidden page' : ''}: not saved until that move is`, async (t) => {
+  const hide = hideable(t);
+  const p = platform();
+  const [A, a] = await p.begin();
+  const gate = refuse(A, refusals.full);
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  gate.on = false;
+  const { set } = A.sdk.save;
+  let writing = 0;
+  A.sdk.save.set = async (key, value) => { writing++; await sleep(60); return set(key, value); };
+  a.on('save:recovered', () => { A.fail = () => refusals.offline(); });
+  if (hidden) hide(); else void a.save.retry();
+  await until(() => writing, 'the write');
+  a.dispatch('move', { by: 100 }, { source: 'system' });
+  await until(() => !a.save.failure(), 'the save');
+  die(A);
+  assert.equal((await p.play(p.open())).state.value, 106);
+});
+
 // A move with a long text; the state keeps the text itself or only its length.
 async function longMove({ keeps, slots = true }) {
   const def = definition();
@@ -575,7 +656,7 @@ async function longMove({ keeps, slots = true }) {
   a.on('save:recovered', () => seen.recovered++);
   gate.on = false;
   a.dispatch('vote', { text: noise(85_000, 17) });
-  await sleep(100);
+  await until(() => a.save.failure()?.code === 'save_over_budget', 'the write without the move');
   assert.deepEqual([seen.recovered, a.save.failure()?.code, a.save.failure()?.full], [0, 'save_over_budget', false]);
   return { p, a, seen, reopen: async () => { die(A); return p.play(p.open(), def); } };
 }

@@ -860,6 +860,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
   }
 
   refresh();
+  markUnsaved();
 
   function getRunLog() { return log.map((r) => ({ ...r })); }
   function getState() { return state; }
