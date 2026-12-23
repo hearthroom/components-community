@@ -42,8 +42,34 @@ export function fingerprint(value) {
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
 
-/** `continues(conversation, row)` tells whether a row still belongs to its conversation's slot. */
-export function createLiveRecord(save, { game, limits, continues }) {
+// The same rows in the browser's own storage. A page that is reloaded in the moment a call goes out
+// takes the write of hg-live down with it (it needs about half a second to arrive), while this one is
+// there as soon as it is made. It serves this browser only, and an opaque frame has none: then, and
+// on another device, hg-live is what there is.
+function createLocalRecord(storage, game) {
+  const key = `${LIVE_KEY}:${game}`;
+  function rows() {
+    try {
+      const value = expandValue(JSON.parse(storage.getItem(key)));
+      return value?.v === 1 && value.game === game && value.rows ? value.rows : {};
+    } catch { return {}; }
+  }
+  function write(next) {
+    try {
+      if (Object.keys(next).length) storage.setItem(key, JSON.stringify(compressValue({ v: 1, game, rows: next })));
+      else storage.removeItem(key);
+      return true;
+    } catch { return false; }
+  }
+  return { rows, write };
+}
+
+const browserStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+
+/** `continues(conversation, row)` tells whether a row still belongs to its conversation's slot.
+ * storage: the browser's own (null: none). */
+export function createLiveRecord(save, { game, limits, continues, storage = browserStorage() }) {
+  const local = createLocalRecord(storage, game);
   const stored = () => {
     const value = expandValue(save.get(LIVE_KEY));
     return value?.v === 1 && typeof value.game === 'string' && value.rows ? value : null;
@@ -51,7 +77,14 @@ export function createLiveRecord(save, { game, limits, continues }) {
   /** The key holds this component's record. A card may use the name for data of its own: that is
    * never read as a record, written over or removed. */
   const ours = () => save.get(LIVE_KEY) !== undefined && stored() !== null;
-  const rows = () => { const value = stored(); return value?.game === game ? value.rows : {}; };
+  const saved = () => { const value = stored(); return value?.game === game ? value.rows : {}; };
+  const fresh = (row) => Date.now() - row.at < DAY_MS;
+  /** Each conversation's newest record, wherever it is kept. */
+  function rows() {
+    const all = { ...saved() };
+    for (const [id, row] of Object.entries(local.rows())) if (fresh(row) && !(all[id]?.at > row.at)) all[id] = row;
+    return all;
+  }
   const sent = [];
 
   // One at a time: the stage forgets a removed key only once the website has answered, which
@@ -59,8 +92,8 @@ export function createLiveRecord(save, { game, limits, continues }) {
   let queue = Promise.resolve();
   const inTurn = (job) => { const done = queue.then(job); queue = done.catch(() => {}); return done; };
 
-  const others = (conversation) => Object.fromEntries(Object.entries(rows())
-    .filter(([id, row]) => id !== conversation && Date.now() - row.at < DAY_MS && continues(id, row)));
+  const others = (conversation, all = saved()) => Object.fromEntries(Object.entries(all)
+    .filter(([id, row]) => id !== conversation && fresh(row) && continues(id, row)));
 
   function hasRoom(value) {
     if (save.get(LIVE_KEY) === undefined ? save.keys().length > MAX_KEYS - 2 : !ours()) return false;
@@ -72,7 +105,10 @@ export function createLiveRecord(save, { game, limits, continues }) {
     return used + bytes + ROOM_LEFT <= limits.maxTotalBytes;
   }
 
-  /** Record a conversation's turn. Resolves to whether it was written; never rejects. */
+  /** Record a conversation's turn in the browser: done when this returns. False: it was not kept. */
+  const keep = (conversation, row) => local.write({ ...others(conversation, local.rows()), [conversation]: row });
+
+  /** Record a conversation's turn in hg-live. Resolves to whether it was written; never rejects. */
   const put = (conversation, row) => inTurn(async () => {
     const now = Date.now();
     while (sent.length && now - sent[0] >= 60_000) sent.shift();
@@ -86,17 +122,22 @@ export function createLiveRecord(save, { game, limits, continues }) {
 
   /** Remove this very record of a conversation's turn, and the key with the last one: one written
    * meanwhile for its next call stays. Never rejects. */
-  const drop = (conversation, row) => (row ? inTurn(async () => {
-    if (callOf(rows()[conversation]) !== callOf(row)) return;
-    const rest = others(conversation);
-    if (Object.keys(rest).length) {
-      sent.push(Date.now());
-      await save.set(LIVE_KEY, compressValue({ v: 1, game, rows: rest }));
-    } else await save.remove(LIVE_KEY);
-  }).catch(() => {}) : Promise.resolve());
+  const drop = (conversation, row) => {
+    if (!row) return Promise.resolve();
+    const kept = local.rows();
+    if (callOf(kept[conversation]) === callOf(row)) local.write(others(conversation, kept));
+    return inTurn(async () => {
+      if (callOf(saved()[conversation]) !== callOf(row)) return;
+      const rest = others(conversation);
+      if (Object.keys(rest).length) {
+        sent.push(Date.now());
+        await save.set(LIVE_KEY, compressValue({ v: 1, game, rows: rest }));
+      } else await save.remove(LIVE_KEY);
+    }).catch(() => {});
+  };
 
   /** Give the key up to a save that needs its place. */
   const giveWay = () => inTurn(async () => { if (ours()) await save.remove(LIVE_KEY); });
 
-  return { ours, rows, put, drop, giveWay };
+  return { ours, rows, keep, put, drop, giveWay };
 }
