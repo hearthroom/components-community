@@ -426,10 +426,15 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   call are gone. save:written is sent when a checkpoint has been stored, not when it is asked for.
 - The record is in this browser, so a game reloaded here is taken up; one opened on another device
   before hg-live was stored still locks.
-- Known limit: a second tab of the same chat, opened in the same browser while a call and its record
-  or the save before it are on their way, takes the call up as well. It is not charged twice, but
-  if the first tab plays on and saves before the player confirms in the second, the second then
-  saves the older game over it. Play a game in one tab.
+- A turn started right after slots.startNew() or slots.load(), without waiting for them, waits until
+  the other game has been written, as it does after save.startNew().
+- Known limits. A second tab of the same chat, opened in the same browser while a call and its record
+  or the save before it are on their way, takes the call up as well. It is not charged twice, but what
+  the two tabs play from then on is not one game: the second locks, or saves the older game over free
+  moves of the first. Play a game in one tab. A call cancelled in the moment it leaves, within two
+  seconds of the answer before it, takes the record of that answer's turn along: a page gone before
+  the next save then loses that turn, and the game locks at the next call. A checkpoint made
+  while the outcome of a call is unknown and could not be saved locks the open page; reloaded, it goes on.
 
 ## When the server stops answering (1.2.0–1.2.2)
 

@@ -8,7 +8,7 @@ import { createGame } from '../src/index.mjs';
 import { createLiveRecord } from '../src/live-record.mjs';
 import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { channelDefinition } from './support/channel-game.mjs';
-import { browser, die, offline, platform, rows, sleep, step, until } from './support/tabs.mjs';
+import { browser, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 const locked = [['unknown', 'newer_progress', null]];
@@ -546,6 +546,151 @@ for (const [kind, define] of Object.entries(kinds)) for (const maxCharge of [und
     }));
   });
 }
+
+// Known, as in 1.9.5 (AGENTS.md): the cancelled call's record has taken the place of the turn before.
+test('known limitation: a call cancelled as it leaves takes the turn before it along when the page is gone before the next save', async () => {
+  const p = platform();
+  const storage = browser();
+  const def = definition();
+  const [tab, game] = await p.begin(def, { storage });
+  tab.travel = 100;
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  await sleep(50);
+  tab.sdk.context.run = (_context, _vars, { signal }) => new Promise((_, reject) => {
+    const stop = () => reject(Object.assign(new Error('stopped'), { name: 'AbortError', code: 'ABORTED' }));
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop);
+  });
+  const { setItem } = storage;
+  storage.setItem = (...row) => { setItem(...row); storage.setItem = setItem; void game.turn.cancel().catch(() => {}); };
+  await game.turn.run(step).catch(() => {});
+  await sleep(30);
+  die(tab);
+  tab.close();
+  await sleep(110);
+  const [, next] = await reopen({ p, def, storage });
+  assert.deepEqual([next.locked, next.turn.pending(), next.state.value], [null, null, 3], 'the turn that made it 6 is gone');
+  assert.deepEqual(rows(await next.turn.run(step)), locked);
+});
+
+for (const [kind, define] of Object.entries(kinds)) {
+  test(`${kind}: checkpoints asked for before a chat's first call and written after its answer do not lock the page`, async () => {
+    const p = platform();
+    const def = define();
+    const tab = p.open();
+    tab.travel = 100;
+    const game = await p.play(tab, def, { storage: browser() });
+    game.save.startNew();
+    void game.save.checkpoint();
+    void game.save.checkpoint();
+    const { call, result } = await p.running(tab, game);
+    await sleep(500);
+    call.settle(5);
+    assert.deepEqual(rows(await result), applied);
+    await sleep(2500);
+    assert.deepEqual([game.locked, p.ops.size], [null, 1]);
+    const [, next] = await reopen({ p, def });
+    assert.deepEqual([next.locked, next.turn.pending(), next.state.value], [null, null, 5]);
+  });
+
+  test(`${kind}: a refused turn is sent again while a checkpoint is being written: the call can be taken up`, async () => {
+    await Promise.all([100, 600, 1500].map(async (at) => {
+      const p = platform();
+      const storage = browser();
+      const def = define();
+      const [tab, game] = await p.begin(def, { storage });
+      const { run } = tab.sdk.context;
+      tab.sdk.context.run = async () => { throw storeError('INSUFFICIENT', 'no credits'); };
+      await game.turn.run(step).catch(() => {});
+      tab.sdk.context.run = run;
+      tab.travel = 100;
+      tab.hang = true;
+      void game.save.checkpoint();
+      void game.turn.retry().catch(() => {});
+      await until(() => p.ops.size === 2, 'the call to be sent');
+      await sleep(at);
+      die(tab);
+      tab.close();
+      await sleep(110);
+      p.last.settle(7);
+      const [, next] = await reopen({ p, def, storage });
+      assert.deepEqual([next.locked, Boolean(next.turn.pending())], [null, true], `gone ${at} ms after the call`);
+      assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+      assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 10, 2]);
+    }));
+  });
+
+  test(`${kind}: the first call of a new game is taken up, not the last turn of the game before`, async () => {
+    const p = platform();
+    const storage = browser();
+    const def = define();
+    const tab = p.open();
+    tab.travel = 200;
+    const game = await p.play(tab, def, { storage });
+    game.save.startNew();
+    const before = await p.running(tab, game);
+    await sleep(300);
+    before.call.settle(5);
+    assert.deepEqual(rows(await before.result), applied);
+    await game.slots.startNew();
+    const { call } = await p.running(tab, game);
+    die(tab);
+    tab.close();
+    await sleep(210);
+    call.settle(7);
+    const [, next] = await reopen({ p, def, storage });
+    assert.deepEqual([next.locked, next.state.value, Boolean(next.turn.pending())], [null, 0, true]);
+    assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+    assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 7, 2]);
+  });
+
+  for (const how of ['startNew', 'load']) {
+    test(`${kind}: a turn right after slots.${how}() that nobody waited for does not lock the page`, async () => {
+      const p = platform();
+      const def = define();
+      const [tab, game] = await p.begin(def, { storage: browser() });
+      const copy = await game.slots.saveAs();
+      assert.deepEqual(rows(await game.turn.run(step)), applied);
+      await until(() => decodeSlot(p.disk.get('hg-s0')).body.keys['hg-pending'], 'the journal to be written');
+      tab.travel = 100;
+      const replaced = how === 'load' ? game.slots.load(copy) : game.slots.startNew();
+      await until(() => game.state.value === (how === 'load' ? 3 : 0), 'the other game');
+      const { call, result } = await p.running(tab, game);
+      call.settle(7);
+      assert.deepEqual(rows(await result), applied);
+      await replaced;
+      await sleep(2500);
+      const value = how === 'load' ? 10 : 7;
+      assert.deepEqual([game.locked, game.state.value], [null, value]);
+      const [, next] = await reopen({ p, def });
+      assert.deepEqual([next.locked, next.turn.pending(), next.state.value], [null, null, value]);
+    });
+  }
+}
+
+test('the journal of a call with a charge limit is not cleared by a checkpoint that was being written when it was sent', async () => {
+  // The removal of the old journal waits behind the new one, which is the only record of its call.
+  await Promise.all([0, 60, 120, 150, 180, 240].map(async (wait) => {
+    const p = platform();
+    const storage = browser();
+    const def = definition();
+    const [tab, game] = await p.begin(def, { storage });
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    await until(() => decodeSlot(p.disk.get('hg-s0')).body.keys['hg-pending'], 'the journal to be written');
+    tab.travel = 100;
+    void game.save.checkpoint();
+    await sleep(wait);
+    const { call } = await p.running(tab, game, { maxCharge: 50 });
+    await sleep(500);
+    die(tab);
+    tab.close();
+    await sleep(110);
+    call.settle(7);
+    const [, next] = await reopen({ p, def, storage });
+    assert.deepEqual([next.locked, Boolean(next.turn.pending())], [null, true], `sent ${wait} ms after the checkpoint`);
+    assert.deepEqual(rows(await next.turn.resume({ manual: true })), applied);
+    assert.deepEqual([next.locked, next.state.value, p.ops.size], [null, 13, 3]);
+  }));
+});
 
 test('a checkpoint still being written while another device has played on: this page does lock', async () => {
   const p = platform();

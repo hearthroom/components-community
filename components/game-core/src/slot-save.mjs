@@ -122,10 +122,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
   const GONE = Symbol('removed');
   const unbound = () => Object.assign(new Error('No conversation is bound to a save slot yet'), { code: 'save_unavailable' });
 
-  // On a refused write only this key goes back, so a later write already under way keeps its change.
-  /** Whether a value of hg-pending holds a recorded call: its journal, at that call or past it. */
+  /** Whether a value of hg-pending holds a recorded call: its journal, at that call or past it. A
+   * retry is the same turn from its first step again: the journal of the attempt before is not past it. */
   const holdsCall = (value, { task }) => rowsOf(value).some((journal) => journal && idOf(journal) === idOf(task) &&
-    (journal.completed === true || journal.offset > task.offset || journal.inFlight?.key === task.inFlight?.key));
+    (journal.inFlight?.key === task.inFlight?.key || (journal.retryCount ?? 0) >= (task.retryCount ?? 0) &&
+      (journal.completed === true || journal.offset > task.offset)));
 
   /** The one place that says a sent call's record has done its work: this write puts into the slot
    * the call itself (its journal), or what came of it (a checkpoint made since: `made` is the number
@@ -146,6 +147,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     const row = live.rows()[slot.conversation];
     const done = row && standsFor(slot, key, value, before, row, made) ? row : null;
     if (done && recorded === idOf(done.task)) { slot.recorded = null; slot.settled = 0; }
+    // On a refused write only this key goes back, so a later write already under way keeps its change.
     const undo = () => {
       if (recorded && !slot.recorded) { slot.recorded = recorded; slot.settled = over; }
       if (value === GONE ? slot.keys.has(key) : slot.keys.get(key) !== value) return;

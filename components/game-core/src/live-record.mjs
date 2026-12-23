@@ -43,9 +43,11 @@ export function fingerprint(value) {
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
 const fresh = (row) => Date.now() - row.at < DAY_MS;
-/** Whether one record is of a later call than another of the same game line. Devices do not share a
- * clock, so the times of two records do not say; the call's key does: …:turn:step:attempt[:rN]. */
+/** Whether one record is of a later call than another: the later one of the same page, whatever game
+ * it was playing. Devices do not share a clock, so the times of two pages' records do not say; within
+ * a game line the call's key does: …:turn:step:attempt[:rN]. */
 function further(row, than) {
+  if (row.page && row.page === than.page && row.at !== than.at) return row.at > than.at;
   if (!row.task?.execution || row.task.execution !== than.task?.execution) return false;
   const [a, b] = [row, than].map((one) => {
     const [, turn, step, attempt, again = 0] = /:(\d+):(\d+):(\d+)(?::r(\d+))?$/.exec(callOf(one)) ?? [];

@@ -725,11 +725,12 @@ export function saveSystem(runtime) {
 
   /** The paid progress a write would lose is this page's own, made while the write waited its turn:
    * the write is out of date and is left out; the state as it is now has a save of its own coming.
-   * dated: such a write, of the game as it was. Never for another page's progress, which this page's state does not hold either. */
+   * dated: such a write, of the game as it was. Never for another page's progress, which this page's state does not hold either.
+   * A chat whose first call is still out has no position of its state yet: every call must then be of this turn. */
   const overtaken = (position) => {
     const { conversation } = position ?? {};
-    if (!conversation || statePosition?.conversation !== conversation ||
-        !includesMain(statePosition, mainByConversation.get(conversation))) return false;
+    if (!conversation || (statePosition && statePosition.conversation !== conversation) ||
+        !includesMain(statePosition ?? {}, mainByConversation.get(conversation))) return false;
     const mine = runtime.callsOfTurn?.();
     return [...(paidByConversation.get(conversation)?.values() ?? [])].every((cursor) =>
       includesPaid(statePosition, cursor) || Boolean(mine && cursor.operation?.startsWith(mine)));
@@ -949,7 +950,6 @@ export function saveSystem(runtime) {
       if (allowPostEpoch && runtime.progressLock) return { skipped: true };
 
       if (isRemoval) {
-        if (dated) materialize();
         await sdk.save.remove(key);
         return { skipped: false, meta };
       }
@@ -1797,9 +1797,8 @@ export function saveSystem(runtime) {
       try {
         await clearPending(currentPosition, true, { heldBy: heldBy(result.record.machine) });
       } catch (error) {
-        if (error?.name === 'AbortError') return result;
-        if (!error?.progressResult) throw error;
-        return { ok: false, reason: 'denied' };
+        // The checkpoint is stored; a journal it makes superfluous can stay.
+        if (error?.progressResult) return { ok: false, reason: 'denied' };
       }
     }
     return result.ok ? { ok: true, bytes: result.bytes } : result;
