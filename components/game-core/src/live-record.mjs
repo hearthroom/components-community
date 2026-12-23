@@ -6,8 +6,9 @@
 // `on` is the fingerprint of the slot the turn continues (null: the conversation had none yet),
 // `task` the turn's journal.
 //
-// Best effort: nothing waits for it to succeed and nothing counts on it. All conversations of a
-// card share the key and every write replaces it whole, so a record can be lost to another page.
+// Best effort: nothing waits for it to succeed and nothing counts on it, but for one case: while the
+// turn before is not saved, the next call is sent only once its record is written. All conversations
+// of a card share the key and every write replaces it whole, so a record can be lost to another page.
 // The turn is then where it would be without records.
 //
 // The key exists only while there is a turn to keep. It is one of the card's ten and counts
@@ -72,7 +73,8 @@ export function createLiveRecord(save, { game, limits, continues }) {
     return used + bytes + ROOM_LEFT <= limits.maxTotalBytes;
   }
 
-  /** Record a conversation's turn. Resolves to whether it was written; never rejects. */
+  /** Record a conversation's turn. Resolves to true once it is written, otherwise to the store's
+   * error, or false when it was not tried; never rejects. */
   const put = (conversation, row) => inTurn(async () => {
     const now = Date.now();
     while (sent.length && now - sent[0] >= 60_000) sent.shift();
@@ -82,12 +84,13 @@ export function createLiveRecord(save, { game, limits, continues }) {
     sent.push(now);
     await save.set(LIVE_KEY, value);
     return true;
-  }).catch(() => false);
+  }).catch((error) => error ?? false);
 
-  /** Remove this very record of a conversation's turn, and the key with the last one: one written
+  /** Remove a conversation's record if it is one of these, and the key with the last one: one written
    * meanwhile for its next call stays. Never rejects. */
-  const drop = (conversation, row) => (row ? inTurn(async () => {
-    if (callOf(rows()[conversation]) !== callOf(row)) return;
+  const drop = (conversation, ...which) => (which.some(Boolean) ? inTurn(async () => {
+    const on = rows()[conversation];
+    if (!on || !which.some((row) => row && callOf(row) === callOf(on))) return;
     const rest = others(conversation);
     if (Object.keys(rest).length) {
       sent.push(Date.now());

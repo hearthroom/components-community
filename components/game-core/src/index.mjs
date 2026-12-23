@@ -297,12 +297,14 @@ export function createGame(def, sdk, options = {}) {
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
-      if (key === 'legacy') return slots.store.removeLegacy();
-      checkKey(key);
-      if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
-      const mark = slots.channelMark(key);
-      await slots.store.remove(key);
-      await channel.unpin(mark);
+      if (key === 'legacy') await slots.store.removeLegacy();
+      else {
+        checkKey(key);
+        if (key === slots.active()?.key) throw turnError('invalid_plan', 'This slot holds the game being played');
+        const mark = slots.channelMark(key);
+        await slots.store.remove(key);
+        await channel.unpin(mark);
+      }
       // There is room now for a turn that found none.
       if (!runtime.busy) await saves.saveRefused();
     }),

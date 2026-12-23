@@ -138,8 +138,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
 
 - A turn whose answers are in counts even when its save is refused: the state stays,
   turn.pending() is null, and nothing is asked for or charged again.
-- game.save.failure() is { code, full, message, tries } until that turn is saved, null
-  otherwise. full: the platform said there is no room. Events: save:failed with the same
+- game.save.failure() is { code, full, message, tries } until that turn is saved, with what the
+  player has done since, null otherwise. full: there is no room, and deleting a save helps; one
+  value over the platform's limit for a single key is not full. Events: save:failed with the same
   fields after each refusal, save:recovered once it is saved.
 - The game saves again by itself: a few times quickly, then once a minute, and at the next
   turn, checkpoint() or slot change. A move the card dispatches meanwhile is saved with it.

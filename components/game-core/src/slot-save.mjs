@@ -19,7 +19,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
   const live = createLiveRecord(save, { game, limits, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
   const store = createSlotStore(save, { game, limits, max, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
-  //   recorded: the turn that only the live record holds, settled: it has its outcome }
+  //   recorded: the turn that only the live record holds, settled: it has its outcome,
+  //   before: the record the newest one replaced while the turn it tells of was not saved }
   let active = null;
   // Names this page in the records it writes.
   const page = Math.random().toString(36).slice(2);
@@ -130,7 +131,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     const { recorded, settled: over } = slot;
     if (key === PENDING || (over && key === META)) { slot.recorded = null; slot.settled = false; }
     // What this write stands for once it is stored: a call recorded after it is not part of it.
-    const settled = slot.recorded ? null : live.rows()[slot.conversation];
+    const settled = slot.recorded ? [] : [live.rows()[slot.conversation], slot.before?.row];
     const undo = () => {
       if (recorded && !slot.recorded) { slot.recorded = recorded; slot.settled = over; }
       if (value === GONE ? slot.keys.has(key) : slot.keys.get(key) !== value) return;
@@ -154,7 +155,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     }
     const done = started.then((written) => {
       onWrite?.(written);
-      void live.drop(slot.conversation, settled);
+      if (settled.length) slot.before = null;
+      void live.drop(slot.conversation, ...settled);
     }, (error) => { undo(); throw error; });
     queue = done.catch(() => {});
     return done;
@@ -175,8 +177,9 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
   }
 
   /** Record the turn about to be sent, leaving the slot alone. The write is on its way when this
-   * returns (after one still under way); the promise is its outcome and never rejects. must: the
-   * caller waits for it, and sends nothing without it. */
+   * returns (after one still under way); the promise is its outcome (true, or why not, as put()) and
+   * never rejects. must: the turn before is not saved. The caller waits for the record and sends
+   * nothing without it, and the one it replaces comes back if the call is not made after all. */
   async function recordTurn(task, { must = false } = {}) {
     const slot = active;
     if (!slot) return false;
@@ -187,17 +190,29 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max } = {})
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    if (await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() })) return true;
+    const put = await live.put(slot.conversation, { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() });
+    if (put === true) {
+      if (must) slot.before = before && continuesSlot(slot.key, before) ? { row: before, was, key } : null;
+      return true;
+    }
     // Without this record the turn is not sent: the one before it still tells where the game is.
-    if (must) { if (lastRecorded === key) Object.assign(slot, was); return false; }
+    if (must) { if (lastRecorded === key) Object.assign(slot, was); return put; }
     // What is on record is then an earlier step of this turn, which no longer tells where it is.
     if (lastRecorded === key) slot.recorded = null;
     await live.drop(slot.conversation, before);
-    return false;
+    return put;
   }
 
   /** The recorded turn was not sent after all. */
   async function forgetTurn(task) {
+    const slot = active;
+    const { before } = slot ?? {};
+    if (before && before.key === task.inFlight?.key && slot.conversation === task.position.conversation) {
+      if (slot.recorded === idOf(task)) Object.assign(slot, before.was);
+      // If this fails the newer record stays, which also has everything played before its call.
+      await live.put(slot.conversation, before.row);
+      return;
+    }
     if (active?.recorded === idOf(task)) active.recorded = null;
     await live.drop(task.position.conversation, { task: { inFlight: { ...task.inFlight } } });
   }

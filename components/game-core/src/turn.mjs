@@ -647,9 +647,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // does not wait for it: in that time another tab could play on, and both would be charged.
       // Without the record (no room, a failed write) the call goes out all the same.
       // Unless the turn before is not saved: this record then stands for both.
-      const refused = saves.holdSending();
-      if (!refused) void runtime.slots?.recordTurn(task);
-      else if (!await runtime.slots?.recordTurn(task, { must: true })) throw refused;
+      if (!saves.holdSending()) void runtime.slots?.recordTurn(task);
+      else {
+        const put = await runtime.slots?.recordTurn(task, { must: true });
+        if (put !== true) throw saves.holdSending(put || undefined) ?? put;
+      }
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       retryState = null;
       return;

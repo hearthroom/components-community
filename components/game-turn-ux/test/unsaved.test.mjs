@@ -64,8 +64,8 @@ test('a value too large for one save does not send the player to delete another'
   const { game } = await reopened(large);
   const ux = createTurnUxCore({ game, autoRetry: 0 });
   await ux.reconcile();
-  assert.deepEqual(ux.getState().unsaved, { reason: 'write' });
   assert.equal(await ux.saveAgain(), false);
+  assert.deepEqual(ux.getState().unsaved, { reason: 'write' });
   ux.dispose();
 });
 

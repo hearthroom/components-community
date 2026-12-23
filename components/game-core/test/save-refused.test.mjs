@@ -3,6 +3,8 @@
 // the game keeps it, says it is not saved yet, and saves it once the store takes it again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { definition } from '../conformance/fixture.mjs';
+import { noise } from './stored-noise.mjs';
 import { codeOf, die, platform, rows, sleep, step, until } from './support/tabs.mjs';
 
 const refusal = (code, message) => () => Object.assign(new Error(message), { code });
@@ -65,7 +67,7 @@ for (const [name, make] of Object.entries(refusals)) {
       assert.equal(game.state.value, value);
       assert.equal(game.turn.pending(), null, 'nothing is left to check');
       assert.equal(game.save.failure().code, make().code);
-      assert.equal(game.save.failure().full, ['too large', 'full'].includes(name));
+      assert.equal(game.save.failure().full, name === 'full', 'deleting a save helps');
       assert.ok(failed.length >= 1);
       seen.length = 0;
       for (let i = 0; i < 3; i++) assert.equal(await game.turn.resume({ manual: true }), null);
@@ -217,17 +219,21 @@ test('a later answer that cannot be saved either and is still unknown is checked
   assert.deepEqual([c.state.value, c.locked, p.ops.size], [13, null, 3]);
 });
 
-test('the page is hidden and shown again: the unsaved turn is still kept here', async (t) => {
+function hideable(t) {
   const listeners = new Map();
   const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible',
     addEventListener: (type, f) => listeners.set(type, f), removeEventListener() {} } });
   t.after(() => { if (before) Object.defineProperty(globalThis, 'document', before); else delete globalThis.document; });
+  return () => { globalThis.document.visibilityState = 'hidden'; listeners.get('visibilitychange')(); };
+}
+
+test('the page is hidden and shown again: the unsaved turn is still kept here', async (t) => {
+  const hide = hideable(t);
   const p = platform();
   const { gate, game, tab } = await takenBack(p, refusals.full);
   await game.turn.resume({ manual: true });
-  globalThis.document.visibilityState = 'hidden';
-  listeners.get('visibilitychange')();
+  hide();
   await sleep(20);
   assert.ok(game.save.failure());
   gate.on = false;
@@ -237,17 +243,12 @@ test('the page is hidden and shown again: the unsaved turn is still kept here', 
 });
 
 test('the page is hidden while the store refuses: the turn, and a move made since, are saved by themselves later', async (t) => {
-  const listeners = new Map();
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible',
-    addEventListener: (type, f) => listeners.set(type, f), removeEventListener() {} } });
-  t.after(() => { if (before) Object.defineProperty(globalThis, 'document', before); else delete globalThis.document; });
+  const hide = hideable(t);
   const p = platform();
   const { gate, game, tab } = await takenBack(p, refusals.full);
   await game.turn.resume({ manual: true });
   game.dispatch('move', { by: 100 });
-  globalThis.document.visibilityState = 'hidden';
-  listeners.get('visibilitychange')();
+  hide();
   await sleep(20);
   gate.on = false;
   await until(() => !game.save.failure(), 'the save');
@@ -489,4 +490,168 @@ test('a later answer is still unknown when it is checked again, and cannot be sa
   gate.on = false;
   await game.turn.resume({ manual: true });
   assert.deepEqual([game.state.value, game.turn.pending(), game.save.failure(), p.ops.size], [13, null, null, 3]);
+});
+
+for (const [name, refuseCall] of Object.entries({
+  'is refused for credits': (tab) => { tab.sdk.context.run = async () => { throw refusal('INSUFFICIENT', 'no credits')(); }; },
+  'is stopped while its record is written': (tab, game) => { recordThen(tab, () => game.turn.stop()); },
+  'is cancelled while its record is written': (tab, game) => { recordThen(tab, () => void game.turn.cancel()); },
+})) for (const played of [0, 2]) test(`the next call ${name}, ${played} turns after the refused one: what the store had of them is not given up`, async () => {
+  const p = platform();
+  const { game, tab } = await takenBack(p, refusals.full);
+  await game.turn.resume({ manual: true });
+  for (let i = 0; i < played; i++) await game.turn.run(step);
+  const sent = p.ops.size;
+  refuseCall(tab, game);
+  await game.turn.run(step).catch(() => {});
+  await sleep(50);
+  assert.equal(p.ops.size, sent);
+  die(tab);
+  const c = await p.play(p.open());
+  // What is on record is the paid turn, not the call that was never sent.
+  assert.deepEqual(rows(await c.turn.resume({ manual: true })), [applied]);
+  assert.deepEqual([c.state.value, c.locked, c.turn.pending()], [10 + 3 * played, null, null]);
+  assert.deepEqual(rows(await c.turn.run(step)), [applied]);
+  assert.equal(p.ops.size, sent + 1);
+});
+function recordThen(tab, act) {
+  const { set } = tab.sdk.save;
+  tab.sdk.save.set = async (key, value) => { if (key === 'hg-live') act(); await sleep(5); return set(key, value); };
+}
+
+test('a call refused after the unsaved turn was saved leaves no record behind', async () => {
+  const p = platform();
+  const { gate, game, tab } = await takenBack(p, refusals.full);
+  await game.turn.resume({ manual: true });
+  await game.turn.run(step);
+  const { run } = tab.sdk.context;
+  tab.sdk.context.run = async () => { gate.on = false; throw refusal('INSUFFICIENT', 'no credits')(); };
+  await game.turn.run(step);
+  assert.equal((await game.save.retry()).ok, true);
+  await sleep(50);
+  assert.deepEqual(p.keys(), ['hg-s0']);
+  tab.sdk.context.run = run;
+  assert.deepEqual(rows(await game.turn.run(step)), [applied]);
+});
+
+for (const taken of [true, false]) test(`the page is hidden with an unsaved turn and the save then ${taken ? 'gets through: it is over' : 'fails too: it is counted, and tried again by itself'}`, async (t) => {
+  const hide = hideable(t);
+  const p = platform();
+  const [A, a] = await p.begin();
+  const gate = refuse(A, refusals.full);
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  let recovered = 0;
+  a.on('save:recovered', () => recovered++);
+  gate.on = !taken;
+  hide();
+  await sleep(50);
+  if (taken) assert.deepEqual([a.save.failure(), recovered], [null, 1]);
+  else assert.equal(a.save.failure().tries, 2);
+  gate.on = false;
+  await until(() => !a.save.failure(), 'the save');
+  assert.equal(recovered, 1);
+  die(A);
+  assert.equal((await p.play(p.open())).state.value, 6);
+});
+
+// A move with a long text; the state keeps the text itself or only its length.
+async function longMove({ keeps, slots = true }) {
+  const def = definition();
+  def.commands.vote = { description: 'Vote', schema: { type: 'object', properties: { text: { type: 'string' } } },
+    apply(s, { text }) { s.vote = keeps ? text : text.length; return []; } };
+  const p = platform();
+  const A = p.open();
+  const a = await p.play(A, def, { slots });
+  a.save.startNew();
+  await a.turn.run(step);
+  await a.save.checkpoint();
+  const refuses = refusals.full();
+  A.fail = (key) => (key.startsWith('hg-') && key !== 'hg-live' && gate.on ? refuses : null);
+  const gate = { on: true };
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  const seen = { recovered: 0 };
+  a.on('save:recovered', () => seen.recovered++);
+  gate.on = false;
+  a.dispatch('vote', { text: noise(85_000, 17) });
+  await sleep(100);
+  assert.deepEqual([seen.recovered, a.save.failure()?.code, a.save.failure()?.full], [0, 'save_over_budget', false]);
+  return { p, a, seen, reopen: async () => { die(A); return p.play(p.open(), def); } };
+}
+for (const by of ['itself', 'the player']) test(`a move too large to go with its turn: it is not called saved until a checkpoint by ${by} holds it`, async () => {
+  const { a, seen, reopen } = await longMove({ keeps: false });
+  if (by === 'itself') await until(() => !a.save.failure(), 'the save');
+  else assert.equal((await a.save.retry()).ok, true);
+  assert.equal(seen.recovered, 1);
+  const c = await reopen();
+  assert.deepEqual([c.state.value, c.state.vote], [6, 85_000]);
+});
+
+for (const slots of [true, false]) test(`a move too large to go with its turn does not hold up the next step, ${slots ? 'with' : 'without'} slots`, async () => {
+  const { p, a } = await longMove({ keeps: false, slots });
+  assert.deepEqual(rows(await a.turn.run(step)), [applied]);
+  assert.deepEqual([a.state.value, p.ops.size], [9, 3]);
+  await until(() => !a.save.failure(), 'the save');
+});
+
+test('the page is hidden with a move too large to go with its turn: it is not called saved', async (t) => {
+  const hide = hideable(t);
+  const { a, seen } = await longMove({ keeps: true });
+  hide();
+  await sleep(50);
+  assert.deepEqual([seen.recovered, a.save.failure()?.code], [0, 'save_over_budget']);
+});
+
+test('a move too large for any save: it is never called saved, and the turn before it is', async () => {
+  const { a, seen, reopen } = await longMove({ keeps: true });
+  assert.equal((await a.save.retry()).ok, false);
+  assert.deepEqual([seen.recovered, a.save.failure()?.full], [0, false]);
+  const c = await reopen();
+  assert.deepEqual([c.state.value, c.state.vote, c.locked], [6, undefined, null]);
+});
+
+test('the platform said it is full, then the connection drops: still no paid turn on top of an unsaved one', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  refuse(A, refusals.full);
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  A.fail = (key) => (key.startsWith('hg') ? refusals.offline() : null);
+  const error = await a.turn.run(step).then(() => null, (e) => e);
+  assert.deepEqual([error?.code, error?.sent, error?.charged, p.ops.size], ['NETWORK', false, 0, 2]);
+});
+
+test('the step says why its own record was refused', async () => {
+  const p = platform();
+  const { game, tab } = await takenBack(p, refusals.full);
+  await game.turn.resume({ manual: true });
+  tab.fail = (key) => (key === 'hg-live' ? refusals.offline() : key.startsWith('hg-s') ? refusals.full() : null);
+  assert.equal(await codeOf(game.turn.run(step)), 'NETWORK');
+});
+
+test('deleting the saves of an older version makes room too', async () => {
+  const p = platform();
+  const [A, a] = await p.begin();
+  await A.sdk.save.set('hg-0', 'old save');
+  A.fail = (key) => (key.startsWith('hg-s') && p.disk.has('hg-0') ? refusals.full() : null);
+  await a.turn.run(step);
+  await until(() => a.save.failure(), 'the failed save');
+  await a.slots.remove('legacy');
+  assert.equal(a.save.failure(), null);
+});
+
+// Known limitation, the same in 1.9.4: the move is only in this page's memory of that conversation.
+test('known: the store keeps refusing and the player goes to another conversation and back: the paid turn is there, a move made after it is not', async () => {
+  const p = platform({ id: 'A' });
+  const { gate, game, tab } = await takenBack(p, refusals.full);
+  await game.turn.resume({ manual: true });
+  game.dispatch('move', { by: 100 });
+  const chats = { A: { ...p.transcript }, B: { id: 'B', messages: [], contexts: [], revision: '1' } };
+  const go = async (id) => { Object.assign(p.transcript, chats[id]); tab.f.emit('conversation:switch', { conversationId: id }); await sleep(100); };
+  await go('B');
+  await go('A');
+  gate.on = false;
+  await game.turn.resume({ manual: true });
+  assert.deepEqual([game.state.value, game.locked, p.ops.size], [10, null, 2]);
 });
