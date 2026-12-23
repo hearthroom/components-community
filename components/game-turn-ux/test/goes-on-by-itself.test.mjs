@@ -546,6 +546,44 @@ for (const [what, act] of [
   assert.equal(t.locks.held().length, 0);
 });
 
+test('stopped between two tries and closed in the same moment: the next page waits for the player', async () => {
+  const t = await unanswered();
+  await until(() => t.ux.getState().rejoining, 'a pause');
+  t.ux.stop(); t.ux.dispose(); t.tab.close();
+  const { ux } = await open(t);
+  await rest();
+  assert.deepEqual([ux.getState().status, t.p.ops.size], ['needs_reconcile', t.calls]);
+});
+
+for (const bad of [false, true]) test(`given up on another page while the answer of this check is on its way${bad ? ', after a bad line' : ''}: the seat counts, the rest is not sent`, async () => {
+  const t = await left();
+  t.old.close();
+  const { game: other } = await open(t, { page: screen(false) });
+  const tab = t.p.open(); opened.push(tab);
+  let down = bad;
+  const { run } = tab.sdk.context;
+  tab.sdk.context.run = (...args) => (down ? Promise.reject(offline()) : run(...args));
+  const game = await t.p.play(tab, t.def, { locks: t.locks, storage: t.storage });
+  const ux = bar(game, fast([]));
+  if (bad) { await until(() => ux.getState().rejoining, 'a pause'); down = false; }
+  await until(() => ux.getState().status === 'running' && !ux.getState().rejoining, 'the check');
+  await sleep(40);
+  await other.turn.cancel();
+  t.call.settle(3);
+  await until(() => ux.getState().status !== 'running', 'the check to end');
+  await rest();
+  assert.equal(t.p.ops.size, t.calls);
+});
+
+test('the game is locked between two tries: the bar keeps saying so', async () => {
+  const t = await unanswered();
+  await until(() => t.ux.getState().rejoining, 'a pause');
+  Object.defineProperty(t.game, 'locked', { configurable: true, get: () => 'newer_progress' });
+  await until(() => !t.ux.getState().rejoining, 'the pause to end');
+  await rest();
+  assert.equal(t.ux.getState().status, 'locked');
+});
+
 test('two tabs, both with a bad line: only one of them asks', async () => {
   const t = await unanswered();
   await until(() => t.net.asked >= 1, 'the first tab');

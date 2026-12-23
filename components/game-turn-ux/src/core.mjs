@@ -507,6 +507,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       // It has stopped once the platform has settled the call, not before.
       set({ ...state, stopping: true });
     }
+    // Between two tries nothing is on its way, but the browser must know at once that the turn is not
+    // to go on by itself: the page may close before the wait has ended.
+    if (state.rejoining) game.turn.stop?.();
     if (autoWait) stopAutoWait('stop');
     else game.turn.stop();
     return true;
@@ -758,7 +761,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       }
       idle();
       if (!live) return;
-      if (halted) game.turn.stop?.();
+      if (lockStatus()) { refresh(); return; }
       set(ownsPending(pendingInfo()) ? before : { status: 'ready' });
       if (!waited || offLine() || !mayCheckByItself()) return;
     }
@@ -785,7 +788,13 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     void (async () => {
       try {
         await game.turn.alone(async () => {
-          if (mayCheckByItself()) await askUntilAnswered(() => checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()), { keep: true }));
+          // Given up on another page while the answer was on its way: the rest is not sent. The game
+          // lets go of the turn as it ends, so this is read as the answer comes in.
+          let allowed = true;
+          const off = game.on?.('turn:step', () => { if (pendingInfo() && !pendingInfo().own) allowed = false; });
+          try {
+            if (mayCheckByItself()) await askUntilAnswered(() => checkThenRetry((checked) => allowed && onlyUnsent(checked, retryableInfo()), { keep: true }));
+          } finally { off?.(); }
         });
       } catch { /* the bar says what happened */ } finally { byItself = false; }
     })();
