@@ -26,13 +26,13 @@ const { createDlcManager } = await import(url('dlc-manager'));
 
 const dlc = createDlcManager({
   sdk,
-  beforeReload: () => game.save.checkpoint(),  // save the game; the switch is dropped if this fails
-  screen: () => currentScreen,                 // a small JSON value, handed back after the reload
+  beforeReload: () => (playing ? game.save.checkpoint() : true),  // save the game; the switch is dropped if this fails
+  screen: () => currentScreen,                                    // a small JSON value, handed back after the reload
+  onResume: (screen) => openScreen(screen),                       // the page has reloaded for a switch
 });
 
+await restoreGame();                                              // your own code: load the save first
 await dlc.load();
-const { resumed } = dlc.getState();
-if (resumed) openScreen(resumed.screen);       // the page has just reloaded for a switch
 
 // In the settings screen:
 const remove = dlc.render(document.querySelector('#dlc'));
@@ -45,10 +45,11 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | Option | Required | Description |
 |---|---|---|
 | `sdk` | Yes | The sandbox `sdk`, or `window.stage` on an ordinary page |
-| `beforeReload({ id, on })` | Yes | Saves the game. If it throws, returns `false` or returns `{ ok: false }`, nothing is switched. The platform waits up to 5 seconds. Pass `() => {}` if there is nothing to save |
+| `beforeReload({ id, on })` | Yes | Saves the game. If it throws, returns `false` or returns `{ ok: false }`, nothing is switched. The platform waits up to 5 seconds. When no game has started, `game.save.checkpoint()` has nothing to save and refuses, so return `true` instead |
 | `screen()` | No | Returns the screen to come back to, as a small JSON value |
+| `onResume(screen)` | No | Called once on the page after the reload, when the list has been read, with what `screen()` returned |
 | `locale`, `copy` | No | The language, and your own wording. `copy: { title: 'Expansions' }` changes the heading |
-| `store` | No | `{ get, set, remove }` for the note kept across the reload. The default is this tab's `sessionStorage` |
+| `store` | No | `{ get, set, remove }` for the note kept across the reload; it must answer at once, without promises. The default is this tab's `sessionStorage` |
 
 ### Methods
 
@@ -60,6 +61,8 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `getState()`, `subscribe(listener)` | The current state, and a callback for changes; `subscribe` returns an unsubscribe function |
 | `dismiss()`, `dispose()` | Clears the result message; stops everything |
 
+Create one manager per page; `render()` can be called more than once.
+
 ### State
 
 | Field | Description |
@@ -70,7 +73,6 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
 | `busy` | `{ id, on, reloading }` while a switch is in progress |
 | `notice` | The last result: `{ kind: 'changed', … }`, or `{ kind: 'failed', key, … }` |
-| `resumed` | `{ screen }` on the first page after a reload, otherwise `null` |
 
 `createDlcCore` is the same without `render()`, `locale` and `text`. `DLC_TEXT` holds the wording in five languages.
 

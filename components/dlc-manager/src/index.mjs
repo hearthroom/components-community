@@ -75,23 +75,30 @@ export function createDlcManager(options = {}) {
     };
     const root = el('section', 'hr-dlc');
     root.lang = locale;
+    root.tabIndex = -1;
     root.setAttribute('aria-label', text.title);
     const title = el('h2', 'hr-dlc-title', text.title);
     title.hidden = !heading;
     const lead = el('p', 'hr-dlc-lead');
-    // The live region stays in place; only its content changes.
-    const live = el('div');
-    live.setAttribute('role', 'status');
-    const body = el('div');
-    root.append(title, lead, live, body);
+    // Read out, not shown: it stays in place and only its words change.
+    const spoken = el('p', 'hr-dlc-spoken');
+    spoken.setAttribute('role', 'status');
+    const top = el('div'), body = el('div');
+    root.append(title, lead, spoken, top, body);
+    const changedLine = (note) => (note.kind === 'changed' ? fill(note.on ? text.changedOn : text.changedOff, note.name || text.confirmName) : '');
+    function speech({ busy, notice: note, items }) {
+      if (busy) return `${items.find((item) => item.id === busy.id)?.name || text.confirmName} ${busy.reloading ? text.reloading : text.saving}`;
+      return note ? [changedLine(note), joined(noticeLines(note, text), locale)].filter(Boolean).join(' ') : '';
+    }
 
     function notice(note) {
       if (!note) return [];
       const box = el('div', 'hr-dlc-notice'), words = el('div');
       box.dataset.kind = note.kind;
-      if (note.kind === 'changed') words.append(el('b', '', fill(note.on ? text.changedOn : text.changedOff, note.name || text.confirmName)));
+      box.dataset.about = note.id;
+      if (note.kind === 'changed') words.append(el('b', '', changedLine(note)));
       words.append(el('p', '', joined(noticeLines(note, text), locale)));
-      if (ASK_AGAIN.has(note.key)) words.append(button('hr-dlc-btn', text.retry, () => { core.dismiss(); void core.load(); }));
+      if (ASK_AGAIN.has(note.key)) words.append(button('hr-dlc-btn', text.retry, () => { void core.load(); }));
       const close = button('hr-dlc-close', undefined, () => core.dismiss());
       close.innerHTML = CLOSE;
       close.setAttribute('aria-label', text.dismiss);
@@ -126,15 +133,16 @@ export function createDlcManager(options = {}) {
       node.append(cover(item), words);
       if (item.locked) return node;
       if (item.state === 'reload' && !busy) {
-        node.append(button('hr-dlc-btn', text.reload, () => { void core.set(item.id, item.on); }));
+        const again = button('hr-dlc-btn', text.reload, () => { void core.set(item.id, item.on); });
+        again.setAttribute('aria-label', `${text.reload} ${name}`);
+        node.append(again);
         return node;
       }
-      const wanted = busy?.id === item.id ? busy.on : item.on;
       const toggle = button('hr-dlc-switch', undefined, () => { void core.set(item.id, !item.on); });
       toggle.append(el('i'));
       toggle.setAttribute('role', 'switch');
-      toggle.setAttribute('aria-checked', String(wanted));
-      toggle.setAttribute('aria-label', fill(text.toggle, name));
+      toggle.setAttribute('aria-checked', String(item.on));
+      toggle.setAttribute('aria-label', name);
       if (busy) toggle.setAttribute('aria-disabled', 'true');
       node.append(toggle);
       return node;
@@ -148,28 +156,36 @@ export function createDlcManager(options = {}) {
       return box;
     }
 
-    let shown = null;
+    let shown = null, open = false;
     function draw(state) {
-      const focused = root.contains(doc.activeElement) ? doc.activeElement.closest('[data-id]')?.dataset.id : null;
+      const from = root.contains(doc.activeElement) ? doc.activeElement : null;
+      const about = from?.closest('[data-id]')?.dataset.id ?? from?.closest('[data-about]')?.dataset.about;
       const listed = state.phase === 'ready' && state.items.length > 0;
       lead.hidden = !listed;
       if (listed) lead.textContent = leadLine(state, text, locale);
-      if (state.notice !== shown) { shown = state.notice; live.replaceChildren(...notice(shown)); }
+      if (state.notice !== shown) { shown = state.notice; top.replaceChildren(...notice(shown)); }
+      if (open) spoken.textContent = speech(state);
       if (listed) {
         const list = el('ul', 'hr-dlc-list');
         list.append(...state.items.map((item) => row(item, state.busy)));
         body.replaceChildren(list);
       } else if (state.phase === 'ready') body.replaceChildren(blank('', text.empty));
-      else if (state.phase === 'unsupported') body.replaceChildren(blank(text.unsupportedTitle, text.unsupported));
+      else if (state.phase === 'unsupported') body.replaceChildren(blank(text.unsupportedTitle, text.unsupported, button('hr-dlc-btn', text.retry, () => { void core.load(); })));
       else if (state.phase === 'error') body.replaceChildren(blank(text.error, '', button('hr-dlc-btn', text.retry, () => { void core.load(); })));
       else body.replaceChildren(blank('', text.loading));
-      if (focused) [...body.querySelectorAll('[data-id]')].find((node) => node.dataset.id === focused)?.querySelector('button')?.focus();
+      // Drawing again took the focused button away: its DLC has the focus next, or the list itself.
+      if (from && !root.contains(doc.activeElement)) {
+        const next = [...body.querySelectorAll('[data-id]')].find((node) => node.dataset.id === about)?.querySelector('button');
+        (next ?? root).focus({ preventScroll: true });
+      }
     }
     const stop = core.subscribe(draw);
     draw(core.getState());
     container.append(root);
+    // A result that was there before the list was drawn is read out only if it arrives after it.
+    const speak = setTimeout(() => { open = true; spoken.textContent = speech(core.getState()); }, 150);
     void core.load();
-    return () => { stop(); root.remove(); };
+    return () => { clearTimeout(speak); stop(); root.remove(); };
   }
 
   return Object.freeze({ ...core, render, locale, text: Object.freeze(text) });

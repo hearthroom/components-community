@@ -26,13 +26,13 @@ const { createDlcManager } = await import(url('dlc-manager'));
 
 const dlc = createDlcManager({
   sdk,
-  beforeReload: () => game.save.checkpoint(),  // 保存游戏；保存失败就不会切换
-  screen: () => currentScreen,                 // 小型 JSON 值，刷新后原样交还
+  beforeReload: () => (playing ? game.save.checkpoint() : true),  // 保存游戏；保存失败就不会切换
+  screen: () => currentScreen,                                    // 小型 JSON 值，刷新后原样交还
+  onResume: (screen) => openScreen(screen),                       // 刚因为切换 DLC 而刷新
 });
 
+await restoreGame();                                              // 你自己的代码：先读回存档
 await dlc.load();
-const { resumed } = dlc.getState();
-if (resumed) openScreen(resumed.screen);       // 刚因为切换 DLC 而刷新
 
 // 在设置页：
 const remove = dlc.render(document.querySelector('#dlc'));
@@ -45,10 +45,11 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `sdk` | 是 | 沙盒页的 `sdk`；普通页传 `window.stage` |
-| `beforeReload({ id, on })` | 是 | 保存游戏。抛出错误、返回 `false` 或 `{ ok: false }` 时不会切换。平台最多等 5 秒。没有东西要保存就传 `() => {}` |
+| `beforeReload({ id, on })` | 是 | 保存游戏。抛出错误、返回 `false` 或 `{ ok: false }` 时不会切换。平台最多等 5 秒。还没开局时 `game.save.checkpoint()` 没有东西可存、会报告失败，这时请返回 `true` |
 | `screen()` | 否 | 返回刷新后要回到的画面，格式是小型 JSON 值 |
+| `onResume(screen)` | 否 | 刷新后的页面读到列表时调用一次，带回 `screen()` 当时的值 |
 | `locale`、`copy` | 否 | 指定语言，或换成自己的文字。`copy: { title: '船队补给' }` 会改标题 |
-| `store` | 否 | 跨刷新保存记录的 `{ get, set, remove }`，默认用当前标签页的 `sessionStorage` |
+| `store` | 否 | 跨刷新保存记录的 `{ get, set, remove }`，要直接返回结果，不能用 Promise。默认用当前标签页的 `sessionStorage` |
 
 ### 方法
 
@@ -60,6 +61,8 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `getState()`、`subscribe(listener)` | 当前状态和变动通知；`subscribe` 返回取消订阅的函数 |
 | `dismiss()`、`dispose()` | 清掉结果消息；停止全部运行 |
 
+一页创建一个管理对象就好，`render()` 可以调用多次。
+
 ### 状态
 
 | 字段 | 说明 |
@@ -70,7 +73,6 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
 | `busy` | 切换进行中是 `{ id, on, reloading }` |
 | `notice` | 最近一次的结果：`{ kind: 'changed', … }` 或 `{ kind: 'failed', key, … }` |
-| `resumed` | 刷新后的第一页是 `{ screen }`，其他时候是 `null` |
 
 `createDlcCore` 的用法相同，但没有 `render()`、`locale` 和 `text`。`DLC_TEXT` 是五种语言的文字。
 

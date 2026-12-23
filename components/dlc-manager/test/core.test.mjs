@@ -3,7 +3,17 @@ import { test } from 'node:test';
 import { createDlcCore } from '../src/core.mjs';
 import { fakeHost, memoryStore, refuse, row } from './fake-dlc.mjs';
 
-const make = (host, more = {}) => createDlcCore({ sdk: host.sdk, store: memoryStore(), beforeReload: async () => {}, retryDelays: [], ...more });
+// Every core made here stands for a page of its own unless the test says which page it is on.
+let pages = 0;
+const make = (host, more = {}) => createDlcCore({ sdk: host.sdk, store: memoryStore(), beforeReload: async () => {}, retryDelays: [], page: `page ${pages += 1}`, ...more });
+const tick = (ms = 5) => new Promise((resolve) => { setTimeout(resolve, ms); });
+/** Holds the next list() answer as it was when asked, until the returned function is called. */
+const holdList = (host) => {
+  const list = host.sdk.workshop.dlc.list;
+  let release;
+  host.sdk.workshop.dlc.list = async () => { host.sdk.workshop.dlc.list = list; const answer = await list(); await new Promise((r) => { release = r; }); return answer; };
+  return () => release();
+};
 const view = (core, n) => core.getState().items.find((i) => i.id.endsWith(String(n)));
 
 test('the card must say how it saves before a reload', () => {
@@ -33,8 +43,8 @@ test('set is called in the same turn as the click', async () => {
 });
 
 test('display content: the card saves first, then the next page tells the result and gives the screen back', async () => {
-  const host = fakeHost([row(1)]), store = memoryStore(), order = [];
-  const options = { store, beforeReload: async (change) => { order.push(['save', change]); }, screen: () => ({ page: 'setup' }) };
+  const host = fakeHost([row(1)]), store = memoryStore(), order = [], back = [];
+  const options = { store, beforeReload: async (change) => { order.push(['save', change]); }, screen: () => ({ page: 'setup' }), onResume: (screen) => { back.push(screen); } };
   const first = make(host, options);
   await first.load();
   await first.set(view(first, 1).id, true);
@@ -44,14 +54,14 @@ test('display content: the card saves first, then the next page tells the result
   host.reload();
   const second = make(host, options);
   await second.load();
-  assert.deepEqual(second.getState().resumed, { screen: { page: 'setup' } });
+  assert.deepEqual(back, [{ page: 'setup' }]);
   assert.deepEqual(second.getState().notice, { kind: 'changed', id: row(1).workshopId, name: 'DLC 1', on: true, scope: 'chat', lore: false, opening: false, costs: false });
   assert.equal(store.kept.size, 0, 'told once');
 
   const third = make(host, options);
   await third.load();
   assert.equal(third.getState().notice, null);
-  assert.equal(third.getState().resumed, null);
+  assert.equal(back.length, 1);
 });
 
 test('the result after a reload comes from the list, not from what was pressed', async () => {
@@ -68,11 +78,12 @@ test('the result after a reload comes from the list, not from what was pressed',
 
 test('a note about a DLC this card does not have says nothing', async () => {
   const host = fakeHost([row(1)]), store = memoryStore();
-  store.set('hr-dlc-manager', JSON.stringify({ id: row(9).workshopId, on: true, screen: 1 }));
-  const core = make(host, { store });
+  store.set('hr-dlc-manager', JSON.stringify({ id: row(9).workshopId, on: true, screen: 1, page: 'before', at: Date.now() }));
+  let back = 0;
+  const core = make(host, { store, onResume: () => { back += 1; } });
   await core.load();
   assert.equal(core.getState().notice, null);
-  assert.equal(core.getState().resumed, null);
+  assert.equal(back, 0);
 });
 
 test('a card that cannot save keeps the DLC as it was, and leaves no note', async () => {
@@ -272,4 +283,125 @@ test('a DLC waiting for the age confirmation has no name to show', async () => {
   await core.load();
   assert.equal(view(core, 1).confirm, true);
   assert.equal(view(core, 1).name, '');
+});
+
+test('a list asked for before a switch never draws over its result', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })]);
+  const core = make(host);
+  await core.load();
+  const release = holdList(host), late = core.load();
+  await tick();
+  await core.set(view(core, 1).id, true);
+  release();
+  await late;
+  assert.equal(view(core, 1).on, true);
+});
+
+test('the answer is lost and the page reloads all the same: the next page tells the result', async () => {
+  const host = fakeHost([row(1)]), store = memoryStore(), back = [];
+  const first = make(host, { store, screen: () => 'settings' });
+  await first.load();
+  host.writeThenError = refuse('NETWORK');
+  await first.set(view(first, 1).id, true);
+  host.reload();
+  const second = make(host, { store, onResume: (screen) => { back.push(screen); } });
+  await second.load();
+  assert.deepEqual(back, ['settings']);
+  assert.equal(second.getState().notice.kind, 'changed');
+});
+
+test('a result nobody knows yet stays on screen until a list tells it', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })]);
+  const core = make(host);
+  await core.load();
+  host.writeThenError = host.listError = refuse('NETWORK');
+  await core.set(view(core, 1).id, true);
+  assert.equal(core.getState().notice.key, 'network');
+  await core.load();
+  assert.equal(core.getState().notice.key, 'network', 'still not known');
+  host.listError = null;
+  await core.load();
+  assert.equal(core.getState().notice.kind, 'changed');
+  assert.equal(view(core, 1).on, true);
+});
+
+test('the note is for the next page: not for this one again, not twice, not for ever', async () => {
+  const host = fakeHost([row(1)]), store = memoryStore(), back = [];
+  const onResume = (screen) => { back.push(screen); };
+  const first = make(host, { store, page: 'one', screen: () => 'settings' });
+  await first.load();
+  await first.set(view(first, 1).id, true);
+  first.dispose();
+  const again = make(host, { store, page: 'one', onResume });
+  await again.load();
+  assert.deepEqual([back, again.getState().notice], [[], null], 'the page has not reloaded yet');
+
+  host.reload();
+  const both = [make(host, { store, page: 'two', onResume }), make(host, { store, page: 'two', onResume })];
+  await Promise.all(both.map((core) => core.load()));
+  assert.equal(back.length, 1, 'one of them has it');
+
+  store.set('hr-dlc-manager', JSON.stringify({ id: row(1).workshopId, on: true, screen: 'old', page: 'one', at: Date.now() - 600000 }));
+  await make(host, { store, onResume }).load();
+  assert.equal(back.length, 1, 'too old to be about this reload');
+});
+
+test('a core that was disposed of leaves the note to the one that took its place', async () => {
+  const host = fakeHost([row(1, { enabled: true, loaded: true })]), store = memoryStore();
+  store.set('hr-dlc-manager', JSON.stringify({ id: row(1).workshopId, on: true, screen: null, page: 'before', at: Date.now() }));
+  const release = holdList(host), gone = make(host, { store }), late = gone.load();
+  await tick();
+  gone.dispose();
+  release();
+  await late;
+  assert.equal(store.kept.size, 1);
+});
+
+test("another core's refused switch leaves the note of the one that is reloading", async () => {
+  const host = fakeHost([row(1), row(2)]), store = memoryStore();
+  const one = make(host, { store }), two = make(host, { store });
+  await one.load(); await two.load();
+  await one.set(view(one, 1).id, true);
+  host.setError = refuse('BUSY', 'set');
+  await two.set(view(two, 2).id, true);
+  assert.equal(store.kept.size, 1);
+});
+
+test('refused for want of a sign-in: every switch locks, even when the list cannot be read', async () => {
+  const host = fakeHost([row(1), row(2)]);
+  const core = make(host);
+  await core.load();
+  host.setError = refuse('UNAUTHORIZED', 'login');
+  host.listError = refuse('NETWORK');
+  await core.set(view(core, 1).id, true);
+  assert.equal(core.getState().canChange, false);
+  assert.deepEqual(core.getState().items.map((item) => item.locked), ['login', 'login']);
+});
+
+test('the ability comes late: reading again brings the list', async () => {
+  const host = fakeHost([row(1)]);
+  host.listError = refuse('HOST_DENIED');
+  const core = make(host);
+  await core.load();
+  assert.equal(core.getState().phase, 'unsupported');
+  host.listError = null;
+  await core.load();
+  assert.equal(core.getState().phase, 'ready');
+});
+
+test('the player opens another chat of the card: the list is read again and the old result goes', async () => {
+  const host = fakeHost([row(1, { kinds: ['lore'] })]);
+  let moved;
+  host.sdk.on = (event, run) => { assert.equal(event, 'conversation:switch'); moved = run; return () => { moved = null; }; };
+  const core = make(host);
+  await core.load();
+  await core.set(view(core, 1).id, true);
+  assert.equal(core.getState().notice.kind, 'changed');
+  host.rows[0].enabled = false;
+  moved({});
+  await tick();
+  assert.equal(view(core, 1).on, false);
+  assert.equal(core.getState().notice, null);
+  core.dispose();
+  assert.equal(moved, null);
 });

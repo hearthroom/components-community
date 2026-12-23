@@ -26,13 +26,13 @@ const { createDlcManager } = await import(url('dlc-manager'));
 
 const dlc = createDlcManager({
   sdk,
-  beforeReload: () => game.save.checkpoint(),  // 게임 저장. 실패하면 바뀌지 않음
-  screen: () => currentScreen,                 // 작은 JSON 값. 새로 불러온 뒤 그대로 돌려받음
+  beforeReload: () => (playing ? game.save.checkpoint() : true),  // 게임 저장. 실패하면 바뀌지 않음
+  screen: () => currentScreen,                                    // 작은 JSON 값. 새로 불러온 뒤 그대로 돌려받음
+  onResume: (screen) => openScreen(screen),                       // DLC를 바꿔서 방금 새로 불러온 경우
 });
 
+await restoreGame();                                              // 직접 작성한 코드: 먼저 저장 데이터를 불러옴
 await dlc.load();
-const { resumed } = dlc.getState();
-if (resumed) openScreen(resumed.screen);       // DLC를 바꿔서 방금 새로 불러온 경우
 
 // 설정 화면에서:
 const remove = dlc.render(document.querySelector('#dlc'));
@@ -45,10 +45,11 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | 옵션 | 필수 | 설명 |
 |---|---|---|
 | `sdk` | 예 | 샌드박스에서는 `sdk`, 일반 페이지에서는 `window.stage` |
-| `beforeReload({ id, on })` | 예 | 게임을 저장해요. 오류를 던지거나 `false` 또는 `{ ok: false }`를 반환하면 바뀌지 않아요. 플랫폼은 최대 5초까지 기다려요. 저장할 것이 없으면 `() => {}`를 넘기세요 |
+| `beforeReload({ id, on })` | 예 | 게임을 저장해요. 오류를 던지거나 `false` 또는 `{ ok: false }`를 반환하면 바뀌지 않아요. 플랫폼은 최대 5초까지 기다려요. 게임을 시작하기 전에는 `game.save.checkpoint()`가 저장할 것이 없어 실패를 반환하니, 대신 `true`를 반환하세요 |
 | `screen()` | 아니요 | 새로 불러온 뒤 돌아갈 화면을 작은 JSON 값으로 반환해요 |
+| `onResume(screen)` | 아니요 | 새로 불러온 페이지에서 목록을 읽었을 때 한 번 호출되고, `screen()`의 값을 받아요 |
 | `locale`, `copy` | 아니요 | 언어를 지정하거나 문구를 바꿔요. `copy: { title: '선단 보급' }`이면 제목이 바뀌어요 |
-| `store` | 아니요 | 새로 불러와도 기록을 남기는 `{ get, set, remove }`. 기본값은 이 탭의 `sessionStorage` |
+| `store` | 아니요 | 새로 불러와도 기록을 남기는 `{ get, set, remove }`. Promise가 아니라 결과를 바로 반환해야 해요. 기본값은 이 탭의 `sessionStorage` |
 
 ### 메서드
 
@@ -60,6 +61,8 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `getState()`, `subscribe(listener)` | 현재 상태와 변경 알림. `subscribe`는 구독을 해제하는 함수를 반환해요 |
 | `dismiss()`, `dispose()` | 결과 알림을 지워요 / 모든 동작을 멈춰요 |
 
+한 페이지에 하나만 만들면 되고, `render()`는 여러 번 호출할 수 있어요.
+
 ### 상태
 
 | 필드 | 설명 |
@@ -70,7 +73,6 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
 | `busy` | 바꾸는 중이면 `{ id, on, reloading }` |
 | `notice` | 마지막 결과. `{ kind: 'changed', … }` 또는 `{ kind: 'failed', key, … }` |
-| `resumed` | 새로 불러온 직후의 페이지에서는 `{ screen }`, 그 밖에는 `null` |
 
 `createDlcCore`는 `render()`, `locale`, `text`가 없을 뿐 사용법이 같아요. `DLC_TEXT`에는 5개 언어 문구가 들어 있어요.
 

@@ -26,13 +26,13 @@ const { createDlcManager } = await import(url('dlc-manager'));
 
 const dlc = createDlcManager({
   sdk,
-  beforeReload: () => game.save.checkpoint(),  // ゲームを保存。失敗すると切り替えは行われない
-  screen: () => currentScreen,                 // 小さな JSON 値。読み込み後にそのまま返る
+  beforeReload: () => (playing ? game.save.checkpoint() : true),  // ゲームを保存。失敗すると切り替えは行われない
+  screen: () => currentScreen,                                    // 小さな JSON 値。読み込み後にそのまま返る
+  onResume: (screen) => openScreen(screen),                       // DLC の切り替えで読み込み直した直後
 });
 
+await restoreGame();                                              // 自分のコード：先にセーブを読み込む
 await dlc.load();
-const { resumed } = dlc.getState();
-if (resumed) openScreen(resumed.screen);       // DLC の切り替えで読み込み直した直後
 
 // 設定画面で：
 const remove = dlc.render(document.querySelector('#dlc'));
@@ -45,10 +45,11 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | 引数 | 必須 | 説明 |
 |---|---|---|
 | `sdk` | はい | サンドボックスでは `sdk`、通常ページでは `window.stage` |
-| `beforeReload({ id, on })` | はい | ゲームを保存します。例外を投げるか、`false` または `{ ok: false }` を返すと切り替えは行われません。プラットフォームが待つのは最大 5 秒です。保存するものがなければ `() => {}` を渡します |
+| `beforeReload({ id, on })` | はい | ゲームを保存します。例外を投げるか、`false` または `{ ok: false }` を返すと切り替えは行われません。プラットフォームが待つのは最大 5 秒です。ゲームを始める前は `game.save.checkpoint()` に保存するものがなく失敗を返すので、代わりに `true` を返してください |
 | `screen()` | いいえ | 読み込み後に戻る画面を、小さな JSON 値で返します |
+| `onResume(screen)` | いいえ | 読み込み直したページで一覧を読めたときに一度だけ呼ばれ、`screen()` の値を受け取ります |
 | `locale`、`copy` | いいえ | 言語の指定と文言の変更。`copy: { title: '船団の補給' }` で見出しが変わります |
-| `store` | いいえ | 読み込みをまたいで記録を残す `{ get, set, remove }`。初期値はこのタブの `sessionStorage` |
+| `store` | いいえ | 読み込みをまたいで記録を残す `{ get, set, remove }`。Promise ではなく結果をそのまま返してください。初期値はこのタブの `sessionStorage` |
 
 ### メソッド
 
@@ -60,6 +61,8 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `getState()`、`subscribe(listener)` | 現在の状態と変更の通知。`subscribe` は購読を解除する関数を返します |
 | `dismiss()`、`dispose()` | 結果のお知らせを消す／すべての動作を止める |
 
+作るのは 1 ページに 1 つで十分です。`render()` は何度でも呼べます。
+
 ### 状態
 
 | 項目 | 説明 |
@@ -70,7 +73,6 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `items` | `{ id, name, summary, coverUrl, rating, kinds, on, state, costs, reloads, confirm, locked }` |
 | `busy` | 切り替え中は `{ id, on, reloading }` |
 | `notice` | 直前の結果。`{ kind: 'changed', … }` または `{ kind: 'failed', key, … }` |
-| `resumed` | 読み込み直した直後のページでは `{ screen }`、それ以外は `null` |
 
 `createDlcCore` は `render()`、`locale`、`text` がないだけで、使い方は同じです。`DLC_TEXT` には 5 言語の文言が入っています。
 
