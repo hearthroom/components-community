@@ -42,6 +42,17 @@ export function fingerprint(value) {
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
 const fresh = (row) => Date.now() - row.at < DAY_MS;
+/** Whether one record is of a later call than another of the same game line. Devices do not share a
+ * clock, so the times of two records do not say; the call's key does: …:turn:step:attempt[:rN]. */
+function further(row, than) {
+  if (!row.task?.execution || row.task.execution !== than.task?.execution) return false;
+  const [a, b] = [row, than].map((one) => {
+    const [, turn, step, attempt, again = 0] = /:(\d+):(\d+):(\d+)(?::r(\d+))?$/.exec(callOf(one)) ?? [];
+    return [turn, again, step, attempt].map(Number);
+  });
+  const at = a.findIndex((n, i) => n !== b[i]);
+  return at >= 0 && a[at] > b[at];
+}
 
 // The same rows in the browser's own storage. A page that is reloaded in the moment a call goes out
 // takes the write of hg-live down with it (it needs about half a second to arrive), while this one is
@@ -98,10 +109,14 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
    * never read as a record, written over or removed. */
   const ours = () => save.get(LIVE_KEY) !== undefined && stored() !== null;
   const saved = () => { const value = stored(); return value?.game === game ? value.rows : {}; };
-  /** Each conversation's newest record, wherever it is kept. */
+  /** Each conversation's record: hg-live's, unless only the browser's belongs to the save as it is
+   * now, or both do and the browser's is of a later call. A chat played on elsewhere leaves this
+   * browser with a record that is over, whatever its time says. */
   function rows() {
     const all = { ...saved() };
-    for (const [id, row] of Object.entries(local.rows())) if (fresh(row) && !(all[id]?.at > row.at)) all[id] = row;
+    for (const [id, row] of Object.entries(local.rows())) {
+      if (fresh(row) && (!all[id] || (continues(id, row) && (!continues(id, all[id]) || further(row, all[id]))))) all[id] = row;
+    }
     return all;
   }
   const sent = [];

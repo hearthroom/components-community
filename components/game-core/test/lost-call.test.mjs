@@ -228,3 +228,56 @@ for (const [kind, define] of Object.entries(kinds)) for (const [where, storage] 
     assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
   });
 }
+
+for (const ahead of [15_000, 0, -15_000]) {
+  test(`played on elsewhere, clock ${ahead / 1000} s apart: hg-live's record is taken up, not the one left in this browser`, async (t) => {
+    const p = platform();
+    const storage = browser();
+    const { now } = Date;
+    t.after(() => { Date.now = now; });
+    const here = () => { Date.now = () => now() + ahead; };
+    const there = () => { Date.now = now; };
+    (await p.begin())[0].close();
+    here();
+    const a = p.open();
+    const first = await p.running(a, await p.play(a, undefined, { storage }));
+    a.fail = offline;
+    a.close();
+    first.call.settle(7);
+    await first.result;
+    there();
+    const b = p.open();
+    const phone = await p.play(b);
+    assert.deepEqual(rows(await phone.turn.resume({ manual: true })), applied);
+    await phone.save.checkpoint();
+    const second = await p.running(b, phone);
+    here();
+    assert.equal(storage.kept.size, 1, 'the record left behind');
+    const [, back] = await reopen({ p, storage });
+    assert.ok(back.turn.pending());
+    second.call.settle(9);
+    await second.result;
+    assert.deepEqual(rows(await back.turn.resume({ manual: true })), applied);
+    assert.deepEqual([back.locked, back.state.value, p.ops.size], [null, 19, 3]);
+  });
+}
+
+test('which record counts: the one that belongs to the save; of two, hg-live\'s, unless the browser\'s is of a later call of the same turns', () => {
+  const rowOf = (page, execution, call, at) => ({ page, on: null, task: { execution, inFlight: { key: `hg:g:${execution}:${call}` } }, channel: null, at: Date.now() + at });
+  const pick = (mine, theirs, over = []) => {
+    const disk = { v: 1, game: 'g', rows: { chat: theirs } };
+    const save = { get: () => disk, keys: () => ['hg-live'], set: async () => {}, remove: async () => {} };
+    const record = createLiveRecord(save, { game: 'g', limits: { maxValueBytes: 1e6 }, continues: (_, row) => !over.includes(row.page), storage: browser() });
+    record.keep('chat', mine);
+    return record.rows().chat.page;
+  };
+  for (const at of [-9000, 9000]) {
+    assert.equal(pick(rowOf('mine', 'x', '3:0:0', at), rowOf('theirs', 'y', '2:0:0', 0)), 'theirs');
+    assert.equal(pick(rowOf('mine', 'x', '2:0:0', at), rowOf('theirs', 'y', '2:0:0', 0), ['theirs']), 'mine');
+    assert.equal(pick(rowOf('mine', 'x', '2:1:0', at), rowOf('theirs', 'x', '2:0:0', 0), ['mine']), 'theirs');
+    for (const [later, earlier] of [['2:1:0', '2:0:0'], ['10:0:0', '9:2:0'], ['2:0:1', '2:0:0'], ['2:0:0:r1', '2:0:1'], ['2:1:0:r1', '2:0:0:r1']]) {
+      assert.equal(pick(rowOf('mine', 'x', later, at), rowOf('theirs', 'x', earlier, 0)), 'mine', `${later} after ${earlier}`);
+      assert.equal(pick(rowOf('mine', 'x', earlier, at), rowOf('theirs', 'x', later, 0)), 'theirs', `${earlier} before ${later}`);
+    }
+  }
+});
