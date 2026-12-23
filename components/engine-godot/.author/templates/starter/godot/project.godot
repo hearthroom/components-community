@@ -1,0 +1,31 @@
+; Engine configuration file.
+; Minimal single-threaded Web (Compatibility renderer) GDScript starter for Hearthroom.
+
+config_version=5
+
+[application]
+
+config/name="Hearthroom Lantern Starter"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[autoload]
+
+Hearthroom="*res://addons/hearthroom/hearthroom_bridge.gd"
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/hearthroom/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

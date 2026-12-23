@@ -2,27 +2,34 @@
 
 このコンポーネント（`community/engine-godot`）を使うと、Godot 4.3 以降からシングルスレッドで Web 出力したゲームをカードの全画面で動かせます。ルール、AI の手番、セーブは `community/game-core` に任せ、Godot 側はシーンの描画と操作を担当し、同梱の GDScript プラグイン（Autoload `Hearthroom`）経由でコマンドと状態をやり取りします。キャンバスのサイズ調整、出力ファイルの URL 対応付け、バックグラウンド時の一時停止、初回タップでの音声アンロック、終了時の WebGL 2 リソース解放まで自動で管理します。
 
-Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot バージョンから出力された組でそろえる必要があるため、このコンポーネント自体には `.wasm` 本体を同梱せず、カードの `assets/` に配置する仕組みになっています。パッケージには JavaScript 連携ラッパー（`dist/index.mjs`）、スターター起動モジュール（`dist/templates/starter.mjs`）、GDScript プラグイン（`addons/hearthroom/`）、最小構成の Godot 4 入門プロジェクト（`templates/starter/godot/`）が入っています。
+Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot バージョンから出力された組でそろえる必要があるため、このコンポーネント自体には `.wasm` 本体を同梱せず、カードの `assets/` に配置する仕組みになっています。パッケージには JavaScript 連携ラッパー（`dist/index.mjs`）、スターター起動モジュール（`dist/templates/starter.mjs`）、GDScript プラグイン（`.author/addons/hearthroom/`）、最小構成の Godot 4 入門プロジェクト（`.author/templates/starter/godot/`）が入っています。
 
 **使いどころ**：Godot 4 エディタと GDScript で RPG、探索マップ、タクティクス盤面、インタラクティブな演出シーンを作り、イベントやキャラクターを AI の手番とつなぎたい作者に向いています。GDScript で作成し、**Thread Support** をオフ（シングルスレッド）かつ **Compatibility** レンダラーで Web 出力したプロジェクトに対応します。C# プロジェクトとマルチスレッド Web 出力はカード環境では動作しません。JavaScript で直接 2D や 3D を描く場合は、`community/engine-phaser` または `community/engine-three` の方が軽量です。
 
 ## インストールと Web 出力
 
-カードのフォルダにコンポーネントを追加します。
+ゲーム機能は現在、テスト対象のアカウントのみ利用できます。一般公開は[アップデート情報](https://sukisuki.ai/updates)でお知らせします。
+
+コミュニティ版コアを使うカードのフォルダーに追加します。**Godot で開く前に `.author/templates/starter/godot/` をカードのフォルダーの外へコピーしてください。**
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom auth login
+hearthroom component add community/engine-godot@1.0.1 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
 ```
 
-インストール時に `community/game-core` も自動で入ります。ファイルは `assets/components/community/engine-godot@<バージョン>/` に配置されます。続いて Godot プロジェクトを Web 出力します。
+`community/game-core` も一緒にインストールされます。バージョン付きのフォルダーには実行用アダプターと編集用ファイルが入ります。素材一覧に含まれるのは実行用ファイルです。
 
-1. コンポーネント内の `addons/hearthroom/` を Godot 4.3 以降のプロジェクトルートへコピーし、**Project -> Project Settings -> Plugins** で **Hearthroom Bridge** を有効にします（`Hearthroom` Autoload が自動登録されます）。
+インストール先で直接プロジェクトを開くと、`.godot/` などの追加ファイルにより `component update` が停止する場合があります。変更を残すには、インストール済みのバージョンフォルダー全体をカードのフォルダーの外に移動します。`hearthroom component restore my-game` で検証済みの組み合わせに戻してから更新してください。編集は別のプロジェクトで続けます。
+
+1. 既存のプロジェクトに組み込む場合は、コンポーネントの `.author/addons/hearthroom/` をプロジェクトの `addons/hearthroom/` にコピーします。**Project → Project Settings → Plugins** で **Hearthroom Bridge** を有効にすると `Hearthroom` Autoload が登録されます。
 2. プロジェクト設定でレンダラーを **Compatibility**（`gl_compatibility`）にし、モバイルや Safari でのメモリ消費を抑えるため **ETC2/ASTC** VRAM テクスチャ圧縮を有効にします。
 3. **Web** のエクスポートプリセットを追加し、**Thread Support** をオフ（`variant/thread_support=false`）にして `game.html` として出力します。生成された `game.js`、`game.wasm`、`game.pck`（出力された場合は `game.audio.worklet.js` と `game.audio.position.worklet.js` も）をカードの `assets/godot/` に置きます。
-4. カードの素材マニフェストを更新します。
+4. プッシュ前に素材一覧を更新し、カードを確認します。
 
 ```sh
 hearthroom media manifest my-game
+hearthroom game check my-game
 ```
 
 サイト内の素材ライブラリ（`library`）と GitHub ホスティング（`github`）は、どちらも 1 ファイル 100 MiB までの `.js`、`.wasm`、`.pck` に対応しています。Godot の `.wasm` は非圧縮で約 30 MiB あるため、大きなビルドでは 2 GiB の素材ライブラリ枠を圧迫しないよう `card.json` で `github` ホスティングを選ぶことをおすすめします。マニフェストで `dist/index.mjs` に短いキー名（例：`engine/godot`）を付けておくと、将来のアップデートで起動スクリプトを書き換えずに済みます。

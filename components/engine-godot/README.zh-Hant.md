@@ -2,27 +2,34 @@
 
 這個組件（`community/engine-godot`）讓你在全頁卡片畫面裡執行 Godot 4.3 以上版本匯出的單執行緒網頁遊戲。規則、AI 回合與存檔由 `community/game-core` 管理，Godot 專案負責繪製場景與操作互動，並透過隨附的 GDScript 外掛（Autoload `Hearthroom`）收發指令與狀態。畫布縮放、匯出檔網址對應、切到背景暫停、首次點擊解鎖音效，以及離開時釋放 WebGL 2 資源，都由這個組件代管。
 
-Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同一次 Godot 版本匯出，因此這個組件不內建 `.wasm` 執行檔，而是由你把匯出檔放進卡片的 `assets/`。組件內含 JavaScript 銜接層（`dist/index.mjs`）、入門啟動模組（`dist/templates/starter.mjs`）、GDScript 外掛（`addons/hearthroom/`），以及一份最小的 Godot 4 入門專案（`templates/starter/godot/`）。
+Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同一次 Godot 版本匯出，因此這個組件不內建 `.wasm` 執行檔，而是由你把匯出檔放進卡片的 `assets/`。組件內含 JavaScript 銜接層（`dist/index.mjs`）、入門啟動模組（`dist/templates/starter.mjs`）、GDScript 外掛（`.author/addons/hearthroom/`），以及一份最小的 Godot 4 入門專案（`.author/templates/starter/godot/`）。
 
 **什麼時候用**：適合想用 Godot 4 編輯器與 GDScript 製作 RPG、探索地圖、戰棋或視覺互動場景，並在遊戲裡接上 AI 角色與回合規則的作者。只支援以 GDScript 編寫、關閉 **Thread Support**（單執行緒）並選用 **Compatibility** 渲染器的 Web 匯出；C# 專案與多執行緒匯出無法在卡片環境執行。如果你直接用 JavaScript 寫 2D 或 3D 畫面，改用 `community/engine-phaser` 或 `community/engine-three` 會更輕量。
 
 ## 安裝與匯出
 
-建立新的 Godot 遊戲卡，或在既有卡片資料夾加上這個組件：
+遊戲功能目前只開放給測試名單內的帳號，開放消息會刊登在[更新說明](https://sukisuki.ai/updates)。
+
+在使用社群核心組件的卡片資料夾安裝。**先把 `.author/templates/starter/godot/` 複製到卡片資料夾外，再用 Godot 開啟。**
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom auth login
+hearthroom component add community/engine-godot@1.0.1 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
 ```
 
-安裝時會自動帶上 `community/game-core`，組件檔案位於 `assets/components/community/engine-godot@<版本>/`。接著完成 Godot 端匯出：
+安裝也會帶入 `community/game-core`。版本資料夾包含遊玩時載入的適配程式和作者在本機編輯用的檔案。素材清單只收遊玩用檔案。
 
-1. 把組件裡的 `addons/hearthroom/` 複製到你的 Godot 4.3+ 專案根目錄，在 **Project -> Project Settings -> Plugins** 啟用 **Hearthroom Bridge**（會自動註冊 `Hearthroom` Autoload）。
+如果直接開啟安裝的專案，`component update` 可能會因 `.godot/` 等額外檔案停下。把整個已安裝的版本資料夾移到卡片資料夾外，保留你的修改。執行 `hearthroom component restore my-game` 還原已驗證的組件後再更新。之後在外部專案繼續編輯。
+
+1. 如果已有 Godot 專案，把組件的 `.author/addons/hearthroom/` 複製到你專案的 `addons/hearthroom/`，再到 **Project → Project Settings → Plugins** 啟用 **Hearthroom Bridge**，註冊 `Hearthroom` Autoload。
 2. 在專案設定將渲染器設為 **Compatibility**（`gl_compatibility`），並開啟 **ETC2/ASTC** 貼圖壓縮以降低行動裝置與 Safari 的顯示記憶體用量。
 3. 新增 **Web** 匯出設定，關閉 **Thread Support**（`variant/thread_support=false`），匯出為 `game.html`，再把產出的 `game.js`、`game.wasm`、`game.pck`（以及若有產出的 `game.audio.worklet.js`、`game.audio.position.worklet.js`）放進卡片的 `assets/godot/`。
-4. 更新卡片素材清單：
+4. 推送前更新素材清單並檢查卡片。
 
 ```sh
 hearthroom media manifest my-game
+hearthroom game check my-game
 ```
 
 站內素材庫（`library`）與 GitHub 託管（`github`）都支援單檔 100 MiB 以內的 `.js`、`.wasm` 與 `.pck`。由於 Godot 的 `.wasm` 未壓縮約 30 MiB，建議大型專案在 `card.json` 選用 `github` 託管，避免佔用 2 GiB 的素材庫空間。在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `engine/godot`），之後升級組件就不必改啟動腳本。
