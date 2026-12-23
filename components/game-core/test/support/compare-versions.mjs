@@ -7,7 +7,8 @@
 //   COMPARE_LOST=1: the record of a call (hg-live) never arrives
 //   COMPARE_TRAVEL=40: a write needs that many ms to arrive, and a page that goes away takes with it
 //   the ones on their way: the save before the call too, not only its record. The card then also
-//   plays without waiting for its own checkpoint ('saving')
+//   plays without waiting for its own checkpoint ('saving'). Which writes there are then depends on
+//   timing: a point only one version reached is checked on its own (goes on, every call paid once)
 //   COMPARE_REOPENED=1: the turns are played by a page that was opened on a saved game
 //   COMPARE_LATER=61000: the page is opened again that many ms later
 //
@@ -147,16 +148,20 @@ if (process.argv[2] === '--sweep') {
     // After the first page played on where the earlier version could not, the second has that turn more.
     const secondNoWorse = (x, y) => noWorse(x.next === 'applied' && y.next !== 'applied'
       ? { ...x.second, calls: x.second.calls - 1, charged: x.second.charged - 2 } : x.second, y.second);
+    const timed = Boolean(process.env.COMPARE_TRAVEL);
+    const well = (x) => !x.locked && !x.open && x.next === 'applied' && x.charged <= 2 * x.calls;
     for (const [key, x] of Object.entries(now)) {
       const y = before[key];
-      if (key.includes('/record/')) {
+      if (timed && (!y || key.includes('/record/'))) {
+        if (well(x) && well(x.second)) count['on its own'] = (count['on its own'] ?? 0) + 1; else bad.push([key, x, y]);
+      } else if (key.includes('/record/')) {
         const fine = x.calls === x.paid && !x.locked && x.next === 'applied' && x.second.next === 'applied' && !(key.includes('/cancels/') && x.pending);
         if (fine) count['after the record, before the call']++; else bad.push([key, x]);
       } else if (JSON.stringify(x) === JSON.stringify(y)) count[key.startsWith('capped') ? 'capped, the same' : 'free, the same']++;
       else if (!key.startsWith('capped') && y && noWorse(x, y) && secondNoWorse(x, y)) count['free, better']++;
       else bad.push([key, x, y]);
     }
-    for (const key of Object.keys(before)) if (!now[key]) bad.push([key, undefined, before[key]]);
+    for (const key of Object.keys(before)) if (!now[key] && !timed) bad.push([key, undefined, before[key]]);
     console.log(count);
     console.log(`locked after reopening: ${Object.values(before).filter((x) => x.locked).length} before, ${Object.values(now).filter((x) => x.locked).length} now`);
     for (const [key, x] of Object.entries(now)) if (x.locked) console.log(`still locked: ${key} (${x.locked}); second visit: ${x.second.locked ?? x.second.next}`);

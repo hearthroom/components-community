@@ -8,7 +8,7 @@ import { createGame } from '../src/index.mjs';
 import { createLiveRecord } from '../src/live-record.mjs';
 import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { channelDefinition } from './support/channel-game.mjs';
-import { browser, die, offline, platform, rows, sleep, step } from './support/tabs.mjs';
+import { browser, die, offline, platform, rows, sleep, step, until } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 const locked = [['unknown', 'newer_progress', null]];
@@ -452,6 +452,18 @@ test('the last save before the call was refused and arrived all the same: the re
   assert.deepEqual([next.locked, Boolean(next.turn.pending()), next.state.value], [null, true, at]);
 });
 
+test('a record names no other saves once they have arrived', async () => {
+  const p = platform();
+  const storage = browser();
+  const [tab, game] = await p.begin(definition(), { storage });
+  for (let i = 0; i < 3; i++) { await game.turn.run(step); assert.equal((await game.save.checkpoint()).ok, true); }
+  const { call, result } = await p.running(tab, game);
+  const row = Object.values(expandValue(JSON.parse([...storage.kept.values()][0])).rows)[0];
+  assert.deepEqual([typeof row.on, 'before' in row], ['string', false]);
+  call.settle(3);
+  await result;
+});
+
 test('a record whose list of saves is damaged is not used, and the game opens', async () => {
   for (const before of [{}, 'x', 7]) {
     const cut = await cutOffWithSaves();
@@ -488,6 +500,25 @@ for (const [kind, define] of Object.entries(kinds)) for (const takes of [0, 20, 
     }
   });
 }
+
+// After a turn left alone for two seconds the slot also holds its journal, which the checkpoint clears last.
+for (const [kind, define] of Object.entries(kinds)) test(`${kind}: the next answer comes in while a checkpoint clears the journal of the turn before: no lock`, async () => {
+  await Promise.all([20, 60, 100, 140, 180, 220, 260, 300, 340].map(async (takes) => {
+    const p = platform();
+    const [tab, game] = await p.begin(define(), { storage: browser() });
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    await until(() => decodeSlot(p.disk.get('hg-s0')).body.keys['hg-pending'], 'the journal to be written');
+    tab.travel = 100;
+    const { run } = tab.sdk.context;
+    tab.sdk.context.run = async (...args) => { const out = run(...args); await sleep(takes); return out; };
+    const saved = game.save.checkpoint();
+    assert.deepEqual(rows(await game.turn.run(step)), applied, `${takes} ms`);
+    await saved;
+    assert.deepEqual([game.locked, game.state.value], [null, 9], `${takes} ms`);
+    assert.equal((await game.save.checkpoint()).ok, true, `${takes} ms`);
+    assert.equal(p.saved(), 9);
+  }));
+});
 
 test('a checkpoint still being written while another device has played on: this page does lock', async () => {
   const p = platform();
