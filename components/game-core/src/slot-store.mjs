@@ -14,7 +14,7 @@ export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }
 /** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
  * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes.
  * `max`: no new slot is taken once the card uses this many keys; the slots there are stay usable.
- * `print`: identifies a stored value, for sentSince(). */
+ * `print`: identifies a stored value, for mayHold(). */
 export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS, print = () => null } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
@@ -146,8 +146,11 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return storedBytes(encodeSlot({ ...fields, game, rev: Number.MAX_SAFE_INTEGER, savedAt: Date.now() }, body));
   }
 
-  /** The prints of what the store may still hold of a slot in place of what this page reads there. */
-  const sentSince = (key) => sent.get(key)?.slice(0, -1) ?? [];
+  /** The prints of what the store may hold of a slot in place of what this page reads there. */
+  function mayHold(key) {
+    const now = readHeader(save.get(key)) ? print(save.get(key)) : null;
+    return (sent.get(key) ?? []).filter((other) => other !== now);
+  }
 
-  return { sentSince, roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
+  return { mayHold, roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
 }

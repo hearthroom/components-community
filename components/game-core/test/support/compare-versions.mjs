@@ -78,7 +78,7 @@ async function sweep(dir) {
       for (const steps of turns) {
         await game.turn.run(Array(steps).fill(step[0]), cap ? { maxCharge: cap } : undefined);
         if (broken) return;
-        if (save === 1) await game.save.checkpoint(); else if (save) void game.save.checkpoint();
+        if (save === 1) await game.save.checkpoint(); else if (save) void game.save.checkpoint().catch(() => {});
         // Long enough for that save to have left, too short for it to have arrived.
         if (save === 2) await sleep(travel / 4);
       }

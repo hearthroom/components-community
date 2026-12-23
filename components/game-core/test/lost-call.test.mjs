@@ -324,12 +324,12 @@ test('which record counts: the one that belongs to the save; of two, hg-live\'s,
 const TRAVEL = 40;
 /** played: turns saved without waiting before the one that is cut off. first: nothing of this game
  * was saved before them. arrives: ms the page lives on once the call is out. */
-async function cutOffWithSaves({ def = definition(), played = 1, first = false, arrives = 0, plan = step, storage = browser(), after = null, before = null } = {}) {
+async function cutOffWithSaves({ def = definition(), played = 1, first = false, arrives = 0, plan = step, storage = browser(), after = null, before = null, travel = TRAVEL } = {}) {
   const p = platform();
   let tab, game;
   if (first) { tab = p.open(); game = await p.play(tab, def, { storage }); game.save.startNew(); } else [tab, game] = await p.begin(def, { storage });
   await before?.(game, tab, p);
-  tab.travel = TRAVEL;
+  tab.travel = travel;
   for (let i = 0; i < played; i++) {
     assert.deepEqual(rows(await game.turn.run(step)), applied);
     const at = p.sends;
@@ -355,7 +355,7 @@ async function cutOffWithSaves({ def = definition(), played = 1, first = false, 
   const lost = JSON.stringify(p.disk.get('hg-s0')) !== JSON.stringify(known);
   die(tab);
   tab.close();
-  await sleep(TRAVEL + 10);
+  await sleep(travel + 10);
   await after?.(p);
   p.last.settle(7);
   return { p, def, storage, sends: p.ops.size, value, lost };
@@ -366,7 +366,7 @@ for (const [kind, define] of Object.entries(kinds)) for (const [name, options] o
   'the first save of the game': { first: true },
   'two saves before it': { played: 2 },
 })) test(`same browser, ${kind}: the call goes out, its record and ${name} do not arrive: the new page takes it up`, async () => {
-  const cut = await cutOffWithSaves({ def: define(), ...options });
+  const cut = await cutOffWithSaves({ def: define(), travel: 1000, ...options });
   assert.ok(cut.lost, 'the save was still on its way');
   const [, game] = await reopen(cut);
   assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value]);
@@ -424,6 +424,32 @@ test('a save the page was told had failed arrived all the same: the record still
   assert.deepEqual([game.locked, Boolean(game.turn.pending())], [null, true]);
   assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
   assert.deepEqual([game.locked, game.state.value], [null, cut.value + 7]);
+});
+
+test('the last save before the call was refused and arrived all the same: the record still belongs to it', async () => {
+  const p = platform();
+  const storage = browser();
+  const [tab, game] = await p.begin(definition(), { storage });
+  await game.save.checkpoint();
+  // The page is told every write fails, and goes on reading the save before.
+  const { set } = tab.sdk.save;
+  let refused = 0;
+  tab.sdk.save.set = async (key, value) => {
+    if (key !== 'hg-s0') return set(key, value);
+    refused += 1;
+    p.disk.set(key, structuredClone(value));
+    throw offline();
+  };
+  const at = game.state.value;
+  await game.save.checkpoint('again');
+  assert.ok(refused, 'a write was refused');
+  const kept = tab.sdk.save.get('hg-s0');
+  assert.notDeepEqual(p.disk.get('hg-s0'), kept);
+  const { call } = await p.running(tab, game);
+  die(tab);
+  call.settle(7);
+  const [, next] = await reopen({ p, def: definition(), storage });
+  assert.deepEqual([next.locked, Boolean(next.turn.pending()), next.state.value], [null, true, at]);
 });
 
 test('a record whose list of saves is damaged is not used, and the game opens', async () => {
