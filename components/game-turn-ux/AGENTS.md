@@ -27,9 +27,14 @@ and run every AI turn through it:
   bar itself, once each time, and the turn that was under way is finished (1.13.2, with game-core 1.9.8;
   autoCheck: false turns it off). The card's next turn is the card's to start: wait for 'ready' as
   after any turn, and do not call reconcile() on load. It stays needs_reconcile, for the player, when
-  the call has no record, the answer does not come, the player stopped or cancelled the turn, the step is a message to
+  the call has no record, the platform refuses, the player stopped or cancelled the turn, the step is a message to
   the main chat, the page is hidden, the turn was sent from another browser or device, another page of
   this browser plays it or has seen it end, or the browser has no Web Locks or storage (an opaque frame).
+  When the line gives no answer the bar asks again with the same request, five more times within a
+  minute, and sooner once the browser is back on line (1.13.3). In between the state is running with
+  rejoining: true, stop() ends it, and so do a hidden page, another chat and giving the turn up; then
+  it is needs_reconcile with code NETWORK. A bar of your own shows that state as "getting the last
+  result back", not as an AI at work.
   While it checks the game is busy, as in any turn: dispatch() is refused and startNew() returns false. Then reconcile() is what a press on "Check progress" does; the bar also checks as one of the
   automatic attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
   were certainly never sent (every row after the last applied one is stopped /
