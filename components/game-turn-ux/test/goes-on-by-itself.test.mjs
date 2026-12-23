@@ -568,6 +568,31 @@ test('known to be off line: it waits for the line instead of asking, and goes on
   await until(() => t.game.state.value === 12, 'the turn to end');
 });
 
+// The page as a card opens it: the bar is there before the save is read, and the card asks the game
+// for a turn left over (free, sends nothing) and refreshes the bar, as the guide of game-core says.
+for (const lost of [false, true]) for (const refresh of [true, false])
+  test(`the bar is made before the save is read${lost ? ', the last save never arrived' : ''}, the card calls turn.resume()${refresh ? ' and refresh()' : ''}: the turn ends by itself`, async () => {
+    const p = platform(), storage = browser(), locks = webLocks();
+    const [old, before] = await p.begin(undefined, { locks, storage });
+    opened.push(old);
+    if (lost) { const { set } = old.sdk.save; old.sdk.save.set = (key, value) => (key.startsWith('hg-s') ? new Promise(() => {}) : set(key, value)); }
+    old.hang = true;
+    const calls = p.ops.size;
+    void before.turn.run(seats).catch(() => {});
+    await until(() => p.ops.size > calls, 'the first seat');
+    await sleep(30);
+    old.close(); p.last.settle(3);
+    const tab = p.open(); opened.push(tab);
+    const { createGame } = await import('../../game-core/src/index.mjs');
+    const game = createGame(definition(), tab.sdk, { seed: 'seed', locks, storage, slots: true });
+    const ux = bar(game);
+    await game.save.restore();
+    await game.turn.resume().catch(() => null);
+    if (refresh) ux.refresh();
+    await until(() => ux.getState().status === 'ready' && game.state.value === 12, 'the turn to end');
+    assert.deepEqual([p.ops.size, paid(p)], [4, 8]);
+  });
+
 test('the bar is gone: a page shown again checks nothing', async () => {
   const t = await left();
   t.old.close(); t.call.settle(3);

@@ -764,6 +764,16 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     }
     if (mayCheckByItself()) await ask();
   }
+  // The game says that it is back before it has found the step that was on its way: one whose save
+  // had not arrived when the page went is known only once the restore has ended.
+  function checkOnceRestored() {
+    if (typeof game.turn.alone !== 'function') { checkByItself(); return; }
+    void game.turn.alone(() => {}).catch(() => {}).then(() => {
+      if (!live || running) return;
+      if (['ready', 'needs_reconcile'].includes(state.status)) refresh();
+      checkByItself();
+    });
+  }
   function checkByItself() {
     // Between two tries: the line is back, so the next one goes out now; out of sight, none does.
     if (byItself && state.rejoining && autoWait) {
@@ -918,7 +928,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (!running) set({ status: 'ready' });
     }));
     offs.push(game.on('state:change', (e) => {
-      if (e?.reason === 'restore' && !running) { refresh(); checkByItself(); }
+      if (e?.reason === 'restore' && !running) { refresh(); checkOnceRestored(); }
     }));
   }
   for (const [target, type] of [[page, 'visibilitychange'], [page?.defaultView, 'online']]) {

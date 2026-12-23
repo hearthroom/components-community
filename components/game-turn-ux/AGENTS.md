@@ -35,6 +35,7 @@ and run every AI turn through it:
   rejoining: true, stop() ends it, and so do a hidden page, another chat and giving the turn up; then
   it is needs_reconcile with code NETWORK. A bar of your own shows that state as "getting the last
   result back", not as an AI at work.
+  A card may still call game.turn.resume() as it opens; it sends nothing and does not get in the way.
   While it checks the game is busy, as in any turn: dispatch() is refused and startNew() returns false. Then reconcile() is what a press on "Check progress" does; the bar also checks as one of the
   automatic attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
   were certainly never sent (every row after the last applied one is stopped /
