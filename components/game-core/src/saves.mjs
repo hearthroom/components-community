@@ -1888,6 +1888,7 @@ export function saveSystem(runtime) {
     let hasLocal = false;
     let matchesLocal = false;
     let unread = false;
+    let damaged = false;
     try {
       await pendingFlush;
       if (stale()) return false;
@@ -1897,7 +1898,7 @@ export function saveSystem(runtime) {
       const now = seen.observed;
       unread = seen.unread === true;
       if (stale()) return false;
-      if (now && runtime.slots) runtime.slots.bind(now.position.conversation);
+      if (now && runtime.slots && !runtime.slots.bind(now.position.conversation)) hasLocal = true;
       if (!now) {
         currentPosition = undefined;
         if (mayHaveStoredData()) {
@@ -1911,7 +1912,7 @@ export function saveSystem(runtime) {
       const available = [];
       const journal = now && runtime.capabilities().saves ? currentJournal(now.position) : null;
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
-      hasLocal = Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
+      hasLocal ||= Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
       matchesLocal = journalMatches;
       const recorded = !slot && now ? runtime.slots?.recordedTurn() : null;
       if (recorded && positionMatches(recorded.position, now) && await pendingBase(recorded, now, epoch)) {
@@ -1942,7 +1943,10 @@ export function saveSystem(runtime) {
       for (const entry of entries) {
         const found = await readSnapshot(entry);
         if (stale()) return false;
-        if (!found) continue;
+        if (!found) {
+          if (now && entry.conversation === now.position.conversation) hasLocal = damaged = true;
+          continue;
+        }
         if (now && found.record.position.conversation === now.position.conversation) hasLocal = true;
         if (!positionMatches(found.record.position, now)) continue;
         matchesLocal = true;
@@ -1978,6 +1982,8 @@ export function saveSystem(runtime) {
       finishRestore();
     }
     if (!stale()) {
+      // A game started now takes a slot of its own: the damaged save is not written over.
+      if (damaged && !matchesLocal) runtime.slots?.letGo();
       const localSlotMismatch = hasLocal && !matchesLocal;
       runtime.missingSave = { type: 'save:missing', localSlotMismatch, ...(unread ? { unread } : {}) };
       emit('save:missing', { localSlotMismatch, ...(unread ? { unread } : {}) });
@@ -1992,10 +1998,10 @@ export function saveSystem(runtime) {
 
   /** What there is of this game in the chat being played, asked read-only: 'save', a save of its own;
    * 'some', earlier progress in the records alone, as in a fork; 'none', surely nothing; 'unread', the
-   * records did not come, so nothing can be said. */
+   * records did not come, so nothing can be said yet; 'unknown', this card is given none to look in. */
   async function earlier() {
-    if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition || !runtime.capabilities().saves ||
-        !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return 'unread';
+    if (!runtime.capabilities().saves || !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return 'unknown';
+    if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition) return 'unread';
     const position = currentPosition;
     const epoch = runtime.epoch;
     const current = () => epoch === runtime.epoch && sameRoute(position, currentPosition);
@@ -2483,7 +2489,7 @@ export function saveSystem(runtime) {
     (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    if (runtime.busy || runtime.restoring || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
     pass?.apply();
     discardDirty();
     abortEpochWaits();

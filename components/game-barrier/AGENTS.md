@@ -52,7 +52,7 @@ barrier.mounted();
   for example the player went back to a chat that has a save). It never shows while
   `game.locked` is set, or when your optional `canRestore()` returns false (use it for
   a card-level lock the core does not know about).
-- With game-core 1.9.9 a chat whose records do not come is told apart from one without a save
+- With game-core 1.9.10 a chat whose records do not come is told apart from one without a save
   (`save:missing` with `unread: true`). From a chat switch until the new chat's save is there, or
   surely is not, the barrier covers the card, so the game of the chat before is never seen; a chat
   that answers within a quarter of a second shows no cover. It asks again by itself, after about five

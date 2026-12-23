@@ -188,7 +188,10 @@ export function createGame(def, sdk, options = {}) {
   }
   // For the conversation it was asked in: one that waited behind another while the player went
   // to another conversation does not touch the game there.
-  function replaceOp(run) {
+  // While the chat's save is still being read, what is on the screen is not the game that would be
+  // replaced: that of the chat before, or none yet. Refused at once, not kept for when it is there.
+  async function replaceOp(run) {
+    if (runtime.restoring) throw turnError('not_ready', 'The save of this conversation is still being read');
     const { routes } = runtime;
     return slotOp(() => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');

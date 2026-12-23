@@ -15,7 +15,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 import { createGame } from '/game-core/dist/index.mjs';
 import { createBarrier } from '/game-barrier/dist/index.mjs';
 import { definition } from '/game-core/conformance/fixture.mjs';
-const lang = new URLSearchParams(location.search).get('lang') ?? 'zh-Hant';
+const query = new URLSearchParams(location.search), lang = query.get('lang') ?? 'zh-Hant', contexts = !query.has('bare');
 const { tab, saves } = await (await fetch('/boot')).json();
 async function ask(name, ...args) {
   let reply;
@@ -25,7 +25,7 @@ async function ask(name, ...args) {
 }
 const kept = new Map(saves), on = {};
 const sdk = {
-  capabilities: () => ({ contexts: true }), user: { get: () => ({ locale: lang }) },
+  capabilities: () => ({ contexts }), user: { get: () => ({ locale: lang }) },
   message: { capabilities: () => ({ tools: true }) }, generation: { get: () => ({ phase: 'idle' }) },
   history: { capabilities: () => ({ available: true }), list: () => ask('history.list') }, archive: { list: () => ask('archive.list') },
   save: { get: (key) => structuredClone(kept.get(key)), keys: () => [...kept.keys()], async set(key, value) { kept.set(key, structuredClone(value)); await ask('save.set', key, value); }, async remove(key) { await ask('save.remove', key); kept.delete(key); } },
@@ -39,7 +39,7 @@ const root = document.querySelector('#root'), paint = () => { document.querySele
 game.on('state:change', paint);
 const started = [];
 const start = () => { const ok = game.save.startNew(); started.push(ok); paint(); return ok; };
-const barrier = createBarrier({ sdk, game, root, mount() {}, unmount() {}, onNewGame: start });
+const barrier = createBarrier({ sdk, game, root, mount() {}, unmount() {}, onNewGame: start, ...(contexts ? {} : { needs: [] }) });
 const restored = await game.save.restore();
 await barrier.whenPlayable();
 if (!restored && !barrier.restoreOffered && start() === false) barrier.offerRestore();
@@ -49,13 +49,13 @@ const shown = []; let last;
 setInterval(() => { const p = document.querySelector('.hr-game-barrier'), now = p?.dataset.barrier ?? (p ? 'site' : ''); if (now !== last) shown.push([now, game.state.value]); last = now; }, 15);
 // What the player sees in the middle of the card: the panel, or the game under it.
 const front = () => { const el = document.elementFromPoint(innerWidth / 2, 40), p = el?.closest('.hr-game-barrier'); return p ? (getComputedStyle(p).backgroundColor.startsWith('rgba(0, 0, 0, 0)') ? 'see-through' : 'covered') : 'game'; };
-Object.assign(window, { game, sdk, started, shown, go: (id) => { for (const f of on['conversation:switch'] ?? []) f({ conversationId: id }); },
+Object.assign(window, { game, sdk, barrier, kept, started, shown, go: (id) => { for (const f of on['conversation:switch'] ?? []) f({ conversationId: id }); },
   press: (n) => { document.querySelectorAll('.hr-game-barrier__actions button')[n].click(); },
   look: async () => JSON.stringify({ value: game.state.value, panel: document.querySelector('.hr-game-barrier')?.dataset.barrier ?? null, text: text(document.querySelector('.hr-game-barrier')), front: front(), started, shown, stage: sdk.stage.shown }) });
 </script>`;
 
 async function stage() {
-  const p = platform(), tabs = [], net = { down: false, asked: 0 };
+  const p = platform(), tabs = [], net = { down: false, asked: 0, count: {}, hold: {} };
   const server = http.createServer(async (request, response) => {
     const { pathname } = new URL(request.url, 'http://x');
     if (pathname === '/page') { response.writeHead(200, { 'content-type': 'text/html' }).end(PAGE); return; }
@@ -65,6 +65,9 @@ async function stage() {
       for await (const chunk of request) text += chunk;
       if (net.down) { net.asked++; request.socket.destroy(); return; }
       const { tab, name, args } = JSON.parse(text), [group, method] = name.split('.');
+      net.count[name] = (net.count[name] ?? 0) + 1;
+      // hold: the next answer of that name is kept back until it is let go.
+      if (net.hold[name]) { const { gate } = net.hold[name]; delete net.hold[name]; await gate; }
       let reply;
       try { reply = { value: await tabs[tab].sdk[group][method](...args) ?? null }; } catch (error) { reply = { error: error.code ?? 'NETWORK' }; }
       response.end(JSON.stringify(reply));
@@ -80,12 +83,12 @@ async function stage() {
 const wait = async (check, name, ms = 40_000) => { for (const end = Date.now() + ms; ;) { const got = await check(); if (got) return got; if (Date.now() > end) throw new Error(`Timed out: ${name}`); await sleep(40); } };
 
 /** Two chats with a game each (3 and 103), the first one on the screen. */
-async function twoChats(t, b, lang = 'zh-Hant') {
+async function twoChats(t, b, { lang = 'zh-Hant', paid = true } = {}) {
   const s = await stage();
   t.after(() => s.close());
   const page = await b.page(`${s.url}?lang=${lang}`);
   await wait(() => page.look(), 'the page');
-  const play = (by) => page.run(`game.turn.run([{ step: 'resolve' }]).then(() => { game.dispatch('move', { by: ${by} }); return game.save.checkpoint(); }).then(() => 1)`);
+  const play = (by) => page.run(`(${paid} ? game.turn.run([{ step: 'resolve' }]) : Promise.resolve()).then(() => { game.dispatch('move', { by: ${by} }); return game.save.checkpoint(); }).then(() => 1)`);
   const go = async (chat) => { Object.assign(s.p.transcript, chat); await page.run(`go('${chat.id}'); 1`); };
   await play(10);
   const first = { ...s.p.transcript };
@@ -94,7 +97,7 @@ async function twoChats(t, b, lang = 'zh-Hant') {
   await play(100);
   const second = { ...s.p.transcript };
   await go(first);
-  await wait(async () => (await page.look()).value === 13, 'back to the first');
+  await wait(async () => (await page.look()).value === (paid ? 13 : 10), 'back to the first');
   await page.run('shown.length = 0; started.length = 0; 1');
   return { s, page, go, first, second };
 }
@@ -187,5 +190,82 @@ test('a chat whose records do not come', { skip, timeout: 240_000 }, async (t) =
     const now = await wait(async () => { const x = await again.look(); return x?.value === 13 && !x.panel && x; }, 'the game');
     assert.deepEqual([now.started, JSON.stringify([...s.p.disk])], [[], kept]);
     void page;
+  });
+
+  await t.test('an answer held up until the player has moved on starts no second game', async (t) => {
+    const { s, page, go } = await twoChats(t, b);
+    let let_go;
+    s.net.hold['context.instances'] = { gate: new Promise((resolve) => { let_go = resolve; }) };
+    await go({ id: 'third', messages: [], contexts: [], revision: '1' });
+    await wait(async () => { const x = await page.look(); return x.value === 0 && !x.panel; }, 'the new game, from the second question');
+    await page.run(`game.dispatch('move', { by: 77 }); 1`);
+    let_go();
+    await sleep(500);
+    const now = await page.look();
+    assert.deepEqual([now.value, now.started, now.panel], [77, [true], null]);
+  });
+
+  await t.test('a damaged save: a new game the player starts is kept elsewhere, and the save stays', async (t) => {
+    const { s, page, go, first, second } = await twoChats(t, b, { paid: false });
+    await page.run(`{ const digest = crypto.subtle.digest.bind(crypto.subtle); window.bad = true; crypto.subtle.digest = async (...args) => { const out = await digest(...args); if (window.bad) new Uint8Array(out)[0] ^= 1; return out; }; 1 }`);
+    const kept = JSON.stringify(s.p.disk.get('hg-s1'));
+    await go(second);
+    await wait(async () => (await page.look()).panel === 'restore', 'the choice');
+    await page.run('window.bad = false; press(1); 1');
+    await wait(async () => (await page.look()).value === 0, 'the new game');
+    await page.run(`game.dispatch('move', { by: 5 }); game.save.checkpoint().then(() => 1)`);
+    assert.equal(JSON.stringify(s.p.disk.get('hg-s1')), kept);
+    await go(first);
+    await wait(async () => (await page.look()).value === 10, 'the first game');
+  });
+
+  await t.test('restoring from the records while the line is bad: not told that there is nothing in them', async (t) => {
+    const { s, page, go, first } = await twoChats(t, b);
+    // A chat played in after its second message, then rewound: its save no longer matches this place.
+    const messages = [{ id: '1', role: 'user' }, { id: '2', role: 'assistant' }];
+    await go({ id: 'third', messages, contexts: [], revision: '2' });
+    await wait(async () => (await page.look()).value === 0, 'a game of its own');
+    await page.run(`game.dispatch('move', { by: 50 }); game.save.checkpoint().then(() => { started.length = 0; return 1; })`);
+    const kept = JSON.stringify(s.p.disk.get('hg-s2'));
+    assert.ok(kept);
+    await go(first);
+    await wait(async () => (await page.look()).value === 13, 'the first game');
+    await go({ id: 'third', messages: messages.slice(0, 1), contexts: [], revision: '9' });
+    await wait(async () => (await page.look()).panel === 'restore', 'the choice');
+    s.net.down = true;
+    await page.run('press(0); 1');
+    const told = await wait(async () => { const x = await page.look(); return x.panel === 'unread' && x; }, 'the panel');
+    assert.doesNotMatch(told.text, /沒有可還原|開新/);
+    s.net.down = false;
+    await wait(async () => (await page.look()).panel === 'restore', 'the choice again');
+    assert.deepEqual([(await page.look()).started, JSON.stringify(s.p.disk.get('hg-s2'))], [[], kept]);
+    await go(first);
+    await wait(async () => (await page.look()).value === 13, 'the first game');
+  });
+
+  await t.test('a card without AI records: a chat with no save is asked about once, and the player chooses', async (t) => {
+    const s = await stage();
+    t.after(() => s.close());
+    const page = await b.page(`${s.url}?bare`);
+    await wait(() => page.look(), 'the page');
+    await page.run(`game.dispatch('move', { by: 9 }); game.save.checkpoint().then(() => 1)`);
+    Object.assign(s.p.transcript, { id: 'second', messages: [], contexts: [], revision: '1' });
+    await page.run(`go('second'); 1`);
+    await wait(async () => (await page.look()).panel === 'restore', 'the choice');
+    const { count } = s.net, reads = count['history.list'];
+    await sleep(3000);
+    assert.equal(count['history.list'], reads);
+  });
+
+  await t.test('restoreOffered: only until the card has started', async (t) => {
+    const { s, first, second } = await twoChats(t, b);
+    Object.assign(s.p.transcript, first);
+    s.net.down = true;
+    const again = await b.page(s.url);
+    await wait(async () => (await again.run(`document.querySelector('.hr-game-barrier')?.dataset.barrier ?? ''`)) === 'reading', 'the cover');
+    s.net.down = false;
+    await wait(async () => { const x = await again.look(); return x?.value === 13 && !x.panel; }, 'the game');
+    assert.equal(await again.run('barrier.restoreOffered'), false);
+    void second;
   });
 });

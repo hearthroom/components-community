@@ -264,6 +264,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   // wantRestore keeps R across the site panel (A); chat ties a running restore to the
   // chat it started in, so its result never lands on the next chat's screen.
   let restoring = false;
+  // The restore the player pressed could not read the records: not the same as finding nothing in them.
+  let cutShort = false;
   let wantRestore = false;
   let restoreFailed = false;
   let chat = 0;
@@ -303,6 +305,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     again.addEventListener('click', async () => {
       const mine = chat;
       restoring = true;
+      cutShort = false;
       again.disabled = fresh.disabled = true;
       again.setAttribute('aria-busy', 'true');
       again.textContent = t.restoring;
@@ -311,6 +314,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       if (disposed || mine !== chat || !panel || !box.isConnected) return;
       if (game.locked) { dropRestore(); return; }
       if (ok) { wantRestore = false; clearPanel(); root.focus?.({ preventScroll: true }); return; }
+      // Said so, and asked again; once the chat can be read this panel is back with its choices.
+      if (cutShort) { wantRestore = false; clearPanel(); readLater(true); return; }
       restoreFailed = true;
       body.textContent = t.restoreFailed;
       again.remove();
@@ -398,6 +403,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       if (button.disabled) return;
       const mine = chat;
       restoring = true;
+      cutShort = false;
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
       button.textContent = t.restoring;
@@ -405,6 +411,13 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       try { ok = await game.save.restore(undefined, { manual: true }); } catch { ok = false; } finally { if (mine === chat) restoring = false; }
       if (hint !== strip || mine !== chat) return;
       if (ok || game.locked) { hideHint(); return; }
+      if (cutShort) {
+        text.textContent = t.unreadTitle;
+        button.textContent = t.restore;
+        button.removeAttribute('aria-busy');
+        button.disabled = false;
+        return;
+      }
       restoreFailed = true;
       const fail = node('p', 'hr-game-resume__note', t.restoreFailed);
       fail.setAttribute('aria-live', 'polite');
@@ -551,8 +564,9 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     done();
   }
   // The records did not come: ask again after a while.
-  function readLater() {
+  function readLater(told = false) {
     if (!reading) startReading({ first: !ready });
+    if (told && reading) reading.n = READ_DELAYS_MS.length;
     if (disposed || !reading) return;
     if (game.locked) { stopReading(); return; }
     const { n } = reading;
@@ -589,7 +603,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   }
 
   // save:missing, as the core reports it:
-  //   unread            - the chat's records did not come (game-core 1.9.9): nothing is known yet,
+  //   unread            - the chat's records did not come (game-core 1.9.10): nothing is known yet,
   //                       so it is asked again.
   //   localSlotMismatch - a save is here but no longer matches this place in the chat
   //                       (a rewind, or a reopen after one): R, also on the first load.
@@ -598,7 +612,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   //                       just start new. Unknown: R lets the player choose. On the
   //                       first load the card starts its own game; only the strip is added.
   listen('save:missing', (e) => {
-    if (restoring) return;
+    if (restoring) { cutShort = e?.unread === true; return; }
     if (e?.unread) { readLater(); return; }
     if (e?.localSlotMismatch) { stopReading(); showRestore(); return; }
     const probe = game.save?.historyAvailable;
@@ -610,8 +624,13 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   // The strip itself waits for mounted(): the start reads as a restore and would close it.
   let probing = null;
   let firstAnswer;
+  // Only the newest question counts: an answer that comes late must not start another game over the one
+  // being played by then.
+  let asks = 0;
   function probeHistory(first) {
     const mine = chat;
+    const ask = ++asks;
+    const overtaken = () => mine !== chat || ask !== asks || (!first && moves !== before);
     const before = moves;
     let asked;
     // Records that did not come are asked for again, not taken for a chat without a save.
@@ -619,7 +638,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     if (earlier && reading) reading.waiting = true;
     try {
       asked = earlier ? Promise.resolve(earlier()).then((found) => {
-        if (mine !== chat || disposed) return null;
+        if (overtaken() || disposed) return 'later';
         if (reading) reading.waiting = false;
         if (found === 'unread') { readLater(); return 'later'; }
         return found === 'some' ? true : found === 'none' ? false : null;
@@ -630,7 +649,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     let decided = false;
     let timer = null;
     const apply = (found) => {
-      if (disposed || mine !== chat || restoring || game.locked) return;
+      if (disposed || overtaken() || restoring || game.locked) return;
       if (found === 'later') return;
       stopReading();
       if (typeof canRestore === 'function' && !canRestore()) return;
@@ -676,6 +695,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   listen('state:change', (e) => {
     if (e?.reason === 'restore' && !restoring) {
       if (reading?.first) recovered = true;
+      asks++;
       stopReading();
       wantRestore = false;
       if (ownPanel()) { clearPanel(); root.focus?.({ preventScroll: true }); }
@@ -782,6 +802,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     mounted() {
       if (disposed || blocked) return;
       ready = true;
+      recovered = false;
       poll();
       if (firstAnswer) {
         const { before } = firstAnswer;

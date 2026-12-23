@@ -98,10 +98,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   result is unknown or the probe did not apply. Ask before starting a new game. Bind archive and shared
   capabilities to a real SDK read. For shared, pass sharedProbeKey with an
   already declared key.
-  save:missing has unread: true when the chat's records did not come (1.9.9): nothing is known
+  save:missing has unread: true when the chat's records did not come (1.9.10): nothing is known
   about its save then, so say neither that there is none nor that it is kept, start no game, and call
   restore() again later. game.save.earlier() resolves to 'save', 'some' (earlier progress in the
-  records alone), 'none' or 'unread'; historyAvailable() is true for 'some', false for 'none' and
+  records alone), 'none', 'unread', or 'unknown' where the platform gives this card no records to
+  look in; historyAvailable() is true for 'some', false for 'none' and
   null for the rest. game-barrier 1.3.0 does all of this for a card.
 - The save writer checks the complete shared journal and snapshot index against
   the highest paid position it knows in every conversation. A settled receipt
@@ -171,6 +172,13 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
 - startNew() restarts in the autosave. Use it for the player's own New game button.
   game.save.startNew() is for the game a card starts by itself when nothing was restored: it
   never passes over what "A conversation that cannot be played on" describes, so it cannot replace a save that way.
+- While restore() runs (a chat switch starts one by itself) no new game starts and no save is loaded
+  (1.9.9): what is on the screen is then another chat's game, or none. game.save.startNew() returns
+  false; game.slots.startNew() and load() reject with not_ready at once and are not kept for later.
+  Disable your New game button from route:invalidate until state:change (reason restore) or
+  save:missing, or say that the game is still loading and let the player press again.
+- A save of this chat that cannot be taken out is reported as save:missing with localSlotMismatch.
+  A new game then takes a slot of its own; the unreadable save stays, and restore() tries it again.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
