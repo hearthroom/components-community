@@ -212,6 +212,12 @@ export function createGame(def, sdk, options = {}) {
   async function moveStream() {
     try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
   }
+  // A turn started while the new game is being written waits for that; the caller hears of a failure.
+  function writeReplaced(write) {
+    const written = (async () => { if (write) await replacePlaying(); await moveStream(); })();
+    runtime.replacing = written.catch(() => {});
+    return written;
+  }
   // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
   // has a slot replaces its game there in the background; a chat only opening the card takes
   // no slot until its first turn. A turn started meanwhile waits for it; if the write fails,
@@ -273,8 +279,7 @@ export function createGame(def, sdk, options = {}) {
       channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
-      await replacePlaying();
-      await moveStream();
+      await writeReplaced(true);
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => replaceOp(async () => {
@@ -284,8 +289,7 @@ export function createGame(def, sdk, options = {}) {
       if (!saves.startNewGame(seed, pass)) throw turnError('not_ready', 'A new game cannot start now');
       channel.owe(null);
       // A chat with no slot yet takes one at its first turn.
-      if (replacing) await replacePlaying();
-      await moveStream();
+      await writeReplaced(replacing);
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {

@@ -2,8 +2,9 @@
 // simply disappears would lose: the turn whose call was sent without a charge limit, which is
 // stored nowhere else until it settles. A page opened later takes the turn up from it.
 //
-// { v: 1, game, rows: { [conversation]: { page, on, task, channel, at } } }
+// { v: 1, game, rows: { [conversation]: { page, on, before?, task, channel, at } } }
 // `on` is the fingerprint of the slot the turn continues (null: the conversation had none yet),
+// `before` those the store may still hold in its place, when writes of the slot were on their way,
 // `task` the turn's journal.
 //
 // Best effort: nothing waits for it to succeed and nothing counts on it. All conversations of a
@@ -41,10 +42,15 @@ export function fingerprint(value) {
 
 // One record is one call on its way.
 const callOf = (row) => row?.task?.inFlight?.key ?? null;
+// Whether a kept row is that very record. The key alone does not say: two attempts refused before they
+// were sent have the same one. Without a time any record of the call is meant.
+const same = (kept, row) => callOf(kept) === callOf(row) && (row.at === undefined || kept?.at === row.at);
 const fresh = (row) => Date.now() - row.at < DAY_MS;
-/** Whether one record is of a later call than another of the same game line. Devices do not share a
- * clock, so the times of two records do not say; the call's key does: …:turn:step:attempt[:rN]. */
+/** Whether one record is of a later call than another: the later one of the same page, whatever game
+ * it was playing. Devices do not share a clock, so the times of two pages' records do not say; within
+ * a game line the call's key does: …:turn:step:attempt[:rN]. */
 function further(row, than) {
+  if (row.page && row.page === than.page && row.at !== than.at) return row.at > than.at;
   if (!row.task?.execution || row.task.execution !== than.task?.execution) return false;
   const [a, b] = [row, than].map((one) => {
     const [, turn, step, attempt, again = 0] = /:(\d+):(\d+):(\d+)(?::r(\d+))?$/.exec(callOf(one)) ?? [];
@@ -89,8 +95,8 @@ function createLocalRecord(storage, game) {
       return true;
     },
     drop(conversation, row) {
-      if (callOf(known[conversation]) === callOf(row)) delete known[conversation];
-      if (callOf(read()[conversation]) === callOf(row)) write(others(conversation));
+      if (same(known[conversation], row)) delete known[conversation];
+      if (same(read()[conversation], row)) write(others(conversation));
     },
   };
 }
@@ -155,12 +161,12 @@ export function createLiveRecord(save, { game, limits, continues, storage = brow
   }).catch(() => false);
 
   /** Remove this very record of a conversation's turn, and the key with the last one: one written
-   * meanwhile for its next call stays. Never rejects. */
+   * meanwhile, for its next call or the same one again, stays. Never rejects. */
   const drop = (conversation, row) => {
     if (!row) return Promise.resolve();
     local.drop(conversation, row);
     return inTurn(async () => {
-      if (callOf(saved()[conversation]) !== callOf(row)) return;
+      if (!same(saved()[conversation], row)) return;
       const rest = others(conversation);
       if (Object.keys(rest).length) {
         sent.push(Date.now());

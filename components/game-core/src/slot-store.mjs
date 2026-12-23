@@ -13,11 +13,17 @@ export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }
 
 /** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
  * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes.
- * `max`: no new slot is taken once the card uses this many keys; the slots there are stay usable. */
-export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS } = {}) {
+ * `max`: no new slot is taken once the card uses this many keys; the slots there are stay usable.
+ * `print`: identifies a stored value, for mayHold(). */
+export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS, print = () => null } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
+  // The stage shows this page a value it writes at once and only then sends it on its way: a page
+  // that goes away takes with it what has not arrived. So for each key the prints of what the store
+  // may hold now, oldest first: the last value known to be stored (null: none), then each sent since.
+  const sent = new Map();
+  const MAX_SENT = 16;
   const keys = () => (typeof save.keys === 'function' ? save.keys() : []);
   const header = (key) => readHeader(save.get(key));
   // The most this key may store now: other keys (other games, old-format keys, the card's own)
@@ -101,12 +107,20 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     // The next write may start before this one settles; it continues from this rev.
     const before = seen.get(key);
     seen.set(key, next);
+    const mine = print(stored);
+    const prints = sent.get(key) ?? [exists ? print(save.get(key)) : null];
+    sent.set(key, prints);
+    prints.push(mine);
+    // One refused may have arrived all the same, so it stays; the last one known to be there does too.
+    if (prints.length > MAX_SENT) prints.splice(1, 1);
     try {
       // The last key goes to the save, not to the record.
       if (!exists && keys().length >= MAX_KEYS && spareFree()) {
         await spare.giveWay();
       }
       await save.set(key, stored);
+      const at = prints.lastIndexOf(mine);
+      if (at > 0) prints.splice(0, at);
     } catch (error) {
       if (seen.get(key) === next) seen.set(key, before);
       throw error;
@@ -120,6 +134,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     if (current?.unsettled) throw turnError('slot_busy', 'This slot has a turn that has not settled');
     await save.remove(key);
     seen.delete(key);
+    sent.delete(key);
   }
 
   async function removeLegacy() {
@@ -131,5 +146,11 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return storedBytes(encodeSlot({ ...fields, game, rev: Number.MAX_SAFE_INTEGER, savedAt: Date.now() }, body));
   }
 
-  return { roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
+  /** The prints of what the store may hold of a slot in place of what this page reads there. */
+  function mayHold(key) {
+    const now = readHeader(save.get(key)) ? print(save.get(key)) : null;
+    return (sent.get(key) ?? []).filter((other) => other !== now);
+  }
+
+  return { mayHold, roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
 }
