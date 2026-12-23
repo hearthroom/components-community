@@ -344,23 +344,24 @@ export function createGame(def, sdk, options = {}) {
     }),
   };
 
-  function flushBeforeHideOrClose() {
+  function flushBeforeHideOrClose({ hidden = false } = {}) {
     if (runtime.disposed || runtime.progressLock) return;
     if (!runtime.flushLiveTurn?.({ sync: true })) {
-      void saves.flushForLifecycle({ detach: true, sync: true });
+      void saves.flushForLifecycle({ detach: true, sync: true, hidden });
     }
   }
   const onVisibilityChange = () => {
-    if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose();
+    if (globalThis.document?.visibilityState === 'hidden') flushBeforeHideOrClose({ hidden: true });
     else if (globalThis.document?.visibilityState === 'visible') saves.forgetReads();
   };
+  const onLeave = () => flushBeforeHideOrClose();
   const cleanupLifecycle = [];
   if (typeof globalThis.addEventListener === 'function' && typeof globalThis.removeEventListener === 'function') {
-    globalThis.addEventListener('pagehide', flushBeforeHideOrClose);
-    globalThis.addEventListener('beforeunload', flushBeforeHideOrClose);
+    globalThis.addEventListener('pagehide', onLeave);
+    globalThis.addEventListener('beforeunload', onLeave);
     cleanupLifecycle.push(() => {
-      globalThis.removeEventListener('pagehide', flushBeforeHideOrClose);
-      globalThis.removeEventListener('beforeunload', flushBeforeHideOrClose);
+      globalThis.removeEventListener('pagehide', onLeave);
+      globalThis.removeEventListener('beforeunload', onLeave);
     });
   }
   if (typeof globalThis.document?.addEventListener === 'function' && typeof globalThis.document?.removeEventListener === 'function') {

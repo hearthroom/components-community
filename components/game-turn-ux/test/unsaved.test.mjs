@@ -216,7 +216,10 @@ for (const lang of LANGS) test(`the bar in ${lang}: writes that wait in line`, (
   ux.dispose();
 });
 
-for (const press of [false, true]) test(`a page left with an unsaved turn does not write over what was played on elsewhere since (${press ? 'saved again by hand' : 'by itself'})`, async () => {
+for (const how of ['saved again by hand', 'by itself', 'a free move', 'hidden', 'closed']) test(`a page left with an unsaved turn does not write over what was played on elsewhere since (${how})`, async (t) => {
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' }), before = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => { if (before === undefined) delete globalThis.document; else globalThis.document = before; });
   const p = platform();
   const [A, a] = await p.begin();
   const { call } = await p.running(A, a);
@@ -236,9 +239,14 @@ for (const press of [false, true]) test(`a page left with an unsaved turn does n
   await phone.save.checkpoint();
   const there = phone.state.value;
   assert.equal(p.saved(), there);
-  if (press) await ux.saveAgain(); else await sleep(2600);
+  if (how === 'saved again by hand') await ux.saveAgain();
+  if (how === 'by itself') await sleep(2600);
+  if (how === 'a free move') game.dispatch('move', { by: 1 });
+  if (how === 'hidden') { doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange')); }
+  if (how === 'closed') tab.close();
+  await sleep(300);
   assert.equal(p.saved(), there, 'the newer game stays');
-  await until(() => game.locked === 'newer_progress', 'this page to say so');
+  if (how !== 'closed') await until(() => game.locked === 'newer_progress', 'this page to say so');
   assert.equal((await p.play(p.open())).state.value, there);
   ux.dispose();
 });

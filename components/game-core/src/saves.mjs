@@ -1188,7 +1188,7 @@ export function saveSystem(runtime) {
     return queued;
   }
 
-  function flushCoalesced({ detach = false, sync = false } = {}) {
+  function flushCoalesced({ detach = false, sync = false, hidden = false } = {}) {
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
     if (!dirtyPending) return coalescedFlushInFlight ?? Promise.resolve();
     let partial = false;
@@ -1196,6 +1196,12 @@ export function saveSystem(runtime) {
       const latest = refreshCompletedTask(dirtyPending.task, dirtyPending.epoch);
       partial = latest === dirtyPending.task;
       dirtyPending.task = clone(latest);
+    }
+    if (detach && dirtyPending.epoch === runtime.epoch && failing() && failure.error?.code !== 'RATE_LIMITED') {
+      // A page only hidden can still ask first; one that goes cannot. Then the store keeps what it
+      // has, and the paid turn is taken back from the platform's record of it.
+      armDirtyTimer({ afterFailure: true });
+      return hidden ? playedOnElsewhere().then((newer) => (newer ? undefined : flushCoalesced())) : Promise.resolve();
     }
     if (detach) {
       const snap = dirtyPending;
@@ -1339,6 +1345,8 @@ export function saveSystem(runtime) {
     const late = new Promise((resolve) => { timer = setTimeout(resolve, RECHECK_MS); });
     try { await Promise.race([capture(), late]); } catch { /* unread */ } finally { clearTimeout(timer); }
     if (!now || failing()?.epoch !== now.epoch || runtime.progressLock) return false;
+    // Played on here while it asked: that newer call is this page's own.
+    if ((dirtyPending ?? failure).task.turn !== task.turn || runtime.liveCall?.()) return false;
     if (runtime.hasUnsavedTurn?.() || paidConflict(task.position, task.inFlight) !== 'newer_progress') return false;
     discardDirty(runtime.epoch);
     failure = null;
@@ -1397,9 +1405,9 @@ export function saveSystem(runtime) {
     return coalescedFlushInFlight ?? Promise.resolve();
   }
 
-  function flushForLifecycle({ detach = true, sync = true } = {}) {
+  function flushForLifecycle({ detach = true, sync = true, hidden = false } = {}) {
     if (!dirtyPending) return Promise.resolve();
-    return flushCoalesced({ detach, sync });
+    return flushCoalesced({ detach, sync, hidden });
   }
 
   function onPlayerDispatch() {
@@ -1408,7 +1416,7 @@ export function saveSystem(runtime) {
     dirtyPending.revision = runtime.revision;
     dirtyPending.failures = 0;
     dirtyPending.seq = ++dirtySeq;
-    void flushCoalesced({ detach: false });
+    void (failing() ? playedOnElsewhere().then(() => flushCoalesced()) : flushCoalesced());
   }
 
   function flushTaskNow(task, epoch, { sync = true } = {}) {

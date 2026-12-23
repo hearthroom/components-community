@@ -2298,6 +2298,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return false;
   };
   runtime.hasUnsavedTurn = () => Boolean(unsavedTask());
+  runtime.liveCall = () => Boolean(liveTurn?.task?.inFlight);
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
   /** What the keys of the running turn's calls start with, while one runs. */
   const callsOf = (task) => `${['hg', def.id, task.execution, task.turn].join(':')}:`;
