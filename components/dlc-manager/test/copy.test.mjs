@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DLC_TEXT, noticeLines, stateLine, failureKey, dlcLocale } from '../src/index.mjs';
+import { DLC_TEXT, leadLine, noticeLines, stateLine, failureKey, dlcLocale } from '../src/index.mjs';
 
 const KEYS = ['gesture', 'login', 'adult', 'save', 'default', 'unavailable', 'busy_set', 'busy_reply', 'busy_calls', 'network', 'unchanged', 'other'];
 const base = { kind: 'changed', name: 'X', on: true, scope: 'chat', lore: false, opening: false, costs: false };
@@ -33,8 +33,17 @@ test('a name with $& in it is shown as written', () => {
 });
 test('a row says why it cannot be switched, or what it costs', () => {
   assert.equal(stateLine({ id: 1, state: 'at_start', locked: 'default', costs: true }, null, text).more, text.byDefault);
-  assert.equal(stateLine({ id: 1, state: 'off', locked: null, costs: true }, null, text).more, text.costs);
+  assert.equal(stateLine({ id: 1, on: false, state: 'off', locked: null, costs: true }, null, text).more, text.costsOff);
+  assert.equal(stateLine({ id: 1, on: true, state: 'on', locked: null, costs: true }, null, text).more, text.costsOn);
   assert.equal(stateLine({ id: 1, state: 'off', locked: null }, { id: 1, reloading: true }, text).state, text.reloading);
+});
+test('the reload is announced exactly: all of them, some of them, none', () => {
+  const list = (...reloads) => ({ canChange: true, scope: 'chat', items: reloads.map((r) => ({ reloads: r })) });
+  assert.equal(leadLine(list(true, true), text, 'zh-Hant'), text.scopeChat + text.reloadsAll);
+  assert.equal(leadLine(list(true, false), text, 'zh-Hant'), text.scopeChat + text.reloadsSome);
+  assert.equal(leadLine(list(false), text, 'zh-Hant'), text.scopeChat);
+  assert.equal(leadLine({ ...list(true), canChange: false }, text, 'zh-Hant'), text.readOnly);
+  assert.match(leadLine(list(true), DLC_TEXT.en, 'en'), /only\. The/);
 });
 test('codes and locales', () => {
   assert.equal(failureKey(undefined), 'other');

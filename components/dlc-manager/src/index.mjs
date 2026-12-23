@@ -26,11 +26,21 @@ export function noticeLines(notice, text) {
   ].filter(Boolean);
 }
 
+const joined = (lines, locale) => lines.filter(Boolean).join(/^(zh|ja)/.test(locale) ? '' : ' ');
+
+/** The line under the heading: what a switch changes, and whether the page reloads. */
+export function leadLine({ canChange, scope, items }, text, locale) {
+  if (!canChange) return text.readOnly;
+  const reloading = items.filter((item) => item.reloads).length;
+  return joined([scope === 'chat' ? text.scopeChat : text.scopeNew,
+    reloading && (reloading === items.length ? text.reloadsAll : text.reloadsSome)], locale);
+}
+
 /** The words under a DLC's name: its state, then what there is to know before pressing. */
 export function stateLine(item, busy, text) {
   if (busy?.id === item.id) return { state: busy.reloading ? text.reloading : text.saving, more: '' };
   const state = { on: text.on, off: text.off, at_start: text.atStart, reload: text.needsReload }[item.state];
-  return { state, more: item.locked === 'default' ? text.byDefault : item.costs ? text.costs : '' };
+  return { state, more: item.locked === 'default' ? text.byDefault : !item.costs ? '' : item.on ? text.costsOn : text.costsOff };
 }
 
 /**
@@ -39,7 +49,7 @@ export function stateLine(item, busy, text) {
 export function createDlcManager(options = {}) {
   const core = createDlcCore(options);
   const locale = dlcLocale(options.locale ?? options.sdk?.locale ?? globalThis.document?.documentElement?.lang);
-  const base = DLC_TEXT[locale] ?? DLC_TEXT.en ?? DLC_TEXT['zh-Hant'];
+  const base = DLC_TEXT[locale];
   const text = { ...base, ...options.copy, failed: { ...base.failed, ...options.copy?.failed } };
 
   /** Draws the list into `container`; returns the function that takes it away. */
@@ -80,7 +90,7 @@ export function createDlcManager(options = {}) {
       const box = el('div', 'hr-dlc-notice'), words = el('div');
       box.dataset.kind = note.kind;
       if (note.kind === 'changed') words.append(el('b', '', fill(note.on ? text.changedOn : text.changedOff, note.name || text.confirmName)));
-      words.append(el('p', '', noticeLines(note, text).join(['zh-Hant', 'zh-Hans', 'ja'].includes(locale) ? '' : ' ')));
+      words.append(el('p', '', joined(noticeLines(note, text), locale)));
       if (ASK_AGAIN.has(note.key)) words.append(button('hr-dlc-btn', text.retry, () => { core.dismiss(); void core.load(); }));
       const close = button('hr-dlc-close', undefined, () => core.dismiss());
       close.innerHTML = CLOSE;
@@ -109,7 +119,7 @@ export function createDlcManager(options = {}) {
       node.dataset.on = String(item.on);
       const name = item.name || text.confirmName, summary = item.confirm ? text.confirmBody : item.summary;
       const line = stateLine(item, busy, text), state = el('p', 'hr-dlc-state');
-      state.append(el('b', '', line.state), line.more ? `・${line.more}` : '');
+      state.append(el('b', '', line.state), line.more ? `${/^(zh|ja)/.test(locale) ? '・' : ' · '}${line.more}` : '');
       words.append(el('div', 'hr-dlc-name', name));
       if (summary) words.append(el('p', 'hr-dlc-summary', summary));
       words.append(state);
@@ -143,8 +153,7 @@ export function createDlcManager(options = {}) {
       const focused = root.contains(doc.activeElement) ? doc.activeElement.closest('[data-id]')?.dataset.id : null;
       const listed = state.phase === 'ready' && state.items.length > 0;
       lead.hidden = !listed;
-      lead.textContent = !state.canChange ? text.readOnly
-        : [state.scope === 'chat' ? text.scopeChat : text.scopeNew, state.items.some((item) => item.reloads) ? text.reloads : ''].filter(Boolean).join(locale === 'en' || locale === 'ko' ? ' ' : '');
+      if (listed) lead.textContent = leadLine(state, text, locale);
       if (state.notice !== shown) { shown = state.notice; live.replaceChildren(...notice(shown)); }
       if (listed) {
         const list = el('ul', 'hr-dlc-list');

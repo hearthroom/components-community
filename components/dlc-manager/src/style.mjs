@@ -19,7 +19,7 @@ export const DLC_CSS = `@layer hr-comp{
 .hr-dlc-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .hr-dlc-cover svg{width:26px;height:26px}
 .hr-dlc-name{font-size:15px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
-.hr-dlc-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:2px 0 0;font-size:13px;color:var(--chat-text-muted,#b4b8c5);overflow-wrap:anywhere}
+.hr-dlc-summary{margin:2px 0 0;font-size:13px;color:var(--chat-text-muted,#b4b8c5);overflow-wrap:anywhere}
 .hr-dlc-state{margin:4px 0 0;font-size:12px;color:var(--chat-text-muted,#b4b8c5);overflow-wrap:anywhere}
 .hr-dlc-state b{font-weight:600;color:var(--chat-text,#f5f5f7)}
 .hr-dlc-switch{display:grid;place-items:center;width:52px;height:44px;padding:0;border:0;background:none;cursor:pointer;border-radius:12px}
