@@ -271,8 +271,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       turn: meta.turn,
       steps: clone(meta.steps),
       baseOffset: meta.baseOffset,
-      retryCount: Number.isSafeInteger(meta.retryCount) && (meta.retryCount > 0 || meta.resend) ? meta.retryCount : 1,
+      retryCount: Number.isSafeInteger(meta.retryCount) && (meta.retryCount > 0 || meta.resend || meta.unsent && meta.maxCharge == null) ? meta.retryCount : 1,
       ...(meta.resend ? { resend: clone(meta.resend) } : {}),
+      ...(meta.unsent === true ? { unsent: true } : {}),
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
       ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
@@ -292,6 +293,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       baseOffset: saved.baseOffset,
       retryCount: saved.retryCount,
       ...(saved.resend ? { resend: saved.resend } : {}),
+      ...(saved.unsent ? { unsent: true } : {}),
       maxCharge: saved.maxCharge,
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
@@ -309,6 +311,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       steps: saved.steps,
       offset: saved.baseOffset,
       retryCount: saved.retryCount,
+      ...(saved.unsent ? { unsent: true } : {}),
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
       ...(saved.toolError ? { toolError: saved.toolError } : {}),
@@ -1148,8 +1151,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       steps: clone(remaining),
       baseOffset: (task.baseOffset ?? 0) + start,
       // The same request again is not another attempt.
-      retryCount: advanceRetry && !task.failedAt.resend ? prevRetryCount + 1 : prevRetryCount,
+      retryCount: advanceRetry && !task.failedAt.resend && !(task.failedAt.unsent && task.maxCharge == null) ? prevRetryCount + 1 : prevRetryCount,
       ...(task.failedAt.resend ? { resend: clone(task.failedAt.resend) } : {}),
+      ...(task.failedAt.unsent ? { unsent: true } : {}),
       maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
       error: task.failedAt.error ?? null,
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
@@ -1491,7 +1495,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK', resend = null) {
+  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK', resend = null, neverSent = false) {
     const rows = steps.map((item, idx) => {
       const channel = getStep(item.step)?.channel ?? 'context';
       return {
@@ -1512,8 +1516,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         turn,
         steps: clone(steps),
         baseOffset,
-        retryCount: retryCount > 0 || resend ? retryCount : 1,
+        retryCount: retryCount > 0 || resend || neverSent ? retryCount : 1,
         ...(resend ? { resend } : {}),
+        ...(neverSent ? { unsent: true } : {}),
         maxCharge,
         error: code,
         channel: rows[0]?.channel ?? 'context',
@@ -1702,7 +1707,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     // With a limit the request goes through a batch, which the first one did not: another request.
     const resend = maxCharge === null ? saved.resend ?? null : null;
-    const retryCount = saved.resend && !resend ? saved.retryCount + 1 : saved.retryCount;
+    const neverSent = maxCharge === null && saved.maxCharge === null && saved.unsent === true;
+    const retryCount = (saved.resend && !resend) || (saved.unsent && saved.maxCharge === null && !neverSent) ? saved.retryCount + 1 : saved.retryCount;
     const myCancel = cancelToken;
     const startEpoch = runtime.epoch;
     const startRevision = runtime.revision;
@@ -1745,7 +1751,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       if (!start) {
         if (transientNetwork) {
-          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, transientCode, resend);
+          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, transientCode, resend, neverSent);
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }
@@ -1910,6 +1916,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         offset: task.offset,
         error: task.stopReason,
         channel: getStep(task.steps[task.offset].step)?.channel ?? 'context',
+        // This page never sent it, but another page of the game may, or a page that is gone may have
+        // with its record lost on the way: the step keeps its key, so it is charged once whoever
+        // asks. Under a limit the closed batch refuses the others.
+        ...(task.stopReason === 'confirmation_required' ? { unsent: true } : {}),
       };
     }
     return finishRemaining(task, epoch);

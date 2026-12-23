@@ -27,8 +27,9 @@ and run every AI turn through it:
   player presses "Check progress" (the needs_reconcile button), or as one of the automatic
   attempts right after a turn this bar ran. After a press on it, the steps of the same turn that
   were certainly never sent (every row after the last applied one is stopped /
-  confirmation_required, charged 0, settled) run by themselves (1.13.1); a step that may have been
-  sent, a stop or another conversation leaves Retry to the player. A card's own check button must
+  confirmation_required, charged 0, settled) run by themselves (1.13.1, with game-core 1.9.7, whose
+  retryable().unsent says each is charged once whichever page sends it); a step that may have been sent, a message to the main chat, a stop or another
+  conversation leaves Retry to the player. A card's own check button must
   not promise that nothing more is charged.
 - A failed AI step is first retried on its own: autoRetry (default 2 attempts, after 1 s
   then 3 s; a number, { attempts, toolFailures, delaysMs }, or 0 to turn it off).

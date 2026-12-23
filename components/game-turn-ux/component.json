@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 121558,
-      "sha256": "1a528df82ed25dadf7478c0bdae452eaf76ac11a646f211edec846824de766ed",
+      "bytes": 121564,
+      "sha256": "868b6c0713de5fff225fa4ee0f3c20056d7d976bf8b72071eb1d0c2c42fc065c",
       "license": "MIT"
     }
   ],

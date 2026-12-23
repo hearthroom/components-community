@@ -387,6 +387,9 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   with the game as it was then. When that request fails, the next retry() is a new one.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
+- The steps after the checked one that this page never sent keep their keys (1.9.7), and
+  retryable().unsent is true for them. With the game open on two pages, or a call that was still on
+  its way when its page went, whoever sends such a step sends the same request and it is charged once.
 
 ### Reloaded in the moment the call goes out (1.9.5)
 
