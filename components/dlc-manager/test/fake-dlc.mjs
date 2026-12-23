@@ -44,7 +44,7 @@ export function fakeHost(rows, { chat = true, canChange = true } = {}) {
         return { items: structuredClone(host.rows), applied: {
           display: reload ? 'reload' : 'none',
           lore: changed && item.kinds.includes('lore') ? 'next_send' : 'none',
-          opening: changed && item.kinds.includes('opening') ? 'next_start' : 'none',
+          opening: changed && !chat && item.kinds.includes('opening') ? 'next_start' : 'none',
         } };
       },
     } } },

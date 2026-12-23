@@ -140,7 +140,7 @@ test('every refusal has its own key', async () => {
     [refuse('UNAUTHORIZED', 'gesture'), 'gesture'], [refuse('UNAUTHORIZED', 'login'), 'login'], [refuse('UNAUTHORIZED', 'adult'), 'adult'],
     [refuse('HOST_DENIED', 'reload'), 'save'], [refuse('HOST_DENIED', 'default'), 'default'], [refuse('HOST_DENIED'), 'unavailable'],
     [refuse('BUSY', 'set'), 'busy_set'], [refuse('BUSY', 'reply'), 'busy_reply'], [refuse('BUSY', 'calls'), 'busy_calls'], [refuse('BUSY'), 'busy_set'],
-    [refuse('NETWORK'), 'network'], [refuse('SESSION_TAKEN'), 'other'], [new Error('?'), 'other'],
+    [refuse('NETWORK'), 'other'], [refuse('SESSION_TAKEN'), 'other'], [new Error('?'), 'other'],
   ]) {
     const host = fakeHost([row(1)]);
     const core = make(host);
@@ -164,6 +164,8 @@ test('an answer lost on the way: the list decides what happened', async () => {
 
   host.writeThenError = null;
   host.setError = refuse('NETWORK');
+  await core.set(view(core, 2).id, false);
+  assert.equal(core.getState().notice.key, 'other', 'the list says it did not switch');
   host.listError = refuse('NETWORK');
   await core.set(view(core, 2).id, false);
   assert.equal(core.getState().notice.key, 'network');

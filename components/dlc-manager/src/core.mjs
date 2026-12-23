@@ -132,7 +132,7 @@ export function createDlcCore({ sdk, beforeReload, screen, store = tabStore(), r
         return;
       }
       const item = find(id);
-      if (item) update({ notice: changed(item, { lore: applied.lore === 'next_send', opening: applied.opening === 'next_start' }) });
+      if (item) update({ notice: changed(item, { lore: applied.lore === 'next_send', opening: byKinds(item).opening }) });
     } catch (error) {
       const key = failureKey(error);
       turn += 1;
@@ -140,7 +140,8 @@ export function createDlcCore({ sdk, beforeReload, screen, store = tabStore(), r
       const known = ['network', 'unavailable', 'login', 'other'].includes(key) && await reread();
       const item = find(id);
       if (key === 'network' && known && item?.on === on) return update({ busy: null, notice: item.state === 'reload' ? null : changed(item, byKinds(item)) });
-      update({ busy: null, notice: failed(key, id, on) });
+      // The list was read after the lost answer and still says otherwise: it did not switch.
+      update({ busy: null, notice: failed(key === 'network' && known ? 'other' : key, id, on) });
     }
   }
 
