@@ -178,6 +178,15 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     return stored;
   }
 
+  /** The journals of the game a new one replaced leave its slot, which this page no longer plays. If
+   * it was read again meanwhile, it is played on and stays as it is. */
+  async function retire(slot) {
+    for (const key of [PENDING, ...PARKED]) {
+      if (!slot?.key || (active !== slot && active?.key === slot.key)) return;
+      if (slot.keys.has(key)) await persist(slot, key, GONE);
+    }
+  }
+
   const idOf = (task) => `${task.execution}:${task.turn}`;
   const slotKeyOf = (conversation) => (conversation === active?.conversation ? active.key
     : store.list().filter((row) => !row.legacy && row.conversation === conversation)
@@ -363,5 +372,5 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     turnSettled() { outcomes += 1; if (active) active.settled = outcomes; },
     /** How many turns have had their outcome: what a checkpoint made now holds. */
     outcomes: () => outcomes,
-    save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
+    save: virtual, bind, retire, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

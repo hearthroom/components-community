@@ -306,6 +306,17 @@ function validIndex(value, gameId) {
 // final history event carries a revision (any kind, normally that reset), and then
 // read as before. Hosts without history.onChange never wait.
 const HOST_SETTLE_MS = 3000;
+// A platform read has no time limit of its own. While one goes on no new game may start, so one that
+// never answers must end: the chat then counts as not read, and can be read again. The longer one is
+// for a restore from the records, whose reads may each wait READ_WAIT_MAX_MS for their turn.
+const RESTORE_READ_MS = 20_000;
+const RESTORE_RECORDS_MS = 60_000;
+/** What work comes to, or null when it takes longer than ms. */
+function within(work, ms, late) {
+  let timer;
+  const over = new Promise((resolve) => { timer = setTimeout(() => { late(); resolve(null); }, ms); });
+  return Promise.race([work, over]).finally(() => clearTimeout(timer));
+}
 
 function hostSettle(sdk) {
   const history = sdk.history;
@@ -1887,13 +1898,18 @@ export function saveSystem(runtime) {
     let hasLocal = false;
     let matchesLocal = false;
     try {
-      await pendingFlush;
+      let late = false;
+      const read = async () => {
+        await pendingFlush;
+        if (stale() || late) return null;
+        await settle.wait();
+        if (stale() || late) return null;
+        return capture({ context: manual === true, overtaken: () => late });
+      };
+      const now = await within(read(), manual === true ? RESTORE_RECORDS_MS : RESTORE_READ_MS, () => { late = true; });
       if (stale()) return false;
-      await settle.wait();
-      if (stale()) return false;
-      const now = await capture({ context: manual === true });
-      if (stale()) return false;
-      if (now && runtime.slots && !runtime.slots.bind(now.position.conversation)) hasLocal = true;
+      // A card given no saves has none that could not be read.
+      if (now && runtime.slots && !runtime.slots.bind(now.position.conversation) && runtime.capabilities().saves) hasLocal = true;
       if (!now) {
         currentPosition = undefined;
         if (mayHaveStoredData()) {
@@ -2222,12 +2238,12 @@ export function saveSystem(runtime) {
   }
 
   async function importSnapshot(text) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * chunkBytes()) return false;
+    if (runtime.busy || runtime.restoring || runtime.turning || runtime.progressLock || identityBlocked || typeof text !== 'string' || byteLength(text) > 3 * chunkBytes()) return false;
     try {
       const data = JSON.parse(text);
       const machine = parseSnapshot(data);
       const hash = await hashState(machine.state);
-      if (runtime.busy || runtime.progressLock || identityBlocked) return false;
+      if (runtime.busy || runtime.restoring || runtime.turning || runtime.progressLock || identityBlocked) return false;
       const position = currentPosition && { ...currentPosition, paid: [] };
       if (paidConflict(position)) return false;
       discardDirty();
@@ -2471,7 +2487,7 @@ export function saveSystem(runtime) {
     (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
-    if (runtime.busy || runtime.restoring || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    if (runtime.busy || runtime.restoring || runtime.turning || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
     pass?.apply();
     discardDirty();
     abortEpochWaits();

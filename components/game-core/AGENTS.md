@@ -171,6 +171,12 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
   false; game.slots.startNew() and load() reject with not_ready at once and are not kept for later.
   Disable your New game button from route:invalidate until state:change (reason restore) or
   save:missing, or say that the game is still loading and let the player press again.
+  game.save.import() resolves to false then too. A read that is not answered within 20 seconds
+  (60 for restore from Context history) ends as save:missing.
+  Changed for cards that only do `(await game.save.restore()) || game.save.startNew()`: when the
+  player turns to another chat while the page is still reading, that line gets false from both and
+  no game is there until something starts one. Start it from save:missing (when localSlotMismatch is
+  false) as well; that event also follows every chat switch that finds no save.
 - A save of this chat that cannot be taken out is reported as save:missing with localSlotMismatch.
   A new game then takes a slot of its own; the unreadable save stays, and restore() tries it again.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot

@@ -191,7 +191,7 @@ export function createGame(def, sdk, options = {}) {
   // While the chat's save is still being read, what is on the screen is not the game that would be
   // replaced: that of the chat before, or none yet. Refused at once, not kept for when it is there.
   async function replaceOp(run) {
-    if (runtime.restoring) throw turnError('not_ready', 'The save of this conversation is still being read');
+    if (runtime.restoring || runtime.turning) throw turnError('not_ready', 'The save of this conversation is still being read');
     const { routes } = runtime;
     return slotOp(() => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');
@@ -217,9 +217,14 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
+  // The player may turn to another chat while it is written: only the replaced game's own slot is
+  // tidied then, never the chat now on the screen, whose AI may be answering.
   async function replacePlaying() {
+    const { routes } = runtime;
+    const replaced = slots.active();
     await storePlaying();
-    await saves.clearPending(undefined, true);
+    if (routes === runtime.routes) await saves.clearPending(undefined, true);
+    else await slots.retire(replaced);
   }
   // The stream follows a load or a new game now when it can; if it cannot (a call still
   // stopping, the network), the next turn does it first.
@@ -342,7 +347,10 @@ export function createGame(def, sdk, options = {}) {
     });
   }
 
+  // turning: from the moment the chat is left until the reading of the next one has begun (after the
+  // turn on its way was stopped, if there was one).
   function restoreAfterNavigation() {
+    runtime.turning = true;
     flushBeforeHideOrClose();
     saves.abortEpochWaits();
     runtime.routeReady = false;
@@ -356,13 +364,17 @@ export function createGame(def, sdk, options = {}) {
     if (runtime.busy) {
       queuedRestore = true;
       void turn.cancel({ discardPending: false });
-    } else void saves.api.restore();
+    } else restoreNow();
+  }
+  function restoreNow() {
+    void saves.api.restore();
+    runtime.turning = false;
   }
 
   runtime.afterTurn = () => {
     if (!queuedRestore) return;
     queuedRestore = false;
-    void saves.api.restore();
+    restoreNow();
   };
   sdk.on?.('conversation:switch', (payload) => {
     flushBeforeHideOrClose();
