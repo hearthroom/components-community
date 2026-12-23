@@ -17,7 +17,7 @@ const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
 export function createSlotSaves(save, { game, onWrite, name, limits, max, storage } = {}) {
   const live = createLiveRecord(save, { game, limits, storage, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
-  const store = createSlotStore(save, { game, limits, max, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
+  const store = createSlotStore(save, { game, limits, max, print: fingerprint, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
   //   recorded: the turn that only the live record holds, settled: it has its outcome }
   let active = null;
@@ -166,12 +166,14 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0]?.key ?? null);
 
   // Whether a record continues the slot as it is stored now: the slot is the very one it was
-  // written on, or names it. Any other write since (this page's settled turn, another tab's
-  // game) wins over the record.
+  // written on, or an earlier one of the same page whose successors never arrived (the record's
+  // journal starts from a whole state, so it needs none of them), or it names the record. Any other
+  // write since (this page's settled turn, another tab's game) wins over the record.
   function continuesSlot(key, row) {
     const h = key && readHeader(save.get(key));
-    if (!h || h.game !== game) return row.on === null;
-    return row.on === fingerprint(save.get(key)) || h.live === `${row.page}:${idOf(row.task)}`;
+    const now = h && h.game === game ? fingerprint(save.get(key)) : null;
+    return row.on === now || (Array.isArray(row.before) && row.before.includes(now)) ||
+      (now !== null && h.live === `${row.page}:${idOf(row.task)}`);
   }
 
   /** Record the turn about to be sent, leaving the slot alone. When this returns the browser holds
@@ -186,7 +188,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    const row = { page, on, task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
+    const since = slot.key ? store.sentSince(slot.key) : [];
+    const row = { page, on, ...(since.length ? { before: since } : {}), task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
     const kept = live.keep(slot.conversation, row);
     if (await live.put(slot.conversation, row)) return;
     // What hg-live holds is then an earlier step of this turn, which no longer tells where it is.

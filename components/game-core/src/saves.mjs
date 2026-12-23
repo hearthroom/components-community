@@ -723,6 +723,18 @@ export function saveSystem(runtime) {
       [...(paidByConversation.get(conversation)?.values() ?? [])].every(cursor => includesPaid(position, cursor));
   }
 
+  /** The paid progress a write would lose is this page's own, made while the write waited its turn:
+   * the write is out of date and is left out; the state as it is now has a save of its own coming.
+   * dated: such a write, of the game as it was. Never for another page's progress, which this page's state does not hold either. */
+  const overtaken = (position) => {
+    const { conversation } = position ?? {};
+    if (!conversation || statePosition?.conversation !== conversation ||
+        !includesMain(statePosition, mainByConversation.get(conversation))) return false;
+    const mine = runtime.callsOfTurn?.();
+    return [...(paidByConversation.get(conversation)?.values() ?? [])].every((cursor) =>
+      includesPaid(statePosition, cursor) || Boolean(mine && cursor.operation?.startsWith(mine)));
+  };
+
   async function savedProgress(entries, conversation) {
     for (const entry of entries.toReversed()) {
       if (entry.conversation !== conversation) continue;
@@ -859,7 +871,7 @@ export function saveSystem(runtime) {
     return true;
   }
 
-  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, initialRateLimitError = null } = {}) {
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
     const waitSignal = combinedSignal(signal, allowPostEpoch);
@@ -925,6 +937,7 @@ export function saveSystem(runtime) {
           ent ?? (key === META ? payload.entries : index().entries), pos, key !== PENDING);
       } catch (error) {
         if (waitSignal?.aborted) throw abortError();
+        if (error?.code === 'newer_progress' && dated && overtaken(pos)) throw abortError();
         if (error?.code === 'newer_progress' || error?.code === 'progress_unverified') {
           error.progressResult = runtime.lockProgress(error.code);
         }
@@ -956,7 +969,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false } = {}) {
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false } = {}) {
     const epoch = runtime.epoch;
     const materialize = typeof valueOrFn === 'function'
       ? valueOrFn
@@ -965,7 +978,7 @@ export function saveSystem(runtime) {
     const next = writeQueue.then(async () => {
       try {
         await saveSetWithRetry(key, materialize, {
-          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries,
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated,
         });
       } finally {
         writeQueueActive -= 1;
@@ -1665,7 +1678,7 @@ export function saveSystem(runtime) {
       if (signal?.aborted || !now || epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
       const position = representedPosition(now.position, framePosition);
       if (paidConflict(position)) {
-        if (paidConflict(position, currentJournal(now.position)?.inFlight) === 'newer_progress') {
+        if (!overtaken(position) && paidConflict(position, currentJournal(now.position)?.inFlight) === 'newer_progress') {
           runtime.lockProgress('newer_progress');
         }
         return { ok: false, reason: 'denied' };
@@ -1730,10 +1743,10 @@ export function saveSystem(runtime) {
         entries.push(entry);
         for (let i = 0; i < keys.length; i++) {
           if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-          await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal });
+          await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal, dated: true });
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal });
+        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true });
         if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
           discardDirty(epoch);
         }
@@ -1741,7 +1754,7 @@ export function saveSystem(runtime) {
         const diskG = diskJournal?.commands?.at(-1)?.g ?? diskJournal?.frame?.machine?.g ?? 0;
         if (epoch === runtime.epoch && !signal?.aborted && diskJournal?.completed &&
             diskG <= frame.machine.g && (diskJournal.turn ?? 0) <= frame.machine.turn) {
-          try { await clearPending(position, true); } catch { /* checkpoint already durable in META */ }
+          try { await clearPending(position, true, { dated: true }); } catch { /* checkpoint already durable in META */ }
         }
         emit('save:written', { slot: entry.slot, bytes: entry.bytes });
         return { ok: true, bytes: entry.bytes, entry, record };
@@ -1784,8 +1797,9 @@ export function saveSystem(runtime) {
     if (result.ok && epoch === runtime.epoch && diskJournal?.completed &&
         diskG <= savedG && (diskJournal.turn ?? 0) <= savedTurn) {
       try {
-        await clearPending(currentPosition, true);
+        await clearPending(currentPosition, true, { dated: true });
       } catch (error) {
+        if (error?.name === 'AbortError') return result;
         if (!error?.progressResult) throw error;
         return { ok: false, reason: 'denied' };
       }
@@ -2150,7 +2164,7 @@ export function saveSystem(runtime) {
     return value === undefined || byteLength(canonical(value)) <= budget() ? value : compressValue(value);
   }
 
-  async function clearPending(position = currentPosition, includeCompleted = false) {
+  async function clearPending(position = currentPosition, includeCompleted = false, { dated = false } = {}) {
     for (const key of PARKED) {
       const parked = get(key);
       if (parked?.position && sameConversation(parked, position) && !(parked.completed && !includeCompleted)) {
@@ -2161,8 +2175,8 @@ export function saveSystem(runtime) {
     const remaining = records.filter((task) => !sameConversation(task, position) || task.completed && !includeCompleted);
     if (remaining.length === records.length) return;
     const represented = representedPosition(position);
-    if (remaining.length) await set(PENDING, packJournals(remaining), represented);
-    else await set(PENDING, undefined, represented, undefined, { remove: true });
+    if (remaining.length) await set(PENDING, packJournals(remaining), represented, undefined, { dated });
+    else await set(PENDING, undefined, represented, undefined, { remove: true, dated });
   }
 
   async function packet(allowCheckpoint = true, operation, signal, execution = runtime.execution) {

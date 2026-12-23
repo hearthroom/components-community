@@ -2233,6 +2233,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return false;
   };
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
+  /** What the keys of the running turn's calls start with, while one runs. */
+  runtime.callsOfTurn = () => (liveTurn?.epoch === runtime.epoch
+    ? `${['hg', def.id, liveTurn.task.execution, liveTurn.task.turn].join(':')}:` : null);
   return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, cancel, stop, retryQuote },
     ai: { call: stoppable(call), narrate } };
 }

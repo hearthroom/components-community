@@ -2,8 +2,9 @@
 // simply disappears would lose: the turn whose call was sent without a charge limit, which is
 // stored nowhere else until it settles. A page opened later takes the turn up from it.
 //
-// { v: 1, game, rows: { [conversation]: { page, on, task, channel, at } } }
+// { v: 1, game, rows: { [conversation]: { page, on, before?, task, channel, at } } }
 // `on` is the fingerprint of the slot the turn continues (null: the conversation had none yet),
+// `before` those the store may still hold in its place, when writes of the slot were on their way,
 // `task` the turn's journal.
 //
 // Best effort: nothing waits for it to succeed and nothing counts on it. All conversations of a

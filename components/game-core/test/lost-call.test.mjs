@@ -6,6 +6,7 @@ import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
 import { createGame } from '../src/index.mjs';
 import { createLiveRecord } from '../src/live-record.mjs';
+import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { channelDefinition } from './support/channel-game.mjs';
 import { browser, die, offline, platform, rows, sleep, step } from './support/tabs.mjs';
 
@@ -315,4 +316,161 @@ test('which record counts: the one that belongs to the save; of two, hg-live\'s,
       assert.equal(pick(rowOf('mine', 'x', earlier, at), rowOf('theirs', 'x', later, 0)), 'theirs', `${earlier} before ${later}`);
     }
   }
+});
+
+// The save before the call may still be on its way when the call goes out: the card does not wait
+// for its own checkpoint, or the next step follows a turn at once. The page then takes that save
+// down with the record of the call (2026-12-23, on the released werewolf card: 0.4 s for a write).
+const TRAVEL = 40;
+/** played: turns saved without waiting before the one that is cut off. first: nothing of this game
+ * was saved before them. arrives: ms the page lives on once the call is out. */
+async function cutOffWithSaves({ def = definition(), played = 1, first = false, arrives = 0, plan = step, storage = browser(), after = null, before = null } = {}) {
+  const p = platform();
+  let tab, game;
+  if (first) { tab = p.open(); game = await p.play(tab, def, { storage }); game.save.startNew(); } else [tab, game] = await p.begin(def, { storage });
+  await before?.(game, tab, p);
+  tab.travel = TRAVEL;
+  for (let i = 0; i < played; i++) {
+    assert.deepEqual(rows(await game.turn.run(step)), applied);
+    const at = p.sends;
+    void game.save.checkpoint();
+    await sleep(15 * (i + 1));
+    assert.equal(p.sends, at);
+  }
+  const { value } = game.state;
+  const known = structuredClone(tab.sdk.save.get('hg-s0'));
+  const { run } = tab.sdk.context;
+  let out = false;
+  tab.sdk.context.run = (...args) => {
+    if (out) return new Promise(() => {});
+    tab.hang = true;
+    out = true;
+    void run(...args);
+    return new Promise(() => {});
+  };
+  void game.turn.run(plan).catch(() => {});
+  for (let i = 0; i < 400 && !out; i++) await sleep(5);
+  assert.ok(out, 'the call went out');
+  if (arrives) await sleep(arrives);
+  const lost = JSON.stringify(p.disk.get('hg-s0')) !== JSON.stringify(known);
+  die(tab);
+  tab.close();
+  await sleep(TRAVEL + 10);
+  await after?.(p);
+  p.last.settle(7);
+  return { p, def, storage, sends: p.ops.size, value, lost };
+}
+
+for (const [kind, define] of Object.entries(kinds)) for (const [name, options] of Object.entries({
+  'the save before it': {},
+  'the first save of the game': { first: true },
+  'two saves before it': { played: 2 },
+})) test(`same browser, ${kind}: the call goes out, its record and ${name} do not arrive: the new page takes it up`, async () => {
+  const cut = await cutOffWithSaves({ def: define(), ...options });
+  assert.ok(cut.lost, 'the save was still on its way');
+  const [, game] = await reopen(cut);
+  assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value]);
+  assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
+  assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 7, cut.sends]);
+  assert.deepEqual(rows(await game.turn.run(step)), applied);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  const [, again] = await reopen(cut);
+  assert.deepEqual([again.locked, again.state.value, cut.p.ops.size, cut.storage.kept.size], [null, cut.value + 10, cut.sends + 1, 0]);
+});
+
+// A checkpoint is several writes of the slot, one after the other: the page goes away between any two.
+for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}: part of the checkpoint before the call arrives, the rest does not`, async () => {
+  const states = new Set();
+  for (const played of [1, 2]) for (let arrives = 0; arrives <= 6 * TRAVEL; arrives += TRAVEL / 2) {
+    const cut = await cutOffWithSaves({ def: define(), played, arrives });
+    const { header, body } = decodeSlot(cut.p.disk.get('hg-s0'));
+    states.add(`${header.rev} ${Object.keys(body.keys)} ${Object.keys(body.records).length}`);
+    const at = `${played} played, ${arrives} ms`;
+    const [, game] = await reopen(cut);
+    assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value], at);
+    assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied, at);
+    assert.deepEqual(rows(await game.turn.run(step)), applied, at);
+    assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 10, cut.sends + 1], at);
+  }
+  assert.ok(states.size >= 4, `different states of the store: ${[...states].join(' | ')}`);
+});
+
+test('the save before the call did not arrive and the game was played on elsewhere: the record is over', async () => {
+  const cut = await cutOffWithSaves({ after: async (p) => {
+    p.last.settle(7);
+    // Another device finds the older save, starts over from there and saves.
+    const phone = await p.play(p.open());
+    await phone.slots.startNew();
+    assert.deepEqual(rows(await phone.turn.run(step)), applied);
+    assert.equal((await phone.save.checkpoint()).ok, true);
+  } });
+  const stored = structuredClone(cut.p.disk.get('hg-s0'));
+  const [, game] = await reopen(cut);
+  assert.deepEqual([game.locked, game.turn.pending(), game.state.value], [null, null, 3]);
+  assert.deepEqual(cut.p.disk.get('hg-s0'), stored);
+});
+
+test('a save the page was told had failed arrived all the same: the record still belongs to it', async () => {
+  const cut = await cutOffWithSaves({ before: async (game, tab) => {
+    const { set } = tab.sdk.save;
+    let lie = true;
+    tab.sdk.save.set = async (key, value) => {
+      await set(key, value);
+      if (lie && key === 'hg-s0') { lie = false; throw offline(); }
+    };
+    await game.save.checkpoint();
+  } });
+  const [, game] = await reopen(cut);
+  assert.deepEqual([game.locked, Boolean(game.turn.pending())], [null, true]);
+  assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
+  assert.deepEqual([game.locked, game.state.value], [null, cut.value + 7]);
+});
+
+test('a record whose list of saves is damaged is not used, and the game opens', async () => {
+  for (const before of [{}, 'x', 7]) {
+    const cut = await cutOffWithSaves();
+    const key = [...cut.storage.kept.keys()][0];
+    const value = expandValue(JSON.parse(cut.storage.kept.get(key)));
+    for (const row of Object.values(value.rows)) row.before = before;
+    cut.storage.setItem(key, JSON.stringify(value));
+    const [, game] = await reopen(cut);
+    assert.equal(game.state.value, 3);
+  }
+});
+
+// The page stays open. The card does not wait for its checkpoint, the store is slow, and the next
+// answer is there first (2026-12-23): the checkpoint is then of the game as it was, no more.
+for (const [kind, define] of Object.entries(kinds)) for (const takes of [0, 20, 60]) {
+  test(`${kind}: answers that take ${takes} ms come in while checkpoints are still being written: the page does not lock itself`, async () => {
+    for (const gap of [0, 5, 15, 30, 60]) {
+      const p = platform();
+      const [tab, game] = await p.begin(define(), { storage: browser() });
+      tab.travel = TRAVEL;
+      const { run } = tab.sdk.context;
+      tab.sdk.context.run = async (...args) => { const out = run(...args); await sleep(takes); return out; };
+      const saved = [];
+      for (let i = 0; i < 4; i++) {
+        assert.deepEqual(rows(await game.turn.run(step)), applied, `gap ${gap}, turn ${i}`);
+        saved.push(game.save.checkpoint());
+        await sleep(gap);
+      }
+      assert.equal((await saved.at(-1)).ok, true, 'the last one holds the game as it is');
+      assert.deepEqual([game.locked, game.state.value, p.saved(), p.ops.size], [null, 15, 15, 5]);
+      die(tab);
+      const c = await p.play(p.open(), define());
+      assert.deepEqual([c.locked, c.turn.pending(), c.state.value], [null, null, 15]);
+    }
+  });
+}
+
+test('a checkpoint still being written while another device has played on: this page does lock', async () => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  tab.travel = TRAVEL;
+  const phone = await p.play(p.open());
+  await phone.turn.run(step);
+  await phone.save.checkpoint();
+  tab.travel = TRAVEL;
+  assert.equal((await game.save.checkpoint()).ok, false);
+  assert.equal(game.locked, 'newer_progress');
 });
