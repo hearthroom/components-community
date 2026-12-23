@@ -31,7 +31,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.auth
 
 설치된 프로젝트를 바로 열면 `.godot/` 같은 추가 파일 때문에 `component update`가 중단될 수 있습니다. 변경 내용을 보존하려면 설치된 버전 폴더 전체를 카드 폴더 밖으로 옮기세요. `hearthroom component restore my-game`으로 검증된 버전을 복원한 뒤 업데이트하고, 편집은 별도 프로젝트에서 이어 가세요.
 
-내보내기 전에 [Lantern Pier 카드 설정](STARTER-CARD.md)에 따라 새 카드를 설정하세요. 게임 선언, 에셋 키, 실행 규칙, AI 컨텍스트를 만듭니다.
+내보내기 전에 [Lantern Pier 카드 설정(영어)](STARTER-CARD.md)에 따라 새 카드를 설정하세요. 게임 선언, 에셋 키, 실행 규칙, AI 컨텍스트를 만듭니다.
 
 1. 기존 프로젝트에서는 컴포넌트의 `.author/addons/hearthroom/`을 프로젝트의 `addons/hearthroom/`에 복사하세요. **Project → Project Settings → Plugins**에서 **Hearthroom Bridge**를 켜면 `Hearthroom` Autoload가 등록됩니다.
 2. 프로젝트 설정에서 렌더러를 **Compatibility**(`gl_compatibility`)로 맞추고, 모바일 브라우저와 Safari의 메모리 사용량을 줄이도록 **ETC2/ASTC** VRAM 텍스처 압축을 켜세요.

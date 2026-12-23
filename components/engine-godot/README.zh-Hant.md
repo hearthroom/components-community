@@ -31,7 +31,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.auth
 
 如果直接開啟安裝的專案，`component update` 可能會因 `.godot/` 等額外檔案停下。把整個已安裝的版本資料夾移到卡片資料夾外，保留你的修改。執行 `hearthroom component restore my-game` 還原已驗證的組件後再更新。之後在外部專案繼續編輯。
 
-匯出前，先照 [Lantern Pier 卡片設定](STARTER-CARD.md) 填好新卡。這份範例會建立遊戲宣告、素材鍵、啟動規則和 AI context。
+匯出前，先照 [Lantern Pier 卡片設定（英文）](STARTER-CARD.md) 填好新卡。這份範例會建立遊戲宣告、素材鍵、啟動規則和 AI context。
 
 1. 如果已有 Godot 專案，把組件的 `.author/addons/hearthroom/` 複製到你專案的 `addons/hearthroom/`，再到 **Project → Project Settings → Plugins** 啟用 **Hearthroom Bridge**，註冊 `Hearthroom` Autoload。
 2. 在專案設定將渲染器設為 **Compatibility**（`gl_compatibility`），並開啟 **ETC2/ASTC** 貼圖壓縮以降低行動裝置與 Safari 的顯示記憶體用量。
