@@ -77,7 +77,7 @@ Creates the turn status controller and returns a frozen object.
 | `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
 | `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
 | `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
-| `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress") |
+| `reconcile()` | Connects to verify an unconfirmed step (called only when the player clicks "Check progress"). Once it is confirmed, the turn's later steps that were certainly never sent run by themselves, and each is charged as usual; with any doubt it stops and shows Retry |
 | `refresh()` | Recomputes status from local game state without making network calls |
 | `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |
 | `dismiss()` | Closes a failure notice and returns to `ready` |
@@ -118,6 +118,7 @@ On a failure the bar adds a line "Error code HR-…"; opening it shows the error
 | `HR-AI-BAD-MOVE` | Wrong tool, bad arguments, or the rules rejected the move | Yes |
 | `HR-AI-TOO-LONG` | The output hit its length and was cut off | Yes |
 | `HR-AI-FAILED` | The call ended with no reply (the platform doesn't say whether it timed out) | Yes |
+| `HR-LINE-DOWN` | The AI model's lane is unavailable right now and no reply came; Switch model comes first | Yes |
 | `HR-AI-CUT-OFF` | Part of a reply had arrived when the call ended | Yes |
 | `HR-AI-STOPPED` | The call was stopped, by the player in the AI call panel or by the platform when the chat goes back or branches; it is never sent again on its own | Yes |
 | `HR-AI-BLOCKED` | Content rules stopped the reply | Yes |

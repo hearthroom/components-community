@@ -76,7 +76,7 @@ playButton.onclick = async () => {
 | `switchModel()` | 執行 `onSwitchModel(state)` 或開啟平台模型選單 |
 | `skip()` | 於失敗狀態呼叫 `onSkip(state)`；除非回傳 `false`，執行後自動收起失敗條 |
 | `recheck()` | 只在結果不明的步驟有效（`state.canRecheck`）。遊戲還保留著的那一步會被確認；保留的失敗回合會改顯示「重試」。其他情況，狀態條回到 `ready`，由卡片照常開始下一回合，game-core 送出前會先核對座位。結果不明的步驟不提供「跳過」 |
-| `reconcile()` | 連線核對上一輪尚未確認的進度（僅在玩家按下「核對進度」時呼叫） |
+| `reconcile()` | 連線核對上一輪尚未確認的進度（僅在玩家按下「核對進度」時呼叫）。確認後，同一回合後面確定沒送出的步驟會接著進行，照常計費；只要有一步無法確定，就停下並顯示「重試」 |
 | `refresh()` | 依本機遊戲狀態重算目前狀態條，不主動發網路請求 |
 | `setInvalid(message?)`、`clearInvalid()` | 顯示或清除卡片自訂的輸入未完成提示 |
 | `dismiss()` | 關閉目前的失敗提示，回到 `ready` |
@@ -117,6 +117,7 @@ playButton.onclick = async () => {
 | `HR-AI-BAD-MOVE` | 工具名稱、參數或規則檢查不通過 | 有 |
 | `HR-AI-TOO-LONG` | 輸出超過長度被截斷 | 有 |
 | `HR-AI-FAILED` | 呼叫結束時沒有收到任何內容（平台沒有說是不是逾時） | 有 |
+| `HR-LINE-DOWN` | AI 模型的線路暫時不能用，沒有收到任何內容；「換模型」會排在最前面 | 有 |
 | `HR-AI-CUT-OFF` | 已經收到一部分內容，呼叫中途中斷 | 有 |
 | `HR-AI-STOPPED` | 呼叫被停止：玩家在 AI 呼叫面板按了停止，或對話回溯、分支時由平台停止；不會自動再送 | 有 |
 | `HR-AI-BLOCKED` | 內容規範擋下回應 | 有 |

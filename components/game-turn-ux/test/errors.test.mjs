@@ -128,7 +128,7 @@ const EXPECTED = {
   INVALID_ARGS: 'CARD-ERROR', NOT_SUPPORTED: 'CARD-ERROR', HOST_DENIED: 'CARD-ERROR', UNKNOWN_CAPABILITY: 'CARD-ERROR',
   invalid_main_text: 'CARD-ERROR', send_failed: 'UNKNOWN', main_not_sent: 'MSG-NOT-SENT',
   forced_tool_missing: 'AI-NO-MOVE', tool_missing: 'AI-NO-MOVE', wrong_tool: 'AI-BAD-MOVE', invalid_tool_args: 'AI-BAD-MOVE',
-  command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'AI-FAILED', failed: 'AI-FAILED',
+  command_rejected: 'AI-BAD-MOVE', output_limit: 'AI-TOO-LONG', service_unavailable: 'LINE-DOWN', failed: 'AI-FAILED',
   interrupted: 'AI-CUT-OFF', stopped: 'AI-STOPPED', discarded: 'NO-RECORD', moderated: 'AI-BLOCKED', confirmation_required: 'NO-RECORD',
   confirmation_unavailable: 'UNKNOWN', confirmation_timeout: 'UNKNOWN', NETWORK: 'NETWORK',
   newer_progress: 'NEWER-SAVE', progress_unverified: 'SAVE-UNCHECKED', context_full: 'CONTEXT-FULL',
@@ -598,6 +598,42 @@ test('an AI without its move stops on the bar; the second stop leads with Switch
   for (const lang of Object.keys(TURN_TEXT)) assert.ok(TURN_TEXT[lang].e_ai_repeat.includes('{n}'), lang);
   ux.dispose();
 });
+
+// The platform says the line is out of service: the same after a reload, and once it works again
+// Retry goes on. Any other failure without a reply keeps Retry first.
+for (const [reasonCode, key, first] of [['service_unavailable', 'line_down', ['switch-model', 'retry']], [undefined, 'ai_failed', ['retry', 'switch-model']]])
+  test(`a call that ended without a reply (${reasonCode ?? 'no reason given'}): ${first[0]} comes first, also after a reload`, async () => {
+    const f = fixture();
+    let down = true;
+    f.sdk.context.run = async (_id, vars) => {
+      const callId = f.admit(vars);
+      const seq = f.transcript.contexts.length + 1;
+      f.transcript.contexts.push({ role: 'assistant', seq, callId, status: down ? 'failed' : 'complete', settled: true, charged: down ? 0 : 1 });
+      return down ? { callId, status: 'failed', text: '', charged: 0, settled: true, toolCall: null, ...(reasonCode ? { reasonCode } : {}) } : { ...model(4), callId };
+    };
+    const show = (game) => {
+      const ux = createTurnUx({ game, sdk: f.sdk, locale: 'zh-Hant', autoRetry: 0, onSwitchModel: () => {} });
+      const dom = fakeDom();
+      ux.renderBanner(dom.container);
+      ux.refresh();
+      return { ux, buttons: () => (dom.container.findAll((n) => n.className === 'hr-turn-actions')[0]?.children ?? []).filter((b) => ['retry', 'switch-model'].includes(b.dataset.action)) };
+    };
+    const game = await newGame(f);
+    const { ux, buttons } = show(game);
+    await ux.execute([{ step: 'resolve', actorLabel: '3 號' }]);
+    assert.deepEqual([ux.getState().error.key, ux.getState().charge, buttons().map((b) => b.dataset.action)], [key, 'none', first]);
+    assert.ok(!buttons()[0].className.includes('secondary') && buttons()[1].className.includes('secondary'));
+    ux.dispose();
+    await game.save.checkpoint();
+    const again = createGame(defNoFallback(), f.sdk);
+    await again.save.restore();
+    const shown = show(again);
+    assert.deepEqual([shown.ux.getState().error.key, shown.buttons().map((b) => b.dataset.action)], [key, first]);
+    down = false;
+    await shown.ux.retry();
+    assert.equal(shown.ux.getState().status, 'ready');
+    shown.ux.dispose();
+  });
 
 test('a timeout after a missing move is not a tool failure: it is still retried on its own', async () => {
   const f = fixture();

@@ -66,11 +66,23 @@ test('a reply cut off is named so even when the platform also says the service w
 });
 
 test('a call that ended with nothing keeps its own line and says nothing was charged', async () => {
-  for (const reason of [{}, { reason: 'service_unavailable' }]) {
+  const { state } = await play([{ status: 'failed' }]);
+  assert.equal(state.error.key, 'ai_failed');
+  assert.equal(state.charge, 'none');
+});
+
+test('a line the platform says is out of service is named, with another model as the first way on', async () => {
+  for (const reason of [{ reason: 'service_unavailable' }, { reasonCode: 'service_unavailable' }]) {
     const { state } = await play([{ status: 'failed', ...reason }]);
-    assert.equal(state.error.key, 'ai_failed');
-    assert.equal(state.charge, 'none');
+    assert.deepEqual([state.status, state.error.key, state.error.code, state.charge, state.canRetry], ['failed_uncharged', 'line_down', 'HR-LINE-DOWN', 'none', true]);
+    for (const lang of LOCALES) {
+      const { e_line_down: line, charge_none: charge } = TURN_TEXT[lang];
+      assert.equal(sentence(state, TURN_TEXT[lang]), line + (line.endsWith('。') ? '' : ' ') + charge, lang);
+    }
   }
+  // An earlier try that was charged is not hidden behind it.
+  const paid = await play([{ status: 'interrupted', charged: 7 }, { status: 'failed', reasonCode: 'service_unavailable' }]);
+  assert.deepEqual([paid.state.error.key, paid.state.charge], ['line_down', 'some']);
 });
 
 test('a stopped call is not called a failure of the AI', async () => {
