@@ -1893,7 +1893,7 @@ export function saveSystem(runtime) {
       if (stale()) return false;
       const now = await capture({ context: manual === true });
       if (stale()) return false;
-      if (now && runtime.slots) runtime.slots.bind(now.position.conversation);
+      if (now && runtime.slots && !runtime.slots.bind(now.position.conversation)) hasLocal = true;
       if (!now) {
         currentPosition = undefined;
         if (mayHaveStoredData()) {
@@ -1907,7 +1907,7 @@ export function saveSystem(runtime) {
       const available = [];
       const journal = now && runtime.capabilities().saves ? currentJournal(now.position) : null;
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
-      hasLocal = Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
+      hasLocal ||= Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
       matchesLocal = journalMatches;
       const recorded = !slot && now ? runtime.slots?.recordedTurn() : null;
       if (recorded && positionMatches(recorded.position, now) && await pendingBase(recorded, now, epoch)) {
@@ -2471,7 +2471,7 @@ export function saveSystem(runtime) {
     (pass ? !pass.same() : stateBehind())) && Boolean(currentPosition);
 
   function startNew(seed = executionId(), pass = null) {
-    if (runtime.busy || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
+    if (runtime.busy || runtime.restoring || runtime.progressLock || identityBlocked || (!pass && stateBehind()) || typeof seed !== 'string') return false;
     pass?.apply();
     discardDirty();
     abortEpochWaits();

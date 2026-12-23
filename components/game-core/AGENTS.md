@@ -166,6 +166,13 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
 - startNew() restarts in the autosave. Use it for the player's own New game button.
   game.save.startNew() is for the game a card starts by itself when nothing was restored: it
   never passes over what "A conversation that cannot be played on" describes, so it cannot replace a save that way.
+- While restore() runs (a chat switch starts one by itself) no new game starts and no save is loaded
+  (1.9.9): what is on the screen is then another chat's game, or none. game.save.startNew() returns
+  false; game.slots.startNew() and load() reject with not_ready at once and are not kept for later.
+  Disable your New game button from route:invalidate until state:change (reason restore) or
+  save:missing, or say that the game is still loading and let the player press again.
+- A save of this chat that cannot be taken out is reported as save:missing with localSlotMismatch.
+  A new game then takes a slot of its own; the unreadable save stays, and restore() tries it again.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
