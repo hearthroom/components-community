@@ -61,11 +61,6 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
           disk.delete(key);
         },
       };
-      f.sdk.context.instances = async () => {
-        const asked = p.transcript.contexts.filter((entry) => entry.role === 'user');
-        const answered = new Set(p.transcript.contexts.filter((entry) => entry.role === 'assistant').map((entry) => entry.callId));
-        return [{ context: 'turn', instance: '', source: 'card', callCount: asked.length, active: asked.some((entry) => !answered.has(entry.callId)) }];
-      };
       const { list } = f.sdk.context;
       f.sdk.context.list = async (...args) => { const out = await list(...args); await tab.afterList?.(); return out; };
       f.sdk.batch.close = async (batch) => { p.closed.add(batch); return { charged: 0, settled: true }; };
