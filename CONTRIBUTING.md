@@ -1,6 +1,6 @@
 # Contribute to the Community Source
 
-The community source (`community`) is the primary home for Hearthroom game components: UI kits, input controls, audio, effects, AI helpers, templates, and leading-edge iterations of core components.
+The community source (`community`) is the primary home for Hearthroom components: UI kits, input controls, audio, effects, AI helpers, templates, and cutting-edge versions of core components.
 
 **Using an AI coding assistant?** Point it directly to [AGENTS.md](AGENTS.md) — it contains the full checklist, `engine-phaser`-style README and screenshot standard, CLI commands, and PR requirements.
 
