@@ -776,7 +776,7 @@
     },
     {
       "id": "community/virtual-input",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "ui",
       "engine": "none",
       "title": {
