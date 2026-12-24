@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
 2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
-3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
 
 파일을 모두 넣었으면 소재 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꿨을 때도 다시 해야 해요.
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오거나 도입부에 `⟦hearthroom-game-launch⟧`가 보이면 소재 목록을 아직 갱신하지 않은 거예요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
 
 아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
@@ -89,21 +91,26 @@ hearthroom component add community/multi-context-table --dir my-game
 }
 ```
 
-아래 도구를 `my-game/card.json`의 `tools` 배열에 추가하세요.
+아래 도구를 `my-game/card.json`의 `tools` 배열에서 원래 있던 `collect` 뒤에 추가하세요.
 
 ```json
-[
-  {
-    "name": "speak",
-    "description": "Say one or two sentences to the table.",
-    "schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["text"],
-      "properties": { "text": { "type": "string", "maxLength": 200 } }
+{
+  "name": "speak",
+  "description": "Say one or two sentences to the table.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 200
+      }
     }
   }
-]
+}
 ```
 
 **3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
@@ -215,7 +222,7 @@ hearthroom game preview my-game --serve
 
 터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
 
-**보이는 화면:** 맨 위에 모두가 볼 수 있는 발언이 있고, 그 아래에 버튼 두 개가 있어요. ‘AI 1’이나 ‘AI 2’ 버튼을 누르면 해당 AI가 발언해요. 아래 ‘각자 들은 내용’에서 AI 1의 기록에는 열쇠에 관한 비밀 한 문장이 더 있고, AI 2의 기록에는 없어요. 이 영역은 차이를 확인하라고 만든 것이니 실제 게임에서는 보여주지 마세요. 미리보기의 AI는 모의 AI라서 포인트가 들지 않아요.
+**보이는 화면:** 맨 위에 모두가 볼 수 있는 발언이 있고, 그 아래에 버튼 두 개가 있어요. ‘AI 1’이나 ‘AI 2’ 버튼을 누르면 해당 AI가 발언해요. 아래 ‘각자 들은 내용’에서 AI 1의 기록에는 열쇠에 관한 비밀 한 문장이 더 있고, AI 2의 기록에는 없어요. 이 영역은 차이를 확인하라고 만든 것이니 실제 게임에서는 보여주지 마세요. 미리보기의 AI는 모의 AI라서 발언이 항상 ‘preview’로 나오고 포인트가 들지 않아요.
 
 ## API
 

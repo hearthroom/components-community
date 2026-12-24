@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
 2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
-3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。範例裡還有 `contexts/` 的檔案或 `card.json` 的工具時，也要一起放進來。
 
 三個檔案放好後，更新素材清單再打開預覽。之後 `assets/` 裡的檔案有增減或修改，也要重做這一步：
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+出現 `Cannot read properties of undefined (reading 'url')`，或開場白露出 `⟦hearthroom-game-launch⟧`，就是素材清單還沒更新。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
 
 還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
@@ -89,21 +91,26 @@ hearthroom component add community/multi-context-table --dir my-game
 }
 ```
 
-把下面這個工具加進 `my-game/card.json` 的 `tools` 陣列：
+把下面這個工具放進 `my-game/card.json` 的 `tools` 陣列，接在原有的 `collect` 後面：
 
 ```json
-[
-  {
-    "name": "speak",
-    "description": "Say one or two sentences to the table.",
-    "schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["text"],
-      "properties": { "text": { "type": "string", "maxLength": 200 } }
+{
+  "name": "speak",
+  "description": "Say one or two sentences to the table.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 200
+      }
     }
   }
-]
+}
 ```
 
 **3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
@@ -215,7 +222,7 @@ hearthroom game preview my-game --serve
 
 打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
 
-**會看到什麼**：最上面是大家都看得到的發言，接著是兩顆按鈕。按「AI 1」或「AI 2」，那一位就會發言。下方「他們各自聽到什麼」裡，AI 1 的紀錄多了一句鑰匙的祕密，AI 2 沒有。這一區是為了讓你看清楚差別，正式遊戲不要顯示。預覽裡的 AI 是模擬的，不花積分。
+**會看到什麼**：最上面是大家都看得到的發言，接著是兩顆按鈕。按「AI 1」或「AI 2」，那一位就會發言。下方「他們各自聽到什麼」裡，AI 1 的紀錄多了一句鑰匙的祕密，AI 2 沒有。這一區是為了讓你看清楚差別，正式遊戲不要顯示。預覽裡的 AI 是模擬的，發言固定是「preview」，不花積分。
 
 ## API
 

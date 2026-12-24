@@ -21,7 +21,7 @@ Then connect three files. You do this once per card, not once per component.
 
 1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
-3. `assets/game/main.mjs`: your code, written like the minimal example.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
 When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
 
@@ -29,6 +29,8 @@ When the files are in place, and each time you add or change one under `assets/`
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 

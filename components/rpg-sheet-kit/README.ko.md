@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
 2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
-3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
 
 파일을 모두 넣었으면 소재 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꿨을 때도 다시 해야 해요.
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오거나 도입부에 `⟦hearthroom-game-launch⟧`가 보이면 소재 목록을 아직 갱신하지 않은 거예요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
 
 아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
@@ -166,7 +168,7 @@ hearthroom game preview my-game --serve
 
 ### AI가 패널을 갱신하게 하기
 
-세 단계예요. 아이템과 임무의 ID는 위의 `main.mjs`에 있는 것을 그대로 써요.
+네 단계예요. 아이템과 임무의 ID는 위의 `main.mjs`에 있는 것을 그대로 써요.
 
 **1. AI에게 쓰는 법을 알려 주세요.** 아래 내용을 `my-game/definition.md` 끝에 붙여 넣으세요.
 
@@ -219,7 +221,20 @@ sdk.on('message:done', (message) => {
 
 같은 답변이 두 번 이상 올 수 있어서, `applied`로 두 번 계산되지 않게 해요. 페이지를 다시 열면 플랫폼이 지난 메시지를 순서대로 다시 보내므로 패널은 대화에 맞춰 다시 계산돼요. 플레이어가 '사용' 버튼으로 줄인 수량은 남지 않아요. 남기려면 자주 묻는 질문을 보세요.
 
-내 컴퓨터의 미리보기에서 시험하려면 `my-game/preview/game-replies.json` 파일을 만들고 내용을 `{ "main": "…" }`로 쓰세요. 위의 답변을 따옴표 안에 넣은 다음(줄바꿈은 `\n`, 큰따옴표는 `\"`로 써요) 브라우저 콘솔에서 `sdk.message.send('문 열기')`를 실행하세요.
+**4. 블록을 숨기세요.** 이 규칙이 없으면 답변 속 JSON이 플레이어에게 그대로 보여요. `my-game/rules.json`의 `rules`에 추가하세요.
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+내 컴퓨터의 미리보기에서 시험하려면 `my-game/preview/game-replies.json` 파일을 만들고 내용을 `{ "main": "…" }`로 쓰세요. 위의 답변을 따옴표 안에 넣은 다음(줄바꿈은 `\n`, 큰따옴표는 `\"`로 써요) 브라우저 콘솔에서 `sdk.message.send('문 열기')`를 실행하세요. 내 컴퓨터의 미리보기는 지난 메시지를 다시 보내지 않아서, 새로 고치면 패널이 처음 값으로 돌아가요.
 
 카드 도구를 쓸 수도 있어요. 이러면 AI가 형식을 틀릴 일이 줄어요. `buildSheetToolSchema(sheet, { maxOps: 16 })`로 정의를 만들어 `card.json`의 `tools`에 넣고, 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 지정한 뒤, 받은 `message.toolCall.args.ops`를 읽으세요.
 

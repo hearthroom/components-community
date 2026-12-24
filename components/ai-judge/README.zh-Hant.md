@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
 2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
-3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。範例裡還有 `contexts/` 的檔案或 `card.json` 的工具時，也要一起放進來。
 
 三個檔案放好後，更新素材清單再打開預覽。之後 `assets/` 裡的檔案有增減或修改，也要重做這一步：
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+出現 `Cannot read properties of undefined (reading 'url')`，或開場白露出 `⟦hearthroom-game-launch⟧`，就是素材清單還沒更新。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
 
 還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
@@ -97,50 +99,48 @@ hearthroom component add community/ai-judge --dir my-game
 }
 ```
 
-把下面這個工具加進 `my-game/card.json` 的 `tools` 陣列。項目改了，工具也要跟著改，內容可以用 `buildJudgeToolSchema` 產生：
+把下面這個工具放進 `my-game/card.json` 的 `tools` 陣列，接在原有的 `collect` 後面。項目改了，工具也要跟著改，內容可以用 `buildJudgeToolSchema` 產生：
 
 ```json
-[
-  {
-    "name": "submit_score",
-    "description": "Return the scores and a short comment.",
-    "schema": {
-      "type": "object",
-      "properties": {
-        "comment": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 240
-        },
-        "scores": {
-          "type": "object",
-          "properties": {
-            "creativity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "clarity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            }
-          },
-          "required": [
-            "creativity",
-            "clarity"
-          ],
-          "additionalProperties": false
-        }
+{
+  "name": "submit_score",
+  "description": "Return the scores and a short comment.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "comment": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
       },
-      "required": [
-        "comment",
-        "scores"
-      ],
-      "additionalProperties": false
-    }
+      "scores": {
+        "type": "object",
+        "properties": {
+          "creativity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "clarity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "creativity",
+          "clarity"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "comment",
+      "scores"
+    ],
+    "additionalProperties": false
   }
-]
+}
 ```
 
 **3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
@@ -206,7 +206,7 @@ hearthroom game preview my-game --serve
 
 打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
 
-**會看到什麼**：一個輸入框，裡面有一小段故事，以及「請 AI 評分」。按下後出現等級、總分和評語。預覽裡的 AI 是模擬的，分數沒有意義，也不花積分；推到私人卡才是真的評分，會花積分。
+**會看到什麼**：一個輸入框，裡面有一小段故事，以及「請 AI 評分」。按下後出現等級、總分和評語。預覽裡的 AI 是模擬的，會固定顯示「F · 0 · preview」，也不花積分；推到私人卡才是真的評分，會花積分。
 
 ## API
 

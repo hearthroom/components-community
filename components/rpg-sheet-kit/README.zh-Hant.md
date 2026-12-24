@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
 2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
-3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。範例裡還有 `contexts/` 的檔案或 `card.json` 的工具時，也要一起放進來。
 
 三個檔案放好後，更新素材清單再打開預覽。之後 `assets/` 裡的檔案有增減或修改，也要重做這一步：
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+出現 `Cannot read properties of undefined (reading 'url')`，或開場白露出 `⟦hearthroom-game-launch⟧`，就是素材清單還沒更新。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
 
 還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
@@ -166,7 +168,7 @@ hearthroom game preview my-game --serve
 
 ### 讓 AI 更新面板
 
-分三步。範例的道具和任務代號沿用上面的 `main.mjs`。
+分四步。範例的道具和任務代號沿用上面的 `main.mjs`。
 
 **1. 教 AI 怎麼寫。** 把這段貼進 `my-game/definition.md` 的最後：
 
@@ -219,7 +221,20 @@ sdk.on('message:done', (message) => {
 
 同一則回覆可能收到不只一次，`applied` 用來避免重複計算。重新打開頁面時，平台會把舊訊息依序再送一次，所以面板會照對話重新算出來；玩家自己按「使用」扣掉的數量不會保留，要保留請看常見問題。
 
-想在本機預覽試：新增 `my-game/preview/game-replies.json`，內容寫 `{ "main": "…" }`，把上面那則回覆放進引號裡（換行寫成 `\n`，雙引號寫成 `\"`），再到瀏覽器主控台執行 `sdk.message.send('開門')`。
+**4. 把區塊藏起來。** 不加這條規則，玩家會在回覆裡看到那段 JSON。把它加進 `my-game/rules.json` 的 `rules`：
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+想在本機預覽試：新增 `my-game/preview/game-replies.json`，內容寫 `{ "main": "…" }`，把上面那則回覆放進引號裡（換行寫成 `\n`，雙引號寫成 `\"`），再到瀏覽器主控台執行 `sdk.message.send('開門')`。本機預覽不會重送舊訊息，重新整理後面板會回到初始值。
 
 也可以改用卡片工具，AI 比較不會寫錯格式：用 `buildSheetToolSchema(sheet, { maxOps: 16 })` 產生定義，放進 `card.json` 的 `tools`，送訊息時指定 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`，收到後讀 `message.toolCall.args.ops`。
 

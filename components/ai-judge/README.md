@@ -23,7 +23,7 @@ Then connect three files. You do this once per card, not once per component.
 
 1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
-3. `assets/game/main.mjs`: your code, written like the minimal example.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
 When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
 
@@ -31,6 +31,8 @@ When the files are in place, and each time you add or change one under `assets/`
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
@@ -97,50 +99,48 @@ Create `my-game/contexts/judge.preset.json`. These are the judge’s instruction
 }
 ```
 
-Add the tool below to the `tools` array in `my-game/card.json`. When the criteria change, the tool has to change too. You can generate it with `buildJudgeToolSchema`:
+Add the tool below to the `tools` array in `my-game/card.json`, after the `collect` tool already there. When the criteria change, the tool has to change too. You can generate it with `buildJudgeToolSchema`:
 
 ```json
-[
-  {
-    "name": "submit_score",
-    "description": "Return the scores and a short comment.",
-    "schema": {
-      "type": "object",
-      "properties": {
-        "comment": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 240
-        },
-        "scores": {
-          "type": "object",
-          "properties": {
-            "creativity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "clarity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            }
-          },
-          "required": [
-            "creativity",
-            "clarity"
-          ],
-          "additionalProperties": false
-        }
+{
+  "name": "submit_score",
+  "description": "Return the scores and a short comment.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "comment": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
       },
-      "required": [
-        "comment",
-        "scores"
-      ],
-      "additionalProperties": false
-    }
+      "scores": {
+        "type": "object",
+        "properties": {
+          "creativity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "clarity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "creativity",
+          "clarity"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "comment",
+      "scores"
+    ],
+    "additionalProperties": false
   }
-]
+}
 ```
 
 **3. Create `my-game/assets/game/main.mjs` with this code.**
@@ -206,7 +206,7 @@ hearthroom game preview my-game --serve
 
 Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 
-**What you see:** A text box holding a short piece of a story, and “Ask AI to score”. Press it and the grade, total score and comment appear. The AI in the preview is simulated, so its scores mean nothing and cost no credits. Push to a private card for real scoring, which uses credits.
+**What you see:** A text box holding a short piece of a story, and “Ask AI to score”. Press it and the grade, total score and comment appear. The AI in the preview is simulated, so it always shows “F · 0 · preview” and costs no credits. Push to a private card for real scoring, which uses credits.
 
 ## API
 

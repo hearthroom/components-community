@@ -1,26 +1,20 @@
 {
-  "id": "community/chat-check-roll",
-  "version": "1.0.3",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "en": "Dice checks",
-    "ja": "ダイス判定",
-    "ko": "주사위 판정",
-    "zh-Hans": "掷骰检定",
-    "zh-Hant": "擲骰檢定"
-  },
-  "summary": {
-    "en": "Decide success or failure with d20, d100 or 2d6, and show the roll in chat.",
-    "ja": "d20・d100・2d6 で成否を決め、ダイスの結果をチャットに表示します。",
-    "ko": "d20, d100, 2d6으로 성공과 실패를 정하고, 주사위 결과를 채팅에 보여줘요.",
-    "zh-Hans": "用 d20、d100 或 2d6 判定成败，并在聊天里显示掷骰结果。",
-    "zh-Hant": "用 d20、d100 或 2d6 判定成敗，並在聊天裡顯示擲骰結果。"
-  },
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 37248,
+      "sha256": "1f1ced51ae7b9dcd413b769cc930386c5cc3104eabd97e60aeec743ea5c9f62a",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/chat-check-roll",
   "keywords": [
     "dice",
     "skill-check",
@@ -35,19 +29,8 @@
     "跑團",
     "隱藏難度"
   ],
-  "rating": "G",
-  "cover": "media/cover.webp",
-  "screenshots": [
-    "media/preview.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {
-      "community/game-rng-kit": "^1.0.0"
-    }
-  },
-  "entry": "dist/index.mjs",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -55,14 +38,31 @@
     "tools": [],
     "variables": null
   },
-  "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 37221,
-      "sha256": "177477e565e001b65d9046df35e37b55faf805ef32cecb814197eb8d9010906f",
-      "license": "MIT"
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-rng-kit": "^1.0.0"
     }
-  ]
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Decide success or failure with d20, d100 or 2d6, and show the roll in chat.",
+    "ja": "d20・d100・2d6 で成否を決め、ダイスの結果をチャットに表示します。",
+    "ko": "d20, d100, 2d6으로 성공과 실패를 정하고, 주사위 결과를 채팅에 보여줘요.",
+    "zh-Hans": "用 d20、d100 或 2d6 判定成败，并在聊天里显示掷骰结果。",
+    "zh-Hant": "用 d20、d100 或 2d6 判定成敗，並在聊天裡顯示擲骰結果。"
+  },
+  "title": {
+    "en": "Dice checks",
+    "ja": "ダイス判定",
+    "ko": "주사위 판정",
+    "zh-Hans": "掷骰检定",
+    "zh-Hant": "擲骰檢定"
+  },
+  "version": "1.0.3"
 }

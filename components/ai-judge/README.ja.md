@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
 2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
-3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
 
 3 つのファイルを置いたら、素材一覧を更新してプレビューを開きます。`assets/` のファイルを足したり変えたりしたときも、同じ手順を行います。
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+`Cannot read properties of undefined (reading 'url')` と出たり、書き出しに `⟦hearthroom-game-launch⟧` が見えたりするときは、素材一覧がまだ更新されていません。既存のカードの確認には `hearthroom card check` を使います。`game check` は `game init` で作ったカード用です。
 
 `hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
@@ -97,50 +99,48 @@ hearthroom component add community/ai-judge --dir my-game
 }
 ```
 
-次のツールを `my-game/card.json` の `tools` 配列に追加します。項目を変えたらツールも合わせて変えます。内容は `buildJudgeToolSchema` で生成できます。
+次のツールを `my-game/card.json` の `tools` 配列に、もとからある `collect` の後ろへ追加します。項目を変えたらツールも合わせて変えます。内容は `buildJudgeToolSchema` で生成できます。
 
 ```json
-[
-  {
-    "name": "submit_score",
-    "description": "Return the scores and a short comment.",
-    "schema": {
-      "type": "object",
-      "properties": {
-        "comment": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 240
-        },
-        "scores": {
-          "type": "object",
-          "properties": {
-            "creativity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "clarity": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 10
-            }
-          },
-          "required": [
-            "creativity",
-            "clarity"
-          ],
-          "additionalProperties": false
-        }
+{
+  "name": "submit_score",
+  "description": "Return the scores and a short comment.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "comment": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
       },
-      "required": [
-        "comment",
-        "scores"
-      ],
-      "additionalProperties": false
-    }
+      "scores": {
+        "type": "object",
+        "properties": {
+          "creativity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "clarity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "creativity",
+          "clarity"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "comment",
+      "scores"
+    ],
+    "additionalProperties": false
   }
-]
+}
 ```
 
 **3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
@@ -206,7 +206,7 @@ hearthroom game preview my-game --serve
 
 ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
 
-**表示されるもの**：短い物語が入った入力欄と「AI に採点してもらう」が表示されます。押すとランク・合計点・講評が出ます。プレビューの AI は模擬なので、点数に意味はなく、ポイントもかかりません。非公開カードにプッシュすると本当の採点になり、ポイントを使います。
+**表示されるもの**：短い物語が入った入力欄と「AI に採点してもらう」が表示されます。押すとランク・合計点・講評が出ます。プレビューの AI は模擬なので、いつも「F · 0 · preview」と表示され、ポイントもかかりません。非公開カードにプッシュすると本当の採点になり、ポイントを使います。
 
 ## API
 

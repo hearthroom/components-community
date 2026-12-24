@@ -23,7 +23,7 @@ Then connect three files. You do this once per card, not once per component.
 
 1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
-3. `assets/game/main.mjs`: your code, written like the minimal example.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
 When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
 
@@ -31,6 +31,8 @@ When the files are in place, and each time you add or change one under `assets/`
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
@@ -89,21 +91,26 @@ Create `my-game/contexts/table.preset.json`. Both AIs share these instructions:
 }
 ```
 
-Add the tool below to the `tools` array in `my-game/card.json`:
+Add the tool below to the `tools` array in `my-game/card.json`, after the `collect` tool already there:
 
 ```json
-[
-  {
-    "name": "speak",
-    "description": "Say one or two sentences to the table.",
-    "schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["text"],
-      "properties": { "text": { "type": "string", "maxLength": 200 } }
+{
+  "name": "speak",
+  "description": "Say one or two sentences to the table.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 200
+      }
     }
   }
-]
+}
 ```
 
 **3. Create `my-game/assets/game/main.mjs` with this code.**
@@ -215,7 +222,7 @@ hearthroom game preview my-game --serve
 
 Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 
-**What you see:** At the top are the messages everyone can see, followed by two buttons. Press “AI 1” or “AI 2” and that one speaks. Under “What each of them heard”, the record of AI 1 has one extra line, the secret about the key, and the record of AI 2 does not. This section is there to show you the difference; do not display it in a real game. The AI in the preview is simulated and costs no credits.
+**What you see:** At the top are the messages everyone can see, followed by two buttons. Press “AI 1” or “AI 2” and that one speaks. Under “What each of them heard”, the record of AI 1 has one extra line, the secret about the key, and the record of AI 2 does not. This section is there to show you the difference; do not display it in a real game. The AI in the preview is simulated: it always says “preview” and costs no credits.
 
 ## API
 

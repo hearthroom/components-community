@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
 2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
-3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
 
 3 つのファイルを置いたら、素材一覧を更新してプレビューを開きます。`assets/` のファイルを足したり変えたりしたときも、同じ手順を行います。
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+`Cannot read properties of undefined (reading 'url')` と出たり、書き出しに `⟦hearthroom-game-launch⟧` が見えたりするときは、素材一覧がまだ更新されていません。既存のカードの確認には `hearthroom card check` を使います。`game check` は `game init` で作ったカード用です。
 
 `hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
@@ -120,7 +122,7 @@ hearthroom game preview my-game --serve
 
 ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
 
-**表示されるもの**：左上に戻るボタンがあり、下に「0 / 5」と「集める」が表示されます。戻るボタンを押すと会話に戻り、入力欄の上に「ゲームに戻る」が出るので、押すと続きから遊べます。手元のプレビューには会話ページがないため、戻ったあとの入口は非公開カードに push して確認してください。
+**表示されるもの**：左上に戻るボタンがあり、下に「0 / 5」と「集める」が表示されます。戻るボタンを押すと会話に戻り、入力欄の上に「ゲームに戻る」が出るので、押すと続きから遊べます。
 
 ## API
 

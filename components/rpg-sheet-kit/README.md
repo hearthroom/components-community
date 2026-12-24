@@ -23,7 +23,7 @@ Then connect three files. You do this once per card, not once per component.
 
 1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
-3. `assets/game/main.mjs`: your code, written like the minimal example.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
 When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
 
@@ -31,6 +31,8 @@ When the files are in place, and each time you add or change one under `assets/`
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
@@ -166,7 +168,7 @@ Returns `root`, `render()`, `setTab()`, `getTab()`, `setFeedback()` and `destroy
 
 ### Letting the AI update the panel
 
-Three steps. The item and quest IDs are the ones in `main.mjs` above.
+Four steps. The item and quest IDs are the ones in `main.mjs` above.
 
 **1. Teach the AI the format.** Paste this at the end of `my-game/definition.md`:
 
@@ -219,7 +221,20 @@ sdk.on('message:done', (message) => {
 
 The same reply can arrive more than once, so `applied` keeps it from being counted twice. When the page is opened again, the platform sends the old messages again in order, so the panel is rebuilt from the conversation. Amounts the player used up with “Use” are not kept. To keep them, see the FAQ.
 
-To try it in the local preview, create `my-game/preview/game-replies.json` containing `{ "main": "…" }`, put the reply above inside the quotation marks (write line breaks as `\n` and double quotes as `\"`), then run `sdk.message.send('Open the door')` in the browser console.
+**4. Hide the block.** Without this rule, players see the JSON in the reply. Add it to `rules` in `my-game/rules.json`:
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+To try it in the local preview, create `my-game/preview/game-replies.json` containing `{ "main": "…" }`, put the reply above inside the quotation marks (write line breaks as `\n` and double quotes as `\"`), then run `sdk.message.send('Open the door')` in the browser console. The local preview does not send old messages again, so the panel returns to its initial values when you reload.
 
 You can also use a card tool, which makes the AI less likely to get the format wrong: build the definition with `buildSheetToolSchema(sheet, { maxOps: 16 })`, put it in `tools` in `card.json`, name it when you send a message with `sdk.message.send(text, { tool: 'update_rpg_sheet' })`, and read `message.toolCall.args.ops` from the result.
 

@@ -23,7 +23,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
 2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
-3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
 
 3 つのファイルを置いたら、素材一覧を更新してプレビューを開きます。`assets/` のファイルを足したり変えたりしたときも、同じ手順を行います。
 
@@ -31,6 +31,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+`Cannot read properties of undefined (reading 'url')` と出たり、書き出しに `⟦hearthroom-game-launch⟧` が見えたりするときは、素材一覧がまだ更新されていません。既存のカードの確認には `hearthroom card check` を使います。`game check` は `game init` で作ったカード用です。
 
 `hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
@@ -166,7 +168,7 @@ hearthroom game preview my-game --serve
 
 ### AI にパネルを更新させる
 
-手順は 3 つです。道具と任務の ID は、上の `main.mjs` のものを使います。
+手順は 4 つです。道具と任務の ID は、上の `main.mjs` のものを使います。
 
 **1. AI に書き方を教えます。** 次の内容を `my-game/definition.md` の末尾に貼り付けます。
 
@@ -219,7 +221,20 @@ sdk.on('message:done', (message) => {
 
 同じ返信が 2 回以上届くことがあるので、`applied` で二重に数えないようにしています。ページを開き直すと、プラットフォームが過去のメッセージを順にもう一度送るため、パネルは会話のとおりに計算し直されます。プレイヤーが「使う」で減らした数は残りません。残したい場合は、よくある質問を見てください。
 
-手元のプレビューで試すには、`my-game/preview/game-replies.json` を作り、中身を `{ "main": "…" }` にします。上の返信を引用符の中に入れ（改行は `\n`、二重引用符は `\"` と書きます）、ブラウザーのコンソールで `sdk.message.send('扉を開ける')` を実行します。
+**4. ブロックを隠します。** このルールがないと、返信の中の JSON がプレイヤーに見えてしまいます。`my-game/rules.json` の `rules` に加えます。
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+手元のプレビューで試すには、`my-game/preview/game-replies.json` を作り、中身を `{ "main": "…" }` にします。上の返信を引用符の中に入れ（改行は `\n`、二重引用符は `\"` と書きます）、ブラウザーのコンソールで `sdk.message.send('扉を開ける')` を実行します。手元のプレビューは過去のメッセージを送り直さないので、再読み込みするとパネルは最初の値に戻ります。
 
 カードのツールを使う方法もあり、AI が書き方を間違えにくくなります。`buildSheetToolSchema(sheet, { maxOps: 16 })` で定義を作って `card.json` の `tools` に入れ、メッセージを送るときに `sdk.message.send(text, { tool: 'update_rpg_sheet' })` と指定して、受け取った `message.toolCall.args.ops` を読みます。
 

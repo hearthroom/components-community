@@ -21,7 +21,7 @@ hearthroom media manifest my-game
 
 1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
 2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
-3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。示例里还有 `contexts/` 的文件或 `card.json` 的工具时，也要一起放进来。
 
 三个文件放好后，更新素材清单再打开预览。之后 `assets/` 里的文件有增减或修改，也要重做这一步：
 
@@ -29,6 +29,8 @@ hearthroom media manifest my-game
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+出现 `Cannot read properties of undefined (reading 'url')`，或开场白露出 `⟦hearthroom-game-launch⟧`，就是素材清单还没更新。检查现有的卡片用 `hearthroom card check`；`game check` 只适用于 `game init` 建的卡。
 
 还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
