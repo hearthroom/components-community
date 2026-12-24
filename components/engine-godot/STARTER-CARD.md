@@ -107,6 +107,8 @@ The default asset keys come from the installed versions in `hearthroom.lock.json
 
 The Oracle uses Seed SC 260215 with room for one short encounter. The 2,048-token context budget includes the reply, which is limited to 192 tokens. The platform stops a call before sending it if the admission quote exceeds 33 credits.
 
+When you leave out `contextBudget` and `maxOutputTokens`, the platform estimates the points to reserve using the available context window and the model's output ceiling. A short reply can still require a large reservation. Set `contextBudget` to fit the preset, tools, player input, history and reply. Set `maxOutputTokens` high enough for a complete answer or tool call. Check the reservation with `card push --dry-run` and check the final charge in **Card activity** after a real reply.
+
 ## Export and test
 
 In Godot, install the export templates for your exact editor version through **Editor → Manage Export Templates**. Before exporting, create `build` in `godot-project` and `assets/godot` in `my-game`. Under **Project → Export**, use the starter's **Web** preset with **Thread Support** off. Export to `build/game.html`.
