@@ -97,7 +97,24 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 네. MIT 라이선스이니 라이선스 파일은 남겨 두세요. 그림은 AI로 만들었고 함께 포함돼요.
 
 **미리 보고 올릴 수 있는 카드로 만들려면 어떻게 하나요?**
-아직은 안 돼요. 지금은 소스 코드를 읽고 고칠 수만 있어요. [공식 저장소](https://github.com/hearthroom/components)의 `scripts/build-demo-card.mjs`로 카드 폴더는 만들 수 있지만, 게임 본체 프로그램이 들어가지 않아 열면 검은 화면만 나와요. 규칙은 최소 예제처럼 고치고 테스트할 수 있고, 필요한 파일을 내 카드에 가져다 써도 돼요.
+Node.js 22 이상과 [Hearthroom CLI](https://cli.hearthroom.club)가 필요해요. 저장소 두 개를 같은 폴더에 내려받되, `--depth 1` 없이 전체를 받으세요. 그래야 컴포넌트마다 어느 정식 버전을 썼는지 카드에 기록돼요.
+
+```sh
+git clone https://github.com/hearthroom/components
+git clone https://github.com/hearthroom/components-community
+cd components
+npm ci
+node scripts/build-demo-card.mjs --card ../components-community/cards/wolf6 --engine dom --hosting library --out ../my-werewolf
+cd ../my-werewolf
+hearthroom card check
+hearthroom game preview --serve --open
+```
+
+마지막 명령을 실행하면 내 컴퓨터에서 게임이 열려요. AI 답변은 가짜라서 로그인도 포인트도 필요 없어요. 마음에 들면 `hearthroom card push`를 실행하세요. 내 계정에 비공개 체험 카드가 생기고, 마지막으로 올린 뒤 3일 동안 남아 있어요.
+
+- 고친 파일은 빌드하기 전에 `components-community`에서 커밋하세요. 커밋하지 않은 파일이 있으면 스크립트가 멈춰요.
+- `cards/wolf6/card.json`의 이름과 소개를 내 것으로 바꾸세요.
+- 게임 본체 프로그램은 공개 주소가 있는 파일이 되어 누구나 읽을 수 있어요.
 
 **다른 작품의 인물도 들어 있나요?**
 아니요. 팬메이드 캐릭터 팩은 따로 제작하며 이 소스 코드에는 없어요. 나만의 인물로 테이블을 꾸미려면 [캐릭터 팩 설명](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)(영어)을 보세요.

@@ -97,7 +97,24 @@ These two finish quickly. The rest are also in `test/`, with names starting with
 Yes. It is under the MIT license; keep the license file. The pictures are AI-generated and included.
 
 **How do I turn it into a card I can preview and push?**
-You cannot yet; for now you can read and change the source. `scripts/build-demo-card.mjs` in [the official repository](https://github.com/hearthroom/components) makes a card folder, but leaves out the game's main program, so the card opens to a black screen. You can change and test the rules as in the minimal example, or use the files you need in a card of your own.
+You need Node.js 22 or later and the [Hearthroom CLI](https://cli.hearthroom.club). Download both repositories into the same folder, in full: without `--depth 1`, so the card records which release of each component it uses.
+
+```sh
+git clone https://github.com/hearthroom/components
+git clone https://github.com/hearthroom/components-community
+cd components
+npm ci
+node scripts/build-demo-card.mjs --card ../components-community/cards/wolf6 --engine dom --hosting library --out ../my-werewolf
+cd ../my-werewolf
+hearthroom card check
+hearthroom game preview --serve --open
+```
+
+The last command opens the game on your computer with made-up AI replies. It needs no sign-in and uses no credits. When you are happy with it, `hearthroom card push` makes a private trial card in your own account, which stays for three days after the last push.
+
+- Commit your changes in `components-community` before you build. The script does not build from uncommitted files.
+- Put your own name and summary in `cards/wolf6/card.json`.
+- The game's main program becomes a file with a public address, so anyone can read it.
 
 **Does it include characters from other works?**
 No. Fan-made character packs are built separately and are not in this source. To make your own cast, read [the character pack guide](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md).

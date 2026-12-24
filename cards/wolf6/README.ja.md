@@ -97,7 +97,24 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 できます。MIT ライセンスなので、ライセンスファイルは残してください。画像は AI で生成したもので、一緒に含まれています。
 
 **プレビューや push ができるカードにするには？**
-いまはできません。できるのは、ソースコードを読むことと書き換えることです。[公式リポジトリ](https://github.com/hearthroom/components)の `scripts/build-demo-card.mjs` でカードのフォルダーは作れますが、ゲーム本体のプログラムが入らず、開くと真っ黒な画面になります。ルールは最小サンプルのとおりに変更してテストできます。必要なファイルを自分のカードで使うこともできます。
+Node.js 22 以降と [Hearthroom CLI](https://cli.hearthroom.club) が必要です。2 つのリポジトリを同じフォルダーに、`--depth 1` を付けずにすべてダウンロードします。こうすると、使っている各コンポーネントの正式版がカードに記録されます。
+
+```sh
+git clone https://github.com/hearthroom/components
+git clone https://github.com/hearthroom/components-community
+cd components
+npm ci
+node scripts/build-demo-card.mjs --card ../components-community/cards/wolf6 --engine dom --hosting library --out ../my-werewolf
+cd ../my-werewolf
+hearthroom card check
+hearthroom game preview --serve --open
+```
+
+最後のコマンドで、ゲームが自分のパソコンで開きます。AI の返答はダミーで、ログインもポイントも必要ありません。問題がなければ `hearthroom card push` を実行します。自分のアカウントに非公開の試用カードができ、最後の push から 3 日間残ります。
+
+- 変更したファイルは、ビルドの前に `components-community` でコミットしてください。コミットしていないファイルがあると、スクリプトは止まります。
+- `cards/wolf6/card.json` の名前と紹介文を自分のものに変えてください。
+- ゲーム本体のプログラムは公開 URL を持つファイルになり、だれでも読めます。
 
 **ほかの作品の人物は入っていますか？**
 入っていません。二次創作のキャラクターパックは別に作られていて、このソースコードには含まれません。自分の人物で卓を作るには、[キャラクターパックの説明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英語）を見てください。
