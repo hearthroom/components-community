@@ -28,6 +28,13 @@ hearthroom media manifest my-game
 2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
 3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
 
+3 つのファイルを置いたら、素材一覧を更新してプレビューを開きます。`assets/` のファイルを足したり変えたりしたときも、同じ手順を行います。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
 `hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル

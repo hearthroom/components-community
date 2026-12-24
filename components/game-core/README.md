@@ -28,6 +28,13 @@ Then connect three files. You do this once per card, not once per component.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
 3. `assets/game/main.mjs`: your code, written like the minimal example.
 
+When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example

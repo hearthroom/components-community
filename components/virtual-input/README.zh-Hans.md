@@ -23,6 +23,13 @@ hearthroom media manifest my-game
 2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
 3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
 
+三个文件放好后，更新素材清单再打开预览。之后 `assets/` 里的文件有增减或修改，也要重做这一步：
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
 还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
