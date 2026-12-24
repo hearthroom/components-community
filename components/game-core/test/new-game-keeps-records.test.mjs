@@ -283,3 +283,32 @@ for (const long of [true, false]) for (const [name, ask] of Object.entries({
   assert.equal(next.state.value, 9);
   assert.deepEqual(rows(await next.turn.run(step)), [['applied', null, 2]]);
 });
+
+test('known limitation: restored from the records and played on, and that save is lost too: said not to come back, nothing locks', async () => {
+  // The restored game sends its events to a new stream, so that no seat reads a line twice; its
+  // calls then start from a state only the save holds, and the earlier ones are gone.
+  const own = channelDefinition();
+  const def = { ...own, steps: Object.fromEntries(Object.entries(own.steps).map(([name, { replay, ...rest }]) => [name, rest])) };
+  const p = platform(), host = createChannelHost(), { open } = p;
+  const page = () => p.play(open({ wrap: (sdk) => withChannel(sdk, { contexts: [{ ...seat, contextBudget: 1e6 }], host }) }), def);
+  const first = await page();
+  assert.equal(first.save.startNew(), true);
+  assert.deepEqual(rows(await first.turn.run(step)).map(([status]) => status), ['applied']);
+  p.disk.clear();
+  const game = await page();
+  assert.equal(game.save.startNew(), true);
+  assert.equal(await game.save.earlier(), 'some');
+  assert.equal(await game.save.restore(undefined, { manual: true }), true);
+  assert.equal(game.state.value, 3);
+  await game.turn.run(step);
+  assert.deepEqual([game.state.value, game.locked], [6, null]);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.equal((await page()).state.value, 6);
+  p.disk.clear();
+  const last = await page();
+  assert.equal(await last.save.earlier(), 'none');
+  assert.equal(await last.save.restore(undefined, { manual: true }), false);
+  assert.equal(last.save.startNew(), true);
+  await last.turn.run(step);
+  assert.deepEqual([last.state.value, last.locked], [3, null]);
+});

@@ -151,6 +151,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
     replaces that save.
   - Moves made after the very last AI call are in no record: the game comes back as it was after that
     call's answer. While a call is still being answered earlier() is 'unread'.
+  - Known limitation: with a card stream, the first AI call of a game brought back this way starts the
+    stream over, and its calls begin from a state only the save holds. Should that save be lost as
+    well, earlier() is 'none': the records cannot bring the game back a second time.
   - game.save.restorable() resolves to true, false, or null when it cannot be said: whether a manual
     restore would bring a game back, also in a chat whose save no longer fits it (a rewind). Offer
     the button on true; game-barrier 1.3.2 asks before it does.
