@@ -243,6 +243,40 @@
       "dir": "components/context-kit"
     },
     {
+      "id": "community/dlc-manager",
+      "version": "1.0.0",
+      "kind": "ui",
+      "engine": "none",
+      "title": {
+        "en": "In-game DLC manager",
+        "ja": "ゲーム内 DLC 管理",
+        "ko": "게임 안 DLC 관리",
+        "zh-Hans": "游戏内 DLC 管理",
+        "zh-Hant": "遊戲內 DLC 管理"
+      },
+      "summary": {
+        "en": "Lists your card’s DLC inside the game and lets players turn them on or off.",
+        "ja": "カードの DLC をゲーム内に一覧表示し、その場でオン・オフを切り替えられます。",
+        "ko": "카드의 DLC를 게임 안에 보여 주고, 플레이어가 바로 켜고 끌 수 있어요.",
+        "zh-Hans": "在游戏里列出这张卡的 DLC，玩家可以直接开关。",
+        "zh-Hant": "在遊戲裡列出這張卡的 DLC，玩家可以直接開關。"
+      },
+      "keywords": [
+        "dlc",
+        "expansion",
+        "character pack",
+        "settings",
+        "workshop",
+        "extension",
+        "擴充",
+        "人物包",
+        "DLC 管理"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/dlc-manager"
+    },
+    {
       "id": "community/engine-godot",
       "version": "1.0.2",
       "kind": "engine-adapter",

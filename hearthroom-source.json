@@ -20,6 +20,7 @@
     "components/chat-check-roll",
     "components/chat-state-sync",
     "components/context-kit",
+    "components/dlc-manager",
     "components/engine-godot",
     "components/engine-phaser",
     "components/engine-three",
