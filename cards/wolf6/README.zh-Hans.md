@@ -14,8 +14,6 @@
 
 ## 安装
 
-用一行命令建出这张卡的功能还在做，目前先看源代码。`hearthroom component add community/wolf6` 不适用于整张卡，只会在你的卡片里放一份许可证文件。
-
 下载整个仓库：
 
 ```sh
@@ -24,6 +22,8 @@ cd components-community
 ```
 
 狼人杀在 `cards/wolf6` 文件夹。下载不需要登录，也不花积分。
+
+`hearthroom component add community/wolf6` 不适用于整张卡，只会在你的卡片里放一份许可证文件。
 
 ## 最小示例
 
@@ -95,6 +95,9 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 
 **可以改成自己的游戏发布吗？**
 可以，代码采用 MIT 许可证，请保留许可证文件。图片由 AI 生成，也包含在内。
+
+**怎么变成可以预览、推送的卡片？**
+目前还不行，只能读和改源代码。[官方仓库](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 能建出卡片文件夹，但不会放进游戏主程序，打开是全黑画面。规则可以照最小示例修改和测试，也可以把需要的文件拿去用在自己的卡片里。
 
 **包含其他作品的人物吗？**
 不包含。同人角色包另外制作，不在这份源代码里。要做自己的一桌人物，看[角色包说明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英文）。

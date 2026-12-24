@@ -14,8 +14,6 @@
 
 ## 설치
 
-명령 한 줄로 이 카드를 만드는 기능은 준비 중이에요. 지금은 소스 코드부터 보세요. `hearthroom component add community/wolf6` 명령은 쓰지 마세요. 카드에 라이선스 파일 하나만 들어가요.
-
 저장소를 내려받으세요.
 
 ```sh
@@ -24,6 +22,8 @@ cd components-community
 ```
 
 늑대인간은 `cards/wolf6` 폴더에 있어요. 내려받을 때 로그인은 필요 없고 포인트도 들지 않아요.
+
+`hearthroom component add community/wolf6` 명령은 카드 전체에는 쓸 수 없어요. 카드에 라이선스 파일 하나만 들어가요.
 
 ## 최소 예제
 
@@ -95,6 +95,9 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 
 **내 게임으로 바꿔서 공개해도 되나요?**
 네. MIT 라이선스이니 라이선스 파일은 남겨 두세요. 그림은 AI로 만들었고 함께 포함돼요.
+
+**미리 보고 올릴 수 있는 카드로 만들려면 어떻게 하나요?**
+아직은 안 돼요. 지금은 소스 코드를 읽고 고칠 수만 있어요. [공식 저장소](https://github.com/hearthroom/components)의 `scripts/build-demo-card.mjs`로 카드 폴더는 만들 수 있지만, 게임 본체 프로그램이 들어가지 않아 열면 검은 화면만 나와요. 규칙은 최소 예제처럼 고치고 테스트할 수 있고, 필요한 파일을 내 카드에 가져다 써도 돼요.
 
 **다른 작품의 인물도 들어 있나요?**
 아니요. 팬이 만든 캐릭터 팩은 따로 만들며 이 소스 코드에는 없어요. 나만의 인물로 테이블을 꾸미려면 [캐릭터 팩 설명](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)(영어)을 보세요.

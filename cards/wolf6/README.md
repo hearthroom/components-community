@@ -14,8 +14,6 @@ To try it first, press “Play the demo” on this page of the component library
 
 ## Install
 
-A one-line command that creates this card is still being made. For now, start with the source. `hearthroom component add community/wolf6` is not for whole cards: it only puts a license file in your card.
-
 Download the repository:
 
 ```sh
@@ -24,6 +22,8 @@ cd components-community
 ```
 
 Werewolf is in the `cards/wolf6` folder. Downloading needs no sign-in and uses no credits.
+
+`hearthroom component add community/wolf6` is not for whole cards: it only puts a license file in your card.
 
 ## Minimal example
 
@@ -95,6 +95,9 @@ These two finish quickly. The rest are also in `test/`, with names starting with
 
 **Can I turn it into my own game and publish it?**
 Yes. It is under the MIT license; keep the license file. The pictures are AI-generated and included.
+
+**How do I turn it into a card I can preview and push?**
+You cannot yet; for now you can read and change the source. `scripts/build-demo-card.mjs` in [the official repository](https://github.com/hearthroom/components) makes a card folder, but leaves out the game's main program, so the card opens to a black screen. You can change and test the rules as in the minimal example, or use the files you need in a card of your own.
 
 **Does it include characters from other works?**
 No. Fan-made character packs are made separately and are not in this source. To make your own cast, read [the character pack guide](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md).

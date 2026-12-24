@@ -14,8 +14,6 @@
 
 ## インストール
 
-このカードを 1 行のコマンドで作る機能は準備中です。いまはソースコードから始めてください。`hearthroom component add community/wolf6` は使わないでください。カードにライセンスファイルが 1 つ入るだけです。
-
 リポジトリをダウンロードします。
 
 ```sh
@@ -24,6 +22,8 @@ cd components-community
 ```
 
 人狼は `cards/wolf6` フォルダーにあります。ダウンロードにログインは不要で、ポイントもかかりません。
+
+`hearthroom component add community/wolf6` はカード全体には使えません。カードにライセンスファイルが 1 つ入るだけです。
 
 ## 最小サンプル
 
@@ -95,6 +95,9 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 
 **自分のゲームに作り替えて公開できますか？**
 できます。MIT ライセンスなので、ライセンスファイルは残してください。画像は AI で生成したもので、これも含まれます。
+
+**プレビューや push ができるカードにするには？**
+いまはできません。できるのは、ソースコードを読むことと書き換えることです。[公式リポジトリ](https://github.com/hearthroom/components)の `scripts/build-demo-card.mjs` でカードのフォルダーは作れますが、ゲーム本体のプログラムが入らず、開くと真っ黒な画面になります。ルールは最小サンプルのとおりに変更してテストできます。必要なファイルを自分のカードで使うこともできます。
 
 **ほかの作品の人物は入っていますか？**
 入っていません。二次創作のキャラクターパックは別に作られていて、このソースコードには含まれません。自分の人物で卓を作るには、[キャラクターパックの説明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英語）を見てください。
