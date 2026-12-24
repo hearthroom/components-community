@@ -138,10 +138,17 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
     the new game then stops at its first AI call (newer_progress, unsent and free) and does not write
     over that page's save. A chat switched to when the page had been open for over two minutes, or
     whose records could not be read in that time, stops the same way; a reload plays on.
+  - While a call that was there as the page opened is still being answered, the player can move, and
+    a turn rejects with slot_busy, unsent; it goes out once that call is over.
+  - Known limitation: calls another page made within two minutes of this page opening count as earlier
+    ones when the records could not be read as this page opened, when the page came from another chat
+    meanwhile, or with slots.startNew(): the new game then replaces that page's save.
   - 'some' means that the whole game was worked out from the records, so offering
     restore(undefined, { manual: true }) keeps its word. It is 'none' for calls sent with
     replay: 'none' (every AI seat of multi-context-table): they carry none of the game's moves.
     It is also 'none' when a page made moves after its last AI call and only the lost save had them.
+    In a chat rewound past its save, ask game.save.restorable() instead; the restored game then
+    replaces that save.
   - Moves made after the very last AI call are in no record: the game comes back as it was after that
     call's answer. While a call is still being answered earlier() is 'unread'.
   - game.save.restorable() resolves to true, false, or null when it cannot be said: whether a manual

@@ -2123,7 +2123,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     return exclusive(async (epoch) => {
       if (requiredCapability(step)) throw turnError('capability_missing', 'Missing step capability', { capability: requiredCapability(step) });
-      if (!await saves.place()) return { step: stepName, status: 'stopped', charged: 0, settled: true, error: 'NETWORK' };
+      const unsent = (error) => ({ step: stepName, status: 'stopped', charged: 0, settled: true, error });
+      if (!await saves.place() || !await saves.leavesNothing()) return unsent('NETWORK');
+      if (epoch !== runtime.epoch) return unsent('conversation_changed');
       notElsewhere();
       if (step.replay === 'none') {
         const saved = await saves.checkpoint();
@@ -2208,7 +2210,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     try {
       let packet;
       try {
-        if (!await raceAbort(saves.place(), link.signal, toAbortError)) {
+        if (!await raceAbort(saves.place(), link.signal, toAbortError) || !await raceAbort(saves.leavesNothing(), link.signal, toAbortError)) {
           // The platform's own code for a line that fails.
           throw Object.assign(new Error('The conversation cannot be read'), { code: 'NETWORK' });
         }

@@ -416,7 +416,8 @@ export function createGame(def, sdk, options = {}) {
     dispatch(name, args, { source = 'player' } = {}) {
       if (runtime.busy) return { ok: false, error: 'A turn is in progress' };
       if (runtime.restoring) return { ok: false, error: 'A restore is in progress' };
-      if (!runtime.routeReady || saves.stateBehind()) return { ok: false, error: 'Restore or start a new game first' };
+      // The calls a new game is about to pass over keep only its AI waiting.
+      if (!runtime.routeReady || (saves.stateBehind() && !saves.learning())) return { ok: false, error: 'Restore or start a new game first' };
       return runtime.commit(name, args, source);
     },
     on(type, listener) {
