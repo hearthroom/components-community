@@ -319,7 +319,7 @@ test('game-fsm integrates cleanly with official/game-core for deterministic repl
   assert.equal(await hashState(game2.state), expectedHash);
 });
 
-test('game-fsm component.json conforms to component schema (with library kind) and README has no forbidden copy', () => {
+test('game-fsm component.json conforms to component schema (with library kind)', () => {
   const shared = JSON.parse(readFileSync(new URL('contracts/schemas/shared.schema.json', ROOT), 'utf8'));
   const componentSchema = JSON.parse(readFileSync(new URL('contracts/schemas/component.schema.json', ROOT), 'utf8'));
   if (!shared.definitions.componentKind.enum.includes('library')) {

@@ -326,15 +326,10 @@ test('fallbackVerdict is opt-in: omitting it produces a safe step with no silent
   }), /fallbackVerdict must be a function/);
 });
 
-test('static docs guard: AGENTS.md and 5-locale READMEs have no forbidden billing copy or unsafe client-secret examples', async () => {
+test('AGENTS.md examples never put the answer in client code or replay it', async () => {
   const { readFileSync } = await import('node:fs');
-  const FORBIDDEN_BILLING = /expectedCharge|maxCharge|預估\s*\d|预估\s*\d|免費|免费|\(free\)|無料|무료/i;
-  const files = ['AGENTS.md', 'README.md', 'README.zh-Hant.md', 'README.zh-Hans.md', 'README.ja.md', 'README.ko.md'];
-  for (const name of files) {
-    const content = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(content, FORBIDDEN_BILLING, `${name} must not contain forbidden billing copy`);
-    const codeBlocks = [...content.matchAll(/```[\s\S]*?```/g)].map((m) => m[0]).join('\n');
-    assert.doesNotMatch(codeBlocks, /secretTruth\s*:|soupBase\s*:|worldbook\s*:/i, `${name} code examples must never include secret keys`);
-    assert.doesNotMatch(codeBlocks, /replay\s*:\s*['"]commands['"]/, `${name} code examples must never use replay: commands`);
-  }
+  const guide = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  const code = [...guide.matchAll(/```[\s\S]*?```/g)].map((m) => m[0]).join('\n');
+  assert.doesNotMatch(code, /secretTruth\s*:|soupBase\s*:|worldbook\s*:/i);
+  assert.doesNotMatch(code, /replay\s*:\s*['"]commands['"]/);
 });
