@@ -53,6 +53,10 @@ writeJSON('contexts/oracle.json', {
   playerLore: 'deny',
   playerPersona: 'omit',
   tools: ['encounter'],
+  model: { family: 'Seed SC 260215' },
+  contextBudget: 2048,
+  maxOutputTokens: 192,
+  maxChargePerCall: 33,
 });
 writeJSON('contexts/oracle.preset.json', {
   schemaVersion: 'hearthroom.st-preset.v1',
@@ -101,6 +105,8 @@ await mountGodotStarter({ sdk, game });
 
 The default asset keys come from the installed versions in `hearthroom.lock.json`. The game core's entry is `dist/index.mjs`. The adapter's bundled starter contains the game definition and mounts Godot. The `game` declaration in `card.json` selects the engine and game tag. The `oracle` context and `encounter` tool match the IDs already used by the Godot starter.
 
+The Oracle uses Seed SC 260215 with room for one short encounter. The 2,048-token context budget includes the reply, which is limited to 192 tokens. The platform stops a call before sending it if the admission quote exceeds 33 credits.
+
 ## Export and test
 
 In Godot, install the export templates for your exact editor version through **Editor → Manage Export Templates**. Before exporting, create `build` in `godot-project` and `assets/godot` in `my-game`. Under **Project → Export**, use the starter's **Web** preset with **Thread Support** off. Export to `build/game.html`.
@@ -121,4 +127,4 @@ hearthroom card check my-game
 hearthroom game preview my-game
 ```
 
-In the local preview, **Step North** should advance the day and **Ask Oracle (AI)** should add a simulated reply. To try a real model, run `hearthroom card push my-game` from the account enabled for the game test and open the printed **Play** link. The card is a private trial and expires three days after its last push. Verify the encounter in the scene and the call under **Card activity**. A fallback log entry about fog settling does not by itself confirm that a model replied.
+In the local preview, **Step North** should advance the day and **Ask Oracle (AI)** should add a simulated reply. From an account enabled for the game test, run `hearthroom card push my-game --dry-run` to check the Oracle's admission estimate. Then push with `hearthroom card push my-game` and open the printed **Play** link. The card is a private trial and expires three days after its last push. Verify the encounter in the scene and the call under **Card activity**. A fallback log entry about fog settling does not by itself confirm that a model replied.
