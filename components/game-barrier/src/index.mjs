@@ -62,7 +62,8 @@ const CSS = `
    primary label is the one fixed colour here (6.7-7.0:1 on both default accents). */
 .hr-game-barrier .hr-game-barrier__btn--primary{border:0;background:var(--chat-modal-accent);color:#17171c}
 .hr-game-barrier .hr-game-barrier__btn--secondary{border:1px solid var(--chat-modal-btn-border,var(--chat-border));background:var(--chat-modal-btn-bg,transparent);color:var(--chat-modal-text)}
-.hr-game-barrier .hr-game-barrier__btn--secondary:disabled{color:var(--chat-modal-muted);opacity:.6;cursor:default}
+.hr-game-barrier .hr-game-barrier__btn:disabled{opacity:.6;cursor:default}
+.hr-game-barrier .hr-game-barrier__btn--secondary:disabled{color:var(--chat-modal-muted)}
 .hr-game-barrier .hr-game-barrier__btn:focus-visible{outline:2px solid var(--chat-modal-accent);outline-offset:2px}
 .hr-game-barrier:lang(ja){line-break:strict;word-break:auto-phrase}
 .hr-game-barrier:lang(ko){word-break:keep-all}
