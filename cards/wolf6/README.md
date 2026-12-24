@@ -79,7 +79,7 @@ These two finish quickly. The rest are also in `test/`, with names starting with
 |---|---|
 | `makeWolf(options)` | Builds the game definition for `createGame` in `game-core`. |
 | `BOARDS`, `boardOf(seats, level)` | The roles for each table size and difficulty. |
-| `levelsFor(seats)` | The difficulties a table size has. |
+| `levelsFor(seats)` | The difficulties available for a table size. |
 | `nightSteps(seats, level)` | The order of the night. |
 | `PERSONAS` | How the built-in characters talk. |
 
@@ -100,10 +100,10 @@ Yes. It is under the MIT license; keep the license file. The pictures are AI-gen
 You cannot yet; for now you can read and change the source. `scripts/build-demo-card.mjs` in [the official repository](https://github.com/hearthroom/components) makes a card folder, but leaves out the game's main program, so the card opens to a black screen. You can change and test the rules as in the minimal example, or use the files you need in a card of your own.
 
 **Does it include characters from other works?**
-No. Fan-made character packs are made separately and are not in this source. To make your own cast, read [the character pack guide](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md).
+No. Fan-made character packs are built separately and are not in this source. To make your own cast, read [the character pack guide](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md).
 
 **Is it the same as the card people play?**
 Yes. When the live card is updated, this is updated too.
 
 **Does a match use credits?**
-Yes. Every speech and action of an AI player is an AI call. Reading the source and running the tests is free.
+Yes. Every time an AI player speaks or acts, it makes an AI call. Reading the source and running the tests is free.

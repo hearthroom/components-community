@@ -53,7 +53,7 @@ node boards.mjs
 node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 ```
 
-이 두 가지는 금방 끝나요. 나머지 테스트도 `test/`에 있고 이름이 `wolf6`로 시작해요. `wolf6-long`으로 시작하는 것은 몇 분 걸려요.
+이 두 테스트는 금방 끝나요. 나머지 테스트도 `test/`에 있고 이름이 `wolf6`로 시작해요. `wolf6-long`으로 시작하는 것은 몇 분 걸려요.
 
 ## API
 
@@ -63,7 +63,7 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 |---|---|
 | [`rules.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/rules.mjs) | 규칙: 역할, 밤 순서, 투표, 승패, AI마다 볼 수 있는 정보. 화면은 다루지 않아요. |
 | [`contexts`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/contexts) | AI 자리와 책사의 프롬프트와 설정. |
-| [`app.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/app.mjs), [`model.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/model.mjs), [`facts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/facts.mjs), [`pages.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/pages.mjs) | 게임 진행: 상태를 읽고, 플레이어가 어디까지 봤는지 기억하고, 누른 것을 처리하고, AI가 행동하게 해요. |
+| [`app.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/app.mjs), [`model.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/model.mjs), [`facts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/facts.mjs), [`pages.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/pages.mjs) | 게임 진행: 상태를 읽고, 플레이어가 어디까지 봤는지 기억하고, 터치 입력을 처리하고, AI가 행동하게 해요. |
 | [`view.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/view.mjs), [`view-parts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/view-parts.mjs), [`style.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/style.mjs) | 화면과 스타일. 기기가 아니라 쓸 수 있는 공간에 맞춰 배치해요. |
 | [`text.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/text.mjs), [`copy.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/copy.mjs) | 다섯 가지 언어의 모든 글. |
 | [`night.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/night.mjs), [`talk.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/talk.mjs), [`status.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/status.mjs) | 밤의 대기 시간 조절, 발언에서 자리와 역할 찾기, 문제가 생겼을 때의 안내. |
@@ -100,7 +100,7 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 아직은 안 돼요. 지금은 소스 코드를 읽고 고칠 수만 있어요. [공식 저장소](https://github.com/hearthroom/components)의 `scripts/build-demo-card.mjs`로 카드 폴더는 만들 수 있지만, 게임 본체 프로그램이 들어가지 않아 열면 검은 화면만 나와요. 규칙은 최소 예제처럼 고치고 테스트할 수 있고, 필요한 파일을 내 카드에 가져다 써도 돼요.
 
 **다른 작품의 인물도 들어 있나요?**
-아니요. 팬이 만든 캐릭터 팩은 따로 만들며 이 소스 코드에는 없어요. 나만의 인물로 테이블을 꾸미려면 [캐릭터 팩 설명](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)(영어)을 보세요.
+아니요. 팬메이드 캐릭터 팩은 따로 제작하며 이 소스 코드에는 없어요. 나만의 인물로 테이블을 꾸미려면 [캐릭터 팩 설명](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)(영어)을 보세요.
 
 **지금 플레이하는 카드와 같은 건가요?**
 네. 공개된 카드가 업데이트되면 여기도 함께 업데이트돼요.

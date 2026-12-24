@@ -841,15 +841,15 @@
       "engine": "dom",
       "title": {
         "en": "Werewolf, complete game",
-        "ja": "人狼ゲームの完全な実例",
+        "ja": "人狼ゲーム完全サンプル",
         "ko": "늑대인간 게임 전체 예제",
         "zh-Hans": "狼人杀完整示例",
         "zh-Hant": "狼人殺完整範例"
       },
       "summary": {
-        "en": "Full source of a 6 to 12 player Werewolf game with AI players who keep secrets.",
-        "ja": "6〜12 人用の人狼のソースコード一式。AI はそれぞれ役職と記憶を持ちます。",
-        "ko": "6~12명 늑대인간의 전체 소스 코드예요. AI마다 역할과 기억이 따로 있어요.",
+        "en": "Full source of a 6-to-12-player Werewolf game with AI players who keep secrets.",
+        "ja": "6〜12 人で遊ぶ人狼のソースコード一式。AI はそれぞれ役職と記憶を持ちます。",
+        "ko": "6~12명용 늑대인간의 전체 소스 코드예요. AI마다 역할과 기억이 따로 있어요.",
         "zh-Hans": "6～12 人狼人杀的完整源代码，每位 AI 各有身份与记忆。",
         "zh-Hant": "6～12 人狼人殺的完整原始碼，每位 AI 各有身分與記憶。"
       },

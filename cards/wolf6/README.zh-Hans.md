@@ -45,7 +45,7 @@ for (const seats of SIZES) {
 node boards.mjs
 ```
 
-会列出 6～12 人每种难度有哪些身份，以及夜晚的行动顺序。例如 6 人标准局有两狼、预言家、女巫、猎人和一位平民，夜晚依次是狼人、女巫、预言家。
+会列出 6～12 人局每种难度有哪些身份，以及夜晚的行动顺序。例如 6 人标准局有两狼、预言家、女巫、猎人和一位平民，夜晚依次是狼人、女巫、预言家。
 
 想改配置，就改 `cards/wolf6/rules.mjs` 里的 `BOARDS`，保存后再运行一次。改完用现成的测试检查：
 
@@ -63,14 +63,14 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 |---|---|
 | [`rules.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/rules.mjs) | 规则：身份、夜晚顺序、投票、胜负，以及每位 AI 看得到什么。不碰画面。 |
 | [`contexts`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/contexts) | 每一席 AI 和军师的提示词与设置。 |
-| [`app.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/app.mjs)、[`model.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/model.mjs)、[`facts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/facts.mjs)、[`pages.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/pages.mjs) | 游戏进行：读取规则的状态、记住玩家看到哪里、处理点击、叫 AI 行动。 |
+| [`app.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/app.mjs)、[`model.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/model.mjs)、[`facts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/facts.mjs)、[`pages.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/pages.mjs) | 游戏进行：读取规则的状态、记住玩家看到哪里、处理点击、让 AI 行动。 |
 | [`view.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/view.mjs)、[`view-parts.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/view-parts.mjs)、[`style.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/style.mjs) | 画面和样式。布局按可用空间调整，不看设备。 |
 | [`text.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/text.mjs)、[`copy.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/copy.mjs) | 五种语言的全部文字。 |
-| [`night.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/night.mjs)、[`talk.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/talk.mjs)、[`status.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/status.mjs) | 夜晚的等待节奏、从发言找出席位和身份、出错时的说明。 |
+| [`night.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/night.mjs)、[`talk.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/talk.mjs)、[`status.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/status.mjs) | 夜晚的等待节奏、从发言中找出席位和身份、出错时的说明。 |
 | [`packs.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/packs.mjs)、[`own-cast.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/own-cast.mjs) | 换一桌人物的功能。 |
 | [`card.json`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/card.json)、[`definition.md`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/definition.md)、[`welcome.md`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/welcome.md) | 卡片设置、AI 工具和开场。 |
 | [`launch.mjs`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/launch.mjs)、[`build.json`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/build.json) | 启动程序，以及用到哪些组件。 |
-| [`docs/strategy-guide.md`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/strategy-guide.md) | 给 AI 席位读的打法手册。 |
+| [`docs/strategy-guide.md`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/strategy-guide.md) | 给 AI 席位看的打法手册。 |
 | [`art`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/art)、[`promo`](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/promo) | 立绘、背景和实机截图。 |
 
 ### `rules.mjs` 常用的导出
@@ -89,7 +89,7 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 |---|---|
 | `ERR_MODULE_NOT_FOUND` | `boards.mjs` 没有放在 `components-community` 文件夹，或在别的文件夹运行。 |
 | 改了 `BOARDS`，结果没变 | 难度名称写错时不会报错，`boardOf` 会改用标准局。名称只有 `easy`、`standard`、`advanced`。 |
-| 改规则后测试失败 | 测试写的是现在的规则。确认是刻意改的，再一起改测试。 |
+| 改规则后测试失败 | 测试是按现在的规则写的。确认是有意改的，再把测试一起改掉。 |
 
 ## 限制与常见问题
 
@@ -97,7 +97,7 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 可以，代码采用 MIT 许可证，请保留许可证文件。图片由 AI 生成，也包含在内。
 
 **怎么变成可以预览、推送的卡片？**
-目前还不行，只能读和改源代码。[官方仓库](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 能建出卡片文件夹，但不会放进游戏主程序，打开是全黑画面。规则可以照最小示例修改和测试，也可以把需要的文件拿去用在自己的卡片里。
+目前还不行，只能读和改源代码。[官方仓库](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 能生成卡片文件夹，但不会放进游戏主程序，打开后画面全黑。规则可以照最小示例修改和测试，也可以把需要的文件拿去用在自己的卡片里。
 
 **包含其他作品的人物吗？**
 不包含。同人角色包另外制作，不在这份源代码里。要做自己的一桌人物，看[角色包说明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英文）。
