@@ -1415,7 +1415,8 @@ function registerCases(check, { createGame, hashState }) {
     const f = fixture();
     const def = definition();
     const game = createGame(def, f.sdk);
-    const paidMarker = { hg: { operation: 'hg:' + def.id + ':trace' } };
+    // A call as a page sends it: with the moves made before it, here none.
+    const paidMarker = { hg: { execution: 'trace', operation: 'hg:' + def.id + ':trace:1:0:0', base: { kind: 'initial', seed: 'trace', g: 0 }, from: 1, through: 0, commands: [] } };
     f.transcript.contexts = [{ seq: 1, callId: 'assistant-only', role: 'assistant', vars: paidMarker }];
     const requests = [];
     for (const method of ['instances', 'list', 'run']) {
@@ -1427,7 +1428,10 @@ function registerCases(check, { createGame, hashState }) {
     assert.equal(await game.turn.resume(), null);
     assert.deepEqual(requests, []);
     assert.equal(await game.save.historyAvailable(), false);
-    f.admit(paidMarker);
+    const callId = f.admit(paidMarker);
+    // Still being answered: what it brings is not known yet.
+    assert.equal(await game.save.historyAvailable(), null);
+    f.transcript.contexts.push({ role: 'assistant', seq: f.transcript.contexts.at(-1).seq + 1, callId, ...model() });
     assert.equal(await game.save.historyAvailable(), true);
     const list = f.sdk.context.list;
     f.sdk.context.list = async () => { throw new Error('History unavailable'); };

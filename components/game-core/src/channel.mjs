@@ -207,6 +207,9 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
   function checkpoint() {
     if (!enabled()) return Promise.resolve(null);
     return serial(async (mine) => {
+      // A new game that has not written to the stream: its copy has nothing there to come back to,
+      // and the line before it is left only by its first AI call.
+      if (mark().restore === null) return null;
       await settleNow(mine);
       const { token } = await sdk.channel.checkpoint();
       mine();
