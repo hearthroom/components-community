@@ -1,26 +1,20 @@
 {
-  "id": "community/context-kit",
-  "version": "1.0.1",
-  "kind": "core",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "en": "AI role config generator",
-    "ja": "AI 役割の設定ジェネレーター",
-    "ko": "AI 역할 설정 생성기",
-    "zh-Hans": "AI 角色设定生成器",
-    "zh-Hant": "AI 角色設定產生器"
-  },
-  "summary": {
-    "en": "Generates config files for separate AI roles: NPCs, judges, narrators and more.",
-    "ja": "NPC・審判・ナレーターなど、独立した AI の設定ファイルをひな形から作ります。",
-    "ko": "NPC, 심판, 내레이터처럼 따로 움직이는 AI의 설정 파일을 템플릿으로 만들어요.",
-    "zh-Hans": "从模板生成 NPC、裁判、旁白等独立 AI 角色的配置文件。",
-    "zh-Hant": "從範本產生 NPC、裁判、旁白等獨立 AI 角色的設定檔。"
-  },
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 33093,
+      "sha256": "a92b9129817814dd71d73764bf4ea0f425dba24895300f0b1a58309381fff2cf",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/context-kit",
   "keywords": [
     "context",
     "subcontext",
@@ -38,19 +32,8 @@
     "子對話",
     "角色"
   ],
-  "rating": "G",
-  "cover": "media/cover.webp",
-  "screenshots": [
-    "media/cover.webp"
-  ],
-  "requires": {
-    "protocol": 2,
-    "capabilities": [
-      "contexts"
-    ],
-    "components": {}
-  },
-  "entry": "dist/index.mjs",
+  "kind": "core",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -58,14 +41,31 @@
     "tools": [],
     "variables": null
   },
+  "rating": "G",
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "contexts"
+    ],
+    "components": {}
+  },
   "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 33093,
-      "sha256": "4002a17ec1f71be76bc945b3f50d4da9277b9cdd02ad22c388cafd8cab96e643",
-      "license": "MIT"
-    }
-  ]
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Generates config files for separate AI roles: NPCs, judges, narrators and more.",
+    "ja": "NPC・審判・ナレーターなど、独立した AI の設定ファイルをひな形から作ります。",
+    "ko": "NPC, 심판, 내레이터처럼 따로 움직이는 AI의 설정 파일을 템플릿으로 만들어요.",
+    "zh-Hans": "从模板生成 NPC、裁判、旁白等独立 AI 角色的配置文件。",
+    "zh-Hant": "從範本產生 NPC、裁判、旁白等獨立 AI 角色的設定檔。"
+  },
+  "title": {
+    "en": "AI role config generator",
+    "ja": "AI 役割の設定ジェネレーター",
+    "ko": "AI 역할 설정 생성기",
+    "zh-Hans": "AI 角色设定生成器",
+    "zh-Hant": "AI 角色設定產生器"
+  },
+  "version": "1.0.1"
 }
