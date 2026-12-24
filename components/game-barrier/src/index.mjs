@@ -332,7 +332,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       fresh.className = 'hr-game-barrier__btn hr-game-barrier__btn--primary';
       fresh.focus({ preventScroll: true });
     }
-    // Restore is offered once the core says it would work (game-core 1.9.11), or cannot say.
+    // Restore is offered once the core says it would work (game-core 1.9.12), or cannot say.
     async function askRestorable() {
       if (typeof game.save.restorable !== 'function') return;
       const mine = chat;

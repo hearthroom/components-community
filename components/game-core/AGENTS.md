@@ -90,7 +90,7 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   when the archive list is temporarily unavailable. If the identity cannot be
   verified, keep existing saves and wait for a verified restore before writing.
   Where the chat has a save, this restore does not query Context history; where it surely has none, the
-  core reads the card's Context entries once, read-only (1.9.11). When save:missing has
+  core reads the card's Context entries once, read-only (1.9.12). When save:missing has
   localSlotMismatch, offer player-initiated restoration from Context history via
   game.save.restore(undefined, { manual: true }). New listeners receive the
   latest missing-save event for that conversation. For an empty local slot,
@@ -129,11 +129,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   back), 'none', 'unread', or 'unknown' where the platform gives this card no records to
   look in; historyAvailable() is true for 'some', false for 'none' and
   null for the rest. game-barrier 1.3.0 does all of this for a card.
-- Progress in the records, and no save (1.9.11): a chat whose save was deleted, or a fork.
+- Progress in the records, and no save (1.9.12): a chat whose save was deleted, or a fork.
   - Opening the card and starting a new game deletes none of the records. The new game's first AI
     call leaves them: with a card stream (definition.channel) the platform then deletes the seats'
     earlier questions and answers. A card that calls the AI by itself as it opens does that at once,
-    so let the player start the game first. Up to 1.9.10 startNew() deleted them as the card opened.
+    so let the player start the game first. Up to 1.9.11 startNew() deleted them as the card opened.
   - The new game leaves only the calls that were there as the page opened. Any other is another page's:
     the new game then stops at its first AI call (newer_progress, unsent and free) and does not write
     over that page's save. A chat switched to when the page had been open for over two minutes, or
@@ -153,9 +153,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
     call's answer. While a call is still being answered earlier() is 'unread'.
   - game.save.restorable() resolves to true, false, or null when it cannot be said: whether a manual
     restore would bring a game back, also in a chat whose save no longer fits it (a rewind). Offer
-    the button on true; game-barrier 1.3.1 asks before it does.
+    the button on true; game-barrier 1.3.2 asks before it does.
   - A manual restore that cannot bring the game back returns false and locks nothing; a new game can
-    be started. Up to 1.9.10 it never succeeded, and ended in progress_unverified.
+    be started. Up to 1.9.11 it never succeeded, and ended in progress_unverified.
 - The save writer checks the complete shared journal and snapshot index against
   the highest paid position it knows in every conversation. A settled receipt
   outranks its pending admission. When any conversation cannot be preserved,

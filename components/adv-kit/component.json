@@ -1,6 +1,6 @@
 {
   "id": "community/adv-kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "zh-Hant": "視覺小說劇情套件",
-    "en": "Visual novel toolkit",
-    "zh-Hans": "视觉小说剧情套件",
-    "ja": "ビジュアルノベル進行キット",
-    "ko": "비주얼 노벨 진행 키트"
+    "zh-Hant": "視覺小說套件",
+    "en": "Visual novel kit",
+    "zh-Hans": "视觉小说套件",
+    "ja": "ビジュアルノベルキット",
+    "ko": "비주얼 노벨 키트"
   },
   "summary": {
-    "zh-Hant": "視覺小說卡的轉場、立繪眨眼說話、場景配樂、圖鑑解鎖與多格存檔回溯零件，一套配齊。",
-    "en": "Scene transitions, blinking and talking portraits, scene music, unlock galleries, and save slots with rewind for visual-novel cards.",
-    "zh-Hans": "视觉小说卡的转场、立绘眨眼说话、场景配乐、图鉴解锁和多槽位存档回溯零件，一套配齐。",
-    "ja": "ビジュアルノベルカード向けの場面転換、立ち絵のまばたき・口パク、BGM 切替、ギャラリー解放、複数セーブと巻き戻しをまとめて用意します。",
-    "ko": "비주얼 노벨 카드의 장면 전환, 스탠딩 눈 깜빡임·입 움직임, 장면 음악, 도감 해금, 다중 저장·되감기 부품을 한 번에 갖출 수 있어요."
+    "zh-Hant": "提供轉場、會眨眼說話的立繪、圖鑑解鎖與多格存檔。",
+    "en": "Scene transitions, sprites that blink and talk, a gallery, and save slots.",
+    "zh-Hans": "提供转场、会眨眼说话的立绘、图鉴解锁与多格存档。",
+    "ja": "場面転換、まばたきや口パクをする立ち絵、ギャラリー、複数セーブを使えます。",
+    "ko": "장면 전환, 눈을 깜빡이며 말하는 스탠딩, 갤러리 해금, 여러 저장 칸을 제공해요."
   },
   "rating": "G",
   "cover": "media/cover.webp",

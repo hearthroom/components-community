@@ -40,18 +40,18 @@
     "media/restore-strip.webp"
   ],
   "summary": {
-    "zh-Hant": "全頁遊戲的返回鍵、「回到遊戲」入口和出錯還原提示，裝上就有，五語內建。",
-    "en": "Ready-made back button, Back to game entry, and error or restore notices for full-page games, in five languages.",
-    "zh-Hans": "全页游戏的返回按钮、“回到游戏”入口和出错还原提示，装上就能用，内置五种语言。",
-    "ja": "全画面ゲームに必要な会話へ戻るボタン、「ゲームに戻る」入口、エラーや復元の案内をまとめて用意します。5 言語対応。",
-    "ko": "전체 화면 게임에 필요한 대화로 돌아가기 버튼, “게임으로” 입구, 오류·복원 안내 화면을 바로 쓸 수 있어요. 5개 언어 지원."
+    "zh-Hant": "提供返回鍵、「回到遊戲」入口，以及出錯時的說明與處理按鈕。",
+    "en": "A back button, a return-to-game entry, and error notices with action buttons.",
+    "zh-Hans": "提供返回键、“回到游戏”入口，以及出错时的说明与处理按钮。",
+    "ja": "戻るボタン、ゲームへ戻る入口、エラー時の説明と対処ボタンを用意します。",
+    "ko": "뒤로 가기, 게임으로 돌아가는 버튼, 오류가 났을 때의 설명과 대응 버튼을 제공해요."
   },
   "title": {
-    "zh-Hant": "全頁遊戲返回與提示",
-    "en": "Full-page game return and notices",
-    "zh-Hans": "全页游戏返回与提示",
-    "ja": "全画面ゲームの戻るボタンと案内画面",
-    "ko": "전체 화면 게임 복귀와 안내"
+    "zh-Hant": "全頁返回鍵與錯誤提示",
+    "en": "Back button and error notices",
+    "zh-Hans": "全页返回键与错误提示",
+    "ja": "戻るボタンとエラー表示",
+    "ko": "뒤로 가기와 오류 안내"
   },
-  "version": "1.3.1"
+  "version": "1.3.2"
 }

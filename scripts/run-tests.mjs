@@ -33,5 +33,5 @@ if (files.length === 0) {
   process.exit(0);
 }
 
-const result = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit', cwd: root });
+const result = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...files], { stdio: 'inherit', cwd: root });
 process.exit(result.status ?? 1);
