@@ -1,16 +1,20 @@
-## Component and version
+<!-- Any language is fine. Example: https://github.com/hearthroom/components-community/blob/main/docs/examples/pull-request.md -->
 
-- Component ID and version (e.g. `community/<name>@1.0.0`):
-- New component or update to an existing component? (If updating someone else's component, mention the original author with `@handle` and explain the change):
-- Catalog rating and preview image(s) (16:9 WebP, ≤ 512 KiB):
-- License and attribution for the component and every bundled file (`MIT`, `Apache-2.0`, `BSD-2-Clause`, or `BSD-3-Clause`):
-- Build and test commands run (paste actual output summary):
-- Published dependencies (non-core components should default to `official/game-core` unless requiring a newer `community/game-core` API):
+## What changes for card authors or players
+
+<!-- Before and after, in a few sentences. Link the issue if there is one. -->
+
+- Component and version:
+- Owner, if this is someone else's component ([list](https://github.com/hearthroom/components-community/blob/main/OWNERS.md)):
+
+## How you checked it
+
+<!-- Commands you ran and their results. Add a screenshot if something on screen changed. Say what you did not test. -->
 
 ## Checks
 
-- [ ] I have permission to publish every included file and image, and nothing is copied from another author's private card, Lorebook, prompts, or unpublished rules.
-- [ ] The component is self-contained with no external network requests or remote code loading.
-- [ ] README follows the `engine-phaser` structure (intro, when to use, 16:9 screenshot + italic caption, Install, Minimal example, API, FAQ — no wishlist/TODO sections) and `AGENTS.md` is complete.
-- [ ] `hearthroom component submit --to community components/<name>` and `hearthroom component pack --check --catalog --target community --base "$(git rev-parse upstream/main)"` both passed, and updated `component.json` and `hearthroom-index.json` are committed.
-- [ ] Automated tests passed (`npm test`) and a new semantic version was used for any changed released content.
+- [ ] I may publish every file here. Third-party files are credited, and nothing comes from someone else's private card.
+- [ ] No external network requests and no remote code.
+- [ ] `npm test` passes, and there is a test for the change.
+- [ ] If released files changed: there is a new version, and `hearthroom component submit` and `pack --check` pass ([commands](https://github.com/hearthroom/components-community/blob/main/CONTRIBUTING.md#submitting)).
+- [ ] If this is a new component or changes a guide: it follows the [requirements](https://github.com/hearthroom/components-community/blob/main/CONTRIBUTING.md#requirements).

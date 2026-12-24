@@ -1,0 +1,28 @@
+name: Improve a component
+description: An existing component works, but could do more or be easier to use.
+labels: [enhancement]
+body:
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      placeholder: community/sfx-synth
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change, and why?
+      description: Write in any language. Describe what you are trying to do and what gets in the way now.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you work around it today?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I would like to make this change myself

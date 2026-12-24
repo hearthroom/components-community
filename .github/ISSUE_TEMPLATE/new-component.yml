@@ -1,0 +1,33 @@
+name: Propose a new component
+description: A component you want to see built. Still a loose idea? Start in Discussions, under Ideas.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in any language. Please look through the [catalog](https://sukisuki.ai/components) first. If you only want to know what others think, post in [Ideas](https://github.com/hearthroom/components-community/discussions/categories/ideas).
+  - type: textarea
+    id: need
+    attributes:
+      label: What can card authors not do today?
+      description: Describe a real card or situation, and who else would use this. Link the discussion if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would the component do?
+      description: Also say what it would leave to the card. A sketch or an example of how it would be used helps.
+  - type: textarea
+    id: sources
+    attributes:
+      label: Code, art or sound you did not make
+      description: List each source and its licence. Leave this empty if there is none.
+  - type: dropdown
+    id: builder
+    attributes:
+      label: Who would build it?
+      options:
+        - I want to build it
+        - I can help, but not alone
+        - I am looking for someone to build it

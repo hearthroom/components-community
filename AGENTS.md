@@ -15,8 +15,8 @@ Read this file end to end when an author asks you to submit a new game component
   - The play stage and sandbox host act only as a canvas providing foundational SDK capabilities; never assume or request changes to shared stage behaviour that would affect other cards.
   - Build gameplay UI and higher-level wrappers (such as an in-game model picker, HUD controls, or turn bars) inside `community/*` components on top of existing SDK capabilities, letting each card decide placement and styling.
   - If a component needs a foundational capability the stage does not yet expose, request that base capability rather than building UI into the stage.
-- **Default core dependency**:
-  - **Non-core components should depend on `official/game-core`** (e.g. `"official/game-core": "^1.0.0"`) when the stable game core interface is sufficient. This lets card authors pair the stable official core with community components without installing two copies of `game-core`.
+- **Dependencies**:
+  - No component has to use `game-core`, and a different core or engine is welcome. If yours uses it, prefer `official/game-core` (e.g. `"official/game-core": "^1.0.0"`) when the stable interface is sufficient. This lets card authors pair the stable official core with community components without installing two copies of `game-core`.
   - Depend on `community/game-core` only when your component genuinely requires an API that has not yet been synced to `official/game-core`.
   - Every declared dependency in `requires.components` must already be published in the `official` or `community` catalog.
 - **Security & anti-theft boundaries (reject on violation)**:
@@ -60,7 +60,7 @@ components/<name>/
 - `keywords`: optional array (≤ 20 items, ≤ 40 chars each) so agents can find it via `hearthroom component search`
 - `rating`: `"G"` | `"P"` | `"PG12"` | `"PG15"` | `"R"` matching actual content and screenshots
 - `cover`: e.g. `"media/cover.webp"`; `screenshots`: e.g. `["media/preview.webp"]` (headless libraries may use `["media/cover.webp"]`)
-- `requires`: `{ "protocol": 1, "capabilities": [...], "components": { ... } }` (default to `"official/game-core"` for non-core components that use the game core)
+- `requires`: `{ "protocol": 1, "capabilities": [...], "components": { ... } }` (list only what the component really uses; if it uses the game core, prefer `"official/game-core"`)
 - `entry`: relative path to main module (e.g. `"dist/index.mjs"`)
 - `files`: populated automatically by `hearthroom component submit` (do not hand-calculate SHA-256 digests)
 - `provides`: `{ "commands": [], "events": [], "contexts": [], "tools": [], "variables": null }`
@@ -130,7 +130,7 @@ Component detail pages render `README.md` (or the visitor's `README.<lang>.md`) 
    - Keep one PR scoped to one component addition or version bump. (If component B depends on new component A, merge and publish A first.)
    - Commit all component files plus the updated `components/<name>/component.json` and root `hearthroom-index.json`.
    - Push to your fork and open a PR against `hearthroom/components-community` `main`. Fill out every section of the PR template.
-   - **Updating someone else's component**: Open a PR just like your own, `@`-mention the original author in the PR description for functional review, and wait for a community maintainer to approve.
+   - **Updating someone else's component**: Open a PR just like your own, and `@`-mention the component's owner (`OWNERS.md`). Their agreement and passing checks are enough; a community maintainer then approves and merges.
 
 ## 5. What Happens After Approval
 
