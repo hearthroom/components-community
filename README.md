@@ -6,7 +6,7 @@ Ready-made parts for character cards that are also games, on [Hearthroom](https:
 
 The community and the authors maintain these components and decide what goes in and how it works. Hearthroom provides the platform they are published on.
 
-The game core and the engines here are only a first version. Change them, take one over, or publish a different one of your own. Cards that already use a component keep the version they installed until their author updates it.
+The game core and the engines here are only a first version. Change them, take one over, or publish a different one of your own. Changes to them are made here; the [`official` source](https://github.com/hearthroom/components) only copies stable versions from this repository, so the versions here can be newer. Cards that already use a component keep the version they installed until their author updates it.
 
 ## Use a component
 
