@@ -31,7 +31,7 @@
     "tools": [],
     "variables": null
   },
-  "rating": "G",
+  "rating": "PG15",
   "requires": {
     "protocol": 1,
     "capabilities": [
@@ -61,5 +61,5 @@
     "ja": "人狼ゲーム完全サンプル",
     "ko": "늑대인간 게임 전체 예제"
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }
