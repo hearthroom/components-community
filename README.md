@@ -1,16 +1,68 @@
+[English](README.md) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 # Hearthroom Community Components
 
-The community source (`community`) is the main iteration channel for Hearthroom game components:
+Ready-made parts for character cards that are also games, on [Hearthroom](https://sukisuki.ai): save slots, dice, touch controls, sound effects, a status bar for AI turns, 2D and 3D engines. Each part is a **component**: a folder of code with a guide, a version number and an open licence. You add it to your card instead of writing that part yourself.
 
-- **All non-core components** (UI kits, virtual input, HUD, audio, effects, AI judges/rosters, templates, and utility libraries) live and release here.
-- **Core components** (`game-core`, `engine-phaser`, `engine-three`, `engine-godot`, `multi-context-table`) also iterate here on the same version line before stable releases are manually synced to the `official` source.
+The community and the authors maintain these components and decide what goes in and how it works. Hearthroom provides the platform they are published on.
 
-Contributors maintain their own components. Community maintainers review pull requests for licenses, attribution, security, declared ratings, and quality; once approved and merged to `main`, releases are tagged and indexed automatically into the platform catalog.
+The game core and the engines here are only a first version. Change them, take one over, or publish a different one of your own. Cards that already use a component keep the version they installed until their author updates it.
 
-## Stage as canvas, features in components
+## Use a component
 
-The play stage and sandbox host act only as a canvas exposing foundational SDK capabilities; they do not render game-specific UI or change shared stage behaviour across other cards. Build gameplay UI and higher-level wrappers (such as an in-game model picker) as reusable components here on top of existing SDK capabilities, letting each card decide where and how to mount them. If your component needs a foundational capability the stage does not yet expose, request that base capability rather than asking for card-specific UI in the stage.
+1. Browse the [component catalog](https://sukisuki.ai/components). Each page shows what the component does and how to call it.
+2. Install the [Hearthroom CLI](https://github.com/hearthroom/cli#install).
+3. Add the component to your card folder:
 
-- Human guide: [CONTRIBUTING.md](CONTRIBUTING.md)
-- AI coding assistant guide: [AGENTS.md](AGENTS.md)
-- Shared contract schemas: [hearthroom/components/contracts](https://github.com/hearthroom/components/tree/main/contracts)
+   ```sh
+   hearthroom component add community/sfx-synth --dir my-card
+   ```
+
+4. Follow the "Minimal example" in that component's README. If an AI assistant writes your card, have it run `hearthroom component guide community/sfx-synth`, which prints the guide written for assistants.
+
+## Find your way around
+
+To understand one component, read its `README.md`, then `AGENTS.md`, then `src/`. [sfx-synth](components/sfx-synth/README.md) is a good first one: it needs no other component.
+
+| Path | What it holds |
+|---|---|
+| `components/` | One folder per component: guides, code, tests, images |
+| `cards/` | Card source. [wolf6](cards/wolf6/README.md) is a complete werewolf game |
+| `contracts/` | The formats that `component.json` and the other data files follow |
+| `scripts/` | Runs the tests, publishes releases, builds werewolf character packs |
+| `templates/` | A bare README outline |
+| `test/` | Tests for the cards and the publishing script. Component tests sit with each component |
+| `tools/` | Helper code for preparing map data |
+| `hearthroom-source.json` | The list of components in this repository, edited by hand |
+| `hearthroom-index.json` | The published index, written by the CLI. Do not edit it by hand |
+
+## How a change gets published
+
+1. **Idea or issue.** Talk an idea over in Discussions. Open an issue for a bug or for work that is agreed. A small fix can skip this step.
+2. **Branch.** Make the change in your own fork.
+3. **Checks.** Run them on your computer. They run again on the pull request.
+4. **Agreement.** For an existing component, its owner agrees to the change. For a new one, a community maintainer checks the licence, safety, and that it works as its README says.
+5. **Merge.** A community maintainer approves and merges. Merging is publishing: every new component version is tagged and listed in the catalog automatically. A published version cannot be changed, so a later fix needs a new version number.
+
+## Take part
+
+From small to large:
+
+- Answer a question, or add what you know to an [open issue](https://github.com/hearthroom/components-community/issues).
+- [Report a problem](https://github.com/hearthroom/components-community/issues/new/choose).
+- Correct a guide or improve a translation.
+- Fix a bug and add a test for it.
+- Propose a component, then build it.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the steps. There is a worked example of [an issue](docs/examples/issue.md) and of [a pull request](docs/examples/pull-request.md). AI assistants should read [AGENTS.md](AGENTS.md). [GOVERNANCE.md](GOVERNANCE.md) explains who decides what and how to become a maintainer. [OWNERS.md](OWNERS.md) lists who looks after each component, and which ones are looking for someone.
+
+## Where to talk
+
+Any language is fine.
+
+- **Questions:** [Q&A](https://github.com/hearthroom/components-community/discussions/categories/q-a)
+- **Ideas:** [Ideas](https://github.com/hearthroom/components-community/discussions/categories/ideas)
+- **Something you finished:** [Show and tell](https://github.com/hearthroom/components-community/discussions/categories/show-and-tell)
+- **Chat:** [Discord channel](https://discord.com/channels/1547534113601224764/1585587095039377498)
+
+Please follow the [code of conduct](CODE_OF_CONDUCT.md). The code is under the [MIT licence](LICENSE); bundled third-party files are credited in [NOTICE](NOTICE).
