@@ -39,6 +39,7 @@
     "components/sfx-synth",
     "components/template-harbor",
     "components/virtual-input",
-    "components/wait-stage"
+    "components/wait-stage",
+    "cards/wolf6"
   ]
 }
