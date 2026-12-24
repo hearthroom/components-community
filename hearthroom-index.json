@@ -3,22 +3,22 @@
   "components": [
     {
       "id": "community/adv-kit",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Visual novel toolkit",
-        "ja": "ビジュアルノベル進行キット",
-        "ko": "비주얼 노벨 진행 키트",
-        "zh-Hans": "视觉小说剧情套件",
-        "zh-Hant": "視覺小說劇情套件"
+        "en": "Visual novel kit",
+        "ja": "ビジュアルノベルキット",
+        "ko": "비주얼 노벨 키트",
+        "zh-Hans": "视觉小说套件",
+        "zh-Hant": "視覺小說套件"
       },
       "summary": {
-        "en": "Scene transitions, blinking and talking portraits, scene music, unlock galleries, and save slots with rewind for visual-novel cards.",
-        "ja": "ビジュアルノベルカード向けの場面転換、立ち絵のまばたき・口パク、BGM 切替、ギャラリー解放、複数セーブと巻き戻しをまとめて用意します。",
-        "ko": "비주얼 노벨 카드의 장면 전환, 스탠딩 눈 깜빡임·입 움직임, 장면 음악, 도감 해금, 다중 저장·되감기 부품을 한 번에 갖출 수 있어요.",
-        "zh-Hans": "视觉小说卡的转场、立绘眨眼说话、场景配乐、图鉴解锁和多槽位存档回溯零件，一套配齐。",
-        "zh-Hant": "視覺小說卡的轉場、立繪眨眼說話、場景配樂、圖鑑解鎖與多格存檔回溯零件，一套配齊。"
+        "en": "Scene transitions, sprites that blink and talk, a gallery, and save slots.",
+        "ja": "場面転換、まばたきや口パクをする立ち絵、ギャラリー、複数セーブを使えます。",
+        "ko": "장면 전환, 눈을 깜빡이며 말하는 스탠딩, 갤러리 해금, 여러 저장 칸을 제공해요.",
+        "zh-Hans": "提供转场、会眨眼说话的立绘、图鉴解锁与多格存档。",
+        "zh-Hant": "提供轉場、會眨眼說話的立繪、圖鑑解鎖與多格存檔。"
       },
       "rating": "G",
       "license": "MIT",
@@ -26,22 +26,22 @@
     },
     {
       "id": "community/ai-judge",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "AI Judge & Scoring",
-        "ja": "AI 審判・採点",
-        "ko": "AI 심판·채점",
-        "zh-Hans": "AI 当裁判与评分",
-        "zh-Hant": "AI 當裁判與評分"
+        "en": "AI scoring and judging",
+        "ja": "AI 採点と判定",
+        "ko": "AI 채점과 판정",
+        "zh-Hans": "AI 评分与裁判",
+        "zh-Hant": "AI 評分與裁判"
       },
       "summary": {
-        "en": "AI judge for free-text scoring, persuasion checks, spell creativity, and secret-truth QA (like lateral-thinking puzzles). Computes weighted totals in code and keeps secrets server-side.",
-        "ja": "ウミガメのスープのような是非推理、自由入力の採点、説得判定や呪文の独創性評価に使える AI 審判です。合計点はコード側で計算し、真相はサーバー側だけに留めます。",
-        "ko": "바다거북 수프 추리, 자유 입력 채점, 설득 판정, 주문 창의력 평가에 쓰는 AI 심판이에요. 총점은 코드에서 직접 계산하고 정답은 서버 쪽에만 보관해요.",
-        "zh-Hans": "AI 当裁判：做海龟汤是非推理、自由打字评分、嘴炮说服过关与咒语创意判定。总分由程序计算防作弊，谜底只留服务器端不外泄。",
-        "zh-Hant": "AI 當裁判：做海龜湯是非推理、自由打字評分、嘴砲說服過關與咒語創意判定。總分由程式計算防作弊，謎底只留伺服器端不外洩。"
+        "en": "AI scores or judges what players type, while your code works out the total.",
+        "ja": "プレイヤーが入力した文章を AI が採点・判定し、合計点はプログラムが計算します。",
+        "ko": "플레이어가 쓴 글을 AI가 채점하거나 판정하고, 총점은 프로그램이 계산해요.",
+        "zh-Hans": "让 AI 给玩家输入的内容评分或判断对错，总分由程序计算。",
+        "zh-Hant": "讓 AI 替玩家輸入的內容評分或判斷對錯，總分由程式計算。"
       },
       "rating": "G",
       "license": "MIT",
@@ -49,22 +49,22 @@
     },
     {
       "id": "community/ai-narrator",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "AI Live Narrator & Caster",
-        "ja": "AI ライブ実況・ナレーター",
-        "ko": "AI 실시간 해설·내레이터",
-        "zh-Hans": "AI 实时旁白与解说",
-        "zh-Hant": "AI 即時旁白與賽評"
+        "en": "AI live narrator",
+        "ja": "AI 実況ナレーション",
+        "ko": "AI 실시간 해설",
+        "zh-Hans": "AI 实时旁白",
+        "zh-Hant": "AI 即時旁白"
       },
       "summary": {
-        "en": "AI live narrator for shoutcasting, snarky commentary on big moments, and end-of-match recaps. Built-in cooldowns and per-match call limits keep chatter crisp, runs without card tools on light models, and never mutates game state.",
-        "ja": "毒舌実況、名場面へのツッコミ、決着後の戦報づくりに使える AI ライブ実況です。クールダウンと 1 局ごとの回数制限で連発を防ぎ、ツール不要の軽量モデルで動いてゲーム状態を変えません。",
-        "ko": "독설 중계, 명장면 리액션, 결산 전보 작성에 쓰는 AI 실시간 해설이에요. 쿨다운과 판당 횟수 제한으로 연발을 막고, 카드 도구 없이 가벼운 모델로 동작하며 게임 상태를 바꾸지 않아요.",
-        "zh-Hans": "AI 实时旁白：当毒舌解说、精彩瞬间吐槽或写结算战报。内置冷却与每局次数节流，不绑工具就能跑轻量模型，绝不改动游戏状态。",
-        "zh-Hant": "AI 即時旁白：當毒舌賽評、精彩瞬間吐槽或寫結算戰報。內建冷卻與每局次數節流，不綁工具就能跑輕量模型，絕不改動遊戲狀態。"
+        "en": "AI comments on big moments and writes a match recap, with a cap on calls.",
+        "ja": "見せ場で AI が実況し、試合後にまとめを書きます。発言回数の上限も決められます。",
+        "ko": "중요한 순간에 AI가 해설하고 끝나면 경기 요약을 써요. 호출 횟수도 제한할 수 있어요.",
+        "zh-Hans": "让 AI 在关键时刻点评、结束时写战报，发言次数可以设上限。",
+        "zh-Hant": "讓 AI 在關鍵時刻講評、結束時寫戰報，發言次數可以設上限。"
       },
       "rating": "G",
       "license": "MIT",
@@ -72,22 +72,22 @@
     },
     {
       "id": "community/ai-player-roster",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "AI player lobby",
-        "ja": "AI プレイヤー席ロビー",
-        "ko": "AI 플레이어 좌석 로비",
-        "zh-Hans": "AI 玩家席位大厅",
-        "zh-Hant": "AI 玩家席位大廳"
+        "en": "Pre-game seat setup",
+        "ja": "対戦前の席決め",
+        "ko": "시작 전 자리 배치",
+        "zh-Hans": "开局座位表",
+        "zh-Hant": "開局座位表"
       },
       "summary": {
-        "en": "Pre-game lobby for managing seats, AI bots, watch-only mode, and per-seat models and styles, in five languages.",
-        "ja": "対戦前に席の調整、AI の追加・削除、観戦モード、AI ごとのモデルとスタイル選択をまとめて提供します。5 言語対応。",
-        "ko": "게임 시작 전 좌석 구성, AI 추가·제거, 관전 모드, AI별 모델과 스타일 선택을 바로 붙여 쓸 수 있어요. 5개 언어 지원.",
-        "zh-Hans": "开局前让玩家安排座位、增减 AI、开纯观战，并为每位 AI 挑选模型和风格，内置五种语言。",
-        "zh-Hant": "開局前讓玩家安排座位、增減 AI、開純觀戰，並為每位 AI 挑選模型與風格，五語內建。"
+        "en": "Seat players and AI before a match, and pick each AI’s model and style.",
+        "ja": "対戦前に人と AI の席を決め、AI ごとにモデルとスタイルを選べます。",
+        "ko": "게임 시작 전에 사람과 AI의 자리를 정하고, AI마다 모델과 스타일을 골라요.",
+        "zh-Hans": "开局前安排真人与 AI 座位，并给每位 AI 选模型与风格。",
+        "zh-Hant": "開局前安排真人與 AI 座位，並替每位 AI 選模型與風格。"
       },
       "rating": "G",
       "license": "MIT",
@@ -95,22 +95,22 @@
     },
     {
       "id": "community/beat-pager",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Beat-by-beat dialogue reader",
-        "ja": "セリフ送りリーダー",
-        "ko": "대사 컷별 리더",
-        "zh-Hans": "对话分拍阅读器",
-        "zh-Hant": "對話分拍閱讀器"
+        "en": "Line-by-line dialogue box",
+        "ja": "一文ずつ進む会話ボックス",
+        "ko": "한 문장씩 보는 대화창",
+        "zh-Hans": "逐句对话框",
+        "zh-Hant": "逐句對話框"
       },
       "summary": {
-        "en": "Splits streaming AI replies into dialogue beats with speaker and expression parsing so players tap to advance or finish each beat, in five languages.",
-        "ja": "ストリーミング中の AI 返信を話者や表情つきの 1 コマずつに自動分割し、タップで送りや全文表示ができます。5 言語対応。",
-        "ko": "스트리밍 중인 AI 답변을 화자와 표정이 담긴 한 컷씩으로 자동 분할해, 탭으로 넘기거나 현재 컷을 바로 완성해요. 5개 언어 지원.",
-        "zh-Hans": "把 AI 流式回复自动拆成一拍一拍的对话框和说话人表情，玩家点一下推进或补完当拍，内置五种语言。",
-        "zh-Hant": "把 AI 串流回覆自動拆成一拍一拍的對話框與說話者表情，玩家點一下推進或補完當拍，五語內建。"
+        "en": "Splits AI replies into short lines that players tap through one at a time.",
+        "ja": "AI の返信を短く区切り、タップするたびに次のセリフへ進みます。",
+        "ko": "AI 답변을 짧게 나눠서, 플레이어가 누를 때마다 다음 대사를 보여줘요.",
+        "zh-Hans": "把 AI 回复拆成一句一句，玩家点一下看下一句。",
+        "zh-Hant": "把 AI 回覆拆成一句一句，玩家點一下看下一句。"
       },
       "keywords": [
         "adv",
@@ -132,22 +132,22 @@
     },
     {
       "id": "community/chat-check-roll",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Chat skill checks and visual dice roller",
-        "ja": "チャット判定・ダイスロールカード",
-        "ko": "채팅 판정·주사위 굴림 카드",
-        "zh-Hans": "聊天检定与视觉掷骰卡片",
-        "zh-Hant": "聊天檢定與視覺擲骰卡片"
+        "en": "Dice checks",
+        "ja": "ダイス判定",
+        "ko": "주사위 판정",
+        "zh-Hans": "掷骰检定",
+        "zh-Hant": "擲骰檢定"
       },
       "summary": {
-        "en": "Resolves d20, d100 (CoC), 2d6 (PbtA), and opposed skill checks in deterministic code with a visual rolling dice card and a hidden-DC firewall so the AI narrates the real outcome without fudging rolls.",
-        "ja": "d20・d100（CoC）・2d6（PbtA）・対抗判定をプログラムで確定計算し、ダイス演出カードと非公開目標値ファイアウォールで AI の手加減を防ぎます。",
-        "ko": "d20·d100(CoC)·2d6(PbtA)·대항 판정을 코드로 결정적 계산하고, 주사위 연출 카드와 숨겨진 난이도 방화벽으로 AI의 봐주기를 막아 줘요.",
-        "zh-Hans": "用确定性代码计算 d20、d100（CoC）、2d6（PbtA）与对抗检定，附带视觉掷骰卡片与隐藏难度防火墙，把真实成败交给 AI 演出，根治放水。",
-        "zh-Hant": "用確定性程式計算 d20、d100（CoC）、2d6（PbtA）與對抗檢定，附帶視覺擲骰卡片與隱藏難度防火牆，把真實成敗交給 AI 演出，根治放水。"
+        "en": "Decide success or failure with d20, d100 or 2d6, and show the roll in chat.",
+        "ja": "d20・d100・2d6 で成否を決め、ダイスの結果をチャットに表示します。",
+        "ko": "d20, d100, 2d6으로 성공과 실패를 정하고, 주사위 결과를 채팅에 보여줘요.",
+        "zh-Hans": "用 d20、d100 或 2d6 判定成败，并在聊天里显示掷骰结果。",
+        "zh-Hant": "用 d20、d100 或 2d6 判定成敗，並在聊天裡顯示擲骰結果。"
       },
       "keywords": [
         "dice",
@@ -169,22 +169,22 @@
     },
     {
       "id": "community/chat-state-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "Chat & Rule State Sync",
-        "ja": "会話・ルール状態同期",
-        "ko": "대화·규칙 상태 동기화",
-        "zh-Hans": "对话与规则状态同步",
-        "zh-Hant": "對話與規則狀態同步"
+        "en": "Chat state sync",
+        "ja": "チャット状態の同期",
+        "ko": "채팅 상태 동기화",
+        "zh-Hans": "聊天状态同步",
+        "zh-Hant": "聊天狀態同步"
       },
       "summary": {
-        "en": "Keeps chat variables (variables.json, [status] blocks, sdk.state) and code-owned game ledgers in sync across rewinds, forks, regenerations, and conversation switches. Enforces one owner per field and stays inside the 64 KiB save budget.",
-        "ja": "チャット変数（variables.json・[status]・sdk.state）とコード側ルール台帳を双方向同期し、巻き戻し・分岐・再生成・会話切替でも数値ずれを防ぎます。項目ごとに管理者を分け、64 KiB 保存枠に収めます。",
-        "ko": "채팅 변수(variables.json·[status]·sdk.state)와 코드 규칙 장부를 동기화해 되감기·분기·재생성·대화 전환에도 수치가 어긋나지 않게 지킵니다. 항목별 단일 소유권과 64 KiB 저장 한도를 자동으로 관리합니다.",
-        "zh-Hans": "把聊天流状态（variables.json、[status] 区块、sdk.state）与程序规则账本保持同步，回溯、分支、重生与换局都不错位。强制每个字段单一所有者，自动守住 64 KiB 存档预算。",
-        "zh-Hant": "把聊天流狀態（variables.json、[status] 區塊、sdk.state）與程式規則帳本保持同步，回溯、分支、重生與換局都不錯位。強制每個欄位單一所有者，自動守住 64 KiB 存檔預算。"
+        "en": "Syncs card variables and progress after a rewind, regeneration or branch.",
+        "ja": "巻き戻し・再生成・分岐のあとも、カードの変数とゲームの進行をそろえます。",
+        "ko": "되돌리기, 재생성, 분기 뒤에도 카드 변수와 게임 진행을 어긋나지 않게 맞춰줘요.",
+        "zh-Hans": "玩家回溯、重新生成或开分支时，让卡片变量与游戏进度保持一致。",
+        "zh-Hant": "玩家回溯、重新生成或開分支時，讓卡片變數與遊戲進度保持一致。"
       },
       "keywords": [
         "chat",
@@ -204,22 +204,22 @@
     },
     {
       "id": "community/context-kit",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "AI Character & Context Kit",
-        "ja": "AIキャラ・サブ会話キット",
-        "ko": "AI 캐릭터·서브 대화 키트",
-        "zh-Hans": "AI 角色与子对话生成器",
-        "zh-Hant": "AI 角色與子對話產生器"
+        "en": "AI role config generator",
+        "ja": "AI 役割の設定ジェネレーター",
+        "ko": "AI 역할 설정 생성기",
+        "zh-Hans": "AI 角色设定生成器",
+        "zh-Hant": "AI 角色設定產生器"
       },
       "summary": {
-        "en": "One-line generator for natural-speaking AI seats, 1-on-1 NPCs, judges, narrators, and pure-JSON compute sub-contexts. Ships five cache-friendly templates wired to platform voice guides plus static lint guards.",
-        "ja": "自然なセリフで話す AI 座席、1対1 NPC、審判、ナレーター、純JSON計算のサブコンテキストを1行で生成します。キャッシュ最適化済みの5種テンプレートと静的チェックを同梱。",
-        "ko": "자연스럽게 말하는 AI 좌석, 1:1 NPC, 심판, 내레이터, 순수 JSON 연산 서브 컨텍스트를 한 줄로 생성합니다. 캐시 친화적인 5종 템플릿과 정적 안전 검사를 함께 제공합니다.",
-        "zh-Hans": "一行生成会说人话的 AI 桌游座位、1对1 NPC、裁判、旁白与纯 JSON 运算子对话。内置五种高缓存命中模板与静态防呆检查，自动对接平台 voice 文风，不泄露私有提示词。",
-        "zh-Hant": "一行生成會說人話的 AI 桌遊座位、1對1 NPC、裁判、旁白與純 JSON 運算子對話。內建五種高快取命中範本與靜態防呆檢查，自動對接平台 voice 文風，不洩漏私有提示詞。"
+        "en": "Generates config files for separate AI roles: NPCs, judges, narrators and more.",
+        "ja": "NPC・審判・ナレーターなど、独立した AI の設定ファイルをひな形から作ります。",
+        "ko": "NPC, 심판, 내레이터처럼 따로 움직이는 AI의 설정 파일을 템플릿으로 만들어요.",
+        "zh-Hans": "从模板生成 NPC、裁判、旁白等独立 AI 角色的配置文件。",
+        "zh-Hant": "從範本產生 NPC、裁判、旁白等獨立 AI 角色的設定檔。"
       },
       "keywords": [
         "context",
@@ -244,22 +244,22 @@
     },
     {
       "id": "community/engine-godot",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "engine-adapter",
       "engine": "godot",
       "title": {
-        "en": "Godot 4 game engine",
-        "ja": "Godot 4 ゲームエンジン",
-        "ko": "Godot 4 게임 엔진",
-        "zh-Hans": "Godot 4 游戏引擎",
-        "zh-Hant": "Godot 4 遊戲引擎"
+        "en": "Godot 4 engine",
+        "ja": "Godot 4 エンジン",
+        "ko": "Godot 4 엔진",
+        "zh-Hans": "Godot 4 引擎",
+        "zh-Hant": "Godot 4 引擎"
       },
       "summary": {
-        "en": "Runs Godot 4 Web exports inside a card so GDScript scenes can trigger AI turns, sync state, and save progress. Includes a starter project.",
-        "ja": "Godot 4 から Web 出力したゲームをカード内で動かせます。GDScript から直接 AI の手番、状態同期、セーブを扱え、入門プロジェクトも同梱しています。",
-        "ko": "Godot 4에서 웹으로 내보낸 게임을 카드 안에서 실행해요. GDScript에서 바로 AI 차례, 상태 동기화, 저장을 다룰 수 있고 입문 프로젝트도 들어 있어요.",
-        "zh-Hans": "让 Godot 4 导出的网页游戏在卡片里运行，直接从 GDScript 调用 AI、同步状态与存档，附带入门项目。",
-        "zh-Hant": "讓 Godot 4 匯出的網頁遊戲在卡片裡執行，直接從 GDScript 呼叫 AI、同步狀態與存檔，附入門專案。"
+        "en": "Runs Godot 4 web exports in a card and lets GDScript call AI.",
+        "ja": "Godot 4 の Web ゲームをカード内で動かし、GDScript から AI を呼び出せます。",
+        "ko": "Godot 4 웹 게임을 카드에서 실행하고, GDScript에서 AI를 부를 수 있어요.",
+        "zh-Hans": "运行 Godot 4 网页游戏，可从 GDScript 调用 AI。",
+        "zh-Hant": "執行 Godot 4 網頁遊戲，可從 GDScript 呼叫 AI。"
       },
       "rating": "G",
       "license": "MIT",
@@ -267,22 +267,22 @@
     },
     {
       "id": "community/engine-phaser",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "engine-adapter",
       "engine": "phaser",
       "title": {
-        "en": "Phaser 2D game engine",
-        "ja": "Phaser 2D ゲームエンジン",
-        "ko": "Phaser 2D 게임 엔진",
-        "zh-Hans": "Phaser 2D 游戏引擎",
-        "zh-Hant": "Phaser 2D 遊戲引擎"
+        "en": "Phaser 2D engine",
+        "ja": "Phaser 2D エンジン",
+        "ko": "Phaser 2D 엔진",
+        "zh-Hans": "Phaser 2D 引擎",
+        "zh-Hant": "Phaser 2D 引擎"
       },
       "summary": {
-        "en": "Build full-page 2D visuals with Phaser 4, with resize, pause, and audio unlock handled for you. Includes a harbor example.",
-        "ja": "Phaser 4 で全画面の 2D 画面を作れます。サイズ調整、一時停止、音声のアンロックを自動で処理し、港のサンプルも同梱しています。",
-        "ko": "Phaser 4로 전체 화면 2D 그래픽을 만들 수 있어요. 크기 조절, 일시 정지, 오디오 잠금 해제를 알아서 처리하며 항구 예제가 들어 있어요.",
-        "zh-Hans": "用 Phaser 4 做全页 2D 画面，自动处理缩放、暂停和音效解锁，附带港口示例。",
-        "zh-Hant": "用 Phaser 4 做全頁 2D 畫面，自動處理縮放、暫停與音效解鎖，附港口範例。"
+        "en": "Full-page 2D scenes in Phaser 4, with resizing, pausing and audio handled.",
+        "ja": "Phaser 4 で全画面の 2D を描き、拡大縮小・一時停止・音声の有効化を自動で行います。",
+        "ko": "Phaser 4로 전체 화면 2D를 만들고, 크기 조절·일시정지·소리 켜기를 알아서 처리해요.",
+        "zh-Hans": "用 Phaser 4 做全页 2D 画面，自动处理缩放、暂停与音效启用。",
+        "zh-Hant": "用 Phaser 4 做全頁 2D 畫面，自動處理縮放、暫停與音效啟用。"
       },
       "rating": "G",
       "license": "MIT",
@@ -290,22 +290,22 @@
     },
     {
       "id": "community/engine-three",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "engine-adapter",
       "engine": "three",
       "title": {
-        "en": "Three.js 3D scene engine",
-        "ja": "Three.js 3D シーンエンジン",
-        "ko": "Three.js 3D 씬 엔진",
-        "zh-Hans": "Three.js 3D 场景引擎",
-        "zh-Hant": "Three.js 3D 場景引擎"
+        "en": "Three.js 3D engine",
+        "ja": "Three.js 3D エンジン",
+        "ko": "Three.js 3D 엔진",
+        "zh-Hans": "Three.js 3D 引擎",
+        "zh-Hant": "Three.js 3D 引擎"
       },
       "summary": {
-        "en": "Build full-page 3D scenes with Three.js, with camera, click picking, and GPU cleanup handled for you. Includes a harbor example.",
-        "ja": "Three.js で全画面の 3D シーンを作れます。カメラ、クリック選択、GPU リソースの解放を自動で処理し、港のサンプルも同梱しています。",
-        "ko": "Three.js로 전체 화면 3D 씬을 만들 수 있어요. 카메라, 클릭 선택, GPU 리소스 정리를 알아서 처리하며 항구 예제가 들어 있어요.",
-        "zh-Hans": "用 Three.js 做全页 3D 场景，自动处理镜头、点击选取和资源释放，附带港口示例。",
-        "zh-Hant": "用 Three.js 做全頁 3D 場景，自動處理鏡頭、點擊選取與資源釋放，附港口範例。"
+        "en": "Full-page 3D scenes in Three.js, with camera, picking and cleanup handled.",
+        "ja": "Three.js で全画面の 3D を描き、カメラ・クリック判定・後片付けを自動で行います。",
+        "ko": "Three.js로 전체 화면 3D를 만들고, 카메라·클릭 선택·자원 정리를 알아서 처리해요.",
+        "zh-Hans": "用 Three.js 做全页 3D 场景，自动处理镜头、点击与资源释放。",
+        "zh-Hant": "用 Three.js 做全頁 3D 場景，自動處理鏡頭、點選與資源釋放。"
       },
       "rating": "G",
       "license": "MIT",
@@ -313,22 +313,22 @@
     },
     {
       "id": "community/game-barrier",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Full-page game return and notices",
-        "ja": "全画面ゲームの戻るボタンと案内画面",
-        "ko": "전체 화면 게임 복귀와 안내",
-        "zh-Hans": "全页游戏返回与提示",
-        "zh-Hant": "全頁遊戲返回與提示"
+        "en": "Back button and error notices",
+        "ja": "戻るボタンとエラー表示",
+        "ko": "뒤로 가기와 오류 안내",
+        "zh-Hans": "全页返回键与错误提示",
+        "zh-Hant": "全頁返回鍵與錯誤提示"
       },
       "summary": {
-        "en": "Ready-made back button, Back to game entry, and error or restore notices for full-page games, in five languages.",
-        "ja": "全画面ゲームに必要な会話へ戻るボタン、「ゲームに戻る」入口、エラーや復元の案内をまとめて用意します。5 言語対応。",
-        "ko": "전체 화면 게임에 필요한 대화로 돌아가기 버튼, “게임으로” 입구, 오류·복원 안내 화면을 바로 쓸 수 있어요. 5개 언어 지원.",
-        "zh-Hans": "全页游戏的返回按钮、“回到游戏”入口和出错还原提示，装上就能用，内置五种语言。",
-        "zh-Hant": "全頁遊戲的返回鍵、「回到遊戲」入口和出錯還原提示，裝上就有，五語內建。"
+        "en": "A back button, a return-to-game entry, and error notices with action buttons.",
+        "ja": "戻るボタン、ゲームへ戻る入口、エラー時の説明と対処ボタンを用意します。",
+        "ko": "뒤로 가기, 게임으로 돌아가는 버튼, 오류가 났을 때의 설명과 대응 버튼을 제공해요.",
+        "zh-Hans": "提供返回键、“回到游戏”入口，以及出错时的说明与处理按钮。",
+        "zh-Hant": "提供返回鍵、「回到遊戲」入口，以及出錯時的說明與處理按鈕。"
       },
       "rating": "G",
       "license": "MIT",
@@ -336,22 +336,22 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.9.10",
+      "version": "1.9.11",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "Game rules and save core",
-        "ja": "ゲームルールとセーブコア",
-        "ko": "게임 규칙과 저장 코어",
-        "zh-Hans": "游戏规则与存档核心",
-        "zh-Hant": "遊戲規則與存檔核心"
+        "en": "Game rules and saves",
+        "ja": "ゲームルールとセーブ",
+        "ko": "게임 규칙과 저장",
+        "zh-Hans": "游戏规则与存档",
+        "zh-Hant": "遊戲規則與存檔"
       },
       "summary": {
-        "en": "Manages game rules, saves, and replay so AI moves follow the same checks and reloads keep progress.",
-        "ja": "ゲームのルール管理、セーブ、リプレイをまとめて担当します。AI の操作も同じチェックを通るため、再読み込みしても進行が消えません。",
-        "ko": "게임 규칙, 저장, 리플레이를 한곳에서 관리해요. AI 동작도 같은 검증을 거치고, 새로고침해도 진행 상황이 유지돼요.",
-        "zh-Hans": "帮游戏管规则、存档和回放，AI 操作也走同一套校验，刷新不丢进度。",
-        "zh-Hant": "替遊戲管規則、存檔與重播，AI 操作也走同一套檢查，重整不怕掉進度。"
+        "en": "Handles rules, saves and replays; player and AI moves pass the same checks.",
+        "ja": "ルール・セーブ・リプレイを管理し、人と AI の操作を同じ基準で確かめます。",
+        "ko": "규칙, 저장, 다시 보기를 관리하고, 사람과 AI의 행동을 같은 기준으로 확인해요.",
+        "zh-Hans": "管理规则、存档与重播，玩家和 AI 的操作走同一套检查。",
+        "zh-Hant": "管理規則、存檔與重播，玩家和 AI 的操作走同一套檢查。"
       },
       "rating": "G",
       "license": "MIT",
@@ -359,22 +359,22 @@
     },
     {
       "id": "community/game-flow-shell",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Title, Pause, Result & Loading Screens",
-        "ja": "タイトル・一時停止・結果・読込画面",
-        "ko": "타이틀·일시정지·결과·로딩 화면",
-        "zh-Hans": "标题、暂停、结算与加载画面",
-        "zh-Hant": "標題、暫停、結算與載入畫面"
+        "en": "Title and result screens",
+        "ja": "タイトルと結果の画面",
+        "ko": "타이틀과 결과 화면",
+        "zh-Hans": "标题与结算画面",
+        "zh-Hant": "標題與結算畫面"
       },
       "summary": {
-        "en": "Drop-in title screen (start, continue save, difficulty, rules), pause menu (resume, restart, save code), result screen with score copy, and asset loading bar—dark/light and five languages built in.",
-        "ja": "タイトル（開始・つづき・難易度・遊び方）、一時停止（再開・やり直し・セーブコード）、結果（スコア共有）、素材ローディングの 4 画面を一括提供。明暗テーマ・5 言語対応。",
-        "ko": "타이틀(시작·이어하기·난이도·규칙), 일시정지(재개·다시 시작·저장 코드), 결과(전적 복사), 리소스 로딩 4개 화면을 한 번에 제공해요. 다크·라이트와 5개 언어 내장.",
-        "zh-Hans": "小游戏必备四张标准画面一次备齐：标题开局页（开始／继续存档／难度／玩法）、暂停菜单（存档码导入导出）、胜负结算战报与资源加载进度条，自带深浅色与五种语言。",
-        "zh-Hant": "小遊戲必備四張標準畫面一次備齊：標題開局頁（開始／繼續存檔／難度／玩法）、暫停選單（存檔碼匯入匯出）、勝負結算戰報與資源載入進度條，內建深淺色與五種語言。"
+        "en": "Ready-made title, pause, result and loading screens for your game.",
+        "ja": "タイトル・一時停止・結果・読み込みの 4 つの画面をそのまま使えます。",
+        "ko": "타이틀, 일시정지, 결과, 로딩 네 가지 화면을 바로 쓸 수 있어요.",
+        "zh-Hans": "提供标题、暂停、结算与加载四种画面。",
+        "zh-Hant": "提供標題、暫停、結算與載入四種畫面。"
       },
       "keywords": [
         "title-screen",
@@ -397,22 +397,22 @@
     },
     {
       "id": "community/game-fsm",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "library",
       "engine": "none",
       "title": {
-        "en": "Turn Phases & Cooldown State Machine",
-        "ja": "ターン進行・クールダウン状態機械",
-        "ko": "턴 단계·쿨다운 상태 머신",
-        "zh-Hans": "回合阶段与冷却状态机",
-        "zh-Hant": "回合階段與冷卻狀態機"
+        "en": "Turn phases and cooldowns",
+        "ja": "ターンの段階とクールダウン",
+        "ko": "턴 단계와 쿨타임",
+        "zh-Hans": "回合阶段与冷却",
+        "zh-Hant": "回合階段與冷卻"
       },
       "summary": {
-        "en": "Pure-JSON finite state machine and turn cooldown timers for games: lock commands by phase so players cannot act during AI turns or after game over, with 100% replay-safe state.",
-        "ja": "ゲームのフェーズ遷移とスキルクールダウンを純粋な JSON 状態で管理します。AI 行動中や決着後の誤操作を防ぎ、セーブやリプレイとも完全に整合します。",
-        "ko": "게임의 턴 단계 전환과 스킬 쿨다운을 순수 JSON 상태로 관리해요. AI 차례나 결산 중 잘못된 입력을 막아 주고 저장·리플레이와 100% 일치해요.",
-        "zh-Hans": "管好游戏的回合阶段切换与技能冷却倒数：AI 思考或结算时自动锁住不可点指令，纯 JSON 状态 100% 兼容存档与重播校验。",
-        "zh-Hant": "管好遊戲的回合階段切換與技能冷卻倒數：AI 思考或結算時自動鎖住不可點指令，純 JSON 狀態 100% 相容存檔與重播校驗。"
+        "en": "Tracks turn phases and skill cooldowns, and blocks moves not allowed yet.",
+        "ja": "ターンの段階とスキルの再使用時間を管理し、今できない操作を止めます。",
+        "ko": "턴 단계와 스킬 쿨타임을 관리하고, 지금 쓸 수 없는 행동을 막아줘요.",
+        "zh-Hans": "管理回合阶段与技能冷却，拦下当前阶段不能用的操作。",
+        "zh-Hant": "管理回合階段與技能冷卻，擋下目前階段不能用的操作。"
       },
       "keywords": [
         "fsm",
@@ -434,22 +434,22 @@
     },
     {
       "id": "community/game-hud-kit",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Game header and components drawer",
-        "ja": "ゲームヘッダーとコンポーネント一覧",
-        "ko": "게임 상단 바와 컴포넌트 서랍",
-        "zh-Hans": "游戏顶栏与组件抽屉",
-        "zh-Hant": "遊戲頂欄與組件抽屜"
+        "en": "Game top bar",
+        "ja": "ゲーム上部バー",
+        "ko": "게임 상단 바",
+        "zh-Hans": "游戏顶栏",
+        "zh-Hant": "遊戲頂欄"
       },
       "summary": {
-        "en": "Provides a standard game header, phase banners, brief tips, and a components drawer so players and authors can inspect and install what a card uses, in five languages.",
-        "ja": "ゲームのヘッダー、フェーズ表示、短いガイド、使用コンポーネント一覧の引き出しをまとめて用意します。5 言語対応。",
-        "ko": "게임 상단 바, 단계 배너, 짧은 안내 줄, 사용 컴포넌트 서랍을 한 번에 제공해요. 5개 언어 지원.",
-        "zh-Hans": "游戏顶栏、阶段横幅、轻量引导条和组件抽屉一次备齐，让玩家和作者随时查看本卡使用的官方组件，内置五种语言。",
-        "zh-Hant": "遊戲頂欄、階段橫幅、輕量引導條與組件抽屜一次備齊，讓玩家與作者隨時查看本卡使用的官方組件，五語內建。"
+        "en": "A top bar, phase banners and tips, plus a list of the components a card uses.",
+        "ja": "上部バー・段階の見出し・操作のヒントを表示し、使用中のコンポーネントも一覧にします。",
+        "ko": "상단 바, 단계 배너, 조작 도움말을 보여주고, 카드에 쓰인 컴포넌트도 나열해요.",
+        "zh-Hans": "显示顶栏、阶段横幅与操作提示，并列出这张卡用了哪些组件。",
+        "zh-Hant": "顯示頂欄、階段橫幅與操作提示，並列出這張卡用了哪些組件。"
       },
       "rating": "G",
       "license": "MIT",
@@ -457,22 +457,22 @@
     },
     {
       "id": "community/game-juice",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "library",
       "engine": "none",
       "title": {
-        "en": "Game juice and feel",
-        "ja": "ゲーム手触り・演出キット",
-        "ko": "게임 타격감·연출 키트",
-        "zh-Hans": "游戏手感与反馈核心",
-        "zh-Hant": "遊戲手感與回饋核心"
+        "en": "Hit and impact effects",
+        "ja": "ヒット演出",
+        "ko": "타격감 효과",
+        "zh-Hans": "打击感效果",
+        "zh-Hant": "打擊感效果"
       },
       "summary": {
-        "en": "Game juice adds screen shake, deadlock-safe hitstop, hit flash, pooled floating text, elastic punch, tweens, and same-frame sfx-synth cues to DOM, Canvas, Phaser, and Three.js games.",
-        "ja": "画面揺れ、デッドロック防止ヒットストップ、被弾フラッシュ、フローティング数値、バウンス補間、sfx-synth 同フレーム連携を DOM・Canvas・Phaser・Three.js に追加します。",
-        "ko": "화면 흔들림, 데드락 방지 히트스톱, 피격 플래시, 플로팅 데미지 텍스트, 탄성 보간, sfx-synth 동시 프레임 연동을 DOM·Canvas·Phaser·Three.js 게임에 더해 줍니다.",
-        "zh-Hans": "为 DOM、Canvas、Phaser 与 Three.js 游戏提供画面震动、防死锁顿帧、受击闪白、飘字池、弹性缩放补间与同帧音效联动，零素材即可做出扎实打击感。",
-        "zh-Hant": "為 DOM、Canvas、Phaser 與 Three.js 遊戲提供畫面震動、防死鎖頓幀、受擊閃白、飄字池、彈性縮放補間與同幀音效聯動，免素材即可做出扎實打擊感。"
+        "en": "Adds screen shake, hit pauses, hit flashes and floating numbers.",
+        "ja": "画面の揺れ、ヒットストップ、被弾時の点滅、浮かぶ数字を加えます。",
+        "ko": "화면 흔들림, 짧은 멈춤, 피격 번쩍임, 떠오르는 숫자를 더해줘요.",
+        "zh-Hans": "给画面加上震动、顿帧、受击闪白与飘字。",
+        "zh-Hant": "替畫面加上震動、頓幀、受擊閃白與飄字。"
       },
       "keywords": [
         "震動",
@@ -502,22 +502,22 @@
     },
     {
       "id": "community/game-rng-kit",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "library",
       "engine": "none",
       "title": {
-        "en": "Deterministic RNG, dice, decks, and daily seeds",
-        "ja": "再現可能なランダム・ダイス・山札・日替わりシード",
-        "ko": "결정적 랜덤·주사위·덱·일일 시드 도구",
-        "zh-Hans": "可重现随机、骰子公式、牌堆与每日种子",
-        "zh-Hant": "可重現隨機、骰子公式、牌堆與每日種子"
+        "en": "Random draws, dice and decks",
+        "ja": "乱数・ダイス・山札",
+        "ko": "랜덤, 주사위, 카드 덱",
+        "zh-Hans": "随机、骰子与牌堆",
+        "zh-Hant": "隨機、骰子與牌堆"
       },
       "summary": {
-        "en": "Gives your game deterministic weighted draws, soft and hard pity rolls, RPG dice formulas (2d6+3, 2d20kh1), pure-JSON card decks with auto-reshuffle, and globally matching UTC daily seeds.",
-        "ja": "重み付き抽選、仮天井・天井判定、RPG ダイス式（2d6+3・2d20kh1）、自動シャッフル付き JSON 山札、世界共通の UTC 日替わりシードを再現可能に計算します。",
-        "ko": "가중치 뽑기, 소프트·하드 천장, RPG 주사위 식(2d6+3·2d20kh1), 자동 셔플 JSON 카드 덱, 전 세계 공통 UTC 일일 시드를 결정적으로 계산해요.",
-        "zh-Hans": "为游戏提供可重现的加权抽取、软硬保底、RPG 骰子公式（2d6+3、2d20kh1）、自动重洗的纯 JSON 牌堆，以及全球统一的 UTC 每日挑战种子。",
-        "zh-Hant": "為遊戲提供可重現的加權抽取、軟硬保底、RPG 骰子公式（2d6+3、2d20kh1）、自動重洗的純 JSON 牌堆，以及全球統一的 UTC 每日挑戰種子。"
+        "en": "Repeatable randomness: weighted draws, dice formulas, card decks, daily seeds.",
+        "ja": "何度でも同じ結果を再現できる乱数です。重み付き抽選・ダイス式・山札・日替わりに対応。",
+        "ko": "똑같이 재현되는 랜덤이에요. 가중치 뽑기, 주사위 식, 카드 덱, 일일 시드를 지원해요.",
+        "zh-Hans": "生成可复现的随机结果，支持加权抽取、骰子公式、牌堆与每日种子。",
+        "zh-Hant": "產生可重現的隨機結果，支援加權抽取、骰子公式、牌堆與每日種子。"
       },
       "keywords": [
         "rng",
@@ -539,22 +539,22 @@
     },
     {
       "id": "community/game-turn-ux",
-      "version": "1.13.3",
+      "version": "1.13.4",
       "kind": "ui",
       "engine": "none",
       "title": {
         "en": "AI turn status bar",
-        "ja": "AI ターン状態バー",
-        "ko": "AI 턴 상태 표시줄",
+        "ja": "AI ターンの状態バー",
+        "ko": "AI 턴 상태 바",
         "zh-Hans": "AI 回合状态条",
         "zh-Hant": "AI 回合狀態條"
       },
       "summary": {
-        "en": "Turns AI thinking, cooldown countdowns, progress checks, and failures into a single status bar, in five languages.",
-        "ja": "AI の思考中、待機カウントダウン、進行確認、失敗案内を 1 行の状態バーで自動表示します。5 言語対応。",
-        "ko": "AI 생각 중, 대기 카운트다운, 진행 확인, 실패 안내를 한 줄 상태 표시줄로 자동 표시해요. 5개 언어 지원.",
-        "zh-Hans": "自动把 AI 思考中、冷却倒计时、进度核对和失败结果转成单行状态条，内置五种语言。",
-        "zh-Hant": "自動把 AI 思考中、冷卻倒數、進度核對與失敗結果轉成單行狀態條，五語內建。"
+        "en": "One line that shows when AI is thinking or cooling down, or why it failed.",
+        "ja": "AI の思考中・待ち時間・失敗の理由を 1 行で表示します。",
+        "ko": "AI가 생각 중인지, 얼마나 기다려야 하는지, 왜 실패했는지 한 줄로 보여줘요.",
+        "zh-Hans": "用一行状态条显示 AI 思考中、冷却倒数与失败原因。",
+        "zh-Hant": "用一行狀態條顯示 AI 思考中、冷卻倒數與失敗原因。"
       },
       "rating": "G",
       "license": "MIT",
@@ -562,22 +562,22 @@
     },
     {
       "id": "community/map-render",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Interactive region map",
-        "ja": "インタラクティブ地域マップ",
-        "ko": "인터랙티브 지역 지도",
-        "zh-Hans": "互动地区地图",
-        "zh-Hant": "互動地區地圖"
+        "en": "Interactive map",
+        "ja": "インタラクティブ地図",
+        "ko": "인터랙티브 지도",
+        "zh-Hans": "互动地图",
+        "zh-Hant": "互動地圖"
       },
       "summary": {
-        "en": "Draw pannable, zoomable, tappable region maps on canvas, with tiled artwork, group borders, and label layout.",
-        "ja": "ドラッグ・拡大縮小・タップできる地域マップをキャンバスに描画します。タイル背景、グループ枠、自動ラベル配置に対応します。",
-        "ko": "캔버스에 드래그·확대·탭할 수 있는 지역 지도를 그려요. 타일 배경, 그룹 외곽선, 자동 라벨 배치를 지원해요.",
-        "zh-Hans": "在画布上画可拖拽、缩放和点选的地区地图，支持分块底图、群组外框和自动标签排版。",
-        "zh-Hant": "在畫布上畫可拖曳、縮放與點選的地區地圖，支援分塊底圖、群組外框和自動標籤排版。"
+        "en": "Draws a map players can drag, zoom and tap to pick regions.",
+        "ja": "ドラッグ・拡大縮小・地域の選択ができる地図を描きます。",
+        "ko": "끌고, 확대하고, 지역을 눌러 고를 수 있는 지도를 그려요.",
+        "zh-Hans": "画出可拖动、缩放并点击选择地区的地图。",
+        "zh-Hant": "畫出可拖曳、縮放並點選地區的地圖。"
       },
       "rating": "G",
       "license": "MIT",
@@ -585,22 +585,22 @@
     },
     {
       "id": "community/multi-context-table",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "kind": "core",
       "engine": "none",
       "title": {
-        "en": "Multi-AI Independent Memory",
-        "ja": "マルチAI 独立記憶",
-        "ko": "멀티 AI 독립 기억",
-        "zh-Hans": "多 AI 独立记忆",
-        "zh-Hant": "多 AI 獨立記憶"
+        "en": "Separate memory per AI",
+        "ja": "AI ごとに別の記憶",
+        "ko": "AI마다 다른 기억",
+        "zh-Hans": "多 AI 各自记忆",
+        "zh-Hant": "多 AI 各自記憶"
       },
       "summary": {
-        "en": "Lets several AI characters take turns at one table while keeping their own secrets, for Werewolf, auctions, negotiations, and palace intrigue.",
-        "ja": "複数の AI キャラが同じ卓で順番に行動し、それぞれ自分が知るべきことだけを把握します。人狼、オークション、交渉、宮廷の暗躍などにそのまま使えます。",
-        "ko": "여러 AI 캐릭터가 한 테이블에서 차례로 행동하고, 각자 알아야 할 정보만 따로 기억해요. 늑대인간·마피아, 경매, 협상, 궁중 암투 같은 카드에 두루 쓸 수 있어요.",
-        "zh-Hans": "让好几位 AI 角色同桌轮流行动，每个人只知道自己该知道的事，狼人杀、拍卖、谈判、宫斗暗线都用得上。",
-        "zh-Hant": "讓好幾位 AI 角色同桌輪流行動，每個人只知道自己該知道的事，狼人殺、拍賣、談判、宮鬥暗線都用得上。"
+        "en": "Several AI characters take turns at one table, each seeing only what it should.",
+        "ja": "複数の AI が同じ卓で順番に行動し、それぞれ自分が知ってよいことだけを見ます。",
+        "ko": "여러 AI가 한 테이블에서 번갈아 행동하고, 각자 알아야 할 것만 볼 수 있어요.",
+        "zh-Hans": "让多位 AI 角色同桌轮流行动，各自只看得到自己该知道的事。",
+        "zh-Hant": "讓多位 AI 角色同桌輪流行動，各自只看得到自己該知道的事。"
       },
       "rating": "G",
       "license": "MIT",
@@ -608,22 +608,22 @@
     },
     {
       "id": "community/particle-fx",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "library",
       "engine": "none",
       "title": {
-        "en": "Zero-texture 2D particles",
-        "ja": "素材不要 2D パーティクル",
-        "ko": "무에셋 2D 파티클 효과",
-        "zh-Hans": "零素材 2D 粒子特效",
-        "zh-Hant": "零素材 2D 粒子特效"
+        "en": "2D particle effects",
+        "ja": "2D パーティクル",
+        "ko": "2D 파티클 효과",
+        "zh-Hans": "2D 粒子特效",
+        "zh-Hant": "2D 粒子特效"
       },
       "summary": {
-        "en": "Zero-texture Canvas 2D overlay particles with sparks, explosions, confetti, coin showers, hit rings, slashes, heal glows, and ambient weather for DOM, Canvas, Phaser, and Three.js games.",
-        "ja": "画像素材なしで火花、爆発、紙吹雪、コインシャワー、衝撃波リング、斬撃、回復光、環境パーティクルを DOM・Canvas・Phaser・Three.js の画面上に 60fps で重ねます。",
-        "ko": "이미지 없이 불꽃, 폭발, 색종이, 코인 샤워, 충격파 링, 참격, 회복 빛, 환경 파티클을 DOM·Canvas·Phaser·Three.js 화면 위에 60fps로 겹쳐 그려 줍니다.",
-        "zh-Hans": "零贴图 2D 覆盖层粒子画布，内置火花、爆炸、彩带、金币雨、冲击波环、刀光、治疗光点与环境雪花余烬，支持 DOM、Canvas、Phaser 与 Three.js 稳跑 60fps。",
-        "zh-Hant": "免貼圖 2D 覆蓋層粒子畫布，內建火花、爆炸、彩帶、金幣雨、衝擊波環、刀光、治療光點與環境雪花餘燼，支援 DOM、Canvas、Phaser 與 Three.js 穩跑 60fps。"
+        "en": "Sparks, confetti, snow and more, with no image files needed.",
+        "ja": "画像素材なしで、火花・紙吹雪・雪などのパーティクルを再生できます。",
+        "ko": "이미지 없이도 불꽃, 색종이, 눈 같은 파티클을 보여줄 수 있어요.",
+        "zh-Hans": "不用图片素材，就能播放火花、彩带、雪花等粒子。",
+        "zh-Hant": "不用圖片素材，就能播放火花、彩帶、雪花等粒子。"
       },
       "keywords": [
         "粒子",
@@ -653,22 +653,22 @@
     },
     {
       "id": "community/rpg-sheet-kit",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "RPG inventory, relations and quest sheet",
-        "ja": "RPG持ち物・関係・任務シート",
-        "ko": "RPG 가방·관계·임무 시트",
-        "zh-Hans": "RPG 背包、关系与任务账本",
-        "zh-Hant": "RPG 背包、關係與任務帳本"
+        "en": "Inventory, relations, quests",
+        "ja": "持ち物・関係・クエスト",
+        "ko": "인벤토리, 관계, 퀘스트 창",
+        "zh-Hans": "背包、关系与任务面板",
+        "zh-Hant": "背包、關係與任務面板"
       },
       "summary": {
-        "en": "Adds an item bag with equipment bonuses, multi-axis relationship meters with non-spoiler fuzzy bands, and a quest and countdown ledger that fills chat drafts on tap.",
-        "ja": "テキスト冒険カードに装備補正付きの持ち物、ネタバレを防ぐ曖昧帯対応の人物関係メーター、手順と期限つきの任務帳を追加します。押すだけで入力欄に下書きが入ります。",
-        "ko": "텍스트 어드벤처 카드에 장비 보정이 붙는 가방, 스포일러를 가리는 모호 구간 관계 게이지, 단계와 카운트다운이 있는 임무 장부를 더해요. 항목을 누르면 입력창에 행동 초안이 채워져요.",
-        "zh-Hans": "给文字冒险卡加上背包与装备加成、支持模糊区间的多维关系仪表，以及任务步骤与倒数账本；点道具就能把行动草稿填入输入框，内置五种语言。",
-        "zh-Hant": "幫文字冒險卡加上背包與裝備加成、支援模糊區間的多維關係儀表，以及任務步驟與倒數帳本；點道具就能把行動草稿填入輸入框，五語內建。"
+        "en": "Adds items and gear, character relationships and quest progress to text games.",
+        "ja": "テキスト冒険カードに、持ち物と装備・人物との関係・クエストの進行を加えます。",
+        "ko": "텍스트 모험 카드에 아이템과 장비, 인물 관계, 퀘스트 진행을 더해줘요.",
+        "zh-Hans": "给文字冒险卡加上物品装备、角色关系与任务进度。",
+        "zh-Hant": "替文字冒險卡加上物品裝備、角色關係與任務進度。"
       },
       "rating": "G",
       "license": "MIT",
@@ -676,22 +676,22 @@
     },
     {
       "id": "community/sfx-synth",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "library",
       "engine": "none",
       "title": {
-        "en": "Procedural SFX Synth",
-        "ja": "パラメトリック効果音シンセ",
-        "ko": "파라미터 효과음 엔진",
-        "zh-Hans": "参数音效引擎",
-        "zh-Hant": "參數音效引擎"
+        "en": "Sound effect synth",
+        "ja": "効果音シンセ",
+        "ko": "효과음 합성기",
+        "zh-Hans": "音效合成器",
+        "zh-Hant": "音效合成器"
       },
       "summary": {
-        "en": "Zero-asset procedural sfx and sfxr-style Web Audio synthesizer with 32 game presets and deterministic text-to-sfx prompts.",
-        "ja": "音声ファイル不要で 32 種のゲーム効果音とテキストからの即時生成をこなす Web Audio パラメトリック効果音（sfxr）シンセです。",
-        "ko": "오디오 파일 없이 32가지 게임 효과음 프리셋과 텍스트 기반 즉석 효과음 생성을 제공하는 Web Audio 파라미터 효과음(sfxr) 엔진이에요.",
-        "zh-Hans": "零音频文件的参数音效（sfxr）与 Web Audio 实时合成器，内置 32 组游戏预设与中英文文字描述生成音效。",
-        "zh-Hant": "零音檔的參數音效（sfxr）與 Web Audio 即時合成器，內建 32 組遊戲預設與中英文文字描述生成音效。"
+        "en": "Plays sound effects with no audio files: 32 built in, or describe your own.",
+        "ja": "音声ファイルなしで効果音を鳴らせます。32 種類を内蔵し、言葉からも作れます。",
+        "ko": "소리 파일 없이 효과음을 재생해요. 32가지가 들어 있고, 글로 설명해 만들 수도 있어요.",
+        "zh-Hans": "不用音频文件就能播放音效，内置 32 种，也能用文字描述生成。",
+        "zh-Hant": "不用音檔就能播放音效，內建 32 種，也能用文字描述生成。"
       },
       "keywords": [
         "音效",
@@ -719,22 +719,22 @@
     },
     {
       "id": "community/template-harbor",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "template",
       "engine": "none",
       "title": {
         "en": "Harbor mini-game template",
-        "ja": "港ミニゲームテンプレート",
+        "ja": "港ミニゲームのひな形",
         "ko": "항구 미니게임 템플릿",
         "zh-Hans": "港口小游戏模板",
         "zh-Hant": "港口小遊戲範本"
       },
       "summary": {
-        "en": "A complete cargo-sailing mini-game showing rules, saves, and AI-driven weather. Good starting point for your first game card.",
-        "ja": "船で荷物を運んで売るミニゲーム一式です。ルール、セーブ、AI が天気を決める仕組みを試せて、最初のゲームカードの土台にそのまま使えます。",
-        "ko": "배로 화물을 실어 파는 완성된 미니게임이에요. 규칙, 저장, AI 날씨 결정을 한눈에 볼 수 있어 첫 게임 카드의 출발점으로 좋아요.",
-        "zh-Hans": "开船卖货的完整小游戏，演示规则、存档和 AI 决定天气，适合作为第一张游戏卡的起点。",
-        "zh-Hant": "開船賣貨的完整小遊戲，示範規則、存檔與 AI 決定天氣，適合當第一張遊戲卡的起點。"
+        "en": "A complete cargo-boat game showing rules, saves and weather set by AI.",
+        "ja": "船で荷物を売るミニゲーム一式です。ルール・セーブ・AI が決める天気の実例になります。",
+        "ko": "배로 화물을 파는 완성된 미니게임이에요. 규칙, 저장, AI가 정하는 날씨를 보여줘요.",
+        "zh-Hans": "开船卖货的完整小游戏，演示规则、存档与 AI 决定天气。",
+        "zh-Hant": "開船賣貨的完整小遊戲，示範規則、存檔與 AI 決定天氣。"
       },
       "rating": "G",
       "license": "MIT",
@@ -742,22 +742,22 @@
     },
     {
       "id": "community/virtual-input",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "Touch and keyboard controls",
-        "ja": "タッチ・キーボード操作",
-        "ko": "터치·키보드 조작",
-        "zh-Hans": "触控与键鼠输入",
-        "zh-Hant": "觸控與鍵鼠輸入"
+        "en": "Touch joystick and keys",
+        "ja": "タッチ操作とキー設定",
+        "ko": "터치 조이스틱과 키",
+        "zh-Hans": "触控摇杆与按键",
+        "zh-Hant": "觸控搖桿與按鍵"
       },
       "summary": {
-        "en": "One action map drives touch joysticks and buttons, desktop key hints, and rebinding settings, in five languages.",
-        "ja": "1 つの操作定義でスマホの仮想スティック・ボタン、PC のキー表示、キー設定画面をまとめて用意します。5 言語対応。",
-        "ko": "하나의 동작 정의로 모바일 가상 조이스틱·버튼, PC 키 안내, 키 변경 설정을 한 번에 제공해요. 5개 언어 지원.",
-        "zh-Hans": "一套动作表同时驱动手机虚拟摇杆动作键、电脑键鼠提示卡和改键设置，内置五种语言。",
-        "zh-Hant": "一套動作表同時驅動手機虛擬搖桿動作鍵、電腦鍵鼠提示卡與改鍵設定，五語內建。"
+        "en": "One set of controls for touch joysticks, keyboard and mouse, with rebinding.",
+        "ja": "1 つの操作設定で、スマホのスティック・キーボードとマウス・キー変更に対応します。",
+        "ko": "조작 설정 하나로 터치 조이스틱, 키보드와 마우스, 키 변경을 모두 지원해요.",
+        "zh-Hans": "用同一份操作设置支持手机摇杆、键盘鼠标与自定义按键。",
+        "zh-Hant": "用同一份操作設定支援手機搖桿、鍵盤滑鼠與自訂按鍵。"
       },
       "rating": "G",
       "license": "MIT",
@@ -765,22 +765,22 @@
     },
     {
       "id": "community/wait-stage",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kind": "ui",
       "engine": "none",
       "title": {
-        "en": "AI wait stage & recovery",
-        "ja": "AI 待機演出・エラー復旧",
-        "ko": "AI 대기 연출 및 오류 복구",
-        "zh-Hans": "AI 等待期互动与错误恢复",
-        "zh-Hant": "AI 等待期互動與錯誤恢復"
+        "en": "AI waiting screen",
+        "ja": "AI の待ち時間画面",
+        "ko": "AI 대기 화면",
+        "zh-Hans": "AI 等待画面",
+        "zh-Hant": "AI 等待畫面"
       },
       "summary": {
-        "en": "Turns AI wait time into an interactive staging area with live phase updates, an elapsed timer, and clickable idle activities, plus native retry and model-switch buttons when a turn fails, in five languages.",
-        "ja": "AI の応答待ち時間をフェーズ表示や経過秒数、ミニ演出つき待機ステージに変え、失敗時は公式の再試行・モデル切替ボタンをそのまま出します。5 言語対応。",
-        "ko": "AI 응답 대기 시간을 단계 안내, 경과 초 표시, 가벼운 인터랙션이 있는 대기 무대로 바꾸고, 실패 시 공식 재시도·모델 전환 버튼을 바로 보여줘요. 5개 언어 지원.",
-        "zh-Hans": "把等 AI 回复的空窗变成有过场演出、读秒和小互动的等待舞台，失败时直接显示官方重试和换模型按钮，内置五种语言。",
-        "zh-Hant": "把等 AI 回覆的空窗變成有過場演出、讀秒與小互動的等待舞台，失敗時直接顯示官方重試與換模型按鈕，五語內建。"
+        "en": "Progress and mini interactions while AI replies; retry or switch model on error.",
+        "ja": "AI の返信中に進み具合と小さな遊びを表示し、失敗時は再試行やモデル変更ができます。",
+        "ko": "답변을 기다리는 동안 진행과 놀이를 보여주고, 실패하면 재시도나 모델 변경이 돼요.",
+        "zh-Hans": "等 AI 回复时显示进度与小互动，失败时可重试或换模型。",
+        "zh-Hant": "等 AI 回覆時顯示進度與小互動，失敗時可重試或換模型。"
       },
       "keywords": [
         "loading",
