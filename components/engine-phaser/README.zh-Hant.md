@@ -173,7 +173,7 @@ hearthroom game preview my-game --serve
 
 圖片或音效載入失敗不會讓遊戲停下，場景的 `onEvents` 會收到 `asset:error` 事件。
 
-**更新舊卡時出現 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才會這樣，更新後再執行一次就好。在這之前卡片沒有被改動，照常能用。
+**更新舊卡時出現 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才會這樣，更新 `hearthroom` 後再執行一次就好。在這之前卡片沒有被改動，照常能用。
 
 ```sh
 hearthroom upgrade

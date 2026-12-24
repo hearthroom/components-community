@@ -193,7 +193,7 @@ hearthroom game preview my-game --serve
 
 `ctx.dispatch()` 不抛错，操作不能用时返回 `{ ok: false, error }`。
 
-**更新旧卡时出现 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才会这样，更新后再运行一次就好。在这之前卡片没有被改动，照常能用。
+**更新旧卡时出现 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才会这样，升级 `hearthroom` 后再运行一次就好。在这之前卡片没有被改动，照常能用。
 
 ```sh
 hearthroom upgrade

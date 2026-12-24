@@ -173,7 +173,7 @@ hearthroom game preview my-game --serve
 
 画像や音声の読み込みに失敗してもゲームは止まりません。シーンの `onEvents` が `asset:error` イベントを受け取ります。
 
-**古いカードの更新で `conflicting sources for game-core` と表示される場合**：`hearthroom` 0.13.42 以前でだけ起こります。`hearthroom` を更新してから、もう一度実行してください。それまではカードは変更されていないので、そのまま使えます。
+**古いカードの更新で `conflicting sources for game-core` と表示される場合**：`hearthroom` 0.13.42 以前のバージョンでのみ起こります。`hearthroom` を更新してから、もう一度実行してください。それまでカードは変更されないので、そのまま使えます。
 
 ```sh
 hearthroom upgrade

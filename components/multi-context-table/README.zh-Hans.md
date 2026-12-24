@@ -277,7 +277,7 @@ hearthroom game preview my-game --serve
 | `eliminated seat "…" cannot begin an AI turn` | 这个座位已经出局。 |
 | `StepDef must set replay: "none"…` | 步骤请用 `defineTableStep` 创建。 |
 
-**更新旧卡时出现 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才会这样，更新后再运行一次就好。在这之前卡片没有被改动，照常能用。
+**更新旧卡时出现 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才会这样，升级 `hearthroom` 后再运行一次就好。在这之前卡片没有被改动，照常能用。
 
 ```sh
 hearthroom upgrade
