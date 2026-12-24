@@ -12,7 +12,7 @@ Hearthroom provides the platform. The components here are maintained by the comm
 - the catalog and the website
 - removing something for a legal, licence or safety reason, with the reason given in public where possible
 
-The [`official` source](https://github.com/hearthroom/components) is a separate repository that holds stable copies of the core components. This document does not cover it.
+The [`official` source](https://github.com/hearthroom/components) holds stable copies of the five core components. It is synced from this repository and is not edited directly, so the versions here can be newer. To report a problem or change a core component, do it here.
 
 ## Roles
 

@@ -78,7 +78,7 @@ Keep one pull request to one component. If component B needs a new component A, 
 
 A community maintainer then approves the pull request on GitHub and merges it. GitHub does not let anyone approve their own pull request, so another maintainer does this for a maintainer's own work.
 
-`game-core`, the `engine-*` components and `multi-context-table` follow the same rules. A change that breaks existing use gets a new major version, so cards stay on the version they installed until their author updates.
+`game-core`, the `engine-*` components and `multi-context-table` follow the same rules. Their issues and pull requests belong here too: the [`official` source](https://github.com/hearthroom/components) only copies stable versions from this repository. A change that breaks existing use gets a new major version, so cards stay on the version they installed until their author updates.
 
 GitHub blocks a merge until the `source` check passes and one approval is given. The tests should pass too. If one fails for a reason that is not yours, say so in the pull request.
 
