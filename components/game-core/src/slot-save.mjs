@@ -277,6 +277,10 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     active = { key: null, keys: new Map(), conversation, unread: true };
     return false;
   }
+  const letGo = () => { if (active?.key) unreadable(active.conversation); };
+
+  /** The chat being played is not known: no slot is its own until it is. */
+  function unbind() { active = null; }
 
   /** Switch to the slot this conversation plays in (or an empty one). false: it has one that cannot
    * be read. */
@@ -296,6 +300,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     } catch {
       return unreadable(conversation);
     }
+  }
+
+  /** Whether any chat has a game of this card here. */
+  function holdsAny() {
+    try { return store.list().some((row) => !row.legacy) || Object.keys(live.rows()).length > 0; } catch { return true; }
   }
 
   function unsettled(slot) {
@@ -372,5 +381,5 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     turnSettled() { outcomes += 1; if (active) active.settled = outcomes; },
     /** How many turns have had their outcome: what a checkpoint made now holds. */
     outcomes: () => outcomes,
-    save: virtual, bind, retire, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
+    save: virtual, bind, unbind, letGo, retire, holdsAny, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 30589,
-      "sha256": "546077732ff663910b2e23ba14e4121640bf7e4b551e0051c07110e8842a8759",
+      "bytes": 39846,
+      "sha256": "845d7bfa1a4072dc73ae59463424187c21b25be6d096aefcc5dc09f3fa0579a9",
       "license": "MIT"
     }
   ],
@@ -53,5 +53,5 @@
     "ja": "全画面ゲームの戻るボタンと案内画面",
     "ko": "전체 화면 게임 복귀와 안내"
   },
-  "version": "1.2.0"
+  "version": "1.3.0"
 }

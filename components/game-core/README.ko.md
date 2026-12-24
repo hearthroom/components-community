@@ -65,7 +65,7 @@ node my-game/demo-counter.mjs
 
 카드가 실제로 실행될 때는 환경이 넘겨주는 `sdk`와 빌드 과정에서 만든 에셋 매니페스트 `assetManifest`를 `createGame(definition, sdk, { assetManifest })`에 함께 전달하세요([항구 카드 실행 예제](../../cards/harbor/launch.mjs) 참고).
 
-`game.on('state:change', () => render(game.state))`로 상태가 바뀌거나 복원될 때마다 화면을 갱신해요. 저장 기능을 쓴다면 `await game.save.restore()`가 `true`를 반환한 뒤에 조작을 열어 주세요. 플레이어가 새 게임을 시작하기로 하면 `game.save.startNew()`를 호출하고 역시 `true`를 확인한 뒤 조작을 허용하세요. `{ slots: true }`일 때 이 버튼은 `await game.slots.startNew()`를 호출하고, `game.save.startNew()`는 저장 없이 열렸을 때 카드가 스스로 시작하는 게임에만 쓰세요.
+`game.on('state:change', () => render(game.state))`로 상태가 바뀌거나 복원될 때마다 화면을 갱신해요. 저장 기능을 쓴다면 `await game.save.restore()`가 `true`를 반환한 뒤에 조작을 열어 주세요. 플레이어가 새 게임을 시작하기로 하면 `game.save.startNew(undefined, { replace: true })`를 호출하고 역시 `true`를 확인한 뒤 조작을 허용하세요. `{ slots: true }`일 때 이 버튼은 `await game.slots.startNew()`를 호출하고, `game.save.startNew()`는 저장 없이 열렸을 때 카드가 스스로 시작하는 게임에만 쓰세요.
 
 ## API
 

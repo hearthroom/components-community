@@ -65,7 +65,7 @@ node my-game/demo-counter.mjs
 
 卡片正式启动时，环境会提供 `sdk`，建卡流程会生成素材地址清单 `assetManifest`，一起传进 `createGame(definition, sdk, { assetManifest })` 即可（参考 [港口卡启动示例](../../cards/harbor/launch.mjs)）。
 
-用 `game.on('state:change', () => render(game.state))` 让画面跟着状态更新。如果游戏有存档，先等 `await game.save.restore()` 返回 `true` 再开放操作；玩家确认开新局时调用 `game.save.startNew()`，同样等返回 `true` 再开放。开了 `{ slots: true }` 时，玩家点的开新局改用 `await game.slots.startNew()`；`game.save.startNew()` 只留给打开页面没有存档时，卡片自动开的那一局。
+用 `game.on('state:change', () => render(game.state))` 让画面跟着状态更新。如果游戏有存档，先等 `await game.save.restore()` 返回 `true` 再开放操作；玩家确认开新局时调用 `game.save.startNew(undefined, { replace: true })`，同样等返回 `true` 再开放。开了 `{ slots: true }` 时，玩家点的开新局改用 `await game.slots.startNew()`；`game.save.startNew()` 只留给打开页面没有存档时，卡片自动开的那一局。
 
 ## API
 
