@@ -6,11 +6,11 @@ import { PACK_LIMITS, bytesOf } from './packs.mjs';
 
 const nick = (p) => p.label.toLowerCase();
 
-/** Everyone there is to pick: { id, from, label, person }. from: the pack's id, '' for the game's
+/** Everyone there is to pick: { id, from, label, person, small }. from: the pack's id, '' for the game's
  * own, who have no person here: the page knows their names and faces. own: PERSONAS. */
 export const peopleOf = (packs, own) => [
-  ...packs.flatMap((k) => k.people.map((p) => ({ id: `${k.id}:${p.key}`, from: k.id, label: p.label, person: p }))),
-  ...Object.keys(own).map((key) => ({ id: key, from: '', label: own[key].label, person: null })),
+  ...packs.flatMap((k) => k.people.map((p) => ({ id: `${k.id}:${p.key}`, from: k.id, label: p.label, person: p, small: Boolean(k.small) }))),
+  ...Object.keys(own).map((key) => ({ id: key, from: '', label: own[key].label, person: null, small: false })),
 ];
 
 /** What of the setup counts right now. setup: { picks: ids for the table, mine: id | null }, as it
@@ -55,3 +55,8 @@ export function mixFrom(packs, ids, mine) {
   if (over()) for (const p of people) if (p.style) p.style = Object.fromEntries(Object.entries(p.style).map(([l, t]) => [l, [...t].length > 20 ? [...t].slice(0, 19).join('') + '…' : t]));
   return mix;
 }
+
+/** Which work of the list is on screen: the last whose name has reached the bar above it, and at the
+ * end of the list the last of all, which may be too short to get there. names: { k, top } in order;
+ * scrolled, left: how far the list has gone and how far it can still go. */
+export const workOnScreen = (names, edge, { scrolled, left }) => (scrolled > 0 && left < 2 ? names.at(-1) : names.filter((x) => x.top <= edge).at(-1) ?? names[0])?.k;

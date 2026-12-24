@@ -28,3 +28,7 @@ export function createTaking() {
  * that check still holds once the call has ended, and no other seat is asked; another chat's match,
  * or a save opened with nothing on its way, starts without it. */
 export const stopHolds = ({ paused, flying, moving }) => Boolean(paused && flying && !moving);
+
+/** noted: the player pressed stop in this match, as the notes on this device tell. The page opened again
+ * waits for the player to go on, and does not call it a step that failed. loaded: a save was opened. */
+export const stopKept = ({ noted, loaded }) => Boolean(noted && !loaded);

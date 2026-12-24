@@ -37,6 +37,7 @@ the page and the table read "I am the hunter" as a claim. Put the rule it prints
 | `people[].art` | portrait, 3:4, in the platform's library | |
 | `people[].lines` | `out`, `win`, `voted`, 5 languages each | 120 |
 | `bonds` | optional: `{ who, about, when, text }`, `who` says it about `about`; `when` is `out`, `voted` or `win` | 24; text 120 |
+| `small` | optional: `true` when the library has a small picture beside every portrait, `x.webp` and `x-s.webp` (288×384). The setup page's faces use it; the match keeps the portrait. An older game leaves it out | |
 | `backgrounds` | optional, with `theme`: `day`, `night`, `daySoft`, `nightSoft`, all four | |
 | `theme` | optional, with `backgrounds`: `day` and `night`, each any of `bg paper raise field soft line foot bar0 bar bar2 bar3 barl` | `#rrggbb` |
 
@@ -48,7 +49,9 @@ Texts are one line of what can be seen: control characters, invisible ones (but 
 half pairs are refused.
 
 The 5 languages are `zh-Hant`, `zh-Hans`, `en`, `ja`, `ko`; none may be missing. A whole pack is at
-most 32 KB. Pictures must be `https://assets.arkolink.com/…`.
+most 32 KB. Pictures must be `https://assets.arkolink.com/…`. A match already dealt keeps
+the pictures it was dealt with, so one a published pack once named must stay in the library. The page
+shows them from there even when the match was dealt while the library had another name.
 
 `theme` sets surfaces only. The text and role colours are the game's own, and a surface they do not
 read on (4.5:1) drops them. `theme` and `backgrounds` come together: one without the other, or a
