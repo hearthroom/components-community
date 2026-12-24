@@ -1,6 +1,6 @@
 {
   "id": "community/engine-phaser",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "kind": "engine-adapter",
   "engine": "phaser",
   "license": "MIT",
@@ -30,7 +30,7 @@
     "protocol": 1,
     "capabilities": [],
     "components": {
-      "community/game-core": "^1.0.0"
+      "official/game-core": "^1.0.0"
     }
   },
   "entry": "dist/index.mjs",

@@ -1,0 +1,32 @@
+name: Report a problem
+description: A component does not do what its guide says, or a guide is wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in any language. This page is public: leave out private card text, keys and account details.
+  - type: input
+    id: component
+    attributes:
+      label: Component and version
+      description: Run `hearthroom component ls` in your card folder to see the version. If you do not know it, give the name.
+      placeholder: community/game-turn-ux 1.7.3
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What you did, and what happened
+      description: List the steps in order. Copy any error text or error code exactly.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Browser and device, screenshots, or the smallest piece of code that shows the problem.

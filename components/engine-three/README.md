@@ -1,6 +1,6 @@
 # Three.js 3D scene engine
 
-This component (`community/engine-three`) lets you build full-page 3D scenes with Three.js, the standard 3D graphics library for the web. `community/game-core` owns scores, rules, and saves; Three.js builds geometry and textured meshes from state and turns clicks into commands. Renderer, camera, raycast picking, and GPU cleanup are managed for you, including automatic recovery if the browser loses its WebGL context.
+This component (`community/engine-three`) lets you build full-page 3D scenes with Three.js, the standard 3D graphics library for the web. `official/game-core` owns scores, rules, and saves; Three.js builds geometry and textured meshes from state and turns clicks into commands. Renderer, camera, raycast picking, and GPU cleanup are managed for you, including automatic recovery if the browser loses its WebGL context.
 
 `dist/index.mjs` bundles Three.js r187 and the lifecycle wrapper into a single module. The package also includes a playable harbor scene (`dist/templates/harbor.mjs`, exporting `harborScene` and the harbor definition; see `community/template-harbor`).
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `community/game-core`. Files land under `assets/components/community/engine-three@<version>/`. Give `dist/index.mjs` a short key (such as `engine/three`) in your asset manifest so future upgrades require no code changes.
+This also installs `official/game-core`. Files land under `assets/components/community/engine-three@<version>/`. Give `dist/index.mjs` a short key (such as `engine/three`) in your asset manifest so future upgrades require no code changes.
 
 ## Minimal example
 
@@ -43,7 +43,7 @@ const adapter = createThreeAdapter({ THREE, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `community/game-core`.
+`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `official/game-core`.
 
 ## API
 

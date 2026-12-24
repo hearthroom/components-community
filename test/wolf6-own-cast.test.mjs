@@ -6,7 +6,7 @@ import { createGame } from '../components/game-core/src/index.mjs';
 import * as T from '../components/multi-context-table/src/index.mjs';
 import { makeWolf, PERSONAS, current, stepFor, advisorVars } from '../cards/wolf6/rules.mjs';
 import { readPack, readMix, lineFor, PACK_LIMITS, PACK_LANGS, MIX } from '../cards/wolf6/packs.mjs';
-import { peopleOf, pickedNow, seatTable, mixFrom } from '../cards/wolf6/own-cast.mjs';
+import { peopleOf, pickedNow, seatTable, mixFrom, workOnScreen } from '../cards/wolf6/own-cast.mjs';
 import { asRead } from '../cards/wolf6/facts.mjs';
 import { startPages } from '../cards/wolf6/pages.mjs';
 import { fakePack } from './support/wolf6-fake-packs.mjs';
@@ -243,6 +243,31 @@ test('a wolf reads who the other wolves are by name, not only by seat', () => {
   for (const k of wolves) assert.ok(row.includes(`<b>${m.person(k).name}</b>`), row);
 });
 
+test('the works stand in one order on the setup page and in the list, and many of them say how many', () => {
+  const lobby = createGame(def, { capabilities: () => ({}) }, { seed: 'l' }), C = good('test_c', { people: fakePack('test_c').people.map((p) => ({ ...p, label: `${p.label.slice(0, 10)} c` })) });
+  const of = (packs, lang = 'zh-Hant') => { const { m, html } = draw(lobby.state, startPages(), { lang, ui: { packs, mix: true } }); return { html, list: panelOf(m, { k: 'cast' }) }; };
+  const keys = (html, a) => [...html.matchAll(new RegExp(`data-a="${a}" data-k="([^"]*)"`, 'g'))].map((x) => x[1]);
+  const { html, list } = of([A, B, C]);
+  assert.deepEqual(keys(html, 'cast'), ['', '*', A.id, B.id, C.id]);
+  assert.deepEqual(keys(list, 'cjump'), ['', A.id, B.id, C.id]);
+  assert.deepEqual([...list.matchAll(/<h2 data-from="([^"]*)">/g)].map((x) => x[1]), ['', A.id, B.id, C.id]);
+  assert.match(html, /<span class="sub">3 部作品<\/span>/);
+  // One work needs neither: there is nothing further along, and nowhere to jump.
+  assert.ok(!/部作品/.test(of([A]).html)); assert.deepEqual(keys(of([A]).list, 'cjump'), []);
+  assert.equal(new Set(LANGS.map((l) => of([A, B, C], l).html.match(/<\/b><span class="sub">([^<]+)<\/span><\/div>/)[1])).size, 4, 'both Chinese texts are the same');
+});
+
 test('every page of a match draws with a picked cast', () => {
   drawMatches([9], { mix: mixOf(NINE, 'nurse') });
+});
+
+test('the work marked above the list is the one on screen, and at the very end the last one', () => {
+  const at = (...tops) => tops.map((top, i) => ({ k: ['', 'a', 'b'][i], top })), edge = 100;
+  assert.equal(workOnScreen(at(120, 500, 900), edge, { scrolled: 0, left: 800 }), '', 'the first before any has reached the bar');
+  assert.equal(workOnScreen(at(-300, 90, 480), edge, { scrolled: 420, left: 200 }), 'a');
+  // The last work is shorter than the page: its name never gets up to the bar.
+  assert.equal(workOnScreen(at(-540, -140, 379), edge, { scrolled: 638, left: 0.4 }), 'b');
+  // A list that fits the page whole is not at its end: it has not been moved.
+  assert.equal(workOnScreen(at(120, 300, 480), edge, { scrolled: 0, left: 0 }), '');
+  assert.equal(workOnScreen([], edge, { scrolled: 0, left: 0 }), undefined);
 });

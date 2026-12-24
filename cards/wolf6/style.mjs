@@ -24,6 +24,8 @@ export default `
 .hr-card-wolf #wf-app{position:absolute;inset:0;display:grid;grid-template:44px minmax(0,1fr) auto auto auto auto/minmax(0,1fr);grid-template-areas:"top" "stage" "status" "pad" "actions" "dock";background:var(--paper)}
 /* The strip that offers to restore a match from the chat (game-barrier): the calls of this card leave out the moves, as they would tell the seats' secrets, so without a save there is nothing to restore from. */
 .hr-card-wolf>.hr-game-resume--hint{display:none}
+/* The panel that stands in for a match (game-barrier) covers the whole page, its close button at the top included. */
+.hr-card-wolf>.hr-game-barrier{z-index:31}
 .hr-card-wolf #wf-top{grid-area:top;display:flex;background:var(--bar);color:var(--bart);z-index:30;position:relative}
 .hr-card-wolf #wf-top button{min-width:44px;height:100%;display:grid;place-items:center}
 .hr-card-wolf #wf-top button.title{flex:1;min-width:0;display:block;text-align:left;padding:0 4px;line-height:1.2}
@@ -561,6 +563,19 @@ export default `
 .hr-card-wolf .rc-villager{--rc:var(--r-villager)}
 .hr-card-wolf .rw{color:var(--rc)}
 .hr-card-wolf .cast{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;margin-top:8px;max-width:640px}
+.hr-card-wolf .capbar{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.hr-card-wolf .capbar button{min-height:44px;display:inline-flex;align-items:center;gap:2px;font-weight:600;color:var(--go)}
+.hr-card-wolf .capbar svg.i{width:18px;height:18px}
+.hr-card-wolf #wf-dlc{--chat-text:var(--ink);--chat-text-muted:var(--sub);--chat-surface:var(--field);--chat-border:var(--line);--chat-accent:var(--go);--chat-danger:var(--hot)}
+.hr-card-wolf .hr-dlc-list{margin-top:12px}
+.hr-card-wolf .hr-dlc-notice{margin-top:12px;border-radius:8px}
+.hr-card-wolf .hr-dlc-notice:not([data-kind="failed"]){background:var(--soft)}
+.hr-card-wolf .hr-dlc-blank{margin-top:12px;border-radius:8px}
+.hr-card-wolf .hr-dlc-row{border-radius:8px}
+.hr-card-wolf .hr-dlc-cover{border-radius:6px}
+.hr-card-wolf .hr-dlc :is(.hr-dlc-lead,.hr-dlc-summary,.hr-dlc-state,.hr-dlc-notice p,.hr-dlc-blank p){font-size:14px}
+.hr-card-wolf .hr-dlc :is(.hr-dlc-summary,.hr-dlc-state){margin-top:3px}
+.hr-card-wolf .hr-dlc .hr-dlc-btn{margin-top:10px;padding:0 16px;border-radius:6px;background:var(--soft);font-weight:600}
 .hr-card-wolf .cast.own{grid-template-columns:repeat(var(--n),minmax(0,1fr));max-width:calc(var(--n)*54px)}
 .hr-card-wolf .cast .q{background:none;border:1.5px dashed var(--sub);display:grid;place-items:center;font-style:normal;font-size:13px;color:var(--sub)}
 .hr-card-wolf .cast .me{outline:3px solid var(--go);outline-offset:-1px}
@@ -568,6 +583,19 @@ export default `
 .hr-card-wolf #wf-sheet .top .ph{position:static;border:0}
 .hr-card-wolf #wf-sheet .top .seg{margin:4px 14px 10px}
 .hr-card-wolf #wf-sheet .top~.pb h2{font-size:15px;margin:14px 0 8px}
+/* A row of works longer than the page. What lies under an arrow is faded out, so the arrow never covers a word, and the row comes to rest on a whole button beside it. */
+.hr-card-wolf .capw{display:flex;align-items:baseline;gap:8px}
+.hr-card-wolf .works .chips{--l:0px;--r:0px;gap:8px;scroll-snap-type:x mandatory;scroll-padding-left:48px;-webkit-mask:linear-gradient(90deg,#0000 var(--l),#000 var(--l) calc(100% - var(--r)),#0000 calc(100% - var(--r)));mask:linear-gradient(90deg,#0000 var(--l),#000 var(--l) calc(100% - var(--r)),#0000 calc(100% - var(--r)))}
+.hr-card-wolf .works .chips>*{scroll-snap-align:start}
+.hr-card-wolf .works .chips:after{content:"";flex:none;width:var(--end,0px)}
+.hr-card-wolf .hs.works:has(>.hr:not(.l):not([hidden])) .chips{--r:48px;margin-right:0}
+.hr-card-wolf .hs.works:has(>.hr.l:not([hidden])) .chips{--l:48px}
+.hr-card-wolf #wf-stage .works .btn{font-size:16px;padding:8px 14px}
+.hr-card-wolf #wf-stage .works .btn.on{background:var(--pick);color:var(--picki)}
+.hr-card-wolf .jump{margin:0 14px}
+.hr-card-wolf .jump .chips{gap:4px}
+.hr-card-wolf .jw{flex:none;min-height:44px;padding:0 10px;font-size:15px;font-weight:600;white-space:nowrap;color:var(--sub);border-bottom:3px solid #0000}
+.hr-card-wolf .jw[aria-current]{color:var(--ink);border-color:var(--go)}
 .hr-card-wolf .castlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--fw,76px),1fr));gap:8px;margin-bottom:22px}
 .hr-card-wolf:lang(ja) .castlist,.hr-card-wolf:lang(en) .castlist{--fw:100px}
 .hr-card-wolf .castlist button{scroll-margin:120px 0 12px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:center;gap:4px;padding:4px 4px 8px;border-radius:8px;font-size:14px;line-height:1.25;font-weight:600;text-align:center;overflow-wrap:anywhere}
@@ -814,7 +842,6 @@ export default `
 .hr-card-wolf .cand .tm{max-width:calc(100% - 8px);padding:0 5px;border-radius:3px;background:#8c1f2d;color:#fff;font-size:15px;line-height:21px;font-weight:700;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hr-card-wolf #wf-app{top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom)}
 .hr-card-wolf.still *{animation:none!important}
-.hr-card-wolf #wf-status.beside>div{padding-left:158px;min-height:44px}
 .hr-card-wolf .cue{border-radius:6px}
 .hr-card-wolf .cue.tell{background:var(--soft);box-shadow:inset 4px 0 0 var(--go)}
 @media (prefers-reduced-motion:reduce){.hr-card-wolf *{animation:none!important;transition:none!important}}

@@ -1,6 +1,6 @@
 # Godot 4 遊戲引擎
 
-這個組件（`community/engine-godot`）讓你在全頁卡片畫面裡執行 Godot 4.3 以上版本匯出的單執行緒網頁遊戲。規則、AI 回合與存檔由 `community/game-core` 管理，Godot 專案負責繪製場景與操作互動，並透過隨附的 GDScript 外掛（Autoload `Hearthroom`）收發指令與狀態。畫布縮放、匯出檔網址對應、切到背景暫停、首次點擊解鎖音效，以及離開時釋放 WebGL 2 資源，都由這個組件代管。
+這個組件（`community/engine-godot`）讓你在全頁卡片畫面裡執行 Godot 4.3 以上版本匯出的單執行緒網頁遊戲。規則、AI 回合與存檔由 `official/game-core` 管理，Godot 專案負責繪製場景與操作互動，並透過隨附的 GDScript 外掛（Autoload `Hearthroom`）收發指令與狀態。畫布縮放、匯出檔網址對應、切到背景暫停、首次點擊解鎖音效，以及離開時釋放 WebGL 2 資源，都由這個組件代管。
 
 Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同一次 Godot 版本匯出，因此這個組件不內建 `.wasm` 執行檔，而是由你把匯出檔放進卡片的 `assets/`。組件內含 JavaScript 銜接層（`dist/index.mjs`）、入門啟動模組（`dist/templates/starter.mjs`）、GDScript 外掛（`addons/hearthroom/`），以及一份最小的 Godot 4 入門專案（`templates/starter/godot/`）。
 
@@ -14,7 +14,7 @@ Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同�
 hearthroom component add community/engine-godot --dir my-game
 ```
 
-安裝時會自動帶上 `community/game-core`，組件檔案位於 `assets/components/community/engine-godot@<版本>/`。接著完成 Godot 端匯出：
+安裝時會自動帶上 `official/game-core`，組件檔案位於 `assets/components/community/engine-godot@<版本>/`。接著完成 Godot 端匯出：
 
 1. 把組件裡的 `addons/hearthroom/` 複製到你的 Godot 4.3+ 專案根目錄，在 **Project -> Project Settings -> Plugins** 啟用 **Hearthroom Bridge**（會自動註冊 `Hearthroom` Autoload）。
 2. 在專案設定將渲染器設為 **Compatibility**（`gl_compatibility`），並開啟 **ETC2/ASTC** 貼圖壓縮以降低行動裝置與 Safari 的顯示記憶體用量。
@@ -53,7 +53,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` 從卡片的素材清單取得網址（例如 `game.assets.url(key)`），`game` 是 `community/game-core` 的 `createGame` 建立的實例。若你的 Godot 版本沒有產出音訊 Worklet 檔案，省略 `worklet` 或 `positionWorklet` 即可。
+`url(key)` 從卡片的素材清單取得網址（例如 `game.assets.url(key)`），`game` 是 `official/game-core` 的 `createGame` 建立的實例。若你的 Godot 版本沒有產出音訊 Worklet 檔案，省略 `worklet` 或 `positionWorklet` 即可。
 
 Godot 場景腳本（GDScript，可直接對照 `templates/starter/godot/main.gd`）：
 
@@ -95,7 +95,7 @@ func _render(state: Dictionary) -> void:
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-建立 Godot 畫面控制器，連接匯出檔清單、環境 SDK 與 `community/game-core`。
+建立 Godot 畫面控制器，連接匯出檔清單、環境 SDK 與 `official/game-core`。
 
 | 參數 | 必填 | 說明 |
 |---|---|---|
@@ -139,7 +139,7 @@ func _render(state: Dictionary) -> void:
 Godot 4 官方不支援 C# 專案匯出為網頁版；多執行緒網頁版則需要跨來源隔離（`SharedArrayBuffer`），卡片沙箱沒有開啟這項設定，掛載時會直接回報 `threads_unsupported`。請在 Godot 4.3 以上版本用 GDScript 開發，匯出時關閉 **Thread Support** 並選用 **Compatibility** 渲染器。
 
 **可以把遊戲狀態只放在 GDScript 變數裡，不經過 `dispatch` 嗎？**
-請把規則與正式狀態交給 `community/game-core`，所有狀態變更都透過 `Hearthroom.dispatch(command, args)` 送出，再由 `events_received` 與 `state_rebuilt` 更新節點畫面。這樣本機跑 `hearthroom game test` 重播與瀏覽器實玩的結果才會一致，重新整理或切換對話時也能完整還原進度。
+請把規則與正式狀態交給 `official/game-core`，所有狀態變更都透過 `Hearthroom.dispatch(command, args)` 送出，再由 `events_received` 與 `state_rebuilt` 更新節點畫面。這樣本機跑 `hearthroom game test` 重播與瀏覽器實玩的結果才會一致，重新整理或切換對話時也能完整還原進度。
 
 **要怎麼避免在 Safari 與手機上卡住或記憶體不足？**
 請使用 **Compatibility** 渲染器並開啟 **ETC2/ASTC** 貼圖壓縮；較長的背景音樂在匯入或播放器設定改用 `PLAYBACK_TYPE_STREAM`，短音效維持 `Sample`，可減少單執行緒下的音訊卡頓。首次下載約 30 MiB 的 `.wasm` 需要數秒，建議用 `options.onProgress` 顯示載入進度條（預設下載逾時為 120 秒）。

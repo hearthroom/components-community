@@ -1085,7 +1085,7 @@ export function makeWolf(T) {
         schema: { type: 'object', additionalProperties: false, required: ['players', 'level', 'prefer', 'lang'],
           properties: { players: { enum: SIZES }, level: { enum: LEVELS }, prefer: { enum: ['random', ...ROLES] }, lang: { type: 'string', maxLength: 16 }, pack: { type: 'object' }, mix: { type: 'object' } } },
         validate: (s, { players, level, pack, mix }) => (s.phase !== 'lobby' && s.phase !== 'end' ? 'A match is already running'
-          : !BOARDS[players]?.[level] ? 'No such board' : pack && !readPack(pack).pack ? 'This character pack cannot be read'
+          : !BOARDS[players]?.[level] ? 'No such board' : pack && !readPack(pack, { dealt: true }).pack ? 'This character pack cannot be read'
           : mix && !readMix(mix, { n: players, own: PERSONAS }).mix ? 'This cast cannot be read' : null),
         apply(s, { players, level, prefer, lang, pack: raw, mix: picked }, { rng }) {
           const board = BOARDS[players][level];
@@ -1096,7 +1096,7 @@ export function makeWolf(T) {
           if (prefer !== 'random' && deck.includes(prefer)) { deck.splice(deck.indexOf(prefer), 1); roles[human] = prefer; }
           for (let i = deck.length - 1; i > 0; i--) { const j = rng.int(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
           for (const id of seats) if (!roles[id]) roles[id] = deck.shift();
-          const pack = raw ? readPack(raw).pack : null;
+          const pack = raw ? readPack(raw, { dealt: true }).pack : null;
           const mix = picked ? readMix(picked, { n: players, own: PERSONAS }).mix : null;
           let pool = mix ? [...mix.ids] : pack ? pack.people.map((p) => p.key) : Object.keys(PERSONAS);
           // A picked cast has nobody to spare: with the empty places the draw takes as many numbers
