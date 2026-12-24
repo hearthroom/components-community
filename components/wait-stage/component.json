@@ -1,6 +1,6 @@
 {
   "id": "community/wait-stage",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "AI wait stage & recovery",
-    "ja": "AI 待機演出・エラー復旧",
-    "ko": "AI 대기 연출 및 오류 복구",
-    "zh-Hans": "AI 等待期互动与错误恢复",
-    "zh-Hant": "AI 等待期互動與錯誤恢復"
+    "en": "AI waiting screen",
+    "ja": "AI の待ち時間画面",
+    "ko": "AI 대기 화면",
+    "zh-Hans": "AI 等待画面",
+    "zh-Hant": "AI 等待畫面"
   },
   "summary": {
-    "en": "Turns AI wait time into an interactive staging area with live phase updates, an elapsed timer, and clickable idle activities, plus native retry and model-switch buttons when a turn fails, in five languages.",
-    "ja": "AI の応答待ち時間をフェーズ表示や経過秒数、ミニ演出つき待機ステージに変え、失敗時は公式の再試行・モデル切替ボタンをそのまま出します。5 言語対応。",
-    "ko": "AI 응답 대기 시간을 단계 안내, 경과 초 표시, 가벼운 인터랙션이 있는 대기 무대로 바꾸고, 실패 시 공식 재시도·모델 전환 버튼을 바로 보여줘요. 5개 언어 지원.",
-    "zh-Hans": "把等 AI 回复的空窗变成有过场演出、读秒和小互动的等待舞台，失败时直接显示官方重试和换模型按钮，内置五种语言。",
-    "zh-Hant": "把等 AI 回覆的空窗變成有過場演出、讀秒與小互動的等待舞台，失敗時直接顯示官方重試與換模型按鈕，五語內建。"
+    "en": "Progress and mini interactions while AI replies; retry or switch model on error.",
+    "ja": "AI の返信中に進み具合と小さな遊びを表示し、失敗時は再試行やモデル変更ができます。",
+    "ko": "답변을 기다리는 동안 진행과 놀이를 보여주고, 실패하면 재시도나 모델 변경이 돼요.",
+    "zh-Hans": "等 AI 回复时显示进度与小互动，失败时可重试或换模型。",
+    "zh-Hant": "等 AI 回覆時顯示進度與小互動，失敗時可重試或換模型。"
   },
   "keywords": [
     "loading",

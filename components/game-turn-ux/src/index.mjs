@@ -12,7 +12,7 @@ import { SLOT_TEXT } from './slots-copy.mjs';
 export { createTurnUxCore, STATUSES, chargeOf, stepChargeOf, isToolFailure, TURN_TEXT, turnLocale, TURN_ERRORS, errorCode, SLOT_TEXT, slotRows, slotFailure };
 
 /** This component's version, written into error reports. */
-export const VERSION = '1.13.2';
+export const VERSION = '1.13.4';
 
 const CSS_ID = 'hr-comp-game-turn-ux-css';
 const CSS = `@layer hr-comp{

@@ -1,0 +1,110 @@
+{
+  "char-ojou": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-senpai": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-vtuber": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-kuudere": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-gyaru": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-occult": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-maid": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-nurse": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-chuuni": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-glasses": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-hotblood": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "char-trickster": {
+    "group": "portraits",
+    "aiGenerated": true
+  },
+  "role-back": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-wolf": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-wolfking": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-whitewolf": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-seer": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-witch": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-hunter": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-guard": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-idiot": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "role-villager": {
+    "group": "roles",
+    "aiGenerated": true
+  },
+  "bg-night": {
+    "group": "backgrounds",
+    "aiGenerated": true
+  },
+  "bg-day": {
+    "group": "backgrounds",
+    "aiGenerated": true
+  },
+  "portraits-meta": {
+    "group": "boot",
+    "aiGenerated": false
+  },
+  "bg-day-soft": {
+    "group": "backgrounds",
+    "aiGenerated": true
+  },
+  "bg-night-soft": {
+    "group": "backgrounds",
+    "aiGenerated": true
+  }
+}

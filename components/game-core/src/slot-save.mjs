@@ -178,6 +178,15 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     return stored;
   }
 
+  /** The journals of the game a new one replaced leave its slot, which this page no longer plays. If
+   * it was read again meanwhile, it is played on and stays as it is. */
+  async function retire(slot) {
+    for (const key of [PENDING, ...PARKED]) {
+      if (!slot?.key || (active !== slot && active?.key === slot.key)) return;
+      if (slot.keys.has(key)) await persist(slot, key, GONE);
+    }
+  }
+
   const idOf = (task) => `${task.execution}:${task.turn}`;
   const slotKeyOf = (conversation) => (conversation === active?.conversation ? active.key
     : store.list().filter((row) => !row.legacy && row.conversation === conversation)
@@ -262,14 +271,40 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     room: () => store.room(active?.key ?? null),
   };
 
-  /** Switch to the slot this conversation plays in (or an empty one). */
+  // The conversation has a save that cannot be taken out. The slot of the conversation before is let
+  // go all the same: a new game takes a slot of its own, and neither save is written over.
+  function unreadable(conversation) {
+    active = { key: null, keys: new Map(), conversation, unread: true };
+    return false;
+  }
+  const letGo = () => { if (active?.key) unreadable(active.conversation); };
+
+  /** The chat being played is not known: no slot is its own until it is. */
+  function unbind() { active = null; }
+
+  /** Switch to the slot this conversation plays in (or an empty one). false: it has one that cannot
+   * be read. */
   function bind(conversation) {
-    if (active && active.conversation === conversation) return;
-    const own = store.list().filter((row) => !row.legacy && row.conversation === conversation)
-      .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0];
-    if (!own) { active = { key: null, keys: new Map(), conversation }; return; }
-    const { body: stored } = store.read(own.key);
-    active = { key: own.key, keys: unpack(stored), conversation, savedAt: Number.isFinite(own.savedAt) ? own.savedAt : null };
+    if (active && active.conversation === conversation && !active.unread) return true;
+    let own;
+    try {
+      own = store.list().filter((row) => !row.legacy && row.conversation === conversation)
+        .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0];
+    } catch {
+      return unreadable(conversation);
+    }
+    if (!own) { active = { key: null, keys: new Map(), conversation }; return true; }
+    try {
+      active = { key: own.key, keys: unpack(store.read(own.key).body), conversation, savedAt: Number.isFinite(own.savedAt) ? own.savedAt : null };
+      return true;
+    } catch {
+      return unreadable(conversation);
+    }
+  }
+
+  /** Whether any chat has a game of this card here. */
+  function holdsAny() {
+    try { return store.list().some((row) => !row.legacy) || Object.keys(live.rows()).length > 0; } catch { return true; }
   }
 
   function unsettled(slot) {
@@ -346,5 +381,5 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     turnSettled() { outcomes += 1; if (active) active.settled = outcomes; },
     /** How many turns have had their outcome: what a checkpoint made now holds. */
     outcomes: () => outcomes,
-    save: virtual, bind, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
+    save: virtual, bind, unbind, letGo, retire, holdsAny, store, idle: () => queue, active: () => active, savedGame, channelMark, copyTo, checkPlayable, canWrite: () => Boolean(active?.key) || (() => { try { return Boolean(store.freeKey()); } catch { return false; } })(), unsettled: () => unsettled(active) };
 }

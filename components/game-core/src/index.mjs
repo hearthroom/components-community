@@ -1,7 +1,7 @@
 import { createPresence } from './presence.mjs';
 import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
-import { saveSystem } from './saves.mjs';
+import { saveSystem, answered } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
 import { readSaveLimits } from './save-limits.mjs';
 import { MAX_KEYS, SLOT_KEYS } from './slot-store.mjs';
@@ -57,11 +57,11 @@ export function createGame(def, sdk, options = {}) {
   async function probe() {
     const jobs = [];
     if (sdk.archive?.list && !archives) {
-      archiveCheck ??= sdk.archive.list().then(() => { archives = true; }, () => { archiveCheck = undefined; });
+      archiveCheck ??= answered(sdk.archive.list()).then(() => { archives = true; }, () => { archiveCheck = undefined; });
       jobs.push(archiveCheck);
     }
     if (sdk.shared?.read && options.sharedProbeKey && !shared) {
-      jobs.push(sdk.shared.read(options.sharedProbeKey).then(() => { shared = true; }, () => {}));
+      jobs.push(answered(sdk.shared.read(options.sharedProbeKey)).then(() => { shared = true; }, () => {}));
     }
     await Promise.all(jobs);
     const observed = capabilities();
@@ -166,7 +166,7 @@ export function createGame(def, sdk, options = {}) {
   } });
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
-  runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
+  runtime.onPlayerDispatch = () => { saves.opened(); saves.onPlayerDispatch(); };
 
   // game.slots (slots: true), the way game saves work: each conversation plays one slot, its
   // autosave, written every turn. A save is a copy in another slot that turns never touch;
@@ -188,7 +188,10 @@ export function createGame(def, sdk, options = {}) {
   }
   // For the conversation it was asked in: one that waited behind another while the player went
   // to another conversation does not touch the game there.
-  function replaceOp(run) {
+  // While the chat's save is still being read, what is on the screen is not the game that would be
+  // replaced: that of the chat before, or none yet. Refused at once, not kept for when it is there.
+  async function replaceOp(run) {
+    if (runtime.restoring || runtime.turning) throw turnError('not_ready', 'The save of this conversation is still being read');
     const { routes } = runtime;
     return slotOp(() => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');
@@ -214,9 +217,14 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
+  // The player may turn to another chat while it is written: only the replaced game's own slot is
+  // tidied then, never the chat now on the screen, whose AI may be answering.
   async function replacePlaying() {
+    const { routes } = runtime;
+    const replaced = slots.active();
     await storePlaying();
-    await saves.clearPending(undefined, true);
+    if (routes === runtime.routes) await saves.clearPending(undefined, true);
+    else await slots.retire(replaced);
   }
   // The stream follows a load or a new game now when it can; if it cannot (a call still
   // stopping, the network), the next turn does it first.
@@ -233,9 +241,14 @@ export function createGame(def, sdk, options = {}) {
   // has a slot replaces its game there in the background; a chat only opening the card takes
   // no slot until its first turn. A turn started meanwhile waits for it; if the write fails,
   // that turn writes the new game.
-  function startNewInSlot(seed) {
+  // A game started before its chat could be read has its place now: the stream of the game before is left.
+  runtime.placed = () => {
+    channel.owe(null);
+    if (channel.enabled()) runtime.replacing = slotOp(moveStream).catch(() => {});
+  };
+  function startNewInSlot(seed, options) {
     const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
-    if (!saves.startNewGame(seed)) return false;
+    if (!saves.start(seed, options)) return false;
     channel.owe(null);
     if (!replacing && !channel.enabled()) return true;
     const epoch = runtime.epoch;
@@ -339,7 +352,10 @@ export function createGame(def, sdk, options = {}) {
     });
   }
 
+  // turning: from the moment the chat is left until the reading of the next one has begun (after the
+  // turn on its way was stopped, if there was one).
   function restoreAfterNavigation() {
+    runtime.turning = true;
     flushBeforeHideOrClose();
     saves.abortEpochWaits();
     runtime.routeReady = false;
@@ -353,13 +369,17 @@ export function createGame(def, sdk, options = {}) {
     if (runtime.busy) {
       queuedRestore = true;
       void turn.cancel({ discardPending: false });
-    } else void saves.api.restore();
+    } else restoreNow();
+  }
+  function restoreNow() {
+    void saves.api.restore();
+    runtime.turning = false;
   }
 
   runtime.afterTurn = () => {
     if (!queuedRestore) return;
     queuedRestore = false;
-    void saves.api.restore();
+    restoreNow();
   };
   sdk.on?.('conversation:switch', (payload) => {
     flushBeforeHideOrClose();

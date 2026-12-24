@@ -1,0 +1,64 @@
+{
+  "id": "ai_5",
+  "name": "AI 5",
+  "preset": "contexts/ai_5.preset.json",
+  "history": {
+    "from": "channel",
+    "select": {
+      "audience": [
+        "public",
+        "ai_5"
+      ],
+      "kinds": [
+        "brief",
+        "intel",
+        "speech",
+        "pass",
+        "vote",
+        "chat",
+        "pick",
+        "signal"
+      ]
+    },
+    "render": "{{text}}"
+  },
+  "assembly": "platform",
+  "playerLore": "deny",
+  "playerPersona": "omit",
+  "stream": false,
+  "visible": true,
+  "tools": [
+    "night_guard",
+    "night_wolves",
+    "night_seer",
+    "night_witch",
+    "sheriff_run",
+    "sheriff_withdraw",
+    "table_speech",
+    "wolf_speech",
+    "last_words_shot",
+    "cast_vote",
+    "pick_seat"
+  ],
+  "input": {
+    "schema": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "delta": {
+          "type": "array"
+        }
+      }
+    },
+    "maxBytes": 65536
+  },
+  "maxOutputTokens": 32000
+}

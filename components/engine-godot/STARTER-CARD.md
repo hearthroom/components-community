@@ -1,6 +1,6 @@
 # Set up a Lantern Pier trial card
 
-Start from [Install and export](README.md#install-and-export). The `my-game` card folder should have `community/engine-godot` and `community/game-core` installed. Open the copied `godot-project` in the editor. Keep the card and editor project folders next to each other.
+Start from [Install and export](README.md#install-and-export). The `my-game` card folder should have `community/engine-godot` and `official/game-core` installed. Open the copied `godot-project` in the editor. Keep the card and editor project folders next to each other.
 
 ## Connect the card to the scene
 
@@ -21,7 +21,7 @@ function componentKey(id, file) {
   if (!installed) throw new Error(`Install ${id} in my-game first.`);
   return `${installed.dir.replace(/^assets\//, '')}/${file}`;
 }
-const core = componentKey('community/game-core', 'dist/index.mjs');
+const core = componentKey('official/game-core', 'dist/index.mjs');
 const starter = componentKey('community/engine-godot', 'dist/templates/starter.mjs');
 
 const card = readJSON('card.json');

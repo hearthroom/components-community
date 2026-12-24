@@ -1,6 +1,6 @@
 # Godot 4 game engine
 
-This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `community/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
+This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `official/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
 
 Because Godot's `.js` loader, `.wasm` binary, `.pck` archive, and audio worklets must come from the exact same Godot export version, this component does not bundle a `.wasm` binary; instead, you place your exported build under the card's `assets/` folder. The package includes the JavaScript lifecycle wrapper (`dist/index.mjs`), a starter launcher (`dist/templates/starter.mjs`), the GDScript plugin (`.author/addons/hearthroom/`), and a minimal Godot 4 starter project (`.author/templates/starter/godot/`).
 
@@ -12,26 +12,26 @@ Game features are open only to accounts on the test list for now. The [update no
 
 Use [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 or later and the [Godot standard editor](https://godotengine.org/download/) 4.3 or later. In **Editor → Manage Export Templates**, install the templates for your exact version.
 
-Add this component to a card folder that uses the community core source, then copy `.author/templates/starter/godot/` outside the card folder **before** opening it in Godot.
+Add the component to the card folder and copy `.author/templates/starter/godot/` outside the card folder **before** opening it in Godot.
 
 ```sh
 hearthroom auth login
 hearthroom card init my-game --language en
-hearthroom component add community/engine-godot@1.0.1 --dir my-game
-cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+hearthroom component add community/engine-godot@1.0.3 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
 
 The `.author` folder is hidden in some file managers. In macOS Finder, press **Command + Shift + .** to show hidden files. On Windows PowerShell, use the copy command below instead of `cp -R`.
 
 ```powershell
-Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot' 'godot-project'
 ```
 
-This installs `community/game-core` too. The versioned directory contains the runtime adapter and the editor files. Only the runtime files enter the card's asset manifest.
+This installs `official/game-core` too. The versioned directory contains the runtime adapter and the editor files. Only the runtime files enter the card's asset manifest.
 
 If you opened the installed copy and `component update` reports untracked files such as `.godot/`, move the whole installed version directory outside the card folder to preserve your work. Run `hearthroom component restore my-game` to restore the verified copy, then update. Continue editing your separate Godot project.
 
-[Set up the Lantern Pier card](STARTER-CARD.md) in the empty card folder before exporting. The guide creates the game declaration, asset keys, launcher, and AI context.
+[Set up the Lantern Pier card](STARTER-CARD.md) (English) in the empty card folder before exporting. The guide creates the game declaration, asset keys, launcher, and AI context.
 
 1. For a project you already have, copy `.author/addons/hearthroom/` from the installed component to your project's `addons/hearthroom/`. In **Project → Project Settings → Plugins**, enable **Hearthroom Bridge** to register the `Hearthroom` Autoload.
 2. Set the renderer to **Compatibility** (`gl_compatibility`) in Project Settings and turn on **ETC2/ASTC** VRAM texture compression to keep memory usage low on mobile browsers and Safari.
@@ -41,6 +41,7 @@ If you opened the installed copy and `component update` reports untracked files 
 ```sh
 hearthroom media manifest my-game
 hearthroom game check my-game
+hearthroom card check my-game
 ```
 
 Both the media library (`library`) and GitHub hosting (`github`) accept `.js`, `.wasm`, and `.pck` files up to 100 MiB per file. Because an uncompressed Godot `.wasm` binary is around 30 MiB, `github` hosting in `card.json` is recommended for larger builds so they do not consume your 2 GiB media library quota. The starter uses the keys generated by the CLI. If you write your own launcher, you can assign a short key such as `engine/godot` to `dist/index.mjs`.
@@ -71,7 +72,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `community/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
+`url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `official/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
 
 Godot scene script (GDScript; see `.author/templates/starter/godot/main.gd` for a complete runnable scene):
 
@@ -113,7 +114,7 @@ When you preview a scene directly in the desktop Godot editor, `Hearthroom` auto
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-Creates a Godot controller linking your exported asset keys, environment SDK, and `community/game-core`.
+Creates a Godot controller linking your exported asset keys, environment SDK, and `official/game-core`.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -157,7 +158,7 @@ Creates a Godot controller linking your exported asset keys, environment SDK, an
 Godot 4 does not support Web export for C# projects, and multi-threaded Web exports require cross-origin isolation (`SharedArrayBuffer`), which is not enabled in the card sandbox (mounting a multi-threaded build fails with `threads_unsupported`). Build with GDScript in Godot 4.3 or later, disable **Thread Support**, and select the **Compatibility** renderer.
 
 **Can I keep game state solely in GDScript variables without calling `dispatch`?**
-Keep rules and authoritative state in `community/game-core`, send every state change through `Hearthroom.dispatch(command, args)`, and update your nodes on `events_received` and `state_rebuilt`. That keeps local `hearthroom game test` replays identical to browser sessions and restores progress cleanly after reloads or conversation switches.
+Keep rules and authoritative state in `official/game-core`, send every state change through `Hearthroom.dispatch(command, args)`, and update your nodes on `events_received` and `state_rebuilt`. That keeps local `hearthroom game test` replays identical to browser sessions and restores progress cleanly after reloads or conversation switches.
 
 **How do I prevent stalls or memory crashes on Safari and mobile devices?**
 Use the **Compatibility** renderer and enable **ETC2/ASTC** VRAM texture compression. Set long background music tracks to `PLAYBACK_TYPE_STREAM` while leaving short sound effects on `Sample` to avoid single-threaded audio glitches. Because the initial 30 MiB `.wasm` download can take several seconds, pass `options.onProgress` to display a loading bar (the default load timeout is 120 seconds).

@@ -1,6 +1,6 @@
 {
   "id": "community/chat-state-sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "core",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Chat & Rule State Sync",
-    "ja": "会話・ルール状態同期",
-    "ko": "대화·규칙 상태 동기화",
-    "zh-Hans": "对话与规则状态同步",
-    "zh-Hant": "對話與規則狀態同步"
+    "en": "Chat state sync",
+    "ja": "チャット状態の同期",
+    "ko": "채팅 상태 동기화",
+    "zh-Hans": "聊天状态同步",
+    "zh-Hant": "聊天狀態同步"
   },
   "summary": {
-    "en": "Keeps chat variables (variables.json, [status] blocks, sdk.state) and code-owned game ledgers in sync across rewinds, forks, regenerations, and conversation switches. Enforces one owner per field and stays inside the 64 KiB save budget.",
-    "ja": "チャット変数（variables.json・[status]・sdk.state）とコード側ルール台帳を双方向同期し、巻き戻し・分岐・再生成・会話切替でも数値ずれを防ぎます。項目ごとに管理者を分け、64 KiB 保存枠に収めます。",
-    "ko": "채팅 변수(variables.json·[status]·sdk.state)와 코드 규칙 장부를 동기화해 되감기·분기·재생성·대화 전환에도 수치가 어긋나지 않게 지킵니다. 항목별 단일 소유권과 64 KiB 저장 한도를 자동으로 관리합니다.",
-    "zh-Hans": "把聊天流状态（variables.json、[status] 区块、sdk.state）与程序规则账本保持同步，回溯、分支、重生与换局都不错位。强制每个字段单一所有者，自动守住 64 KiB 存档预算。",
-    "zh-Hant": "把聊天流狀態（variables.json、[status] 區塊、sdk.state）與程式規則帳本保持同步，回溯、分支、重生與換局都不錯位。強制每個欄位單一所有者，自動守住 64 KiB 存檔預算。"
+    "en": "Syncs card variables and progress after a rewind, regeneration or branch.",
+    "ja": "巻き戻し・再生成・分岐のあとも、カードの変数とゲームの進行をそろえます。",
+    "ko": "되돌리기, 재생성, 분기 뒤에도 카드 변수와 게임 진행을 어긋나지 않게 맞춰줘요.",
+    "zh-Hans": "玩家回溯、重新生成或开分支时，让卡片变量与游戏进度保持一致。",
+    "zh-Hant": "玩家回溯、重新生成或開分支時，讓卡片變數與遊戲進度保持一致。"
   },
   "keywords": [
     "chat",

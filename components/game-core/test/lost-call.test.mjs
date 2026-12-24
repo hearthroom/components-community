@@ -402,7 +402,9 @@ for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}:
 });
 
 test('the save before the call did not arrive and the game was played on elsewhere: the record is over', async () => {
-  const cut = await cutOffWithSaves({ after: async (p) => {
+  // Slow enough that the page is gone before its save arrives, on a busy machine too. Had it arrived, the
+  // slot would hold the unsettled turn, and starting over would rightly be refused (slot_busy).
+  const cut = await cutOffWithSaves({ travel: 1000, after: async (p) => {
     p.last.settle(7);
     // Another device finds the older save, starts over from there and saves.
     const phone = await p.play(p.open());
@@ -410,6 +412,7 @@ test('the save before the call did not arrive and the game was played on elsewhe
     assert.deepEqual(rows(await phone.turn.run(step)), applied);
     assert.equal((await phone.save.checkpoint()).ok, true);
   } });
+  assert.ok(cut.lost, 'the save was still on its way');
   const stored = structuredClone(cut.p.disk.get('hg-s0'));
   const [, game] = await reopen(cut);
   assert.deepEqual([game.locked, game.turn.pending(), game.state.value], [null, null, 3]);

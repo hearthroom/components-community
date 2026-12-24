@@ -122,6 +122,9 @@ export function chargeOf(result) {
  *   Retry / Switch model / Skip (default 2, after 1 s then 3 s; 0 turns it off).
  */
 // Statuses that name a failure: they carry state.error ({ key, code, ... }) for the code line and the report.
+// Between the tries of a check that got no answer: a minute in all, then it is the player's.
+const CHECK_DELAYS_MS = [2000, 4000, 8000, 15_000, 30_000];
+const OFFLINE_WAIT_MS = 60_000;
 const ERROR_STATUSES = new Set(['insufficient', 'tool_unsupported', 'needs_reconcile', 'locked', 'failed_uncharged', 'failed_charged']);
 
 export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onSkip, barrier = false, autoRetry, autoCheck = true, page = globalThis.document, errorPrefix = 'HR', setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -246,7 +249,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const same = rest.status === state.status && rest.actorLabel === state.actorLabel && rest.retryAfterSec === state.retryAfterSec &&
       rest.message === state.message && rest.charge === state.charge && rest.turnCharge === state.turnCharge && rest.code === state.code &&
       rest.canRetry === state.canRetry && rest.canSwitchModel === state.canSwitchModel && rest.canSkip === state.canSkip &&
-      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping &&
+      rest.canRecheck === state.canRecheck && rest.stopping === state.stopping && rest.rejoining === state.rejoining &&
       rest.retryAttempt === state.retryAttempt && rest.failedStops === state.failedStops && error?.key === state.error?.key && error?.step === state.error?.step;
     if (same) return;
     state = freeze({ ...rest, ...(error ? { error } : {}) });
@@ -504,6 +507,9 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       // It has stopped once the platform has settled the call, not before.
       set({ ...state, stopping: true });
     }
+    // Between two tries nothing is on its way, but the browser must know at once that the turn is not
+    // to go on by itself: the page may close before the wait has ended.
+    if (state.rejoining) game.turn.stop?.();
     if (autoWait) stopAutoWait('stop');
     else game.turn.stop();
     return true;
@@ -736,13 +742,59 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
     const pending = pendingInfo();
     return Boolean(pending) && pending.channel !== 'main' && Boolean(pending.own);
   }
+  const offLine = () => page?.defaultView?.navigator?.onLine === false;
+  // The line gave no answer: nothing is known, so the same request goes out again after a while.
+  // Anything the platform did say, a refusal or no record of the call, is for the player.
+  async function askUntilAnswered(ask) {
+    for (const ms of CHECK_DELAYS_MS) {
+      await ask();
+      if (state.code !== 'NETWORK' || !mayCheckByItself()) return;
+      const before = state;
+      busy({ steps: [], index: 0, turn: turnNo });
+      set({ status: 'running', rejoining: true });
+      // Known to be off line: no use asking before the line is back, which ends the wait too.
+      let waited = true;
+      for (let left = offLine() ? OFFLINE_WAIT_MS : ms; left > 0 && waited === true; left -= 1000) {
+        waited = await pauseBeforeRetry(Math.min(left, 1000));
+        // Given up, or played by another page meanwhile.
+        if (!pendingInfo()?.own) waited = false;
+      }
+      idle();
+      if (!live) return;
+      if (lockStatus()) { refresh(); return; }
+      set(ownsPending(pendingInfo()) ? before : { status: 'ready' });
+      if (!waited || offLine() || !mayCheckByItself()) return;
+    }
+    if (mayCheckByItself()) await ask();
+  }
+  // The game says that it is back before it has found the step that was on its way: one whose save
+  // had not arrived when the page went is known only once the restore has ended.
+  function checkOnceRestored() {
+    if (typeof game.turn.alone !== 'function') { checkByItself(); return; }
+    void game.turn.alone(() => {}).catch(() => {}).then(() => {
+      if (!live || running) return;
+      if (['ready', 'needs_reconcile'].includes(state.status)) refresh();
+      checkByItself();
+    });
+  }
   function checkByItself() {
+    // Between two tries: the line is back, so the next one goes out now; out of sight, none does.
+    if (byItself && state.rejoining && autoWait) {
+      if (page?.visibilityState === 'hidden') stopAutoWait(); else if (!offLine()) stopAutoWait('now');
+      return;
+    }
     if (byItself || !mayCheckByItself()) return;
     byItself = true;
     void (async () => {
       try {
         await game.turn.alone(async () => {
-          if (mayCheckByItself()) await checkThenRetry((checked) => onlyUnsent(checked, retryableInfo()), { keep: true });
+          // Given up on another page while the answer was on its way: the rest is not sent. The game
+          // lets go of the turn as it ends, so this is read as the answer comes in.
+          let allowed = true;
+          const off = game.on?.('turn:step', () => { if (pendingInfo() && !pendingInfo().own) allowed = false; });
+          try {
+            if (mayCheckByItself()) await askUntilAnswered(() => checkThenRetry((checked) => allowed && onlyUnsent(checked, retryableInfo()), { keep: true }));
+          } finally { off?.(); }
         });
       } catch { /* the bar says what happened */ } finally { byItself = false; }
     })();
@@ -885,7 +937,7 @@ export function createTurnUxCore({ game, sdk, onStatusChange, onSwitchModel, onS
       if (!running) set({ status: 'ready' });
     }));
     offs.push(game.on('state:change', (e) => {
-      if (e?.reason === 'restore' && !running) { refresh(); checkByItself(); }
+      if (e?.reason === 'restore' && !running) { refresh(); checkOnceRestored(); }
     }));
   }
   for (const [target, type] of [[page, 'visibilitychange'], [page?.defaultView, 'online']]) {

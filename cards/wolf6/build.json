@@ -1,0 +1,9 @@
+{
+  "app": "app.mjs",
+  "components": [
+    "official/multi-context-table",
+    "community/game-turn-ux",
+    "community/ai-player-roster",
+    "community/dlc-manager"
+  ]
+}

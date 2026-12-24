@@ -1,6 +1,6 @@
 # Godot 4 게임 엔진
 
-이 컴포넌트(`community/engine-godot`)를 쓰면 Godot 4.3 이상에서 싱글 스레드로 웹 내보내기한 게임을 카드 전체 화면에서 실행할 수 있어요. 규칙, AI 차례, 저장은 `community/game-core`가 맡고, Godot 프로젝트는 씬 렌더링과 조작을 담당하며 함께 들어 있는 GDScript 플러그인(Autoload `Hearthroom`)으로 명령과 상태를 주고받아요. 캔버스 크기 조절, 내보낸 파일 주소 연결, 백그라운드 일시 정지, 첫 터치 오디오 잠금 해제, 종료 시 WebGL 2 리소스 정리까지 알아서 처리해요.
+이 컴포넌트(`community/engine-godot`)를 쓰면 Godot 4.3 이상에서 싱글 스레드로 웹 내보내기한 게임을 카드 전체 화면에서 실행할 수 있어요. 규칙, AI 차례, 저장은 `official/game-core`가 맡고, Godot 프로젝트는 씬 렌더링과 조작을 담당하며 함께 들어 있는 GDScript 플러그인(Autoload `Hearthroom`)으로 명령과 상태를 주고받아요. 캔버스 크기 조절, 내보낸 파일 주소 연결, 백그라운드 일시 정지, 첫 터치 오디오 잠금 해제, 종료 시 WebGL 2 리소스 정리까지 알아서 처리해요.
 
 Godot의 `.js` 로더, `.wasm`, `.pck`, 오디오 Worklet은 같은 Godot 버전에서 함께 내보낸 파일끼리 짝이 맞아야 해서 이 컴포넌트에는 `.wasm` 본체를 묶지 않고, 내보낸 파일을 카드의 `assets/` 아래에 두도록 구성되어 있어요. 패키지에는 JavaScript 연동 래퍼(`dist/index.mjs`), 스타터 실행 모듈(`dist/templates/starter.mjs`), GDScript 플러그인(`.author/addons/hearthroom/`), 최소 구성의 Godot 4 입문 프로젝트(`.author/templates/starter/godot/`)가 들어 있어요.
 
@@ -12,26 +12,26 @@ Godot의 `.js` 로더, `.wasm`, `.pck`, 오디오 Worklet은 같은 Godot 버전
 
 [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 이상과 [Godot 표준 편집기](https://godotengine.org/download/) 4.3 이상을 사용하세요. **Editor → Manage Export Templates**에서 편집기와 같은 버전의 템플릿을 설치하세요.
 
-커뮤니티 코어를 쓰는 카드 폴더에 추가합니다. **Godot에서 열기 전에 `.author/templates/starter/godot/`을 카드 폴더 밖에 복사하세요.**
+**Godot에서 열기 전에 `.author/templates/starter/godot/`을 카드 폴더 밖에 복사하세요.**
 
 ```sh
 hearthroom auth login
 hearthroom card init my-game --language en
-hearthroom component add community/engine-godot@1.0.1 --dir my-game
-cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+hearthroom component add community/engine-godot@1.0.3 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
 
 일부 파일 관리자에서는 `.author` 폴더가 숨겨집니다. macOS Finder에서 **Command + Shift + .**를 누르면 숨긴 파일을 볼 수 있습니다. Windows PowerShell에서는 아래 복사 명령을 사용하세요.
 
 ```powershell
-Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot' 'godot-project'
 ```
 
-`community/game-core`도 함께 설치됩니다. 버전이 표시된 폴더에는 실행용 어댑터와 로컬 편집용 파일이 들어 있습니다. 에셋 목록에는 게임 실행에 필요한 파일만 들어갑니다.
+`official/game-core`도 함께 설치됩니다. 버전이 표시된 폴더에는 실행용 어댑터와 로컬 편집용 파일이 들어 있습니다. 에셋 목록에는 게임 실행에 필요한 파일만 들어갑니다.
 
 설치된 프로젝트를 바로 열면 `.godot/` 같은 추가 파일 때문에 `component update`가 중단될 수 있습니다. 변경 내용을 보존하려면 설치된 버전 폴더 전체를 카드 폴더 밖으로 옮기세요. `hearthroom component restore my-game`으로 검증된 버전을 복원한 뒤 업데이트하고, 편집은 별도 프로젝트에서 이어 가세요.
 
-내보내기 전에 [Lantern Pier 카드 설정(영어)](STARTER-CARD.md)에 따라 새 카드를 설정하세요. 게임 선언, 에셋 키, 실행 규칙, AI 컨텍스트를 만듭니다.
+내보내기 전에 [Lantern Pier 카드 설정(영어)](STARTER-CARD.md) (영어)에 따라 새 카드를 설정하세요. 게임 선언, 에셋 키, 실행 규칙, AI 컨텍스트를 만듭니다.
 
 1. 기존 프로젝트에서는 컴포넌트의 `.author/addons/hearthroom/`을 프로젝트의 `addons/hearthroom/`에 복사하세요. **Project → Project Settings → Plugins**에서 **Hearthroom Bridge**를 켜면 `Hearthroom` Autoload가 등록됩니다.
 2. 프로젝트 설정에서 렌더러를 **Compatibility**(`gl_compatibility`)로 맞추고, 모바일 브라우저와 Safari의 메모리 사용량을 줄이도록 **ETC2/ASTC** VRAM 텍스처 압축을 켜세요.
@@ -41,6 +41,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.auth
 ```sh
 hearthroom media manifest my-game
 hearthroom game check my-game
+hearthroom card check my-game
 ```
 
 사이트 내 미디어 라이브러리(`library`)와 GitHub 호스팅(`github`) 모두 파일당 100 MiB 이하의 `.js`, `.wasm`, `.pck`를 지원해요. 압축 전 Godot `.wasm` 파일이 약 30 MiB이므로, 용량이 큰 프로젝트는 2 GiB 미디어 라이브러리 한도를 아낄 수 있게 `card.json`에서 `github` 호스팅을 고르는 편이 좋아요. 입문 예제는 CLI가 생성한 에셋 키를 사용합니다. 실행 스크립트를 직접 작성한다면 `dist/index.mjs`에 `engine/godot` 같은 짧은 키를 붙일 수 있습니다.
@@ -71,7 +72,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 주소를 찾는 함수(`game.assets.url(key)` 등)이고, `game`은 `community/game-core`의 `createGame`으로 만든 인스턴스예요. 사용 중인 Godot 버전에서 오디오 Worklet 파일이 나오지 않았다면 `worklet`이나 `positionWorklet`은 생략하세요.
+`url(key)`는 카드의 에셋 매니페스트에서 주소를 찾는 함수(`game.assets.url(key)` 등)이고, `game`은 `official/game-core`의 `createGame`으로 만든 인스턴스예요. 사용 중인 Godot 버전에서 오디오 Worklet 파일이 나오지 않았다면 `worklet`이나 `positionWorklet`은 생략하세요.
 
 Godot 씬 스크립트(GDScript, 바로 실행 가능한 전체 예제는 `.author/templates/starter/godot/main.gd`에 있어요):
 
@@ -113,7 +114,7 @@ func _render(state: Dictionary) -> void:
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-내보낸 파일 키, 환경 SDK, `community/game-core`를 연결한 Godot 컨트롤러를 만들어요.
+내보낸 파일 키, 환경 SDK, `official/game-core`를 연결한 Godot 컨트롤러를 만들어요.
 
 | 매개변수 | 필수 | 설명 |
 |---|---|---|
@@ -157,7 +158,7 @@ func _render(state: Dictionary) -> void:
 Godot 4 공식 웹 내보내기가 C# 프로젝트를 지원하지 않고, 멀티 스레드 웹 내보내기에 필요한 교차 출처 격리(`SharedArrayBuffer`)도 카드 샌드박스에서는 켜져 있지 않기 때문이에요(불러오면 `threads_unsupported` 오류가 나요). Godot 4.3 이상에서 GDScript로 만들고, **Thread Support**를 끈 뒤 **Compatibility** 렌더러로 내보내세요.
 
 **`dispatch`를 거치지 않고 GDScript 변수에만 게임 상태를 두어도 되나요?**
-규칙과 공식 상태는 `community/game-core`에 두고, 상태 변경은 모두 `Hearthroom.dispatch(command, args)`로 보낸 뒤 `events_received`와 `state_rebuilt`에서 노드 화면을 갱신하세요. 그래야 로컬 `hearthroom game test` 리플레이와 브라우저 실행 결과가 일치하고, 새로고침이나 대화 전환 뒤에도 진행 상태가 온전히 복원돼요.
+규칙과 공식 상태는 `official/game-core`에 두고, 상태 변경은 모두 `Hearthroom.dispatch(command, args)`로 보낸 뒤 `events_received`와 `state_rebuilt`에서 노드 화면을 갱신하세요. 그래야 로컬 `hearthroom game test` 리플레이와 브라우저 실행 결과가 일치하고, 새로고침이나 대화 전환 뒤에도 진행 상태가 온전히 복원돼요.
 
 **Safari와 모바일 기기에서 멈추거나 메모리가 부족해지는 문제를 막으려면 어떻게 하나요?**
 **Compatibility** 렌더러를 쓰고 **ETC2/ASTC** VRAM 텍스처 압축을 켜세요. 긴 배경 음악은 가져오기 설정이나 플레이어 설정에서 `PLAYBACK_TYPE_STREAM`으로 바꾸고 짧은 효과음은 `Sample`로 두면 싱글 스레드 오디오 끊김을 줄일 수 있어요. 처음 불러올 때 약 30 MiB 크기의 `.wasm`을 내려받는 데 몇 초가 걸리므로 `options.onProgress`로 로딩 막대를 보여 주는 편이 좋아요(기본 제한 시간은 120초예요).

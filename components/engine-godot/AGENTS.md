@@ -1,7 +1,7 @@
 # Godot 4 game engine (`community/engine-godot`)
 
 `dist/index.mjs` exports `createGodotAdapter`, `createGodotBridge`, `createGodotUrlRouter`, and `computeCanvasMetrics`.
-It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `community/game-core` inside Hearthroom's sandbox stage.
+It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `official/game-core` inside Hearthroom's sandbox stage.
 
 ## Usage
 
@@ -33,4 +33,4 @@ await adapter.mount(sdk.stage.el(), game);
 - **State and replay determinism**: route every state change through `Hearthroom.dispatch(cmd, args)` so Node `game test` and browser execution produce identical state hashes. Redraw scenes on `state_rebuilt` after load, rewind, or conversation switch.
 - **Content protection boundary**: `window.__hearthroomGodot` is frozen and null-prototype, exposing only `game-core` public methods over JSON strings. It never exposes raw `sdk`, `window.parent`, `postMessage`, lorebooks, regex rules, or system prompts.
 - **Safari / mobile guardrails**: the adapter caps canvas DPR at 2 and total drawing buffer pixels at 2,400,000, probes WebGL 2 on a detached canvas (`webgl2_unsupported`) without locking Godot's canvas attributes, routes `audio.worklet.js` and `audio.position.worklet.js` directly to their manifest HTTPS/same-origin URLs (compliant with `script-src`), pauses on `webglcontextlost`, and releases the WebGL context on `stage:close` and `dispose`. Enable ETC2/ASTC VRAM texture compression and set long music players to `PLAYBACK_TYPE_STREAM`.
-- **GDScript addon**: copy `addons/hearthroom/` into your Godot project and enable `Hearthroom` as an Autoload (`res://addons/hearthroom/hearthroom_bridge.gd`).
+- **GDScript addon**: copy `.author/addons/hearthroom/` from the installed component into your Godot project and enable `Hearthroom` as an Autoload (`res://addons/hearthroom/hearthroom_bridge.gd`).

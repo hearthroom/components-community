@@ -2,9 +2,9 @@
 
 This component (`community/multi-context-table`) puts several AI characters at one table to speak and act in turns while each knows only what it is supposed to know. Whether you are building Werewolf night chat, hidden auction bids, backroom negotiations, or palace intrigue, roles stay in character without leaking secrets across seats, and players can review each AI's private memory and reasoning after the match.
 
-Under the hood, each AI seat runs on its own declared context (`history: "append"`) with a match-scoped `instanceKey`, receiving only new events allowed by its channel whitelist. Table state is plain JSON that lives directly inside `community/game-core` state and updates inside command `apply(draft)` handlers with full save and replay support. It touches no DOM and makes no network requests.
+Under the hood, each AI seat runs on its own declared context (`history: "append"`) with a match-scoped `instanceKey`, receiving only new events allowed by its channel whitelist. Table state is plain JSON that lives directly inside `official/game-core` state and updates inside command `apply(draft)` handlers with full save and replay support. It touches no DOM and makes no network requests.
 
-**When to use it**: Use it whenever two or more AI characters need separate secrets, team-only chat, turn-by-turn decisions, or post-game memory review. Pairs with `community/game-core`, `community/game-turn-ux`, and optionally `community/ai-player-roster`. Skip it if all game information is public or your card uses a single shared AI context.
+**When to use it**: Use it whenever two or more AI characters need separate secrets, team-only chat, turn-by-turn decisions, or post-game memory review. Pairs with `official/game-core`, `community/game-turn-ux`, and optionally `community/ai-player-roster`. Skip it if all game information is public or your card uses a single shared AI context.
 
 ![Four AI seats receiving shared broadcasts while keeping separate private memories with community/multi-context-table.](media/cover.webp)
 
@@ -17,7 +17,7 @@ hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `community/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `table`) in your asset manifest.
+This also installs `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `table`) in your asset manifest.
 
 ## Minimal example
 
@@ -118,7 +118,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 - **Delta (default, `input: 'delta'`)**: the context sets `history: "append"`. Each call sends only the events this seat has not seen, and the platform keeps the seat's own history.
 - **Snapshot (`input: 'snapshot'`)**: the context sets `history: "none"`. Each call sends everything this seat could see this match. Use it when a seat calls several tools (night action, speech, vote): the platform sends only the step's own tool, so a delta history stops matching the cache whenever the tool changes.
 
-- **Card stream (`input: 'channel'`, 1.4.0, with `community/game-core` 1.3.0)**: the table records into the conversation's card stream and each AI seat's memory lives on the platform: no copy of the match in its save, nothing summarized or dropped by the table, and a loaded save brings every seat back to that moment. See [Card stream](#card-stream).
+- **Card stream (`input: 'channel'`, 1.4.0, with `official/game-core` 1.3.0)**: the table records into the conversation's card stream and each AI seat's memory lives on the platform: no copy of the match in its save, nothing summarized or dropped by the table, and a loaded save brings every seat back to that moment. See [Card stream](#card-stream).
 
 The component lays a snapshot out as `brief` (fixed all match: role, persona, rules), `chronicle` (visible events, only ever appended to) and `now` (what changes each turn: the task, living seats, `unseen` new lines). The platform sorts input keys before sending; these three top-level keys sort in that order and your keys live inside them, so they cannot jump ahead. A seat's next request starts exactly like its previous one, and routes with prompt caching bill that part at the cached rate. When old events are evicted, the chronicle's first line moves only every 24 events, flagged by `now.olderOmitted`. Nothing to configure.
 
@@ -209,7 +209,7 @@ const definition = {
 
 ### State size bounds
 
-To fit reliably within `community/game-core`'s 64 KiB save storage, `TableState` applies deterministic count and byte limits by default (configurable via `limits` in `createTableState`):
+To fit reliably within `official/game-core`'s 64 KiB save storage, `TableState` applies deterministic count and byte limits by default (configurable via `limits` in `createTableState`):
 
 | Limit | Default | Behavior |
 |---|---|---|
@@ -228,7 +228,7 @@ No. Every event freezes its allowed audience when `pushEvent` writes it. Changin
 No, provided you keep secrets inside the table: expose only `publicView()` to UI and `project(state)`, never put private targets or notes in public command events or public state, and keep `replay: 'none'` on every step (`assertAllStepsIsolated(def.steps)`). `buildVars` also rejects author-secret keys (see `FORBIDDEN_VAR_KEYS`).
 
 **How do I keep a new match or checkpoint rewind from inheriting old AI memory?**
-Derive each match's `runId` with `deriveRunId(seed, matchNo)` and call `resetRun(nextRunId)` on a new match so every AI seat gets a fresh collision-free `instanceKey`. `community/game-core` does not call `sdk.context.truncate` on checkpoint rewind, so cards that rewind with `history: "append"` should call `sdk.context.truncate` per AI seat or rotate `runId` with `resetRun` (up to 64 instances per context declaration).
+Derive each match's `runId` with `deriveRunId(seed, matchNo)` and call `resetRun(nextRunId)` on a new match so every AI seat gets a fresh collision-free `instanceKey`. `official/game-core` does not call `sdk.context.truncate` on checkpoint rewind, so cards that rewind with `history: "append"` should call `sdk.context.truncate` per AI seat or rotate `runId` with `resetRun` (up to 64 instances per context declaration).
 
 **Does `history: "append"` block new players with starter credits at admission?**
 No. On fresh seats and turns whose history is still below the memory compaction threshold, platform admission only checks the current request itself and adds no compaction allowance, so new players with only starter credits can take AI turns normally. Once a seat's history approaches the compaction threshold, admission includes a compaction allowance scaled to that context's declared `contextBudget` and current history length rather than the model's full window, and final billing always settles on actual usage. For short tabletop matches, setting a right-sized `contextBudget` per seat (such as `12000`–`16000` instead of the `64000` default) keeps compaction turns light on player balances.

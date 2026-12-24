@@ -1,6 +1,6 @@
 # Three.js 3D シーンエンジン
 
-このコンポーネント（`community/engine-three`）を使うと、Web 向けの定番 3D 描画ライブラリである Three.js で全画面の 3D シーンを作れます。スコアやルール、セーブは `community/game-core` に任せ、Three.js 側は状態に合わせてジオメトリや画像テクスチャを配置し、クリックをコマンドへ変換します。レンダラー、カメラ、クリック判定、GPU リソースの解放まで自動で管理し、WebGL コンテキストが失われた場合も再構築します。
+このコンポーネント（`community/engine-three`）を使うと、Web 向けの定番 3D 描画ライブラリである Three.js で全画面の 3D シーンを作れます。スコアやルール、セーブは `official/game-core` に任せ、Three.js 側は状態に合わせてジオメトリや画像テクスチャを配置し、クリックをコマンドへ変換します。レンダラー、カメラ、クリック判定、GPU リソースの解放まで自動で管理し、WebGL コンテキストが失われた場合も再構築します。
 
 `dist/index.mjs` に Three.js r187 と連携ラッパーを 1 つのモジュールへまとめています。そのまま遊べる港のサンプル画面（`dist/templates/harbor.mjs`：`harborScene` と港の定義をエクスポート。詳細は `community/template-harbor`）も同梱しています。
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-インストール時に `community/game-core` も自動で入ります。ファイルは `assets/components/community/engine-three@<バージョン>/` に配置されます。マニフェストで `dist/index.mjs` に短いキー名（例：`engine/three`）を付けておくと、将来のアップデートでコードを書き換えずに済みます。
+インストール時に `official/game-core` も自動で入ります。ファイルは `assets/components/community/engine-three@<バージョン>/` に配置されます。マニフェストで `dist/index.mjs` に短いキー名（例：`engine/three`）を付けておくと、将来のアップデートでコードを書き換えずに済みます。
 
 ## 最小サンプル
 
@@ -43,7 +43,7 @@ const adapter = createThreeAdapter({ THREE, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `community/game-core` の `createGame` が返すインスタンスです。
+`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `official/game-core` の `createGame` が返すインスタンスです。
 
 ## API
 

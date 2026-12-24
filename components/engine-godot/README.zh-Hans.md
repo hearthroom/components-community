@@ -1,6 +1,6 @@
 # Godot 4 游戏引擎
 
-这个组件（`community/engine-godot`）让你在全页卡片画面里运行 Godot 4.3 及以上版本导出的单线程网页游戏。规则、AI 回合与存档由 `community/game-core` 管理，Godot 项目负责绘制场景与操作交互，并通过随附的 GDScript 插件（Autoload `Hearthroom`）收发指令与状态。画布缩放、导出文件地址映射、切到后台暂停、首次点击解锁音效，以及退出时释放 WebGL 2 资源，都由这个组件代管。
+这个组件（`community/engine-godot`）让你在全页卡片画面里运行 Godot 4.3 及以上版本导出的单线程网页游戏。规则、AI 回合与存档由 `official/game-core` 管理，Godot 项目负责绘制场景与操作交互，并通过随附的 GDScript 插件（Autoload `Hearthroom`）收发指令与状态。画布缩放、导出文件地址映射、切到后台暂停、首次点击解锁音效，以及退出时释放 WebGL 2 资源，都由这个组件代管。
 
 Godot 的 `.js` 加载器、`.wasm`、`.pck` 与音频 Worklet 必须来自同一次 Godot 版本导出，因此这个组件不内置 `.wasm` 程序文件，而是由你把导出文件放进卡片的 `assets/`。组件内含 JavaScript 衔接层（`dist/index.mjs`）、入门启动模块（`dist/templates/starter.mjs`）、GDScript 插件（`.author/addons/hearthroom/`），以及一份最小的 Godot 4 入门项目（`.author/templates/starter/godot/`）。
 
@@ -12,26 +12,26 @@ Godot 的 `.js` 加载器、`.wasm`、`.pck` 与音频 Worklet 必须来自同�
 
 使用 [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 或更新版本，以及 [Godot 标准编辑器](https://godotengine.org/download/) 4.3 或更新版本。在 **Editor → Manage Export Templates** 安装相同版本的导出模板。
 
-在使用社区核心组件的卡片文件夹中安装。**先把 `.author/templates/starter/godot/` 复制到卡片文件夹外，再用 Godot 打开。**
+**先把 `.author/templates/starter/godot/` 复制到卡片文件夹外，再用 Godot 打开。**
 
 ```sh
 hearthroom auth login
 hearthroom card init my-game --language en
-hearthroom component add community/engine-godot@1.0.1 --dir my-game
-cp -R my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot godot-project
+hearthroom component add community/engine-godot@1.0.3 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
 
 有些文件管理器会隐藏 `.author`。在 macOS Finder 按 **Command + Shift + .** 显示隐藏文件。在 Windows PowerShell 中使用下面的复制命令。
 
 ```powershell
-Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.author/templates/starter/godot' 'godot-project'
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot' 'godot-project'
 ```
 
-安装时也会添加 `community/game-core`。版本文件夹包含游玩时载入的适配程序和作者在本地编辑用的文件。素材清单只收录游玩所需文件。
+安装时也会添加 `official/game-core`。版本文件夹包含游玩时载入的适配程序和作者在本地编辑用的文件。素材清单只收录游玩所需文件。
 
 如果直接打开已安装的项目，`component update` 可能因 `.godot/` 等额外文件停下。把整个已安装的版本文件夹移到卡片文件夹外，保留你的修改。执行 `hearthroom component restore my-game` 恢复已验证的组件，再更新。之后在外部项目继续编辑。
 
-导出前，先按 [Lantern Pier 卡片配置（英文）](STARTER-CARD.md) 配置新卡。示例会创建游戏声明、素材键、启动规则和 AI context。
+导出前，先按 [Lantern Pier 卡片配置（英文）](STARTER-CARD.md)（英文） 配置新卡。示例会创建游戏声明、素材键、启动规则和 AI context。
 
 1. 已有 Godot 项目时，把组件的 `.author/addons/hearthroom/` 复制到项目的 `addons/hearthroom/`，再到 **Project → Project Settings → Plugins** 启用 **Hearthroom Bridge**，注册 `Hearthroom` Autoload。
 2. 在项目设置中将渲染器设为 **Compatibility**（`gl_compatibility`），并开启 **ETC2/ASTC** 贴图压缩以降低移动设备与 Safari 的显存占用。
@@ -41,6 +41,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.1/.auth
 ```sh
 hearthroom media manifest my-game
 hearthroom game check my-game
+hearthroom card check my-game
 ```
 
 站内素材库（`library`）与 GitHub 托管（`github`）都支持单文件 100 MiB 以内的 `.js`、`.wasm` 与 `.pck`。由于 Godot 的 `.wasm` 未压缩约 30 MiB，建议大型项目在 `card.json` 中选用 `github` 托管，避免占用 2 GiB 的素材库空间。入门示例会使用 CLI 生成的素材键。自行编写启动规则时，可以给 `dist/index.mjs` 指定 `engine/godot` 等短键名。
@@ -71,7 +72,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` 从卡片的素材清单获取地址（例如 `game.assets.url(key)`），`game` 是 `community/game-core` 的 `createGame` 创建的实例。如果你的 Godot 版本没有生成音频 Worklet 文件，省略 `worklet` 或 `positionWorklet` 即可。
+`url(key)` 从卡片的素材清单获取地址（例如 `game.assets.url(key)`），`game` 是 `official/game-core` 的 `createGame` 创建的实例。如果你的 Godot 版本没有生成音频 Worklet 文件，省略 `worklet` 或 `positionWorklet` 即可。
 
 Godot 场景脚本（GDScript，可直接对照 `.author/templates/starter/godot/main.gd`）：
 
@@ -113,7 +114,7 @@ func _render(state: Dictionary) -> void:
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-创建 Godot 画面控制器，连接导出文件清单、环境 SDK 与 `community/game-core`。
+创建 Godot 画面控制器，连接导出文件清单、环境 SDK 与 `official/game-core`。
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
@@ -157,7 +158,7 @@ func _render(state: Dictionary) -> void:
 Godot 4 官方不支持将 C# 项目导出为网页版；多线程网页版则需要跨源隔离（`SharedArrayBuffer`），卡片沙箱未开启这项设置，挂载时会直接报错 `threads_unsupported`。请在 Godot 4.3 及以上版本使用 GDScript 开发，导出时关闭 **Thread Support** 并选用 **Compatibility** 渲染器。
 
 **可以把游戏状态只放在 GDScript 变量里，不经过 `dispatch` 吗？**
-请把规则与正式状态交给 `community/game-core`，所有状态变更都通过 `Hearthroom.dispatch(command, args)` 发出，再由 `events_received` 与 `state_rebuilt` 更新节点画面。这样本地运行 `hearthroom game test` 回放与浏览器实玩的结果才会一致，刷新页面或切换对话时也能完整还原进度。
+请把规则与正式状态交给 `official/game-core`，所有状态变更都通过 `Hearthroom.dispatch(command, args)` 发出，再由 `events_received` 与 `state_rebuilt` 更新节点画面。这样本地运行 `hearthroom game test` 回放与浏览器实玩的结果才会一致，刷新页面或切换对话时也能完整还原进度。
 
 **怎样避免在 Safari 与手机上卡住或显存不足？**
 请使用 **Compatibility** 渲染器并开启 **ETC2/ASTC** 贴图压缩；较长的背景音乐在导入或播放器设置中改用 `PLAYBACK_TYPE_STREAM`，短音效保持 `Sample`，可减少单线程下的音频卡顿。首次下载约 30 MiB 的 `.wasm` 需要几秒钟，建议用 `options.onProgress` 显示加载进度条（默认下载超时为 120 秒）。
