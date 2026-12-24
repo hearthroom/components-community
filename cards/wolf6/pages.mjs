@@ -71,6 +71,19 @@ export function resumePages(s, saved) {
   return { seen, at: beats.findLast((e) => e.seq <= seen)?.seq ?? 'live' };
 }
 
+/** Where to open a match loaded from a save. The notes are kept per match, so after an older or newer
+ * save of it they tell of the one just left: they hold only for a page of the day in the save's name.
+ * Otherwise the name says where: its night, or the newest page of its day. name: { day, when }. */
+export function loadedPages(s, saved, name) {
+  const beats = beatsOf(s), upTo = (day) => beats.findLast((e) => e.round <= day)?.seq ?? 0;
+  if (!name || (name.when !== 'n' && name.when !== 'd')) return resumePages(s, saved);
+  if (name.when === 'n') return resumePages(s, { seen: upTo(name.day - 1), at: 'live' });
+  const page = Number.isFinite(saved?.seen) ? beats.findLast((e) => e.seq <= saved.seen) : null;
+  const newest = upTo(name.day), r = page?.round === name.day ? resumePages(s, saved) : { seen: newest, at: newest || 'live' };
+  // Saved before the player went on into the night that has come since: the night waits behind this page.
+  return r.at === 'live' && s.phase === 'night' && r.seen ? { ...r, at: r.seen } : r;
+}
+
 /** Whether a dealt match has not begun its first night: nobody has done a part of it. A guard's part
  * leaves no line in the record, so this reads the night itself. */
 export function notEntered(s) {
@@ -97,3 +110,8 @@ export function livePage(s) {
   if (a.kind === 'speak') return mine ? { kind: 'compose', why: a.why } : { kind: 'wait', seat: a.seat, why: a.why };
   return mine ? { kind: a.why === 'direction' ? 'order' : 'pick', why: a.why } : { kind: 'wait', seat: null };
 }
+
+/** The night this device was still showing (its notes), if the match opened goes on with it. The notes
+ * are kept per match: for an older or newer save of that match they tell of the one just left, so
+ * when a save is opened, its name says whether the player was still in the night (when: 'n'). */
+export const nightLeft = (night, s, when) => (night && night.day === s.day && (when === undefined || when === 'n') ? night : null);

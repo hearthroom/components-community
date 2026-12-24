@@ -5,14 +5,14 @@
 import { makeWolf, PERSONAS, BOARDS, AI_CONTEXTS, ADVISOR, levelsFor, nightSteps, isWolf, current, autoMove, chooseOptions, aliveIds, advisorVars, boardOf, WOLF_TEAM, LIMITS, matchKey, stepFor, stepInfo } from './rules.mjs';
 import { wolfLocale } from './copy.mjs';
 import { asRead, factsOf, beatsOf, suspicion } from './facts.mjs';
-import { startPages, unread, settle, forward, back, toLatest, mayRun, livePage, resumePages, notEntered } from './pages.mjs';
+import { startPages, unread, settle, forward, back, toLatest, mayRun, livePage, loadedPages, notEntered, nightLeft } from './pages.mjs';
 import { absentMs, createNight, planNight, paceOf } from './night.mjs';
 import { modelOf, pageOf, words, LOOKS } from './model.mjs';
 import { statusOf, holds, haltOf, WHY } from './status.mjs';
 import { sameLine, heldLabels } from './line.mjs';
-import { createTaking, stopHolds, stopKept } from './taking.mjs';
+import { createTaking, stopHolds, stopNow } from './taking.mjs';
 import { LONG_CHECK_S, SLOW_S, sinceSent } from './waiting.mjs';
-import { saveName, LOBBY, lowRoom } from './save-name.mjs';
+import { saveName, readSaveName, keepPlan, keepThen, newThread, sameMatch, LOBBY, lowRoom } from './save-name.mjs';
 import { oldSaves } from './old-saves.mjs';
 import { readPacks, chosenPack, dressOf, dressKey, packJustOn, dlcWords, THEME_KEYS, MIX } from './packs.mjs';
 import { peopleOf, pickedNow, seatTable, mixFrom, workOnScreen } from './own-cast.mjs';
@@ -60,11 +60,14 @@ export async function play(sdk, manifest, load) {
   const [core, { createBarrier }, T, { createTurnUx, TURN_TEXT, turnLocale }, { createRoster }, { createDlcManager }] = ['core', 'barrier', 'multi-context-table', 'game-turn-ux', 'ai-player-roster', 'dlc-manager'].map(load);
   const def = makeWolf(T);
   const seed = () => 'wolf6:' + Date.now();
-  const game = core.createGame(def, sdk, { assetManifest: manifest, seed: seed(), slots: { label: nameSave, max: MAX_SLOTS } });
+  const game = core.createGame(def, sdk, { assetManifest: manifest, seed: seed(), slots: { label: (s) => nameSave(s), max: MAX_SLOTS } });
 
   // ---- what is not game state
   const blank = (runId) => ({ runId, marks: {}, memo: {}, lines: [], draft: '', guesses: [], peek: false, pages: null, night: null, queued: undefined, ran: undefined, labels: {}, showMarks: true, pace: [], pack: 0 });
   let notes = blank(null), p = startPages();
+  // Which way of playing this match is on the table (save-name.mjs). opening: what the save being
+  // loaded says of itself, until its match is on the page. opened: the save last loaded, as it was.
+  let thread = '', opening = null, opened = null;
   const ui = { sel: null, open: new Set(), pin: 'seat', sheet: null, guess: [], setup: { players: 9, level: 'standard', prefer: 'random', advisor: true, ...store.get(SETUP_KEY) } };
   if (!BOARDS[ui.setup.players]) ui.setup.players = 9;
   if (!BOARDS[ui.setup.players][ui.setup.level]) ui.setup.level = levelsFor(ui.setup.players).at(-1);
@@ -127,13 +130,28 @@ export async function play(sdk, manifest, load) {
     showModels(); // a label kept secret in one match says nothing about the next
   }
 
+  const rowNow = () => game.slots?.list().find((x) => x.current) ?? null;
+  const onPage = (s) => notes.runId === matchKey(T, s) && !arrival.on;
+  // The thread of the match s and whether the player stopped it. The core may write a save before the
+  // page has the match: then its last name and this device's note tell, or that write would lose both.
+  function marksOf(s) {
+    if (opening) { // its match is known once it is read: a save the game kept goes on as its thread, any other starts one
+      const match = matchKey(T, s);
+      return { thread: sameMatch(opening.kept, match) ? opening.kept : (opening.fresh[match] ??= newThread(match)), stopped: opening.stopped };
+    }
+    if (onPage(s)) return { thread, stopped: Boolean(notes.stopped) };
+    const row = rowNow(), name = readSaveName(row?.label), label = name?.thread ? name : null, kept = store.get(NOTES_KEY);
+    const mine = kept?.runId === matchKey(T, s) && !(kept.thread && label && kept.thread !== label.thread);
+    return { thread: label?.thread ?? '', stopped: stopNow({ note: mine ? { on: Boolean(kept.stopped), when: kept.stopWhen ?? 0 } : null, label, savedAt: row?.savedAt }) };
+  }
+
   // A save is named from what the player has read, so it never tells more than the page does.
-  function nameSave(s) {
+  function nameSave(s, more) {
     if (s.phase === 'lobby') return LOBBY;
     const over = s.phase === 'end' && p.at === 'live' && !night && unread(s, p) === 0, f = factsOf(s, p.seen, { over });
     const won = isWolf(s.secret.roles[s.human]) === (s.winner === 'wolf');
     const dark = Boolean(night) || (s.phase === 'night' && unread(s, p) === 0);
-    return saveName({ players: s.n, level: s.level, role: f.role, seat: s.seats.indexOf(s.human) + 1, day: f.day || s.day, when: over ? 'e' : dark ? 'n' : 'd', state: over ? (won ? 'w' : 'l') : f.iAmOut ? 'o' : '' });
+    return saveName({ players: s.n, level: s.level, role: f.role, seat: s.seats.indexOf(s.human) + 1, day: f.day || s.day, when: over ? 'e' : dark ? 'n' : 'd', state: over ? (won ? 'w' : 'l') : f.iAmOut ? 'o' : '', ...marksOf(s), ...more });
   }
 
   // ---- the seats' models (community/ai-player-roster keeps them per seat on the platform)
@@ -162,7 +180,7 @@ export async function play(sdk, manifest, load) {
   const checkSoon = () => Date.now() < soonTill && turnUx.getState().status === 'needs_reconcile' && Boolean(game.turn.pending?.()?.own);
   // A check that begins by itself just after the player stopped: the call it takes back is stopped too.
   const holdBack = (state) => { if (paused && state.status === 'running' && !state.stopping) turnUx.stop(); };
-  const turnUx = createTurnUx({ game, sdk, locale: lang, barrier: true, dismissible: false, onStatusChange: (state) => { holdBack(state); taking.see(state.status); checkAt = taking.on ? checkAt || Date.now() : 0; mark(); }, onSwitchModel: async () => { switchedModel = await pickSeatModel(); },
+  const turnUx = createTurnUx({ game, sdk, locale: lang, barrier: true, dismissible: false, onStatusChange: (state) => { holdBack(state); if (paused && state.status !== 'running') storeStop(); taking.see(state.status); checkAt = taking.on ? checkAt || Date.now() : 0; mark(); }, onSwitchModel: async () => { switchedModel = await pickSeatModel(); },
     seatModel: (state) => { const step = state?.error?.step; const x = rosterSeat(stepInfo(step)?.ctx); return x?.modelId ? fullName(x) : x?.modelName ? `${x.modelName} (follows the chat model)` : ''; } });
   sdk.on('dispose', () => turnUx.dispose());
   const live = () => game.capabilities.contexts && game.capabilities.saves;
@@ -366,7 +384,7 @@ export async function play(sdk, manifest, load) {
     if (!act('deal', { players, level, prefer, lang, ...(table ? { mix: mixFrom(packs, table.ids, table.mine) } : pack ? { pack } : {}) })) return;
     juice('card:flip');
     p = startPages(); night = null; newPage = null; lastLive = null; room = { low: false, asked: false }; hold(false); fast = null; roleUp = true; updated = false; advice = null; resumed = null;
-    notes = { ...blank(matchKey(T, s0())), showMarks: notes.showMarks }; ta.value = ''; ta.blur();
+    thread = newThread(matchKey(T, s0())); notes = { ...blank(matchKey(T, s0())), showMarks: notes.showMarks, thread }; ta.value = ''; ta.blur();
     Object.assign(ui, { sheet: null, sel: null, guess: [], skipped: [], open: new Set(), pin: 'seat', mind: 0 });
     saveNotes();
     void game.save.checkpoint().catch(() => {});
@@ -567,7 +585,14 @@ export async function play(sdk, manifest, load) {
   // ---- stop, go on, try again, check
   function hold(stopped) {
     paused = stopped;
-    if (Boolean(notes.stopped) !== stopped) { notes.stopped = stopped || undefined; saveNotes(); }
+    if (Boolean(notes.stopped) !== stopped) { notes.stopped = stopped || undefined; notes.stopWhen = Date.now(); saveNotes(); }
+    storeStop();
+  }
+  // The save says it too, for another device or a load. A call on its way writes the save as it ends.
+  function storeStop() {
+    if (!inPlay() || inFlight() || !onPage(s0())) return;
+    const name = readSaveName(rowNow()?.label);
+    if (name && name.stopped !== Boolean(notes.stopped)) void game.save.checkpoint().catch(() => {});
   }
   function stop() {
     // What can be stopped is a call, not what the page says: one still on its way is always stopped.
@@ -626,9 +651,48 @@ export async function play(sdk, manifest, load) {
     try { savesNote = (await run()) || done || ''; } catch (e) { console.warn('Save slot action failed', e?.code || e?.message || e); savesNote = w(e?.code === 'BUSY' ? 'saves.busy' : e?.code === 'slot_busy' || (e?.code === 'not_ready' && (held() || paused)) ? 'saves.unsettled' : offline() ? 'setup.unlinked' : 'saves.failed'); }
     savesBusy = false; mark();
   }
+  // ---- going to another match: the one on the table is kept first, in the slot the game has for it
+  const NO_ROOM = ['slots_full', 'save_full', 'save_over_budget'];
+  const looks = () => JSON.stringify(s0());
+  // A finished match that was read to its end is not kept, nor one that is still as it was loaded.
+  function toKeep() {
+    if (!inPlay() || readSaveName(nameSave(s0()))?.when === 'e') return false;
+    return !(opened && opened.stopped === Boolean(notes.stopped) && slotRows().some((x) => x.key === opened.key) && opened.looks === looks());
+  }
+  const roomToKeep = (except) => Boolean(keepPlan(slotRows(), thread, except).key) || slotUsage().used < slotUsage().total;
+  // The question opens inside the list: on a phone its buttons would be under the edge.
+  const showAsk = () => requestAnimationFrame(() => { paintNow(); box.sheet.querySelector('.sv.ask')?.scrollIntoView({ block: 'nearest' }); });
+  // then: { load: key } or { new: true }. drop: the player gives up the match on the table.
+  function goTo(then, drop = false) {
+    void onSaves(async () => {
+      const keep = !drop && toKeep(), go = () => (then.new ? toNew(keep) : toSave(then.load));
+      if (!keep) return go();
+      const plan = keepPlan(slotRows(), thread, then.load); let left = false;
+      try { return await keepThen(game.slots, plan, nameSave(s0(), { kept: true, thread: plan.thread }), () => { left = true; return go(); }); } catch (e) {
+        // room.none: every place was taken when it opened, so it has none of its own to be written to first.
+        if (left || (!NO_ROOM.includes(e?.code) && !(room.none && e?.code === 'save_unavailable'))) throw e;
+        ui.sheet = { k: 'saves', ...then, full: true }; showAsk();
+        return '';
+      }
+    });
+  }
+  async function toNew(kept) {
+    if (!(await newGame())) { ui.sheet = { k: 'saves' }; return kept ? w('saves.copied') : w('saves.failed'); }
+    if (kept) toast(w('saves.copied'));
+    return '';
+  }
+  async function toSave(key) {
+    const was = s0(), name = readSaveName(slotRows().find((x) => x.key === key)?.label);
+    opening = { day: name?.day, when: name?.when, kept: name?.kept ? name.thread : '', fresh: {}, stopped: Boolean(name?.stopped) };
+    // With every place taken the match opens but cannot be stored: the status line says that, not this page.
+    try { await game.slots.load(key); } catch (e) { if (s0() === was || e?.code !== 'save_unavailable') throw e; } finally { opening = null; }
+    opened = { key, looks: looks(), stopped: Boolean(notes.stopped) };
+    checkRoom(); ui.sheet = null;
+    return '';
+  }
   const unstored = () => saveFull() || Boolean(room.none);
   async function deleteSave(key) {
-    const full = unstored(), low = roomLow(), row = slotRows().find((x) => x.key === key);
+    const full = unstored(), low = roomLow(), row = slotRows().find((x) => x.key === key), then = ui.sheet?.then;
     if (!row) return;
     // Deleting is allowed while an AI answers: it touches no slot in use.
     savesBusy = true; freedRetry = false; mark();
@@ -638,13 +702,15 @@ export async function play(sdk, manifest, load) {
       savesNote = ''; checkRoom();
       toast(w(low && !room.low ? 'saves.roomOk' : 'saves.deleted'));
       if (row.old) freed(none);
+      // Room was made for the match on the table: on to where the player was going.
+      if (then && then.load !== key) { savesBusy = false; ui.sheet = { k: 'saves', ...then }; goTo(then); return; }
       if (full || (low && !room.low)) { ui.sheet = null; } else ui.sheet = { k: 'saves', del: true };
     } catch (e) { console.warn('The save was not deleted', e?.code || e?.message || e); savesNote = w('saves.failed'); }
     savesBusy = false; mark();
   }
   // Every save this version cannot play, in one go; asked for by a deal, the deal goes on after it.
   async function deleteOld(thenDeal) {
-    const full = unstored(), none = room.none, low = roomLow(), rows = slotRows().filter(isOld);
+    const full = unstored(), none = room.none, low = roomLow(), rows = slotRows().filter(isOld), then = ui.sheet?.then;
     if (savesBusy || !rows.length) return;
     savesBusy = true; freedRetry = false; savesNote = w('saves.working'); mark();
     let done = false;
@@ -653,6 +719,7 @@ export async function play(sdk, manifest, load) {
       done = true; savesNote = '';
     } catch (e) { console.warn('Some old saves were not deleted', e?.code || e?.message || e); savesNote = w('saves.oldFailed'); }
     savesBusy = false; checkRoom();
+    if (done && then) { toast(w('saves.oldGone')); freed(none); ui.sheet = { k: 'saves', ...then }; goTo(then); return; }
     if (done) { toast(w('saves.oldGone')); freed(none); ui.sheet = full || (low && !room.low) ? null : { k: 'saves', del: slotRows().length > 0 }; }
     if (done && thenDeal && s0().phase === 'lobby') { ui.sheet = null; deal(); }
     mark();
@@ -699,7 +766,7 @@ export async function play(sdk, manifest, load) {
     if (ui.sheet?.k === 'saves' || ui.sheet?.k === 'menu' || !slotsSeen) slotsSeen = { ...slotUsage(), rows: ui.sheet?.k === 'saves' ? slotRows().sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || (b.savedAt ?? 0) - (a.savedAt ?? 0)) : [] };
     const view = { ...ui, ran: notes.ran, waited: waitedFor(), muted, full: fullBtn() ? isFull() : null, stopping: Boolean(st.stopping), stopped: paused && !st.stopping, flying: inFlight(), fast: Boolean(fast), advice,
       advisorOn: playing && ui.setup.advisor && live(), canAdvise: live() && playing && !inFlight(), canExplode: Boolean(role) && isWolf(role) && canExplode(), updated, unlinked,
-      ownModels: Object.keys(shownModels).length > 0, modelsBusy, savesBusy, savesNote, slots: { ...slotsSeen, unsaved: unstored() && !inFlight(), low: roomLow() }, canSaveCopy: playing && Boolean(game.slots), canSkip: false, starting, packs, pack: packNow(), mix: mixNow(), more: moreCast, badPacks: packNotes, packsMoved, lost,
+      ownModels: Object.keys(shownModels).length > 0, modelsBusy, savesBusy, savesNote, slots: { ...slotsSeen, here: ui.sheet?.full ? readSaveName(nameSave(s0())) : null, unsaved: unstored() && !inFlight(), low: roomLow() }, canSaveCopy: playing && Boolean(game.slots), canSkip: false, starting, packs, pack: packNow(), mix: mixNow(), more: moreCast, badPacks: packNotes, packsMoved, lost,
       modelName: (n) => shownModels[s.ctx?.[seatId(n)]]?.full || w('models.followChat'),
       lobbyModel: (n) => { const x = rosterSeat(AI_CONTEXTS[n - 1]); return x?.modelId ? fullName(x) : ''; } };
     const m = modelOf({ s, p, notes, ui: view, lang, art, artUrl, layout, night: night?.clock.view() ?? null, role: roleUp, held: night?.done || night?.hold ? { page: { v: 'night', night: { ...night.clock.view(), step: null, mine: false, slow: false, wait: night.done ? 'over' : 'turn' } }, seat: 0, mine: !night.done } : newPage });
@@ -1001,32 +1068,17 @@ export async function play(sdk, manifest, load) {
     model(d) { void (d.n ? pickSeatModel(Number(d.n)) : switchModel()); }, mall() { void allModels(() => roster.clearSeatModels()); }, mrnd() { void allModels(() => roster.randomizeSeatModels()); }, advise() { void askAdvisor(); },
     leave() { exit.click(); },
     fs() { fullBtn()?.click(); }, snd() { muted = !muted; store.set(MUTE_KEY, muted); mark(); },
-    svdel() { savesNote = ''; ui.sheet = { k: 'saves', del: !ui.sheet.del }; mark(); }, svask(d) { ui.sheet = { ...ui.sheet, ask: d.i || undefined }; mark(); }, svdel1(d) { void deleteSave(d.i); }, svold() { void deleteOld(Boolean(ui.sheet?.deal)); },
+    svdel() { savesNote = ''; ui.sheet = { k: 'saves', del: !ui.sheet.del }; mark(); }, svask(d) { ui.sheet = { ...ui.sheet, ask: d.i || undefined }; mark(); showAsk(); }, svdel1(d) { void deleteSave(d.i); }, svold() { void deleteOld(Boolean(ui.sheet?.deal)); },
     svcopy() { void onSaves(async () => { await game.slots.saveAs(); }, w('saves.copied')); },
-    // Midway the match is kept as a save first, so a new one never costs the player the old one.
+    // The match on the table is kept first, so going to another never costs the player this one. With
+    // no slot for it the same question offers to delete one, to go without keeping it, or to stay.
     svnew(d) {
-      if (d.k === 'no') { ui.sheet = { k: 'saves' }; mark(); return; }
-      if (slotUsage().used >= slotUsage().total) { savesNote = w('saves.fullFirst'); ui.sheet = { k: 'saves', del: true }; mark(); return; }
-      if (d.k !== 'yes') { savesNote = ''; ui.sheet = { k: 'saves', new: true }; mark(); return; }
-      void onSaves(async () => {
-        try { await game.slots.saveAs(); } catch (e) {
-          if (!['slots_full', 'save_full', 'save_over_budget'].includes(e?.code)) throw e;
-          ui.sheet = { k: 'saves', del: true };
-          return w('saves.fullFirst');
-        }
-        if (!(await newGame())) { ui.sheet = { k: 'saves' }; return w('saves.copied'); }
-        toast(w('saves.copied'));
-      });
+      if (d.k === 'yes' || d.k === 'drop') { goTo({ new: true }, d.k === 'drop'); return; }
+      savesNote = ''; ui.sheet = d.k === 'no' ? { k: 'saves' } : d.k === 'del' ? { k: 'saves', del: true, then: { new: true } } : { k: 'saves', new: true, full: toKeep() && !roomToKeep() }; mark(); showAsk();
     },
     svload(d) {
-      if (!d.i) { ui.sheet = { k: 'saves' }; mark(); return; }
-      if (d.k !== 'yes' && ['night', 'day'].includes(s0().phase)) { ui.sheet = { k: 'saves', load: d.i }; mark(); return; }
-      void onSaves(async () => {
-        const was = s0();
-        // With every place taken the match opens but cannot be stored: the status line says that, not this page.
-        try { await game.slots.load(d.i); } catch (e) { if (s0() === was || e?.code !== 'save_unavailable') throw e; }
-        checkRoom(); ui.sheet = null;
-      });
+      if (d.i && (d.k === 'yes' || d.k === 'drop' || (!d.k && !toKeep()))) { goTo({ load: d.i }, d.k === 'drop'); return; }
+      savesNote = ''; ui.sheet = !d.i ? { k: 'saves' } : d.k === 'del' ? { k: 'saves', del: true, then: { load: d.i } } : { k: 'saves', load: d.i, full: !roomToKeep(d.i) }; mark(); showAsk();
     },
   };
   const fixPrefer = () => { if (ui.setup.prefer !== 'random' && !boardOf(ui.setup.players, ui.setup.level)[ui.setup.prefer]) ui.setup.prefer = 'random'; mark(); };
@@ -1119,22 +1171,25 @@ export async function play(sdk, manifest, load) {
   // A restored match opens on the last page this device read; without a record, on the newest.
   // loaded: another save was opened, not the page.
   function resume({ loaded = false } = {}) {
-    const s = s0(), stay = stopHolds({ paused, flying: inFlight(), moving: arrival.on });
-    gen++; line = null; arrival.done(); keeper.retry(); night = null; advice = null; newPage = null; lastLive = null; room = { low: false, asked: false }; checkRoom(); paused = stay; fast = null; roleUp = false; resumed = null; ui.sheet = null; ui.sel = null; ui.guess = []; ui.skipped = [];
-    loadNotes(); count();
+    const s = s0(), stay = stopHolds({ paused, flying: inFlight(), moving: arrival.on }), was = marksOf(s);
+    thread = was.thread || newThread(matchKey(T, s)); gen++; line = null; arrival.done(); keeper.retry(); night = null; advice = null; newPage = null; lastLive = null; room = { low: false, asked: false }; checkRoom(); paused = stay; fast = null; roleUp = false; resumed = null; ui.sheet = null; ui.sel = null; ui.guess = []; ui.skipped = [];
+    loadNotes(); notes.thread = thread; count();
     // A vote chosen ahead was for the table left behind: this one asks again.
     if (loaded) notes.queued = undefined;
     if (!inPlay()) { p = startPages(); mark(); return; }
     // Left on the page that shows the player's role: the first night, which costs credits, starts
     // when the player says so. A night begun on this device is in the notes; for a save loaded
     // over the match on screen those notes tell of what came after it, unless a call still runs.
-    if (notEntered(s) && (!notes.night || (loaded && !game.turn.pending?.()))) { p = startPages(); roleUp = true; turnUx.refresh(); showModels(); mark(); return; }
-    if (stopKept({ noted: notes.stopped, loaded })) paused = true; else if (!paused) notes.stopped = undefined;
-    const r = resumePages(s, notes.pages);
+    if (notEntered(s) && (!notes.night || (loaded && !game.turn.pending?.()))) { p = startPages(); roleUp = true; notes.stopped = undefined; if (loaded) saveNotes(); turnUx.refresh(); showModels(); mark(); return; }
+    if (was.stopped) paused = true;
+    if (Boolean(notes.stopped) !== paused) { notes.stopped = paused || undefined; notes.stopWhen = Date.now(); }
+    const r = loadedPages(s, notes.pages, opening);
     p = { seen: r.seen, at: r.at };
-    const kept = notes.night;
-    if (kept && kept.day === s.day) { p = { ...p, at: 'live' }; beginNight(kept); }
+    const kept = nightLeft(notes.night, s, opening?.when);
+    if (kept) { p = { ...p, at: 'live' }; beginNight(kept); }
     else if (s.phase === 'night' && unread(s, p) === 0 && r.fresh) p = { ...p, at: 'live' };
+    // The notes still tell of the save just left: without this a reload would open on its page.
+    if (loaded) saveNotes();
     const last = factsOf(s, p.seen).rows.at(-1);
     resumed = last && !night ? { day: last.day, seat: num(last.seat) } : null;
     if (started) sayWhere();

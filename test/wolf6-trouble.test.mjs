@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { statusOf } from '../cards/wolf6/status.mjs';
-import { createTaking, stopHolds, stopKept } from '../cards/wolf6/taking.mjs';
+import { createTaking, stopHolds } from '../cards/wolf6/taking.mjs';
 import { TEXT } from '../cards/wolf6/text.mjs';
 
 const say = (lang) => (k, v = {}) => { assert.ok(TEXT[lang][k] !== undefined, `${lang} ${k}`); return TEXT[lang][k].replace(/\{(\w+)\}/g, (_, x) => v[x]); };
@@ -105,9 +105,7 @@ test('a stop pressed while a step is checked holds when the match is read back',
 });
 
 test('a stop the player pressed is still there when the page is opened again', () => {
-  assert.equal(stopKept({ noted: true, loaded: false }), true);
-  assert.equal(stopKept({ noted: undefined, loaded: false }), false, 'a call that failed is not called a stop');
-  assert.equal(stopKept({ noted: true, loaded: true }), false, 'a save opened starts without it');
+  // Which record counts is in wolf6-keep-match.test.mjs; a save opened brings its own stop with it.
   const app = readFileSync(new URL('../cards/wolf6/app.mjs', import.meta.url), 'utf8');
   const sets = [...app.slice(app.indexOf('function loadNotes()')).matchAll(/(?<![\w.])paused = ([^=;][^;]*);/g)].map((m) => m[1]);
   assert.deepEqual(sets, ['stopped', 'stay', 'true'], 'only hold() and a load change it, so the note cannot be left behind');

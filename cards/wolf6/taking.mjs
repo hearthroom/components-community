@@ -29,6 +29,11 @@ export function createTaking() {
  * or a save opened with nothing on its way, starts without it. */
 export const stopHolds = ({ paused, flying, moving }) => Boolean(paused && flying && !moving);
 
-/** noted: the player pressed stop in this match, as the notes on this device tell. The page opened again
- * waits for the player to go on, and does not call it a step that failed. loaded: a save was opened. */
-export const stopKept = ({ noted, loaded }) => Boolean(noted && !loaded);
+/** Whether the player had stopped the match that is opened: the later of two records counts. label is
+ * the save's name as read, which goes wherever the save goes; note ({ on, when }) is this device's own.
+ * The note is the newer one when the page closed before the stopped call was written, or when the
+ * player went on and reloaded while the answer was coming. */
+export function stopNow({ note, label, savedAt = 0 }) {
+  if (note && !(label && savedAt > note.when)) return Boolean(note.on);
+  return Boolean(label?.stopped);
+}

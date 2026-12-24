@@ -280,6 +280,28 @@ test('the lit tab is the panel shown, and Seats opens a seat even while the tabl
   assert.ok(seen, 'the match reached a page where the table comes up by itself');
 });
 
+test('leaving a match asks in the save list; with every slot taken it says which match would be lost', () => {
+  const name = (x) => saveName({ players: 9, level: 'standard', role: 'seer', seat: 3, day: 2, when: 'd', thread: 'aaa', ...x });
+  for (const lang of LANGS) firstPage(lang, (m) => {
+    m.ui.canSaveCopy = true;
+    m.ui.slots = { ...m.ui.slots, used: 8, total: 8, here: readSaveName(name()), rows: [{ key: 'hg-s0', current: true, label: name({ kept: true }) }, { key: 'hg-s1', label: name({ kept: true }) }, { key: 'hg-s2', label: name() }] };
+    const T = TEXT[lang], page = (sheet) => V.panelOf(m, { k: 'saves', ...sheet }), full = T['saves.askFull'].split('{what}');
+    const list = page({});
+    assert.equal(list.split(T['saves.kept']).length, 2, `${lang}: only the save the game keeps is marked, not the match being played`);
+    // Red is for what cannot be undone; a match that stays in the saves is no such thing.
+    const red = (sheet) => /class="sv ask lose"/.test(page(sheet));
+    assert.deepEqual([{ load: 'hg-s2' }, { new: true }, { load: 'hg-s2', full: true }, { new: true, full: true }, { del: true, ask: 'hg-s2' }].map(red), [false, false, true, true, true]);
+    assert.ok(page({ load: 'hg-s2' }).includes(T['saves.askLoad']) && page({ new: true }).includes(T['saves.askNew']), lang);
+    for (const [sheet, act, drop] of [[{ load: 'hg-s2', full: true }, 'svload', 'saves.dropLoad'], [{ new: true, full: true }, 'svnew', 'saves.dropNew']]) {
+      const html = page(sheet), box = html.slice(html.indexOf('<div class="q">')), at = (k) => box.search(new RegExp(`<button[^>]*data-a="${act}"[^>]*data-k="${k}"`)), del = at('del'), lose = at('drop');
+      assert.ok(full.every((x) => html.includes(x)) && html.includes(T['role.name.seer']) && html.includes(T['saves.whenDay'].replace('{day}', 2)), `${lang}: the match that would be lost is named`);
+      assert.ok(del >= 0 && del < lose && html.includes(T[drop]), `${lang}: deleting a save comes first`);
+      assert.doesNotMatch(box.slice(lose).match(/^<button[^>]*>/)[0], /class="btn[^"]*\bgo\b/, 'going without keeping it is not the main button');
+      sound(html, `${lang} full ${act}`);
+    }
+  });
+});
+
 test('old saves can go in one step: asked once, and what the deal waits for is said', () => {
   for (const lang of LANGS) firstPage(lang, (m) => {
     const page = (rows, sheet) => { m.ui.slots = { ...m.ui.slots, used: 10, total: 10, rows }; return V.panelOf(m, { k: 'saves', del: true, ...sheet }); };

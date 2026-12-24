@@ -673,7 +673,8 @@ export default `
 .hr-card-wolf .sv .i .sub{font-weight:400}
 .hr-card-wolf .sv em{font-style:normal;font-size:15px;font-weight:600;line-height:20px;padding:0 6px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--sub);color:var(--sub)}
 .hr-card-wolf .sv em.won{background:#14694f;color:#fff;box-shadow:none}
-.hr-card-wolf .sv.ask{background:var(--me);margin:0 -14px;padding-inline:14px}
+.hr-card-wolf .sv.ask{background:var(--src);margin:0 -14px;padding-inline:14px}
+.hr-card-wolf .sv.ask.lose{background:var(--me)}
 .hr-card-wolf .sv .q{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding-top:8px}
 .hr-card-wolf .sv .q p,.hr-card-wolf .sv .q .all{grid-column:1/-1}
 .hr-card-wolf .sv .q p{font-weight:700}

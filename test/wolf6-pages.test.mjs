@@ -4,7 +4,7 @@ import { createGame } from '../components/game-core/src/index.mjs';
 import * as T from '../components/multi-context-table/src/index.mjs';
 import { makeWolf, current, autoMove, aliveIds, chooseOptions, isWolf, levelsFor, toolFor, SIZES } from '../cards/wolf6/rules.mjs';
 import { factsOf, beatsOf, limitOf } from '../cards/wolf6/facts.mjs';
-import { startPages, settle, forward, back, open, unread, livePage, mayRun, resumePages, notEntered } from '../cards/wolf6/pages.mjs';
+import { startPages, settle, forward, back, open, unread, livePage, mayRun, resumePages, loadedPages, notEntered } from '../cards/wolf6/pages.mjs';
 
 const ok = (r) => { assert.equal(r?.ok, true, JSON.stringify(r?.error)); return r; };
 function deal({ players = 9, level = 'standard', prefer = 'villager', seed = 'p1' } = {}) {
@@ -183,6 +183,33 @@ test('opened again: a page being read stays open, a player who was waiting gets 
   const reading = resumePages(g.state, { seen, at: seen });
   assert.deepEqual([reading.at, unread(g.state, reading) > 0], [seen, true], 'a page being read is not turned');
   assert.equal(settle(g.state, reading).at, seen);
+});
+
+test('a save loaded over another of the same match opens where its name says, not on the page just left', () => {
+  const g = deal({ players: 9, seed: 'a' }), at = {};
+  for (let i = 0; g.state.phase !== 'end' && !(g.state.day === 2 && g.state.phase === 'day' && beatsOf(g.state).at(-1).round === 2); i++) {
+    const s = g.state, a = current(s);
+    if (s.phase === 'day' && s.day === 1) at.day1 = structuredClone(s);
+    if (s.phase === 'night' && s.day === 2) at.night2 = structuredClone(s);
+    if (a.seat === s.human) myMove(g, i); else aiMove(g, i);
+  }
+  at.day2 = structuredClone(g.state);
+  assert.ok(at.day1 && at.night2 && g.state.day === 2 && g.state.phase === 'day');
+  const roundOf = (s, p) => beatsOf(s).find((e) => e.seq === p.at)?.round, end = (s) => beatsOf(s).at(-1).seq;
+  const day1 = { seen: beatsOf(at.day1)[0].seq, at: beatsOf(at.day1)[0].seq }, night2 = { seen: end(at.night2), at: 'live' };
+  // Day 1 to night 2: the night, not day 1's page.
+  assert.deepEqual(loadedPages(at.night2, day1, { day: 2, when: 'n' }), night2);
+  assert.deepEqual(loadedPages(at.night2, null, { day: 2, when: 'n' }), night2, 'another device');
+  // Saved in the night with the morning already written: the morning comes next.
+  assert.equal(roundOf(at.day2, loadedPages(at.day2, day1, { day: 2, when: 'n' })), 2);
+  // Day 1 to day 2, and back, also when the match itself had gone on into the night.
+  assert.equal(roundOf(at.day2, loadedPages(at.day2, day1, { day: 2, when: 'd' })), 2);
+  const back = (s) => loadedPages(s, { seen: end(at.day2), at: 'live' }, { day: 1, when: 'd' });
+  assert.equal(factsOf(at.day1, back(at.day1).seen).day, 1);
+  assert.equal(roundOf(at.night2, back(at.night2)), 1, 'on a page of day 1, not in the night');
+  // The same day: the page this device was on. No save loaded, or one with no name: as before.
+  assert.deepEqual(loadedPages(at.day1, day1, { day: 1, when: 'd' }), resumePages(at.day1, day1));
+  for (const name of [null, { when: undefined }]) assert.deepEqual(loadedPages(at.day1, day1, name), resumePages(at.day1, day1));
 });
 
 test('deaths, the badge and the votes still add up after the table drops its oldest lines', () => {
