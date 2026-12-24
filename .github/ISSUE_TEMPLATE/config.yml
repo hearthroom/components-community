@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/hearthroom/components-community/discussions/categories/q-a
+    about: Help with using a component, or when you are not sure where something belongs.
+  - name: Talk about an idea
+    url: https://github.com/hearthroom/components-community/discussions/categories/ideas
+    about: Find out what others think before you write a proposal.
+  - name: Chat on Discord
+    url: https://discord.com/channels/1547534113601224764/1585587095039377498
+    about: Talk with other people who make and use components.

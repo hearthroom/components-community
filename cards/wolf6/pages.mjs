@@ -1,0 +1,99 @@
+// The match as pages the player turns. A page is one public line that matters (beatsOf) or the
+// table as it stands now ('live': a question to the player, the night, a wait, the end).
+//   seen: the last page read; everything the page shows stops there (facts.mjs)
+//   at:   the page on screen, a line's seq or 'live'
+// AI seats play one page ahead of the reader and then wait, so a speech is ready when the reader
+// turns to it and nothing costs credits that the reader has not caught up with.
+import { boardOf, current, nightSteps, WOLF_TEAM } from './rules.mjs';
+import { beatsOf } from './facts.mjs';
+
+const ownLine = (s, e) => e.speaker === s.human;
+const nextOf = (s, seq) => beatsOf(s).find((e) => e.seq > seq);
+
+export const startPages = () => ({ seen: 0, at: 'live' });
+
+/** Pages waiting that the player has not turned to. */
+export const unread = (s, p) => beatsOf(s).filter((e) => e.seq > p.seen && !ownLine(s, e)).length;
+
+/** After the match moved: what the player said needs no reading, and a player waiting on the live
+ * page is taken to what just came. A player reading a page stays on it. fast: follow the newest. */
+export function settle(s, p, { fast = false } = {}) {
+  let { seen, at } = p;
+  if (fast) {
+    const last = beatsOf(s).at(-1);
+    return last && last.seq > seen ? { seen: last.seq, at: last.seq } : p;
+  }
+  let e = nextOf(s, seen);
+  while (e && ownLine(s, e)) { seen = e.seq; e = nextOf(s, seen); }
+  if (e && at === 'live') seen = at = e.seq;
+  return seen === p.seen && at === p.at ? p : { seen, at };
+}
+
+/** Next: the page after this one, then the next one not read, then the live page. */
+export function forward(s, p) {
+  if (p.at === 'live') return settle(s, p);
+  const e = nextOf(s, p.at);
+  if (!e) return { ...p, at: 'live' };
+  if (e.seq <= p.seen) return { ...p, at: e.seq };
+  return settle(s, { ...p, at: 'live' });
+}
+/** Back: the page before this one. The table's facts stay as they are. */
+export function back(s, p) {
+  const read = beatsOf(s).filter((e) => e.seq <= p.seen && (p.at === 'live' || e.seq < p.at));
+  return read.length ? { ...p, at: read.at(-1).seq } : p;
+}
+/** Straight to a page already read. */
+export const open = (s, p, seq) => (seq <= p.seen && beatsOf(s).some((e) => e.seq === seq) ? { ...p, at: seq } : p);
+/** To the newest: every page counts as read. */
+export function toLatest(s, p) {
+  const last = beatsOf(s).at(-1);
+  return { seen: Math.max(p.seen, last?.seq ?? 0), at: 'live' };
+}
+
+/** Whether an AI seat may play now. The night waits for its own page: its clock starts there. */
+export function mayRun(s, p, { paused = false, fast = false } = {}) {
+  const a = current(s);
+  if (paused || !a || a.seat === s.human) return false;
+  if (s.phase === 'night') return p.at === 'live' && unread(s, p) === 0;
+  return fast || unread(s, p) === 0;
+}
+
+/** Where to open a saved match: the last page read on this device. fresh: this device has no
+ * record of the match, so it opens on the newest page and the page says so. */
+export function resumePages(s, saved) {
+  const beats = beatsOf(s);
+  const last = beats.at(-1)?.seq ?? 0;
+  if (!Number.isFinite(saved?.seen)) return { seen: last, at: last || 'live', fresh: true };
+  const seen = Math.min(saved.seen, last);
+  // Left waiting for the next one: still waiting, or on it if it has come. A page left open for
+  // reading stays open, whatever has come since.
+  if (saved.at === 'live') return settle(s, { seen, at: 'live' });
+  return { seen, at: beats.findLast((e) => e.seq <= seen)?.seq ?? 'live' };
+}
+
+/** Whether a dealt match has not begun its first night: nobody has done a part of it. A guard's part
+ * leaves no line in the record, so this reads the night itself. */
+export function notEntered(s) {
+  if (s.phase !== 'night' || s.day !== 1 || s.night.step !== nightSteps(s.n, s.level)[0]) return false;
+  const board = boardOf(s.n, s.level), { pending, picks, packRound } = s.secret;
+  if (s.night.step !== 'wolves') return pending.length === 1 && !Object.keys(picks).length;
+  return packRound === 1 && !Object.keys(picks).length && pending.length === WOLF_TEAM.reduce((a, r) => a + (board[r] ?? 0), 0);
+}
+
+/** What the live page is. Only the kind of wait is told for an AI seat's choice (a shot, the
+ * badge), never whose: a hunter that holds its shot stays unnamed. */
+export function livePage(s) {
+  if (s.phase === 'lobby') return { kind: 'setup' };
+  if (s.phase === 'end') return { kind: 'end' };
+  if (s.phase === 'night') return { kind: 'night' };
+  const a = current(s);
+  if (!a) return { kind: 'wait', seat: null };
+  const me = s.human, mine = a.seat === me;
+  if (a.kind === 'vote') {
+    const votes = s.step.order.includes(me);
+    return { kind: votes && !s.voted.includes(me) ? 'vote' : 'voting', why: a.why, cands: s.step.cands, mayVote: votes, ready: mine };
+  }
+  if (a.kind === 'run') return { kind: mine ? 'ask' : 'askwait', why: a.why };
+  if (a.kind === 'speak') return mine ? { kind: 'compose', why: a.why } : { kind: 'wait', seat: a.seat, why: a.why };
+  return mine ? { kind: a.why === 'direction' ? 'order' : 'pick', why: a.why } : { kind: 'wait', seat: null };
+}

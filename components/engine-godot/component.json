@@ -1,6 +1,6 @@
 {
   "id": "community/engine-godot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "engine-adapter",
   "engine": "godot",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Godot 4 game engine",
-    "ja": "Godot 4 ゲームエンジン",
-    "ko": "Godot 4 게임 엔진",
-    "zh-Hans": "Godot 4 游戏引擎",
-    "zh-Hant": "Godot 4 遊戲引擎"
+    "en": "Godot 4 engine",
+    "ja": "Godot 4 エンジン",
+    "ko": "Godot 4 엔진",
+    "zh-Hans": "Godot 4 引擎",
+    "zh-Hant": "Godot 4 引擎"
   },
   "summary": {
-    "en": "Runs Godot 4 Web exports inside a card so GDScript scenes can trigger AI turns, sync state, and save progress. Includes a starter project.",
-    "ja": "Godot 4 から Web 出力したゲームをカード内で動かせます。GDScript から直接 AI の手番、状態同期、セーブを扱え、入門プロジェクトも同梱しています。",
-    "ko": "Godot 4에서 웹으로 내보낸 게임을 카드 안에서 실행해요. GDScript에서 바로 AI 차례, 상태 동기화, 저장을 다룰 수 있고 입문 프로젝트도 들어 있어요.",
-    "zh-Hans": "让 Godot 4 导出的网页游戏在卡片里运行，直接从 GDScript 调用 AI、同步状态与存档，附带入门项目。",
-    "zh-Hant": "讓 Godot 4 匯出的網頁遊戲在卡片裡執行，直接從 GDScript 呼叫 AI、同步狀態與存檔，附入門專案。"
+    "en": "Runs Godot 4 web exports in a card and lets GDScript call AI.",
+    "ja": "Godot 4 の Web ゲームをカード内で動かし、GDScript から AI を呼び出せます。",
+    "ko": "Godot 4 웹 게임을 카드에서 실행하고, GDScript에서 AI를 부를 수 있어요.",
+    "zh-Hans": "运行 Godot 4 网页游戏，可从 GDScript 调用 AI。",
+    "zh-Hant": "執行 Godot 4 網頁遊戲，可從 GDScript 呼叫 AI。"
   },
   "rating": "G",
   "cover": "media/cover.webp",

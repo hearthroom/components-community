@@ -40,18 +40,18 @@
     "media/cover.webp"
   ],
   "summary": {
-    "en": "Lets several AI characters take turns at one table while keeping their own secrets, for Werewolf, auctions, negotiations, and palace intrigue.",
-    "ja": "複数の AI キャラが同じ卓で順番に行動し、それぞれ自分が知るべきことだけを把握します。人狼、オークション、交渉、宮廷の暗躍などにそのまま使えます。",
-    "ko": "여러 AI 캐릭터가 한 테이블에서 차례로 행동하고, 각자 알아야 할 정보만 따로 기억해요. 늑대인간·마피아, 경매, 협상, 궁중 암투 같은 카드에 두루 쓸 수 있어요.",
-    "zh-Hans": "让好几位 AI 角色同桌轮流行动，每个人只知道自己该知道的事，狼人杀、拍卖、谈判、宫斗暗线都用得上。",
-    "zh-Hant": "讓好幾位 AI 角色同桌輪流行動，每個人只知道自己該知道的事，狼人殺、拍賣、談判、宮鬥暗線都用得上。"
+    "en": "Several AI characters take turns at one table, each seeing only what it should.",
+    "ja": "複数の AI が同じ卓で順番に行動し、それぞれ自分が知ってよいことだけを見ます。",
+    "ko": "여러 AI가 한 테이블에서 번갈아 행동하고, 각자 알아야 할 것만 볼 수 있어요.",
+    "zh-Hans": "让多位 AI 角色同桌轮流行动，各自只看得到自己该知道的事。",
+    "zh-Hant": "讓多位 AI 角色同桌輪流行動，各自只看得到自己該知道的事。"
   },
   "title": {
-    "en": "Multi-AI Independent Memory",
-    "ja": "マルチAI 独立記憶",
-    "ko": "멀티 AI 독립 기억",
-    "zh-Hans": "多 AI 独立记忆",
-    "zh-Hant": "多 AI 獨立記憶"
+    "en": "Separate memory per AI",
+    "ja": "AI ごとに別の記憶",
+    "ko": "AI마다 다른 기억",
+    "zh-Hans": "多 AI 各自记忆",
+    "zh-Hant": "多 AI 各自記憶"
   },
-  "version": "1.5.0"
+  "version": "1.5.1"
 }

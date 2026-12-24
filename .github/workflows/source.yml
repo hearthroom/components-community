@@ -50,8 +50,12 @@ jobs:
           fi
           "$RUNNER_TEMP/hearthroom" "${args[@]}"
 
-  test:
+  tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,4 +65,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --test-shard=${{ matrix.shard }}/4
+
+  # One result for all the parts: green only when every part ran and passed.
+  test:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
