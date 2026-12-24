@@ -273,3 +273,34 @@ test('syncCommunity with autoTag false reconciles only existing tags and never c
   });
   assert.deepEqual(submitted, ['refs/heads/main', 'refs/tags/ready@1.0.0']);
 });
+
+test('syncCommunity tries failed registrations once more after a pause, keeping dependency order', async () => {
+  const components = ['base', 'steady', 'kit'].map((name) => ({ id: `community/${name}`, version: '1.0.0', dir: `components/${name}` }));
+  const git = (cmd, ...args) => {
+    if (cmd === 'show') {
+      if (args[0].endsWith(':hearthroom-index.json')) return JSON.stringify({ protocol: 1, components });
+      return JSON.stringify({ requires: { components: args[0].includes('/kit/') ? { 'community/base': '^1.0.0' } : {} } });
+    }
+    if (cmd === 'tag') return components.map(({ id, version }) => `${id.slice(10)}@${version}`).join('\n');
+    if (cmd === 'rev-parse') return commit;
+    if (cmd === 'ls-tree') return '';
+    assert.fail('unexpected git: ' + cmd);
+  };
+  const run = async (failing) => {
+    const steps = [];
+    const submit = async ({ ref }) => {
+      const name = ref.replace(/^refs\/(heads|tags)\//, '');
+      steps.push(name);
+      if (failing(name, steps)) throw new Error('Catalog returned HTTP 503 (component_source_unreachable)');
+      return 'ok';
+    };
+    const result = syncCommunity({ ...input('refs/heads/main'), autoTag: false }, git, submit, async (ms) => { steps.push(ms); });
+    return { steps, result: await result.then(() => 'done', (error) => error.message) };
+  };
+  const first = ['main', 'base@1.0.0', 'steady@1.0.0', 'kit@1.0.0'];
+  const again = [60_000, 'base@1.0.0', 'kit@1.0.0'];
+
+  assert.deepEqual(await run(() => false), { steps: first, result: 'done' });
+  assert.deepEqual(await run((name, steps) => /base|kit/.test(name) && !steps.includes(60_000)), { steps: [...first, ...again], result: 'done' });
+  assert.deepEqual(await run((name) => /base|kit/.test(name)), { steps: [...first, ...again], result: '2 catalog registration(s) failed' });
+});
