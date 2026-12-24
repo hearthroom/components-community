@@ -184,6 +184,14 @@ hearthroom game preview my-game --serve
 
 `ctx.dispatch()` 不丟錯，操作不能用時回傳 `{ ok: false, error }`。
 
+**更新舊卡時出現 `conflicting sources for game-core`**：1.0.3 以前的版本用的是社群版核心，和現在的不能並存。依序執行下面三行就好。在這之前卡片沒有被改動，照常能用。
+
+```sh
+hearthroom component remove community/engine-three --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-three --dir my-game
+```
+
 ## 限制與常見問題
 
 **可以載入 3D 模型檔嗎？**

@@ -184,6 +184,14 @@ A harbor scene template is also included, in the file `dist/templates/harbor.mjs
 
 `ctx.dispatch()` does not throw. When an action is not allowed, it returns `{ ok: false, error }`.
 
+**If `conflicting sources for game-core` appears when you update an older card**: versions 1.0.3 and earlier used the community core, which cannot be installed alongside the current one. Run these three lines in order. Until then the card has not been changed and works as before.
+
+```sh
+hearthroom component remove community/engine-three --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-three --dir my-game
+```
+
 ## Limits and FAQ
 
 **Can I load 3D model files?**

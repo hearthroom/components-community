@@ -184,6 +184,14 @@ hearthroom game preview my-game --serve
 
 `ctx.dispatch()` 함수는 오류를 내지 않아요. 행동을 쓸 수 없으면 `{ ok: false, error }` 값을 돌려줘요.
 
+**예전 카드를 업데이트할 때 `conflicting sources for game-core` 메시지가 나오면**: 1.0.3 이하 버전은 커뮤니티 버전 코어를 써서 지금의 코어와 함께 설치할 수 없어요. 아래 세 줄을 순서대로 실행하면 돼요. 실행하기 전까지는 카드가 바뀌지 않아 그대로 쓸 수 있어요.
+
+```sh
+hearthroom component remove community/engine-three --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-three --dir my-game
+```
+
 ## 제한과 자주 묻는 질문
 
 **3D 모델 파일을 불러올 수 있나요?**
