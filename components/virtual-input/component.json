@@ -1,6 +1,6 @@
 {
   "id": "community/virtual-input",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "zh-Hant": "觸控與鍵鼠輸入",
-    "en": "Touch and keyboard controls",
-    "zh-Hans": "触控与键鼠输入",
-    "ja": "タッチ・キーボード操作",
-    "ko": "터치·키보드 조작"
+    "zh-Hant": "觸控搖桿與按鍵",
+    "en": "Touch joystick and keys",
+    "zh-Hans": "触控摇杆与按键",
+    "ja": "タッチ操作とキー設定",
+    "ko": "터치 조이스틱과 키"
   },
   "summary": {
-    "zh-Hant": "一套動作表同時驅動手機虛擬搖桿動作鍵、電腦鍵鼠提示卡與改鍵設定，五語內建。",
-    "en": "One action map drives touch joysticks and buttons, desktop key hints, and rebinding settings, in five languages.",
-    "zh-Hans": "一套动作表同时驱动手机虚拟摇杆动作键、电脑键鼠提示卡和改键设置，内置五种语言。",
-    "ja": "1 つの操作定義でスマホの仮想スティック・ボタン、PC のキー表示、キー設定画面をまとめて用意します。5 言語対応。",
-    "ko": "하나의 동작 정의로 모바일 가상 조이스틱·버튼, PC 키 안내, 키 변경 설정을 한 번에 제공해요. 5개 언어 지원."
+    "zh-Hant": "用同一份操作設定支援手機搖桿、鍵盤滑鼠與自訂按鍵。",
+    "en": "One set of controls for touch joysticks, keyboard and mouse, with rebinding.",
+    "zh-Hans": "用同一份操作设置支持手机摇杆、键盘鼠标与自定义按键。",
+    "ja": "1 つの操作設定で、スマホのスティック・キーボードとマウス・キー変更に対応します。",
+    "ko": "조작 설정 하나로 터치 조이스틱, 키보드와 마우스, 키 변경을 모두 지원해요."
   },
   "rating": "G",
   "cover": "media/cover.webp",

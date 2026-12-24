@@ -1,6 +1,6 @@
 {
   "id": "community/game-fsm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "library",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Turn Phases & Cooldown State Machine",
-    "ja": "ターン進行・クールダウン状態機械",
-    "ko": "턴 단계·쿨다운 상태 머신",
-    "zh-Hans": "回合阶段与冷却状态机",
-    "zh-Hant": "回合階段與冷卻狀態機"
+    "en": "Turn phases and cooldowns",
+    "ja": "ターンの段階とクールダウン",
+    "ko": "턴 단계와 쿨타임",
+    "zh-Hans": "回合阶段与冷却",
+    "zh-Hant": "回合階段與冷卻"
   },
   "summary": {
-    "en": "Pure-JSON finite state machine and turn cooldown timers for games: lock commands by phase so players cannot act during AI turns or after game over, with 100% replay-safe state.",
-    "ja": "ゲームのフェーズ遷移とスキルクールダウンを純粋な JSON 状態で管理します。AI 行動中や決着後の誤操作を防ぎ、セーブやリプレイとも完全に整合します。",
-    "ko": "게임의 턴 단계 전환과 스킬 쿨다운을 순수 JSON 상태로 관리해요. AI 차례나 결산 중 잘못된 입력을 막아 주고 저장·리플레이와 100% 일치해요.",
-    "zh-Hans": "管好游戏的回合阶段切换与技能冷却倒数：AI 思考或结算时自动锁住不可点指令，纯 JSON 状态 100% 兼容存档与重播校验。",
-    "zh-Hant": "管好遊戲的回合階段切換與技能冷卻倒數：AI 思考或結算時自動鎖住不可點指令，純 JSON 狀態 100% 相容存檔與重播校驗。"
+    "en": "Tracks turn phases and skill cooldowns, and blocks moves not allowed yet.",
+    "ja": "ターンの段階とスキルの再使用時間を管理し、今できない操作を止めます。",
+    "ko": "턴 단계와 스킬 쿨타임을 관리하고, 지금 쓸 수 없는 행동을 막아줘요.",
+    "zh-Hans": "管理回合阶段与技能冷却，拦下当前阶段不能用的操作。",
+    "zh-Hant": "管理回合階段與技能冷卻，擋下目前階段不能用的操作。"
   },
   "keywords": [
     "fsm",

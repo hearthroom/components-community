@@ -1,6 +1,6 @@
 {
   "id": "community/game-rng-kit",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "library",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Deterministic RNG, dice, decks, and daily seeds",
-    "ja": "再現可能なランダム・ダイス・山札・日替わりシード",
-    "ko": "결정적 랜덤·주사위·덱·일일 시드 도구",
-    "zh-Hans": "可重现随机、骰子公式、牌堆与每日种子",
-    "zh-Hant": "可重現隨機、骰子公式、牌堆與每日種子"
+    "en": "Random draws, dice and decks",
+    "ja": "乱数・ダイス・山札",
+    "ko": "랜덤, 주사위, 카드 덱",
+    "zh-Hans": "随机、骰子与牌堆",
+    "zh-Hant": "隨機、骰子與牌堆"
   },
   "summary": {
-    "en": "Gives your game deterministic weighted draws, soft and hard pity rolls, RPG dice formulas (2d6+3, 2d20kh1), pure-JSON card decks with auto-reshuffle, and globally matching UTC daily seeds.",
-    "ja": "重み付き抽選、仮天井・天井判定、RPG ダイス式（2d6+3・2d20kh1）、自動シャッフル付き JSON 山札、世界共通の UTC 日替わりシードを再現可能に計算します。",
-    "ko": "가중치 뽑기, 소프트·하드 천장, RPG 주사위 식(2d6+3·2d20kh1), 자동 셔플 JSON 카드 덱, 전 세계 공통 UTC 일일 시드를 결정적으로 계산해요.",
-    "zh-Hans": "为游戏提供可重现的加权抽取、软硬保底、RPG 骰子公式（2d6+3、2d20kh1）、自动重洗的纯 JSON 牌堆，以及全球统一的 UTC 每日挑战种子。",
-    "zh-Hant": "為遊戲提供可重現的加權抽取、軟硬保底、RPG 骰子公式（2d6+3、2d20kh1）、自動重洗的純 JSON 牌堆，以及全球統一的 UTC 每日挑戰種子。"
+    "en": "Repeatable randomness: weighted draws, dice formulas, card decks, daily seeds.",
+    "ja": "何度でも同じ結果を再現できる乱数です。重み付き抽選・ダイス式・山札・日替わりに対応。",
+    "ko": "똑같이 재현되는 랜덤이에요. 가중치 뽑기, 주사위 식, 카드 덱, 일일 시드를 지원해요.",
+    "zh-Hans": "生成可复现的随机结果，支持加权抽取、骰子公式、牌堆与每日种子。",
+    "zh-Hant": "產生可重現的隨機結果，支援加權抽取、骰子公式、牌堆與每日種子。"
   },
   "keywords": [
     "rng",

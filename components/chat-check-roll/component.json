@@ -1,6 +1,6 @@
 {
   "id": "community/chat-check-roll",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Chat skill checks and visual dice roller",
-    "ja": "チャット判定・ダイスロールカード",
-    "ko": "채팅 판정·주사위 굴림 카드",
-    "zh-Hans": "聊天检定与视觉掷骰卡片",
-    "zh-Hant": "聊天檢定與視覺擲骰卡片"
+    "en": "Dice checks",
+    "ja": "ダイス判定",
+    "ko": "주사위 판정",
+    "zh-Hans": "掷骰检定",
+    "zh-Hant": "擲骰檢定"
   },
   "summary": {
-    "en": "Resolves d20, d100 (CoC), 2d6 (PbtA), and opposed skill checks in deterministic code with a visual rolling dice card and a hidden-DC firewall so the AI narrates the real outcome without fudging rolls.",
-    "ja": "d20・d100（CoC）・2d6（PbtA）・対抗判定をプログラムで確定計算し、ダイス演出カードと非公開目標値ファイアウォールで AI の手加減を防ぎます。",
-    "ko": "d20·d100(CoC)·2d6(PbtA)·대항 판정을 코드로 결정적 계산하고, 주사위 연출 카드와 숨겨진 난이도 방화벽으로 AI의 봐주기를 막아 줘요.",
-    "zh-Hans": "用确定性代码计算 d20、d100（CoC）、2d6（PbtA）与对抗检定，附带视觉掷骰卡片与隐藏难度防火墙，把真实成败交给 AI 演出，根治放水。",
-    "zh-Hant": "用確定性程式計算 d20、d100（CoC）、2d6（PbtA）與對抗檢定，附帶視覺擲骰卡片與隱藏難度防火牆，把真實成敗交給 AI 演出，根治放水。"
+    "en": "Decide success or failure with d20, d100 or 2d6, and show the roll in chat.",
+    "ja": "d20・d100・2d6 で成否を決め、ダイスの結果をチャットに表示します。",
+    "ko": "d20, d100, 2d6으로 성공과 실패를 정하고, 주사위 결과를 채팅에 보여줘요.",
+    "zh-Hans": "用 d20、d100 或 2d6 判定成败，并在聊天里显示掷骰结果。",
+    "zh-Hant": "用 d20、d100 或 2d6 判定成敗，並在聊天裡顯示擲骰結果。"
   },
   "keywords": [
     "dice",
