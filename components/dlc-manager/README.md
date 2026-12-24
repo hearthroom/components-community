@@ -48,6 +48,7 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `beforeReload({ id, on })` | Yes | Saves the game. If it throws, returns `false` or returns `{ ok: false }`, nothing is switched. The platform waits up to 5 seconds. When no game has started, `game.save.checkpoint()` has nothing to save and refuses, so return `true` instead |
 | `screen()` | No | Returns the screen to come back to, as a small JSON value |
 | `onResume(screen)` | No | Called once on the page after the reload, when the list has been read, with what `screen()` returned |
+| `words(item)` | No | Your own `{ name, summary }` for a DLC, when the published ones are too long here. `summary: ''` leaves it out |
 | `locale`, `copy` | No | The language, and your own wording. `copy: { title: 'Expansions' }` changes the heading |
 | `store` | No | `{ get, set, remove }` for the note kept across the reload; it must answer at once, without promises. The default is this tab's `sessionStorage` |
 

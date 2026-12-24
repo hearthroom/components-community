@@ -811,3 +811,13 @@ test('no note outlives the wait for the reload: not after a lost answer, not aft
     assert.equal(store.kept.size, 0, how);
   }
 });
+
+test('the card may word a DLC its own way; what it leaves out, or a locked one, keeps the platform\'s', async () => {
+  const host = fakeHost([row(1, { name: 'Tidewater: North', enabled: true, loaded: true }), row(2), row(3, { name: '', summary: '', needsConfirmation: true })]), asked = [];
+  const core = make(host, { words: (item) => { asked.push(item.id.at(-1)); if (item.id.endsWith('2')) throw new Error('mine'); return { name: item.name.split(': ')[1], summary: '' }; } });
+  await core.load();
+  assert.deepEqual([view(core, 1).name, view(core, 1).summary], ['North', '']);
+  assert.deepEqual([view(core, 2).name, view(core, 2).summary], ['DLC 2', 'About 2']);
+  assert.equal(view(core, 3).name, ''); assert.ok(!asked.includes('3'));
+  for (const odd of [null, { name: '' }, { name: 5, summary: null }]) { const c = make(fakeHost([row(1)]), { words: () => odd }); await c.load(); assert.deepEqual([view(c, 1).name, view(c, 1).summary], ['DLC 1', 'About 1']); }
+});

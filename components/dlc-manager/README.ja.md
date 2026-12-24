@@ -48,6 +48,7 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `beforeReload({ id, on })` | はい | ゲームを保存します。例外を投げるか、`false` または `{ ok: false }` を返すと切り替えは行われません。プラットフォームが待つのは最大 5 秒です。ゲームを始める前は `game.save.checkpoint()` に保存するものがなく失敗を返すので、代わりに `true` を返してください |
 | `screen()` | いいえ | 読み込み後に戻る画面を、小さな JSON 値で返します |
 | `onResume(screen)` | いいえ | 読み込み直したページで一覧を読めたときに一度だけ呼ばれ、`screen()` の値を受け取ります |
+| `words(item)` | いいえ | 公開した名前や紹介文が長いときに、代わりの `{ name, summary }` を返します。`summary: ''` で紹介文を表示しません |
 | `locale`、`copy` | いいえ | 言語の指定と文言の変更。`copy: { title: '船団の補給' }` で見出しが変わります |
 | `store` | いいえ | 読み込みをまたいで記録を残す `{ get, set, remove }`。Promise ではなく結果をそのまま返してください。初期値はこのタブの `sessionStorage` |
 

@@ -48,6 +48,7 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `beforeReload({ id, on })` | 是 | 存好遊戲。丟出錯誤、回傳 `false` 或 `{ ok: false }` 時不會切換。平台最多等 5 秒。還沒開局時 `game.save.checkpoint()` 沒有東西可存、會回報失敗，這時請回傳 `true` |
 | `screen()` | 否 | 回傳重新載入後要回到的畫面，格式是小型 JSON 值 |
 | `onResume(screen)` | 否 | 重新載入後的頁面讀到清單時呼叫一次，帶回 `screen()` 當時的值 |
+| `words(item)` | 否 | 已發布的名稱或簡介太長時，回傳自己的 `{ name, summary }`。`summary: ''` 會不顯示簡介 |
 | `locale`、`copy` | 否 | 指定語言，或換成自己的文字。`copy: { title: '船隊補給' }` 會改標題 |
 | `store` | 否 | 跨重新載入保存紀錄的 `{ get, set, remove }`，要直接回傳結果，不能用 Promise。預設用這個分頁的 `sessionStorage` |
 

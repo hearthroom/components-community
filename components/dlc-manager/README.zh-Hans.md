@@ -48,6 +48,7 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `beforeReload({ id, on })` | 是 | 保存游戏。抛出错误、返回 `false` 或 `{ ok: false }` 时不会切换。平台最多等 5 秒。还没开局时 `game.save.checkpoint()` 没有东西可存、会报告失败，这时请返回 `true` |
 | `screen()` | 否 | 返回刷新后要回到的画面，格式是小型 JSON 值 |
 | `onResume(screen)` | 否 | 刷新后的页面读到列表时调用一次，带回 `screen()` 当时的值 |
+| `words(item)` | 否 | 已发布的名称或简介太长时，返回自己的 `{ name, summary }`。`summary: ''` 会不显示简介 |
 | `locale`、`copy` | 否 | 指定语言，或换成自己的文字。`copy: { title: '船队补给' }` 会改标题 |
 | `store` | 否 | 跨刷新保存记录的 `{ get, set, remove }`，要直接返回结果，不能用 Promise。默认用当前标签页的 `sessionStorage` |
 

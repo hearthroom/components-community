@@ -32,6 +32,15 @@ function tabStore() {
   return { get: (k) => use((s) => s.getItem(k)), set: (k, v) => use((s) => s.setItem(k, v)), remove: (k) => use((s) => s.removeItem(k)) };
 }
 
+/** The card's own words for a DLC. A DLC always has a name; a summary may be left out on purpose. */
+function wordsOf(item, words) {
+  if (!words || item.confirm) return item;
+  try {
+    const own = words(item) ?? {};
+    return { ...item, ...(typeof own.name === 'string' && own.name.trim() ? { name: own.name } : {}), ...(typeof own.summary === 'string' ? { summary: own.summary } : {}) };
+  } catch (error) { console.warn('dlc-manager: words() failed', error); return item; }
+}
+
 /** One row as the player sees it. */
 function viewOf(row, canChange) {
   const chat = row.enabled !== null;
@@ -55,10 +64,12 @@ function viewOf(row, canChange) {
  * @param {() => unknown} [options.screen]  a small JSON value for the screen the player is on
  * @param {(screen: unknown) => void} [options.onResume]  called once on the page after the reload,
  *   with what screen() gave
+ * @param {(item: object) => { name?: string, summary?: string }} [options.words]  the card's own name
+ *   and summary for a DLC, where the platform's are too long for the page; '' leaves the summary out
  * @param {{ get, set, remove }} [options.store]  where the note waits for the next page; it answers
  *   at once, as sessionStorage does, so that only one reader can take the note
  */
-export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tabStore(), page = thisPage(), retryDelays = RETRY_DELAYS, reloadTimeoutMs = RELOAD_WAIT_MS } = {}) {
+export function createDlcCore({ sdk, beforeReload, screen, onResume, words, store = tabStore(), page = thisPage(), retryDelays = RETRY_DELAYS, reloadTimeoutMs = RELOAD_WAIT_MS } = {}) {
   if (typeof beforeReload !== 'function') throw new TypeError('dlc-manager: pass beforeReload, the function that saves the game before the page reloads');
   const api = () => { const dlc = sdk?.workshop?.dlc; return typeof dlc?.list === 'function' && typeof dlc?.set === 'function' ? dlc : null; };
   const listeners = new Set();
@@ -85,7 +96,7 @@ export function createDlcCore({ sdk, beforeReload, screen, onResume, store = tab
   /** Updates for `mine` and tells whether it is still the visit: a listener may have left it. */
   const show = (mine, patch) => { if (mine === visit) update(patch); return mine === visit; };
   const rowsOf = ({ items, canChange = state.canChange }) => ({
-    phase: 'ready', canChange, items: items.map((row) => viewOf(row, canChange)),
+    phase: 'ready', canChange, items: items.map((row) => wordsOf(viewOf(row, canChange), words)),
     scope: items.some((row) => row.enabled !== null) ? 'chat' : items.length ? 'new' : state.scope,
   });
   const find = (id) => state.items.find((item) => item.id === id);

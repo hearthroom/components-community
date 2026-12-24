@@ -48,6 +48,7 @@ const remove = dlc.render(document.querySelector('#dlc'));
 | `beforeReload({ id, on })` | 예 | 게임을 저장해요. 오류를 던지거나 `false` 또는 `{ ok: false }`를 반환하면 바뀌지 않아요. 플랫폼은 최대 5초까지 기다려요. 게임을 시작하기 전에는 `game.save.checkpoint()`가 저장할 것이 없어 실패를 반환하니, 대신 `true`를 반환하세요 |
 | `screen()` | 아니요 | 새로 불러온 뒤 돌아갈 화면을 작은 JSON 값으로 반환해요 |
 | `onResume(screen)` | 아니요 | 새로 불러온 페이지에서 목록을 읽었을 때 한 번 호출되고, `screen()`의 값을 받아요 |
+| `words(item)` | 아니요 | 공개한 이름이나 소개가 길 때 대신 쓸 `{ name, summary }`를 돌려줘요. `summary: ''`이면 소개를 표시하지 않아요 |
 | `locale`, `copy` | 아니요 | 언어를 지정하거나 문구를 바꿔요. `copy: { title: '선단 보급' }`이면 제목이 바뀌어요 |
 | `store` | 아니요 | 새로 불러와도 기록을 남기는 `{ get, set, remove }`. Promise가 아니라 결과를 바로 반환해야 해요. 기본값은 이 탭의 `sessionStorage` |
 
