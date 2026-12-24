@@ -135,16 +135,25 @@ function releaseLanguages({ ref, commit }, git) {
 // A main merge publishes source metadata, creates missing immutable release tags
 // (when autoTag is enabled on push:main), and indexes/reconciles all releases in
 // dependency order. Existing release tags are never moved or overwritten.
-export async function syncCommunity(target, git = gitCommand, submit = indexCommunity) {
+// Many new releases in one push can make GitHub refuse the catalog's reads for a
+// few minutes, so whatever failed gets one more round after the rest are done.
+export async function syncCommunity(target, git = gitCommand, submit = indexCommunity, wait = delay) {
   let failures = 0;
-  async function register(ref, resolve) {
+  const retries = [];
+  async function register(ref, resolve, last = false) {
     try {
       const commit = resolve();
       const languages = ref === 'refs/heads/main' ? [] : releaseLanguages({ ref, commit }, git);
       console.log(await submit({ ref, commit, languages, key: target.key }));
     } catch (error) {
-      failures++;
-      console.error(`::error::${ref} — ${error.message.split('\n')[0]}`);
+      const reason = `${ref} — ${error.message.split('\n')[0]}`;
+      if (last) {
+        failures++;
+        console.error(`::error::${reason}`);
+      } else {
+        retries.push([ref, resolve]);
+        console.log(`will retry: ${reason}`);
+      }
     }
   }
   await register(target.ref, () => target.commit);
@@ -177,6 +186,8 @@ export async function syncCommunity(target, git = gitCommand, submit = indexComm
       if (tags.has(tag)) await register(ref, () => git('rev-parse', '--verify', ref + '^{commit}'));
     }
   }
+  if (retries.length) await wait(60_000);
+  for (const [ref, resolve] of retries.splice(0)) await register(ref, resolve, true);
   if (failures) throw new Error(`${failures} catalog registration(s) failed`);
 }
 
