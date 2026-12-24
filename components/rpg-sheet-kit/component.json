@@ -24,7 +24,7 @@
   "rating": "G",
   "cover": "media/cover.webp",
   "screenshots": [
-    "media/preview.webp"
+    "media/cover.webp"
   ],
   "requires": {
     "protocol": 1,

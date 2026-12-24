@@ -2,7 +2,7 @@
 
 ## 1. When to use / Do NOT use
 - **Use when:** A game needs instant interactive sound effects (UI clicks, hits, coins, explosions, card flips, dice, stamps, gavels, magic) without shipping audio files or WASM.
-- **Do NOT use when:** You need continuous dynamic background music that adapts to game mood or AI waiting phases — use `official/adaptive-music` instead. Both can run together on one shared `AudioContext`.
+- **Do NOT use when:** You need background music, voice, or recorded sounds. Play your own audio files for those.
 
 ## 2. Minimal wiring
 ```js
@@ -51,6 +51,6 @@ sdk.on('dispose', () => sfx.destroy());
 ## 4. Non-negotiable rules & gotchas
 1. **Pure presentation layer:** Never mutate `game.state` or read/consume `game-core`'s `ctx.rng`; `sfx-synth` keeps its own isolated PRNG.
 2. **Browser audio unlock:** Always call `sfx.unlock()` inside a player pointer/key gesture; plays before unlock silently skip or auto-resume without throwing.
-3. **Coexisting with `official/adaptive-music`:** Pass the same `AudioContext` and `destination: music.g.sfx`. `sfx.destroy()` leaves an externally provided `AudioContext` open so music keeps playing.
+3. **Sharing an `AudioContext`:** Pass your own `audioContext`, and a `destination` node from that same context. `sfx.destroy()` leaves an `AudioContext` you passed in open.
 4. **Anti-repetition & anti-clipping:** Pass `{ vary: 0.08..0.15 }` on frequent actions (`step`, `hit`, `typewriter`, `coin`); keep default `maxVoices: 8` and `cooldownMs: 30` unless intentional layering needs `cooldownMs: 0`.
 5. **Cleanup:** Always call `sfx.destroy()` on card dispose/unmount to release voices and audio nodes.

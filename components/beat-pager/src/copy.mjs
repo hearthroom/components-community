@@ -6,8 +6,8 @@ export const FORBIDDEN_COPY =
 
 export const BEAT_TEXT = Object.freeze({
   'zh-Hant': Object.freeze({
-    prev: '上一拍',
-    next: '下一拍',
+    prev: '上一句',
+    next: '下一句',
     finish: '顯示全文',
     autoOn: '自動閱讀中',
     autoOff: '自動閱讀',
@@ -20,8 +20,8 @@ export const BEAT_TEXT = Object.freeze({
     historyTag: '回顧',
   }),
   'zh-Hans': Object.freeze({
-    prev: '上一拍',
-    next: '下一拍',
+    prev: '上一句',
+    next: '下一句',
     finish: '显示全文',
     autoOn: '自动阅读中',
     autoOff: '自动阅读',
@@ -39,7 +39,7 @@ export const BEAT_TEXT = Object.freeze({
     finish: 'Show full line',
     autoOn: 'Auto-read on',
     autoOff: 'Auto-read',
-    waiting: 'Waiting for next beat…',
+    waiting: 'Waiting for the next line…',
     done: 'End of reply',
     empty: 'Waiting for the story to start',
     systemLabel: 'System',
