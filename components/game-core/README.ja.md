@@ -65,7 +65,7 @@ node my-game/demo-counter.mjs
 
 実際の起動時は、環境から渡される `sdk` と生成済みの素材マニフェスト `assetManifest` を `createGame(definition, sdk, { assetManifest })` に渡します（[港カードの起動サンプル](../../cards/harbor/launch.mjs) を参照）。
 
-`game.on('state:change', () => render(game.state))` で状態変更や復元に合わせて画面を更新します。セーブを使う場合は `await game.save.restore()` が `true` を返してから操作を受け付けてください。プレイヤーが新規開始を選んだら `game.save.startNew()` を呼び、同じく `true` を確認してから操作を解放します。`{ slots: true }` のときは、このボタンで `await game.slots.startNew()` を呼びます。`game.save.startNew()` は、セーブがない状態で開いたときにカードが自動で始めるゲームにだけ使ってください。
+`game.on('state:change', () => render(game.state))` で状態変更や復元に合わせて画面を更新します。セーブを使う場合は `await game.save.restore()` が `true` を返してから操作を受け付けてください。プレイヤーが新規開始を選んだら `game.save.startNew(undefined, { replace: true })` を呼び、同じく `true` を確認してから操作を解放します。`{ slots: true }` のときは、このボタンで `await game.slots.startNew()` を呼びます。`game.save.startNew()` は、セーブがない状態で開いたときにカードが自動で始めるゲームにだけ使ってください。
 
 ## API
 

@@ -347,7 +347,7 @@
     },
     {
       "id": "community/game-barrier",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -370,7 +370,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.9.9",
+      "version": "1.9.10",
       "kind": "core",
       "engine": "none",
       "title": {

@@ -1477,6 +1477,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     runtime.busy = true;
     const leave = runtime.presence.playing();
     runtime.turns++;
+    saves.opened();
     persistedInFlightKey = null;
     persistedLiveToken = null;
     inFlightWasPersisted = false;
@@ -1613,6 +1614,12 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (!runtime.capabilities().saves) {
         emit('capability:missing', { capability: 'saves' });
         throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
+      }
+      // A game started before its chat could be read: nothing is sent until it can.
+      if (!await saves.place()) {
+        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+        return controller.signal.aborted ? cancelledRetryResult(steps)
+          : transientOfflineResult(steps, runtime.execution, runtime.machine.turn + 1, 0, 1, maxCharge, epoch);
       }
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
@@ -1759,6 +1766,11 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (!runtime.capabilities().saves) {
         emit('capability:missing', { capability: 'saves' });
         throw turnError('capability_missing', 'A paid turn requires durable pending storage', { capability: 'saves' });
+      }
+      if (!await saves.place()) {
+        if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+        return myCancel !== cancelToken || controller.signal.aborted ? cancelledRetryResult(saved.steps)
+          : transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, 'NETWORK', resend, neverSent);
       }
       // With save slots, a conversation with no slot of its own and no free key could play
       // but never save: refuse before anything is sent.
@@ -2111,6 +2123,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     return exclusive(async (epoch) => {
       if (requiredCapability(step)) throw turnError('capability_missing', 'Missing step capability', { capability: requiredCapability(step) });
+      if (!await saves.place()) return { step: stepName, status: 'stopped', charged: 0, settled: true, error: 'NETWORK' };
       if (step.replay === 'none') {
         const saved = await saves.checkpoint();
         if (!saved.ok || epoch !== runtime.epoch) throw turnError('save_unavailable', 'Cannot store private replay baseline');
@@ -2187,6 +2200,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     try {
       let packet;
       try {
+        if (!await raceAbort(saves.place(), link.signal, toAbortError)) {
+          // The platform's own code for a line that fails.
+          throw Object.assign(new Error('The conversation cannot be read'), { code: 'NETWORK' });
+        }
         await raceAbort(Promise.resolve(runtime.channel?.flush(clone(runtime.machine.state))), link.signal, toAbortError);
         packet = await saves.packet(true, undefined, signal);
       } finally {
