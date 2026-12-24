@@ -922,6 +922,8 @@ function registerCases(check, { createGame, hashState }) {
       const running = submit();
       await started;
       let requests = 0;
+      // In a chat without a save the page looks once, read-only, at what was played there.
+      let elsewhere = false;
       let attempts = 0;
       const cached = fixture({ stored: structuredClone(live.stored), transcript: { ...live.transcript } });
       const write = cached.sdk.save.set;
@@ -933,7 +935,7 @@ function registerCases(check, { createGame, hashState }) {
       cached.sdk.save.remove = async key => { await remove(key); live.stored.delete(key); };
       for (const method of ['instances', 'list']) {
         const call = cached.sdk.context[method];
-        cached.sdk.context[method] = (...args) => { requests++; return call(...args); };
+        cached.sdk.context[method] = (...args) => { if (!elsewhere) requests++; return call(...args); };
       }
       cached.sdk.context.run = async (_, __, { idempotencyKey }) => {
         attempts++;
@@ -966,9 +968,11 @@ function registerCases(check, { createGame, hashState }) {
             const before = requests;
             if (action === 'switch') {
               const missing = nextGameEvent(page, 'save:missing');
+              elsewhere = true;
               cached.transcript.id = 'other';
               cached.emit('conversation:switch', { conversationId: 'other' });
-              if (page.locked === null) await missing;
+              if (page.locked === null) { await missing; await page.save.earlier(); }
+              elsewhere = false;
               cached.transcript.id = 'opaque';
               cached.emit('conversation:switch', { conversationId: 'opaque' });
             }
@@ -1426,7 +1430,8 @@ function registerCases(check, { createGame, hashState }) {
     const before = game.state;
     assert.equal(await game.save.restore(), false);
     assert.equal(await game.turn.resume(), null);
-    assert.deepEqual(requests, []);
+    // No save here: the page looks once at what was played in the chat, and sends nothing.
+    assert.ok(requests.every(method => method !== 'run'));
     assert.equal(await game.save.historyAvailable(), false);
     const callId = f.admit(paidMarker);
     // Still being answered: what it brings is not known yet.

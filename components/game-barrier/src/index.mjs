@@ -321,18 +321,40 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
       if (ok) { wantRestore = false; clearPanel(); root.focus?.({ preventScroll: true }); return; }
       // Said so, and asked again; once the chat can be read this panel is back with its choices.
       if (cutShort) { wantRestore = false; clearPanel(); readLater(true); return; }
+      nothingToRestore();
+    });
+    function nothingToRestore() {
       restoreFailed = true;
       body.textContent = t.restoreFailed;
       again.remove();
       fresh.disabled = false;
       fresh.className = 'hr-game-barrier__btn hr-game-barrier__btn--primary';
       fresh.focus({ preventScroll: true });
-    });
+    }
+    // Restore is offered once the core says it would work (game-core 1.9.11), or cannot say.
+    async function askRestorable() {
+      if (typeof game.save.restorable !== 'function') return;
+      const mine = chat;
+      again.disabled = true;
+      again.setAttribute('aria-busy', 'true');
+      again.textContent = t.readingAgain;
+      let timer;
+      const waited = new Promise((resolve) => { timer = setTimeout(resolve, historyWaitMs, null); });
+      const found = await Promise.race([Promise.resolve().then(() => game.save.restorable()).catch(() => null), waited]);
+      clearTimeout(timer);
+      if (disposed || mine !== chat || !box.isConnected) return;
+      again.removeAttribute('aria-busy');
+      if (found === false) { nothingToRestore(); return; }
+      again.disabled = false;
+      again.textContent = t.restore;
+      if (document.activeElement === document.body) again.focus({ preventScroll: true });
+    }
     actions.append(again, fresh);
     box.append(title, body, actions);
     panel.append(box);
     root.append(withClose(panel));
     again.focus({ preventScroll: true });
+    askRestorable();
   }
 
   async function retry() {

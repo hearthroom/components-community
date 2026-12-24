@@ -104,3 +104,34 @@ for (const [mode, slots] of Object.entries(modes)) test(`a call is still being a
   assert.equal(await here.save.restore(undefined, { manual: true }), true);
   assert.deepEqual([here.state.value, here.locked], [7, null]);
 });
+
+// Each time the page is opened adds a link to the chain the game is worked out along.
+for (const [name, whole] of [['restored', true], ['refused', false]]) test(`a game reopened 24 times: ${name} without the player waiting`, async () => {
+  const { value, open } = await lost(true, async (g, again) => {
+    await turn(g());
+    if (!whole) free(g());
+    for (let i = 0; i < 24; i++) { await again(); await turn(g()); }
+  });
+  const game = await open();
+  const began = performance.now();
+  assert.equal(await game.save.earlier(), whole ? 'some' : 'none');
+  assert.equal(await game.save.restore(undefined, { manual: true }), whole);
+  assert.ok(performance.now() - began < 5000, `${Math.round(performance.now() - began)} ms`);
+  assert.deepEqual([game.state.value, game.locked], [whole ? value : 0, null]);
+});
+
+for (const [name, def, holds] of [['its moves', undefined, true], ['none of its moves', cannot['calls sent without the moves (replay: none)'][1], false]]) test(`a chat rewound past its save, the records holding ${name}: restorable() says what a restore would do`, async () => {
+  const p = platform();
+  const messages = [{ id: '1', role: 'user' }, { id: '2', role: 'assistant' }];
+  p.transcript.messages = messages;
+  const tab = p.open(), game = await p.play(tab, def);
+  game.save.startNew();
+  await turn(game);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  tab.close();
+  Object.assign(p.transcript, { messages: messages.slice(0, 1), revision: '9' });
+  const here = await p.play(p.open(), def);
+  assert.deepEqual([here.state.value, await here.save.earlier(), await here.save.restorable()], [0, 'save', holds]);
+  assert.equal(await here.save.restore(undefined, { manual: true }), holds);
+  assert.deepEqual([here.state.value, here.locked], [holds ? 3 : 0, null]);
+});

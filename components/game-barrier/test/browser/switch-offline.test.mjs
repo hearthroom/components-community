@@ -212,8 +212,10 @@ test('a chat whose records do not come', { skip, timeout: 900_000 }, async (t) =
     await page.run(`{ const digest = crypto.subtle.digest.bind(crypto.subtle); window.bad = true; crypto.subtle.digest = async (...args) => { const out = await digest(...args); if (window.bad) new Uint8Array(out)[0] ^= 1; return out; }; 1 }`);
     const kept = JSON.stringify(s.p.disk.get('hg-s1'));
     await go(second);
-    await wait(async () => (await page.look()).panel === 'restore', 'the choice');
-    await page.run('window.bad = false; press(1); 1');
+    // These records hold no game: only a new one is offered.
+    const now = await wait(async () => { const x = await page.look(); return x.panel === 'restore' && !/正在讀取/.test(x.text) && x; }, 'the choice');
+    assert.match(now.text, /沒有可還原的遊戲進度。 開新的一局$/);
+    await page.run('window.bad = false; press(0); 1');
     await wait(async () => (await page.look()).value === 0, 'the new game');
     await page.run(`game.dispatch('move', { by: 5 }); game.save.checkpoint().then(() => 1)`);
     assert.equal(JSON.stringify(s.p.disk.get('hg-s1')), kept);
@@ -232,8 +234,8 @@ test('a chat whose records do not come', { skip, timeout: 900_000 }, async (t) =
     assert.ok(kept);
     await go(first);
     await wait(async () => (await page.look()).value === 13, 'the first game');
-    await go({ id: 'third', messages: messages.slice(0, 1), contexts: [], revision: '9' });
-    await wait(async () => (await page.look()).panel === 'restore', 'the choice');
+    await go({ id: 'third', messages: messages.slice(0, 1), contexts: structuredClone(first.contexts), revision: '9' });
+    await wait(async () => /從對話紀錄還原 開新的一局$/.test((await page.look()).text), 'the choice');
     s.net.down = true;
     await page.run('press(0); 1');
     const told = await wait(async () => { const x = await page.look(); return x.panel === 'unread' && x; }, 'the panel');

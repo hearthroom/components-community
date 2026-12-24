@@ -1835,7 +1835,7 @@ export function saveSystem(runtime) {
   async function guardedCheckpoint(label) {
     if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
     const epoch = runtime.epoch;
-    if (unplaced && !await place().catch(() => false)) return { ok: false, reason: 'denied' };
+    if ((unplaced || unlearned) && !await place().catch(() => false)) return { ok: false, reason: 'denied' };
     if (epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
     const result = await checkpoint(label);
     if (result.ok && epoch === runtime.epoch && heldBy(result.record?.machine)(currentJournal())) {
@@ -1894,65 +1894,73 @@ export function saveSystem(runtime) {
    * state's hash. Resolves to the machine; null when the records do not hold the whole of it (calls
    * sent without their commands, or moves made after the last call of a page and only in a save that
    * is gone): a part of the game is not passed off as all of it. */
-  async function coldReplay(contexts, available = []) {
+  async function coldReplay(contexts, available) {
     const lines = recordedLines(contexts);
     const older = new Set([...lines.values()].flatMap((line) => [...line.after]));
     const last = [...lines.keys()].filter((name) => !older.has(name));
     // Two pages, neither of which is known to be the later one.
     if (last.length !== 1) return null;
-    const under = new Set();
-    /** Where a page's game begins. */
-    const start = async (base) => {
-      if (base.kind === 'initial') return base.g === 0 && typeof base.seed === 'string' ? initialMachine(def, base.seed) : null;
-      if (base.kind !== 'snapshot') return null;
-      const saved = available.find((item) => item.record.stateHash === base.hash && item.record.machine.g === base.g);
-      if (saved) return clone(saved.machine);
-      for (const name of lines.keys()) {
-        if (under.has(name)) continue;
-        for (const machine of await play(name) ?? []) {
-          if (machine.g === base.g && await hashState(machine.state) === base.hash) return machine;
-        }
-      }
-      return null;
+    const base = (name) => lines.get(name).calls[0].hg.base;
+    for (const line of lines.values()) line.calls.sort((a, b) => a.hg.through - b.hg.through || a.seq - b.seq);
+    // Every line is played once, as soon as the state it begins with is reached.
+    const waiting = new Set([...lines.keys()].filter((name) => lines.get(name).calls.every(({ hg }) => recorded(hg))));
+    const reached = new Map();
+    const at = (g, hash) => `${g}:${hash}`;
+    const begins = (name) => {
+      const from = base(name);
+      if (from.kind === 'initial') return from.g === 0 && typeof from.seed === 'string' ? initialMachine(def, from.seed) : null;
+      return from.kind === 'snapshot' ? reached.get(at(from.g, from.hash)) ?? null : null;
     };
-    /** Every state a page's game went through. */
-    const play = async (name) => {
-      const calls = lines.get(name).calls;
-      if (!calls.every(({ hg }) => recorded(hg))) return null;
-      calls.sort((a, b) => a.hg.through - b.hg.through || a.seq - b.seq);
-      under.add(name);
-      try {
-        let machine = await start(calls[0].hg.base);
-        if (!machine) return null;
-        const states = [machine];
-        const known = new Map();
-        const go = (row) => {
-          machine = runtime.engine.apply(machine, row).machine;
-          known.set(row.g, row);
-          states.push(machine);
-        };
-        for (const { hg, context, answer } of calls) {
-          for (const [offset, row] of hg.commands.entries()) {
-            if (row?.g !== hg.from + offset) return null;
-            if (row.g > machine.g + 1) return null;
-            if (row.g === machine.g + 1) go(row);
-            else if (known.has(row.g) && canonical(known.get(row.g)) !== canonical(row)) return null;
-          }
-          if (hg.through !== machine.g) return null;
-          const move = answeredMove(context, answer);
-          if (!move) continue;
-          // The game refused it then too, and asked again or went on without it.
-          try { go({ ...move, g: machine.g + 1, turn: operationTurn(hg) ?? machine.turn }); } catch { /* as then */ }
-        }
-        return states;
-      } catch {
-        return null;
-      } finally {
-        under.delete(name);
+    for (const { record, machine } of available) reached.set(at(record.machine.g, record.stateHash), clone(machine));
+    for (let found = true; found && waiting.has(last[0]);) {
+      found = false;
+      for (const name of [...waiting]) {
+        let states;
+        try {
+          const machine = begins(name);
+          if (!machine) continue;
+          states = played(lines.get(name).calls, machine);
+        } catch { states = null; }
+        found = true;
+        waiting.delete(name);
+        if (name === last[0]) return states ? clone(states.at(-1)) : null;
+        const wanted = new Set([...waiting].map((other) => base(other).g));
+        for (const machine of states ?? []) if (wanted.has(machine.g)) reached.set(at(machine.g, await hashState(machine.state)), machine);
       }
+    }
+    return null;
+  }
+
+  /** Every state a page's game went through, from the one it began with; null when its calls do not
+   * hold all of its moves. */
+  function played(calls, machine) {
+    const states = [machine];
+    const known = new Map();
+    const go = (row) => {
+      machine = runtime.engine.apply(machine, row).machine;
+      known.set(row.g, row);
+      states.push(machine);
     };
-    const machine = (await play(last[0]))?.at(-1);
-    return machine ? clone(machine) : null;
+    for (const { hg, context, answer } of calls) {
+      for (const [offset, row] of hg.commands.entries()) {
+        if (row?.g !== hg.from + offset || row.g > machine.g + 1) return null;
+        if (row.g === machine.g + 1) go(row);
+        else if (known.has(row.g) && canonical(known.get(row.g)) !== canonical(row)) return null;
+      }
+      if (hg.through !== machine.g) return null;
+      const move = answeredMove(context, answer);
+      if (!move) continue;
+      // The game refused it then too, and asked again or went on without it.
+      try { go({ ...move, g: machine.g + 1, turn: operationTurn(hg) ?? machine.turn }); } catch { /* as then */ }
+    }
+    return states;
+  }
+
+  /** The saves of a chat that can be read: where a page's game may have begun. */
+  async function savedStates(conversation) {
+    const found = [];
+    for (const entry of index().entries) if (entry.conversation === conversation) found.push(await readSnapshot(entry));
+    return found.filter(Boolean);
   }
 
   function operationTurn({ operation, execution }) {
@@ -2005,7 +2013,7 @@ export function saveSystem(runtime) {
     const pass = now && chosen ? leaveBehind(now, true) : null;
     placed();
     if (!now) return true;
-    if (!pass) unlearned = unsaved() && 'first';
+    if (!pass) unlearned = unsaved();
     // A save this chat already has stays in its slot; the game being played takes another.
     runtime.slots?.bind(now.position.conversation);
     runtime.slots?.letGo();
@@ -2015,27 +2023,54 @@ export function saveSystem(runtime) {
   }
   // A new game was started in a chat that has no save. Calls made there before it (in a fork, or in a
   // game whose save was deleted) are not this game's to go on from: they are read once, as the game
-  // starts, and passed over. Later ones are another page's, and still stop this game.
+  // starts, and passed over. Later ones are another page's, whose save this page's copy of the store
+  // does not show, and still stop this game: only those there as
+  // the page opened (look()) are passed over.
   let unlearned = false;
   let learning = null;
+  let elsewhereAt = null;
+  /** Another page has played in this chat since: this new game makes no call there. */
+  const playedElsewhere = () => elsewhereAt === runtime.epoch;
+  const looking = new Map(); // conversation -> its records, on their way
+  const looked = new Map(); // conversation -> the paid calls it had as the page opened
+  /** A chat without a save, on a page opened just now: see what it has before a game is played in it.
+   * On an older page the save may be there, and only missing from this page's copy of the store. */
+  function look() {
+    const { conversation } = currentPosition ?? {};
+    if (!conversation || looked.has(conversation) || !justOpened() || !unsaved() || !readsRecords()) return looking.get(conversation);
+    if (!looking.has(conversation)) {
+      looking.set(conversation, readRecords(conversation, () => !runtime.disposed).catch(() => null).then((contexts) => {
+        looking.delete(conversation);
+        if (contexts) looked.set(conversation, latestPaid(paidCursors(contexts)));
+        return contexts;
+      }));
+    }
+    return looking.get(conversation);
+  }
+  const readsRecords = () => Boolean(sdk.context?.instances && sdk.context.list && sdk.capabilities?.().contexts);
   const unsaved = () => Boolean(currentPosition) && runtime.capabilities().saves && hasLocalJournal(currentPosition) === false &&
     !index().entries.some((entry) => entry.conversation === currentPosition.conversation);
   /** false: the calls cannot be read now. Throws slot_busy while one of them is still running. */
   function learn() {
     if (!unlearned) return Promise.resolve(true);
-    const first = unlearned === 'first';
-    unlearned = true;
-    learning ??= learnNow(first).finally(() => { learning = null; });
+    learning ??= learnNow().finally(() => { learning = null; });
     return learning;
   }
-  async function learnNow(first) {
+  async function learnNow() {
     const { epoch } = runtime;
     const here = () => unlearned && epoch === runtime.epoch && !runtime.disposed;
     let late = false;
-    const seen = await within(captureOutcome({ overtaken: () => late || !here() }), RESTORE_READ_MS, () => { late = true; });
+    const read = async () => { await look(); return here() && !late ? captureOutcome({ overtaken: () => late || !here() }) : null; };
+    const seen = await within(read(), RESTORE_READ_MS, () => { late = true; });
     if (!here()) return true;
     if (!seen || seen.unread || !seen.observed) return false;
-    if (unsaved()) leaveBehind(seen.observed, first || justOpened())?.apply();
+    const { position } = seen.observed;
+    const before = looked.get(position.conversation);
+    if (!before && justOpened()) return false;
+    const earlierOnly = Boolean(before) && position.paid.every((paid) => includesPaid({ ...position, paid: before }, paid));
+    // The new game may have been saved by now: that save is its own, whatever the calls before it.
+    leaveBehind(seen.observed, earlierOnly)?.apply();
+    if (!earlierOnly && position.paid.length) elsewhereAt = epoch;
     unlearned = false;
     return true;
   }
@@ -2147,7 +2182,6 @@ export function saveSystem(runtime) {
         placed();
       }
       const entries = runtime.capabilities().saves ? index().entries.toReversed() : [];
-      const available = [];
       const journal = now && runtime.capabilities().saves ? currentJournal(now.position) : null;
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
       hasLocal ||= Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
@@ -2188,7 +2222,6 @@ export function saveSystem(runtime) {
         if (now && found.record.position.conversation === now.position.conversation) hasLocal = true;
         if (!positionMatches(found.record.position, now)) continue;
         matchesLocal = true;
-        available.push(found);
         if (slot && entry.slot !== slot) continue;
         if (paidConflict(found.record.position)) continue;
         finishRestore();
@@ -2202,7 +2235,7 @@ export function saveSystem(runtime) {
       if (!slot && manual === true && now) {
         // A call still being answered may change the game: the player asks again once it is over.
         if (now.position.paid?.some((paid) => !paid.settled)) unread = true;
-        const machine = unread ? null : await coldReplay(now.contexts, available);
+        const machine = unread ? null : await coldReplay(now.contexts, await savedStates(now.position.conversation));
         const hash = machine && await hashState(machine.state);
         if (stale()) return false;
         if (machine) {
@@ -2221,6 +2254,7 @@ export function saveSystem(runtime) {
       const localSlotMismatch = hasLocal && !matchesLocal;
       // Told before the listeners are: one of them may start the new game at once.
       if (!unread && toldFalse) opened();
+      if (!unread) void look();
       runtime.missingSave = { type: 'save:missing', localSlotMismatch, ...(unread ? { unread } : {}) };
       emit('save:missing', { localSlotMismatch, ...(unread ? { unread } : {}) });
       if (unread && identityBlocked) readAgain(); else unreadTimes = 0;
@@ -2235,65 +2269,80 @@ export function saveSystem(runtime) {
     return found === 'some' ? true : found === 'none' ? false : null;
   }
 
+  /** All the card's calls in a chat, read-only and with nothing taken from them. null: the player has
+   * gone on, or the platform's answer cannot be right. Throws when it does not answer. */
+  async function readRecords(conversation, current) {
+    // One seat after the other: each read has its own limit, all of them together have none.
+    const visible = await answered(sdk.context.instances());
+    if (!current()) return null;
+    const seen = new Set();
+    const targets = [];
+    const contexts = [];
+    for (const scope of visible) {
+      const normalized = normalizeScope(scope);
+      if (!normalized || normalized.source !== 'card') continue;
+      const key = contextKey(normalized);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push({ scope: normalized, optional: false });
+    }
+    for (const scope of await collectKnownScopes(conversation)) {
+      const normalized = normalizeScope(scope);
+      if (!normalized || normalized.source !== 'card') continue;
+      const key = contextKey(normalized);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push({ scope: normalized, optional: true });
+    }
+    if (!current()) return null;
+    for (const { scope: { context, instance, source }, optional } of targets) {
+      let afterSeq = 0;
+      const entries = [];
+      contexts.push({ context, instance, source, entries });
+      for (;;) {
+        let page;
+        try {
+          page = await answered(sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT }));
+        } catch (error) {
+          if (!current()) return null;
+          if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') break;
+          throw error;
+        }
+        if (!current()) return null;
+        entries.push(...page.entries);
+        if (page.entries.length < PAGE_LIMIT) break;
+        if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) return null;
+        afterSeq = page.nextAfterSeq;
+      }
+    }
+    return contexts;
+  }
+
   /** What there is of this game in the chat being played, asked read-only: 'save', a save of its own;
    * 'some', earlier progress the records alone can bring back, as in a fork; 'none', surely nothing, or
    * records no game can be worked out from; 'unread', the records did not come or a call is still being
    * answered, so nothing can be said yet; 'unknown', this card is given none to look in. */
-  async function earlier() {
-    if (!runtime.capabilities().saves || !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return 'unknown';
+  const earlier = () => recordsHold(false);
+  /** Whether restore(undefined, { manual: true }) would bring a game back now, also where this chat has
+   * a save that no longer fits it: true, false, or null when that cannot be said. */
+  async function restorable() {
+    const found = await recordsHold(true);
+    return found === 'some' ? true : found === 'none' ? false : null;
+  }
+  async function recordsHold(unfit) {
+    if (!runtime.capabilities().saves || !readsRecords()) return 'unknown';
     if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition) return !currentPosition && noChat && !runtime.restoring ? 'unknown' : 'unread';
     const position = currentPosition;
     const epoch = runtime.epoch;
     const current = () => epoch === runtime.epoch && sameRoute(position, currentPosition);
     try {
-      if (hasLocalJournal(position) !== false ||
-          index().entries.some(entry => entry.conversation === position.conversation)) return 'save';
-      // One seat after the other: each read has its own limit, all of them together have none.
-      const visible = await answered(sdk.context.instances());
-      if (!current()) return 'unread';
-      const seen = new Set();
-      const targets = [];
-      const contexts = [];
-      for (const scope of visible) {
-        const normalized = normalizeScope(scope);
-        if (!normalized || normalized.source !== 'card') continue;
-        const key = contextKey(normalized);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        targets.push({ scope: normalized, optional: false });
-      }
-      for (const scope of await collectKnownScopes(position.conversation)) {
-        const normalized = normalizeScope(scope);
-        if (!normalized || normalized.source !== 'card') continue;
-        const key = contextKey(normalized);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        targets.push({ scope: normalized, optional: true });
-      }
-      if (!current()) return 'unread';
-      for (const { scope: { context, instance, source }, optional } of targets) {
-        let afterSeq = 0;
-        const entries = [];
-        contexts.push({ context, instance, source, entries });
-        for (;;) {
-          let page;
-          try {
-            page = await answered(sdk.context.list(context, { instance, source, afterSeq, limit: PAGE_LIMIT }));
-          } catch (error) {
-            if (!current()) return 'unread';
-            if (optional && afterSeq === 0 && error?.code === 'CONTEXT_UNAVAILABLE') break;
-            throw error;
-          }
-          if (!current()) return 'unread';
-          entries.push(...page.entries);
-          if (page.entries.length < PAGE_LIMIT) break;
-          if (!Number.isSafeInteger(page.nextAfterSeq) || page.nextAfterSeq <= afterSeq) return 'unread';
-          afterSeq = page.nextAfterSeq;
-        }
-      }
+      if (!unfit && (hasLocalJournal(position) !== false ||
+          index().entries.some(entry => entry.conversation === position.conversation))) return 'save';
+      const contexts = await (looking.get(position.conversation) ?? readRecords(position.conversation, current));
+      if (!contexts || !current()) return 'unread';
       // A call still being answered may change the game: ask again once it is over.
       if (paidCursors(contexts).some((paid) => !paid.settled)) return 'unread';
-      const machine = await coldReplay(contexts);
+      const machine = await coldReplay(contexts, await savedStates(position.conversation));
       if (!current()) return 'unread';
       return machine ? 'some' : 'none';
     } catch {
@@ -2765,17 +2814,17 @@ export function saveSystem(runtime) {
     restoredExecution = null;
     opened();
     if (chatUnread) { unplaced = true; placeLater(); }
-    unlearned = over && !chatUnread && Boolean(sdk.context?.instances && sdk.capabilities?.().contexts) && 'first';
+    unlearned = over && !chatUnread && readsRecords();
     void learn().catch(() => {});
     runtime.adopt(initialMachine(def, seed), { kind: 'initial', seed, g: 0 });
     return true;
   }
 
   return {
-    api: { checkpoint: guardedCheckpoint, restore: open, stopWaiting, historyAvailable, earlier, slots, opened, startNew: start,
+    api: { checkpoint: guardedCheckpoint, restore: open, stopWaiting, historyAvailable, earlier, restorable, slots, opened, startNew: start,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
-    passOver, place, opened, adoptSlot, startNewGame: startNew, start, canSwitch,
+    passOver, place, playedElsewhere, opened, adoptSlot, startNewGame: startNew, start, canSwitch,
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,

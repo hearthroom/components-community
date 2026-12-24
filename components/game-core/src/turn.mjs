@@ -2124,6 +2124,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return exclusive(async (epoch) => {
       if (requiredCapability(step)) throw turnError('capability_missing', 'Missing step capability', { capability: requiredCapability(step) });
       if (!await saves.place()) return { step: stepName, status: 'stopped', charged: 0, settled: true, error: 'NETWORK' };
+      notElsewhere();
       if (step.replay === 'none') {
         const saved = await saves.checkpoint();
         if (!saved.ok || epoch !== runtime.epoch) throw turnError('save_unavailable', 'Cannot store private replay baseline');
@@ -2169,6 +2170,13 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     });
   }
 
+  // Before the card stream is moved: that would delete what the other page's game is remembered by.
+  function notElsewhere() {
+    if (!saves.playedElsewhere()) return;
+    lockProgress('newer_progress');
+    throw turnError('not_ready', 'Restore or start a new game first');
+  }
+
   async function narrate(id, variables, options = {}) {
     if (runtime.disposed) throw abortError('Game disposed');
     if (runtime.busy) throw busyError('A turn is already running');
@@ -2204,6 +2212,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           // The platform's own code for a line that fails.
           throw Object.assign(new Error('The conversation cannot be read'), { code: 'NETWORK' });
         }
+        notElsewhere();
         await raceAbort(Promise.resolve(runtime.channel?.flush(clone(runtime.machine.state))), link.signal, toAbortError);
         packet = await saves.packet(true, undefined, signal);
       } finally {

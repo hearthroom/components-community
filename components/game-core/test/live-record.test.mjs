@@ -42,6 +42,7 @@ for (const own of [0, 8]) test(`a first call leaves the game another tab started
   const A = p.open();
   const a = await p.play(A);
   a.save.startNew();
+  await sleep(20);
   const z = await p.play(p.open());
   z.save.startNew();
   A.afterList = async () => {
