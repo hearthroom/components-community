@@ -130,3 +130,5 @@ hearthroom game preview my-game
 ```
 
 In the local preview, **Step North** should advance the day and **Ask Oracle (AI)** should add a simulated reply. From an account enabled for the game test, run `hearthroom card push my-game --dry-run` to check the Oracle's admission estimate. Then push with `hearthroom card push my-game` and open the printed **Play** link. The card is a private trial and expires three days after its last push. Verify the encounter in the scene and the call under **Card activity**. A fallback log entry about fog settling does not by itself confirm that a model replied.
+
+When you share the Play link for an unlisted card before its content rating is approved, readers must sign in and enable **Show adult content** under **Settings → Content**. You can preview the card from your author account, so check the shared link with a reader’s account.
