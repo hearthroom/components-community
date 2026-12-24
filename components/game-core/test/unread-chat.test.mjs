@@ -5,6 +5,20 @@ import { createGame } from '../src/index.mjs';
 import { definition } from '../conformance/fixture.mjs';
 import { offline, platform, sleep, step, storeError } from './support/tabs.mjs';
 
+const realTimeout = globalThis.setTimeout;
+/** With the clock mocked: let it run on, a second at a time, until the work is over. Real time passes
+ * in between, for what does not go by that clock: a state's hash is made on another thread, which a
+ * busy machine may keep waiting. null: it has not ended. */
+async function clockUntilOver(t, work) {
+  let out = null;
+  void work.then((x) => { out = x; }, (error) => { out = error; });
+  for (const end = performance.now() + 20_000; out === null && performance.now() < end;) {
+    t.mock.timers.tick(1000);
+    await new Promise((resolve) => { realTimeout(resolve, 5); });
+  }
+  return out;
+}
+
 async function twoChats() {
   const p = platform();
   const [tab, game] = await p.begin();
@@ -385,11 +399,7 @@ for (const name of ['instances', 'list']) test(`the seats' records never answer 
   if (name === 'list') tab.sdk.context.instances = async () => [{ context: 'seat', instance: '', source: 'card' }];
   tab.sdk.context[name] = () => new Promise(() => {});
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  let found = null;
-  void game.save.earlier().then((x) => { found = x; });
-  for (let i = 0; i < 50; i++) await Promise.resolve();
-  t.mock.timers.tick(25_000);
-  for (let i = 0; i < 50; i++) await Promise.resolve();
+  const found = await clockUntilOver(t, game.save.earlier());
   t.mock.timers.reset();
   assert.equal(found, 'unread');
 });
@@ -418,12 +428,7 @@ for (const [group, name] of [['context', 'instances'], ['context', 'list'], ['hi
   let mute = true;
   tab.sdk[group][name] = (...args) => (mute ? new Promise(() => {}) : read(...args));
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const over = async (work) => {
-    let out = null;
-    void work.then((x) => { out = x; }, (error) => { out = error; });
-    for (let s = 0; s < 120 && !out; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
-    return out;
-  };
+  const over = (work) => clockUntilOver(t, work);
   game.dispatch('move', { by: 5 });
   assert.notEqual(await over(game.save.checkpoint()), null, 'the checkpoint ends');
   const turn = await over(game.turn.run(step));
@@ -444,12 +449,7 @@ test('the list of chats has never answered since the card opened: nothing waits 
   let mute = true;
   tab.sdk.archive.list = (...args) => (mute ? new Promise(() => {}) : list(...args));
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const over = async (work) => {
-    let out = null;
-    void work.then((x) => { out = x; }, (error) => { out = error; });
-    for (let s = 0; s < 60 && out === null; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
-    return out;
-  };
+  const over = (work) => clockUntilOver(t, work);
   const game = createGame(definition(), tab.sdk, { seed: 'seed', slots: true });
   // Which chat this is cannot be told without the list: it is not guessed, and the save is left alone.
   const kept = JSON.stringify([...p.disk]);
@@ -472,9 +472,7 @@ test('many seats on a slow line: earlier() goes on for as long as answers come',
   tab.sdk.context.instances = async () => Array.from({ length: 12 }, (_, i) => ({ context: `seat${i}`, instance: '', source: 'card' }));
   tab.sdk.context.list = async () => { asked++; await sleep(3000); return { entries: [] }; };
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  let found = null;
-  void game.save.earlier().then((x) => { found = x; });
-  for (let s = 0; s < 90 && !found; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+  const found = await clockUntilOver(t, game.save.earlier());
   t.mock.timers.reset();
   assert.deepEqual([found, asked >= 12], ['none', true]);
 });
@@ -489,9 +487,7 @@ for (const [group, name] of [['context', 'list'], ['context', 'instances'], ['hi
   mute = true;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   call.settle(4);
-  let out = null;
-  void result.then((x) => { out = x; });
-  for (let s = 0; s < 240 && !out; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+  const out = await clockUntilOver(t, result);
   t.mock.timers.reset();
   assert.notEqual(out, null, 'the turn ends');
   mute = false;
