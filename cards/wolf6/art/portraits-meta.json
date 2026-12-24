@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "portraitSize": {
+    "width": 600,
+    "height": 800
+  },
+  "roleCardSize": {
+    "width": 464,
+    "height": 600
+  },
+  "backgroundSize": {
+    "width": 1280,
+    "height": 960
+  },
+  "portraits": {
+    "char-ojou": {
+      "v3Key": "lawyer",
+      "color": "#C83E5B",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.35,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.09,
+        "size": 0.7
+      }
+    },
+    "char-senpai": {
+      "v3Key": "auntie",
+      "color": "#7B5EA7",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.34,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.08,
+        "size": 0.7
+      }
+    },
+    "char-vtuber": {
+      "v3Key": "streamer",
+      "color": "#E07830",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.35,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.09,
+        "size": 0.7
+      }
+    },
+    "char-kuudere": {
+      "v3Key": "scholar",
+      "color": "#3D82B8",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.33,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 16%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.07,
+        "size": 0.7
+      }
+    },
+    "char-gyaru": {
+      "v3Key": "rookie",
+      "color": "#C99A2E",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.36,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 20%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.1,
+        "size": 0.7
+      }
+    },
+    "char-occult": {
+      "v3Key": "poet",
+      "color": "#2E8068",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.36,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 20%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.1,
+        "size": 0.7
+      }
+    },
+    "char-maid": {
+      "v3Key": "idol",
+      "color": "#6A6F8E",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.34,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 17%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.08,
+        "size": 0.7
+      }
+    },
+    "char-nurse": {
+      "v3Key": "nurse",
+      "color": "#D66B88",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.35,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.09,
+        "size": 0.7
+      }
+    },
+    "char-chuuni": {
+      "v3Key": "sleuth",
+      "color": "#4B58B8",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.35,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.09,
+        "size": 0.7
+      }
+    },
+    "char-glasses": {
+      "v3Key": "veteran",
+      "color": "#3B6D7A",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.34,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 17%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.08,
+        "size": 0.7
+      }
+    },
+    "char-hotblood": {
+      "v3Key": "grandpa",
+      "color": "#C94A38",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.36,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 20%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.1,
+        "size": 0.7
+      }
+    },
+    "char-trickster": {
+      "v3Key": "gambler",
+      "color": "#9E7638",
+      "width": 600,
+      "height": 800,
+      "head": {
+        "cx": 0.5,
+        "cy": 0.35,
+        "r": 0.17
+      },
+      "cardObjectPosition": "50% 18%",
+      "avatarCrop": {
+        "x": 0.15,
+        "y": 0.09,
+        "size": 0.7
+      }
+    }
+  }
+}

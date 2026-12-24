@@ -1,0 +1,39 @@
+{
+  "id": "advisor",
+  "name": "Advisor",
+  "preset": "contexts/advisor.preset.json",
+  "history": "none",
+  "assembly": "platform",
+  "playerLore": "deny",
+  "playerPersona": "omit",
+  "stream": false,
+  "visible": true,
+  "thinking": "off",
+  "tools": [
+    "advise"
+  ],
+  "input": {
+    "schema": {
+      "type": "object",
+      "required": [
+        "seat",
+        "role",
+        "record"
+      ],
+      "properties": {
+        "seat": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "record": {
+          "type": "array"
+        }
+      }
+    },
+    "maxBytes": 65536
+  },
+  "contextBudget": 32000,
+  "maxOutputTokens": 16000
+}
