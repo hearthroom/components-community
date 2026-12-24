@@ -2216,7 +2216,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         }
         notElsewhere();
         await raceAbort(Promise.resolve(runtime.channel?.flush(clone(runtime.machine.state))), link.signal, toAbortError);
-        packet = await saves.packet(true, undefined, signal);
+        packet = await saves.packet(true, undefined, signal, undefined, 'text');
       } finally {
         finishPacket();
       }

@@ -8,6 +8,9 @@ import { platform, rows, sleep, step } from './support/tabs.mjs';
 const modes = { slots: true, 'one set of keys': false };
 const free = (game, by = 1) => assert.equal(game.dispatch('move', { by }).ok, true);
 const turn = async (game, plan = step) => assert.equal((await game.turn.run(plan)).rows.at(-1).status, 'applied');
+// The platform here answers every call with a move of 3. A narration's answer is text to the game.
+const told = async (game) => { const { value } = game.state; assert.equal((await game.ai.narrate('turn', {})).settled, true); assert.equal(game.state.value, value); };
+const single = async (game) => assert.equal((await game.ai.call('resolve')).status, 'applied');
 const reopened = async (p, tab, game, slots) => { assert.equal((await game.save.checkpoint()).ok, true); tab.close(); const next = p.open(); return [next, await p.play(next, undefined, { slots })]; };
 
 /** play(game, again): what was played; again() closes the page and opens the chat anew. */
@@ -30,6 +33,10 @@ const played = {
   'two steps in a turn': async (g) => { await turn(g(), [...step, ...step]); },
   'closed and opened again after a turn': async (g, again) => { await turn(g()); await again(); await turn(g()); await again(); await turn(g()); },
   'a new game after another': async (g) => { await turn(g()); await turn(g()); assert.equal(g().save.startNew(), true); await sleep(60); free(g(), 7); await turn(g()); },
+  'a narration answered with a tool, last': async (g) => { await turn(g()); free(g()); await told(g()); },
+  'a narration answered with a tool, between turns': async (g) => { await turn(g()); await told(g()); await turn(g()); },
+  'a single call, last': async (g) => { await turn(g()); await single(g()); },
+  'a single call, between turns': async (g) => { await single(g()); free(g()); await turn(g()); },
   'random moves': async (g) => { assert.equal(g().dispatch('roll', {}).ok, true); await turn(g()); },
 };
 for (const [mode, slots] of Object.entries(modes)) for (const [name, play] of Object.entries(played)) test(`${name}: restored from the records and played on (${mode})`, async () => {
@@ -134,4 +141,61 @@ for (const [name, def, holds] of [['its moves', undefined, true], ['none of its 
   assert.deepEqual([here.state.value, await here.save.earlier(), await here.save.restorable()], [0, 'save', holds]);
   assert.equal(await here.save.restore(undefined, { manual: true }), holds);
   assert.deepEqual([here.state.value, here.locked], [holds ? 3 : 0, null]);
+});
+
+// Up to 1.9.12 nothing in a record tells a narration, whose answer moves nothing, from a single call,
+// whose answer is a move. The call after it shows which it was; the very last one is not guessed at.
+const unmarked = (p) => { for (const { vars } of p.transcript.contexts) delete vars?.hg?.answer; };
+const store = (p) => structuredClone([...p.disk]);
+for (const [name, holds] of [['a narration answered with a tool, last', false], ['a narration answered with a tool, between turns', true],
+  ['a single call, last', false], ['a single call, between turns', true]]) test(`${name}, recorded by 1.9.12 or older: ${holds ? 'restored' : 'refused, and no save is written'}`, async () => {
+  const { p, value, open } = await lost(true, played[name]);
+  unmarked(p);
+  const game = await open();
+  assert.equal(await game.save.earlier(), holds ? 'some' : 'none');
+  assert.equal(await game.save.restore(undefined, { manual: true }), holds);
+  assert.deepEqual([game.state.value, game.locked], [holds ? value : 0, null]);
+  if (!holds) assert.deepEqual(store(p), []);
+});
+
+for (const [name, play] of [['a turn', turn], ['a single call', single]]) test(`the record of ${name} does not say what the model did: refused, not taken for no move`, async () => {
+  const { p, open } = await lost(true, async (g) => { await turn(g()); await play(g()); });
+  delete p.transcript.contexts.at(-1).toolCall;
+  const game = await open();
+  assert.deepEqual([await game.save.earlier(), await game.save.restorable()], ['none', false]);
+  assert.equal(await game.save.restore(undefined, { manual: true }), false);
+  assert.deepEqual([game.state.value, game.locked, store(p)], [0, null, []]);
+});
+
+for (const [name, holds] of [['hold it', true], ['do not say what the model did', false]]) test(`another page played on after this page's save, and the records ${name}: ${holds ? 'its progress comes back' : 'refused'}, never the older save`, async () => {
+  const p = platform();
+  const tab = p.open(), game = await p.play(tab);
+  game.save.startNew();
+  await turn(game);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  tab.close();
+  const older = store(p);
+  const other = p.open(), there = await p.play(other);
+  await turn(there);
+  assert.equal((await there.save.checkpoint()).ok, true);
+  const newer = store(p);
+  if (!holds) delete p.transcript.contexts.at(-1).toolCall;
+  // This page's copy of the store is from before that.
+  p.disk.clear();
+  for (const [key, value] of older) p.disk.set(key, value);
+  const here = p.open();
+  p.disk.clear();
+  for (const [key, value] of newer) p.disk.set(key, structuredClone(value));
+  const late = await p.play(here);
+  assert.equal(late.state.value, 3);
+  assert.equal(await late.save.restore(undefined, { manual: true }), holds);
+  assert.deepEqual([late.state.value, late.locked], [holds ? 6 : 3, null]);
+  if (!holds) {
+    // Played on all the same: nothing is sent, and the other page's save stays.
+    const { sends } = p;
+    assert.equal((await late.turn.run(step)).rows.at(-1).error, 'newer_progress');
+    assert.deepEqual([p.sends, late.locked], [sends, 'newer_progress']);
+    assert.deepEqual(store(p), newer);
+  }
+  assert.equal((await p.play(p.open())).state.value, 6);
 });

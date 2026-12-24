@@ -159,6 +159,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
     the button on true; game-barrier 1.3.2 asks before it does.
   - A manual restore that cannot bring the game back returns false and locks nothing; a new game can
     be started. Up to 1.9.11 it never succeeded, and ended in progress_unverified.
+  - Fixed in 1.9.13: 1.9.12 took a tool answer to ai.narrate for a move when the card has a step in
+    that same context, so the restored game was one move off. Each call outside a turn now says in its
+    record what its answer does (vars.hg.answer: 'move' for ai.call, 'text' for ai.narrate). Records
+    written by 1.9.12 or older do not: the call after it shows which it was, and when such a call with
+    a tool answer is the very last one, earlier() is 'none' and no save is written.
 - The save writer checks the complete shared journal and snapshot index against
   the highest paid position it knows in every conversation. A settled receipt
   outranks its pending admission. When any conversation cannot be preserved,
