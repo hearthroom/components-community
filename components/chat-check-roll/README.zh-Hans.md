@@ -1,105 +1,183 @@
-# 聊天检定与视觉掷骰卡片
+# 掷骰检定
 
-这个组件（`community/chat-check-roll`）为文字冒险与桌上角色扮演（TRPG）卡片提供可重现的属性检定（`d20`、`d100`、`2d6` 与对抗 / 自定义区间查表）。代码会在信息防火墙内先算出真实成败（把隐藏难度与未命中的陷阱留在脚本内存里）、播放掷骰动画，再把算好的检定结果发回聊天让 AI 演出，避免模型自己编造点数或暗中放水。
+一张掷骰卡片。玩家按下按钮，程序根据角色能力和难度决定成功或失败，再把结果发到对话里，请 AI 按这个结果往下写。结果由程序算，AI 改不了。
 
-卡片文字内置五种语言，配色跟随对话页深浅色主题，并自动适配系统的减少动态设置。
+支持 d20、2d6、d100 三种规则，也可以和对手比大小，或查你自己的表格。难度默认不让玩家和 AI 看到。
 
-**什么时候用**：适合聊天冒险或跑团卡需要视觉掷骰检定（`d20`、`d100`、`2d6`、对抗表）、优势 / 劣势修正，以及隐藏目标难度的场合。如果只需要无画面的随机计算（掉落权重、保底计数、牌堆、纯骰子公式），直接装 `community/game-rng-kit` 即可。
+**什么时候用**：跑团、冒险卡里，成败要靠能力和运气决定的时候。只要一个随机数字，用 `community/game-rng-kit` 就够。
 
-![使用 community/chat-check-roll 呈现的视觉掷骰检定卡片与修正明细](media/preview.webp)
+![撬锁检定掷出成功的卡片](media/cover.webp)
 
-*使用 `community/chat-check-roll` 呈现的视觉掷骰检定卡片与修正明细*
+*撬锁检定掷出成功的卡片*
 
 ## 安装
 
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
+
 ```sh
-hearthroom component add community/chat-check-roll --dir my-card
-hearthroom media manifest my-card
+hearthroom component add community/chat-check-roll --dir my-game
+hearthroom media manifest my-game
 ```
 
-安装时会一并带上 `community/game-rng-kit`，不依赖 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `chat-check-roll`）。
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
-```js
-const { createCheckRoller } = await import(url('chat-check-roll'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const roller = createCheckRoller({
-  seed: 'antiques-night-1',
-  sdk,
-  sfx,   // 选填：community/sfx-synth
-  juice, // 选填：community/game-juice
-});
+**1. 新建一张卡，并安装组件。**
 
-roller.mount(container, {
-  label: '撬锁',
-  system: 'd20',
-  stat: 3,
-  statLabel: '敏捷',
-  modifiers: [{ label: '生锈开锁器', value: -1 }],
-  dc: 14,
-  firewall: true,
-  triggers: {
-    success: { effect: '门锁应声打开', stateDelta: { doorOpen: true } },
-    failure: { effect: '未触发陷阱' },
-    critFailure: { effect: '触发毒针陷阱', stateDelta: { hpDelta: -4 } },
-  },
-}, {
-  onRoll: ({ internal }) => applyLocalState(internal.stateDelta),
-});
-
-sdk.on('dispose', () => roller.destroy());
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/chat-check-roll --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createCheckRoller } = await use('chat-check-roll');
+
+  sdk.stage.open('content');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><p></p>';
+  const [box, door] = root.children;
+
+  const roller = createCheckRoller({ seed: 'lock-2', sdk });
+  roller.mount(box, {
+    label: '撬锁',
+    system: 'd20',
+    stat: 3,
+    statLabel: '灵巧',
+    modifiers: [{ label: '生锈的工具', value: -1 }],
+    dc: 12,
+    triggers: {
+      success: { effect: '锁开了，没有发出声音', stateDelta: { doorOpen: true } },
+      failure: { effect: '锁卡住了' },
+    },
+  }, {
+    onRoll: ({ internal }) => {
+      door.textContent = internal.stateDelta?.doorOpen ? '门：开着' : '门：关着';
+    },
+  });
+
+  sdk.on('dispose', () => roller.destroy());
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
+
+**会看到什么**：画面上是“撬锁”的检定卡片，写着灵巧 +3、生锈的工具 −1。按“掷骰检定”会得到 13，成功，下方变成“门：开着”。再按“发送检定结果”，会以玩家的身份发送下面这句，请 AI 接着写：
+
+> 【检定结果】撬锁（成功，险些翻盘；锁开了，没有发出声音）
+
+本机预览不会真的发送，也看不到聊天输入框；推到私人卡就看得到。示例固定了种子，所以每次都是同一个结果。
 
 ## API
 
-### `createCheckRoller(options)` 与 `mountCheckCard(options)`
+### `createCheckRoller(options)`
 
-`createCheckRoller` 统一管理单一确定性随机数流、公开检定记录与挂载卡片；`mountCheckCard` 则可直接单独挂载一张掷骰卡。
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `seed` | 固定字符串 | 随机种子。不填的话每次打开页面结果都一样，正式卡片请填每段对话不同的值。 |
+| `rng` | 无 | 自己的随机来源，要有 `next()` 和 `int(max)`。给了它就不看 `seed`。 |
+| `sdk` | 无 | 平台接口。要发送结果或填入输入框就得给。 |
+| `locale`、`copy` | 玩家的语言 | 界面语言，以及要覆盖的文字。 |
+| `maxHistory` | `50` | 保留几条掷骰记录。 |
 
-| 参数 | 适用函数 | 必填 | 说明 |
-|---|---|---|---|
-| `seed`、`rng` | 两者皆可 | 否 | 种子字符串或随机数实例，用来保证检定结果可重现 |
-| `sdk` | 两者皆可 | 否 | 用来检测语种、填入输入框草稿，或在点击时同步发出检定消息 |
-| `sfx`、`juice` | 两者皆可 | 否 | 选接 `community/sfx-synth` 与 `community/game-juice`，按成败档次同步播放音效与震动 |
-| `locale`、`copy` | 两者皆可 | 否 | 指定语种或覆盖 `CHECK_ROLL_TEXT` 里的任一字符串 |
-| `maxHistory` | `createCheckRoller` | 否 | `roller.history` 保留的公开检定记录条数上限 |
-| `container` | `mountCheckCard` | 是 | 挂载掷骰卡片的目标 DOM 容器 |
-| `check`、`resolution` | `mountCheckCard` | 是 | 点击时要掷的检定配置，或已先算好的检定结果 |
-| `allowReroll`、`fillInput` | `mountCheckCard` | 否 | 是否允许重掷，或改为填入 `sdk.input` 草稿而不直接发送 |
-| `onRoll`、`onSend`、`onFill` | `mountCheckCard` | 否 | 事件回调，接收 `{ publicResult, promptText, internal }` |
-
-### 纯函数检定引擎与支持规则
-
-`resolveCheck(spec, { rng?, seed?, locale?, copy? })` 不碰 DOM，直接返回 `{ publicResult, promptText, internal }`；`formatCheckPrompt(resolution, { locale?, copy?, marginMode? })` 生成发回聊天的五语检定摘要（`marginMode` 支持 `'band'`、`'exact'`、`'none'`）。
-
-| `spec.system` | 内置检定规则 |
+| 成员 | 说明 |
 |---|---|
-| `'d20'` | `1d20`、优势 `'advantage'`（`2d20kh1`）、劣势 `'disadvantage'`（`2d20kl1`）、自然 20 / 1 大成功与大失败、选填 `partialMargin` |
-| `'d100'` | 向下百分骰检定，支持 `'regular'`、`'hard'`（1/2）、`'extreme'`（1/5）难度门槛、`bonusDice` / `penaltyDice`（`0`–`3` 颗奖励 / 惩罚十位骰），以及技能 `<50` 于 `96`–`100` 大失败、`>=50` 于 `100` 大失败 |
-| `'2d6'` | 区间判定（`6-` 失败、`7`–`9` 部分成功、`10+` 成功）、优势（`3d6kh2`）、劣势（`3d6kl2`）、选填 `12+` / `2` 大成功与大失败 |
-| `'opposed'` | 与隐藏对手的对抗掷骰（`opponentExpr` + `opponentStat`），或自定义区间查表（`table`） |
+| `roll(check)` | 只算结果，不显示卡片。 |
+| `mount(element, check, options)` | 在元素里放一张检定卡片。 |
+| `formatPrompt(result)` | 生成要发给 AI 的那句话。 |
+| `history()` | 掷骰记录，最新的在最后。 |
+| `destroy()` | 移除所有卡片。 |
 
-### 返回对象与常数
+### 检定内容
 
-| 成员 / 导出 | 说明 |
+| 字段 | 说明 |
 |---|---|
-| `roller.roll(spec)` | 用共用随机流结算一次检定，并把 `publicResult` 记进 `roller.history` |
-| `roller.mount(container, spec, cardOptions?)` | 挂载绑定该随机流的掷骰卡，返回 `{ element, roll, result, destroy }` |
-| `roller.formatPrompt(resolution, options?)` | 按当前语种格式化检定结果字符串 |
-| `roller.destroy()` | 卸载并清理该控制器管理的所有掷骰卡 |
-| `CHECK_SYSTEMS`、`CHECK_STANCES`、`CHECK_TIERS`、`CHECK_TIER_FEEDBACK`、`CHECK_ROLL_CSS_VARS`、`CHECK_ROLL_TEXT`、`checkRollLocale` | 规则与结果档次常数（`'critSuccess'`、`'success'`、`'partial'`、`'failure'`、`'critFailure'`）、音效手感对应表、CSS 变量与语种工具 |
+| `label` | 必填，检定的名称。 |
+| `system` | `d20`（默认）、`2d6`、`d100`、`opposed`。`opposed` 和对手比大小，给了 `table` 就改为按掷出的总和取表格里的一行。 |
+| `stat`、`statLabel`、`modifiers` | 能力值、名称，以及最多 16 个加减值 `{ label, value }`。 |
+| `dc` | 难度。`d20` 要大于或等于它；`d100` 则是技能值，要小于或等于它；`2d6` 是完全成功的门槛，默认 10。 |
+| `opponentStat`、`opponentModifiers`、`opponentExpr` | `opposed` 用的对手能力值、加减值和骰子，默认掷 `1d20`。 |
+| `stance` | `normal`、`advantage`（优势）、`disadvantage`（劣势）。 |
+| `partialMargin`、`partialAt` | 差多少以内算部分成功；`2d6` 的部分成功门槛，默认 7。 |
+| `critSuccessOn`、`critFailureOn` | 改掉大成功、大失败的点数，填 `null` 关闭。 |
+| `triggers` | 各种结果的 `{ effect, stateDelta }`。`effect` 是给玩家和 AI 看的一句话；`stateDelta` 只给你的程序用。 |
+| `firewall` | 默认 `true`，不显示难度。设 `false` 会连难度一起显示和发送。 |
 
-## 常见问题
+`triggers` 可以写 `critSuccess`、`success`、`partial`、`failure`、`critFailure`。
 
-**玩家能不能从掷骰总和与聊天摘要反推出隐藏的 `dc` 难度？**
-默认 `firewall: true` 时不会。隐藏的 `dc`、`threshold`、`opponentStat`、自定义 `table` 与未命中的 `triggers` 都只留在 `internal`（不写入 `publicResult` 与 `promptText`），且 `marginMode` 默认为区间描述 `'band'` 而非精确差值 `'exact'`，无法通过加减反推目标值。
+### 卡片选项
 
-**骰子滚动动画会消耗游戏随机数、导致回放结果改变吗？**
-不会。滚动动画使用独立的视觉状态，不会读取游戏的 `rng`。搭配 `official/game-core` 时，请在命令里调用 `resolveCheck(spec, { rng: ctx.rng })`，再把 `{ resolution }` 传给 `mountCheckCard` 显示。
+| 选项 | 说明 |
+|---|---|
+| `onRoll(result)` | 掷完后通知。`result.internal` 有难度和 `stateDelta`，不要拿去显示。 |
+| `onSend(prompt)`、`onFill(prompt)` | 发送、填入输入框之后通知。 |
+| `fillInput` | 设 `true` 会多一个“填入输入框”，玩家可以改过再发送。 |
+| `allowReroll` | 设 `true` 可以重掷。 |
+| `rollDurationMs`、`reducedMotion` | 掷骰动画的长度，默认 520 毫秒；是否关掉动画。 |
 
-**为什么建议直接用掷骰卡内置的发送按钮回传结果？**
-`sdk.message.send(promptText)` 必须在玩家点击的同步手势内调用（中间不能经过 `await`）。内置发送钮已处理好同步调用；如果想让玩家先补台词再发送，可传入 `fillInput: true`。
+另外导出 `resolveCheck`、`mountCheckCard`、`formatCheckPrompt`、`createSeededRng`，不需要历史记录时可以单独使用。
 
-**这个组件会自己调用 AI 或读取卡片未公开配置吗？**
-不会。它完全在卡片本地端运算，不发起任何 AI 调用，也不读取未公开角色配置或 Lorebook。
+## 错误处理
+
+填错设置时会抛出 `TypeError` 或 `RangeError`，消息以 `chat-check-roll:` 开头：
+
+| 消息 | 原因与处理 |
+|---|---|
+| `check spec requires a non-empty label` | 没有填 `label`。 |
+| `unsupported system …`、`unsupported stance …` | 规则或优劣势的名称写错。 |
+| `opposed table must be a non-empty array …` | 给了空的 `table`。不用表格就不要写这个字段。 |
+| `partialAt cannot exceed dc/fullAt` | 部分成功的门槛比完全成功还高。 |
+| `resolveCheck requires options.rng (preferred) or options.seed` | 单独使用 `resolveCheck` 或 `mountCheckCard` 时没有给随机来源。 |
+
+## 限制与常见问题
+
+**为什么每次刷新都掷出一样的结果？**
+种子没有变。正式卡片的 `seed` 要带入会变的值，例如对话和回合的编号。
+
+**AI 会知道难度吗？**
+默认不会，发出去的只有成败、差距大小和 `effect`。`effect` 会原样发送，不要把没发生的事写进去，例如“没有触发陷阱”会让玩家知道这里有陷阱。
+
+**结果会自动改变游戏状态吗？**
+不会。在 `onRoll` 里读 `result.internal.stateDelta`，由你的程序决定怎么改。
+
+**结果会存起来吗？**
+不会，刷新后卡片和 `history()` 都会清空。要保留请自己存，例如放进 `game-core` 的状态。

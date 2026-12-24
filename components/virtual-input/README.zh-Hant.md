@@ -1,98 +1,193 @@
-# 觸控與鍵鼠輸入
+# 觸控搖桿與按鍵
 
-這個組件（`community/virtual-input`）用同一份動作表同時處理手機觸控與電腦鍵鼠輸入。你宣告遊戲有哪些動作（移動搖桿、主副動作鍵、滑動、指標位置），組件會依裝置自動在手機顯示虛擬搖桿與動作鍵、在電腦顯示可收合的鍵位提示卡，並附帶完整的控制設定畫面（切換方案、浮動／固定搖桿、左右手對調、自訂改鍵與衝突交換）。
+一份設定，同時支援手機觸控和電腦鍵盤滑鼠。手機上會出現搖桿和按鈕，電腦上改用按鍵並顯示鍵位提示，玩家也能自己改鍵。程式只問「現在往哪裡移動、有沒有按加速」，不用管玩家用什麼裝置。
 
-所有介面文字都內建繁體中文、簡體中文、英文、日文、韓文五種語言，配色自動跟隨對話頁主題。
+**什麼時候用**：需要即時操作的遊戲，例如移動、跳躍、射擊。只有選單和按鈕的卡片不需要。
 
-**什麼時候用**：適合同時在手機與電腦遊玩、需要搖桿、動作鍵或鍵盤快捷鍵的動作、即時或桌遊卡。如果遊戲完全只靠按鈕點擊（沒有搖桿也沒有鍵盤快捷鍵），就不需要裝。
+![用搖桿和按鈕操作的小遊戲，左下是搖桿，右下是按鈕](media/preview.webp)
 
-![使用 community/virtual-input 呈現的虛擬搖桿與觸控動作鍵](media/preview.webp)
-
-*使用 `community/virtual-input` 呈現的虛擬搖桿與觸控動作鍵*
+*用搖桿和按鈕操作的小遊戲，左下是搖桿，右下是按鈕*
 
 ## 安裝
+
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/virtual-input --dir my-game
 hearthroom media manifest my-game
 ```
 
-這個組件不依賴 `official/game-core`。跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `virtual-input`）。
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
-```js
-const { createVirtualInput } = await import(url('virtual-input'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const input = createVirtualInput({
-  container: document.querySelector('#stage'),
-  storageKey: 'my-game-controls',
-  sdk,
-  actions: {
-    move: {
-      type: 'axis2d', label: '移動', touch: 'joystick',
-      keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
-      altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
-    },
-    fire: { type: 'button', label: '開火', touch: { kind: 'button', slot: 'primary' }, keys: ['Space'] },
-  },
-});
+**1. 建一張新卡，並安裝組件。**
 
-// 在遊戲迴圈裡讀取：
-const { x, y } = input.axis('move');
-if (input.pressed('fire')) shoot();
-
-// 打開控制設定（通常掛在頂欄設定鈕）：
-settingsButton.onclick = () => input.openSettings();
-// 離開時清理：input.destroy();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/virtual-input --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createVirtualInput } = await use('virtual-input');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = `
+    <div id="field" style="position:relative;height:100dvh;overflow:hidden;background:#1b2440">
+      <button id="keys" style="position:absolute;top:12px;right:12px;min-height:44px">控制設定</button>
+      <div id="ship" style="position:absolute;left:50%;top:40%;font-size:32px">▲</div>
+    </div>`;
+  const field = root.querySelector('#field');
+  const ship = root.querySelector('#ship');
+
+  const input = createVirtualInput({
+    container: field,
+    storageKey: 'my-game-controls',
+    sdk,
+    actions: {
+      move: {
+        type: 'axis2d', label: '移動', touch: 'joystick',
+        keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
+        altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
+      },
+      boost: { type: 'button', label: '加速', keys: ['Space'], touch: { kind: 'button', slot: 'primary' } },
+    },
+  });
+  root.querySelector('#keys').onclick = () => input.openSettings();
+
+  let x = 0;
+  let y = 0;
+  let frame = 0;
+  const step = () => {
+    const speed = input.pressed('boost') ? 6 : 3;
+    const move = input.axis('move');
+    x += move.x * speed;
+    y += move.y * speed;
+    ship.style.transform = `translate(${x}px, ${y}px)`;
+    frame = requestAnimationFrame(step);
+  };
+  step();
+
+  sdk.on('dispose', () => {
+    cancelAnimationFrame(frame);
+    input.destroy();
+  });
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
+
+**會看到什麼**：畫面中間有一個三角形。手機上，用左下方的搖桿移動它，按住「加速」會變快；電腦上用 WASD 或方向鍵移動，按住空白鍵加速，角落有鍵位提示。按「控制設定」可以改鍵。
 
 ## API
 
 ### `createVirtualInput(options)`
 
-建立輸入層、掛載觸控控制與鍵位提示卡並回傳控制物件。缺少 `container` 或 `storageKey` 會拋出 `TypeError`。
+| 選項 | 必填 | 說明 |
+|---|---|---|
+| `container` | 是 | 遊戲畫面的元素，搖桿和按鈕會放在裡面。要設 `position: relative`。 |
+| `storageKey` | 是 | 儲存玩家改鍵的名稱，每個遊戲用不同的。 |
+| `actions` | 是 | 你的動作，見下表。 |
+| `touchLayout` | 否 | 觸控版面：`joystickMode`（`floating` 跟著手指、`fixed` 固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。 |
+| `showKeyHints` | 否 | 電腦上要不要顯示鍵位提示，預設要。 |
+| `sdk`、`locale`、`copy` | 否 | 介面語言與文字。給 `sdk` 就會用玩家的語言。 |
+| `storage` | 否 | 自己的儲存方式 `{ get, set }`，預設存在瀏覽器裡。 |
 
-| 參數 | 必填 | 預設值 | 說明 |
-|---|---|---|---|
-| `container` | 是 | — | 遊戲畫面容器元素，觸控層、提示卡與設定層都會掛在裡面 |
-| `storageKey` | 是 | — | 儲存玩家改鍵與搖桿偏好的鍵名 |
-| `actions` | 是 | — | 動作定義表，支援 `axis2d`（`keys` 每方向放單一鍵碼字串，第二鍵放 `altKeys`）、`button`（`keys` 為陣列，可加 `mouse: 'left' \| 'right'` 與 `hint: { group?, hidden? }`）、`swipe4`、`pointer2d` |
-| `touchLayout` | 否 | `{}` | 觸控版面設定：`joystickMode`（`'floating' \| 'fixed'`）、`handedness`（`'left-stick' \| 'right-stick'`）、`radiusPx`（預設 `52`）、`deadzone`（預設 `0.14`）、`safeBottomPx` |
-| `showKeyHints` | 否 | `true` | 電腦方案下是否顯示右下角鍵位提示卡 |
-| `sdk` | 否 | `null` | 選填，用來讀取玩家語系 |
-| `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `VIRTUAL_INPUT_TEXT` 裡的任一字串 |
-| `storage` | 否 | `localStorage` | 自訂 `{ get(key), set(key, value) }` 儲存介面 |
+### 動作種類
 
-### 回傳物件與其他匯出
+每個動作都要有 `type` 和 `label`：
+
+| `type` | 用途 | 設定 |
+|---|---|---|
+| `axis2d` | 移動 | `keys: { up, down, left, right }` 各填一個鍵碼，第二組放 `altKeys`；`touch: 'joystick'`。 |
+| `button` | 按一下或按住 | `keys` 是鍵碼陣列；`mouse: 'left'` 或 `'right'`；`touch: { kind: 'button', slot: 'primary' }`。 |
+| `pointer2d` | 瞄準、點選位置 | 不用設按鍵。 |
+| `swipe4` | 上下左右滑動 | 用 `on('swipe', …)` 接收。 |
+
+鍵碼是瀏覽器的 `KeyboardEvent.code`，例如 `KeyW`、`Space`、`ArrowUp`。
+
+### 回傳的物件
 
 | 成員 | 說明 |
 |---|---|
-| `scheme` | 目前生效的輸入方案（`'touch'` 或 `'kbm'`） |
-| `axis(name)` | 讀取二維軸動作目前數值 `{ x, y }` |
-| `pressed(name)` | 讀取按鈕動作目前是否按下 |
-| `pointer(name)` | 讀取指標動作的 `{ x, y, nx, ny, down }` |
-| `on(event, cb)` | 監聽 `'action'`、`'axis'`、`'swipe'`、`'scheme:change'`、`'bindings:change'`、`'settings'`，回傳取消函式 |
-| `openSettings()`、`closeSettings()` | 打開或關閉控制設定層（開著時遊戲輸入會暫停） |
-| `resetBindings()` | 恢復全部預設按鍵 |
-| `setEnabled(on)` | 啟用或暫停全部輸入 |
-| `showMonitor(on)`、`subscribeDebug(cb)` | 顯示單行除錯監看條或訂閱即時輸入快照 |
-| `destroy()` | 移除監聽與所有 DOM 元素 |
-| `createInputCore`、`keyLabel`、`shapeStick`、`isTextTarget`、`VIRTUAL_INPUT_TEXT`、`inputLocale` | 無介面核心與輔助工具 |
+| `axis(name)` | 移動方向 `{ x, y }`，各在 -1 到 1 之間，往下是正。 |
+| `pressed(name)` | 按鈕是不是按著。 |
+| `pointer(name)` | 指標位置 `{ x, y, nx, ny, down }`，`nx`、`ny` 是 0 到 1 的比例。 |
+| `scheme` | 玩家現在用的是 `touch` 還是 `kbm`。 |
+| `on(event, fn)` | 監聽 `action`、`axis`、`swipe`、`scheme:change`、`bindings:change`、`settings`，回傳取消函式。 |
+| `openSettings()`、`closeSettings()` | 打開、關閉控制設定。打開時遊戲收不到操作。 |
+| `resetBindings()` | 恢復預設按鍵。 |
+| `setEnabled(on)` | 暫停或恢復所有操作，例如播放劇情時。 |
+| `showMonitor(on)`、`subscribeDebug(fn)` | 顯示目前的輸入值，除錯用。 |
+| `destroy()` | 移除所有元素和監聽。 |
 
-## 常見問題
+另外匯出沒有畫面的 `createInputCore`，以及 `keyLabel`、`shapeStick`、`isTextTarget`、`inputLocale`、`VIRTUAL_INPUT_TEXT`。
 
-**為什麼在 AZERTY 或其他非 QWERTY 鍵盤上，鍵帽顯示的是 W／A／S／D？**
-按鍵綁定以實體鍵位（`KeyboardEvent.code`）為準，鍵帽顯示名稱固定採 QWERTY 對應，讓不同語系鍵盤的相對位置一致。
+## 錯誤處理
 
-**支援遊戲手把（Gamepad）或滑鼠指標鎖定（Pointer Lock）嗎？**
-不支援。遊戲環境不開放這兩項瀏覽器 API，本組件只處理觸控、鍵盤與一般滑鼠輸入。
+設定不對時，`createVirtualInput` 會丟出 `TypeError`：
 
-**玩家正在輸入框打字時，單鍵快捷鍵會誤觸嗎？**
-不會。當焦點落在文字輸入框時，單鍵動作會自動暫停，鍵位膠囊會提示暫停原因，離開輸入框後自動恢復。
+| 訊息 | 原因與處理 |
+|---|---|
+| `container must be an element` | 元素還沒放進頁面，或選擇器寫錯。 |
+| `storageKey is required` | 沒有填 `storageKey`。 |
+| `actions must name at least one action` | `actions` 是空的。 |
+| `action "…" needs a type and a label` | 這個動作少了 `label`。 |
+| `action "…" keys need up, down, left and right` | `axis2d` 的四個方向要寫齊，不要的方向填 `null`。 |
+| `action "…" keys must be a list of key codes` | `button` 的 `keys` 要是陣列，例如 `['Space']`。 |
 
-**如果卡片只用鍵鼠快捷鍵、沒有觸控搖桿與按鈕會怎樣？**
-只要 `actions` 裡沒有宣告 `touch` 欄位，觸控層一個像素都不會畫出來。
+瀏覽器不能儲存時不會出錯，只是重新整理後會回到預設按鍵。
 
-**固定搖桿或右手對調後，左下角的按鈕會被平台的狀態膠囊擋到嗎？**
-不會。當固定搖桿或右手對調把控制項放在左下角時，組件會自動把底距抬高到 144px 以上，避開左下角區域。
+## 限制與常見問題
+
+**搖桿跑到畫面外或位置不對？**
+`container` 沒有設 `position: relative`，或沒有高度。
+
+**每一幀都要讀嗎？**
+移動和按住這類操作要，在遊戲迴圈裡讀 `axis()` 和 `pressed()`。只要知道按了一下，用 `on('action', …)`。
+
+**玩家在輸入框打字時，角色會跟著動嗎？**
+不會，焦點在輸入框時按鍵不算遊戲操作。
+
+**支援遊戲手把嗎？**
+目前不支援。

@@ -1,155 +1,251 @@
 # AI turn status bar
 
-This component (`community/game-turn-ux`) turns every AI turn state (thinking, incomplete input, cooldown countdown, low credits, unsupported model, progress check, locked progress, and failures) into a single status bar pinned at the top of your content area. When `ready`, it stays hidden. When active, it shows one clear sentence with built-in action buttons ("Check progress" when delivery is uncertain, "Retry" on retryable failures, "Switch model" when a picker is provided, and an optional "Skip" button when you pass `onSkip`).
+In a game built with `game-core`, this shows one status line while the AI acts: who is thinking, how many seconds to wait, why a turn failed, and buttons to retry or switch models. It hides when there is nothing to report.
 
-The bar never displays quotes or amounts; actual spending lives in the site's top Records panel. Built-in labels cover five languages and follow the chat page theme automatically.
+It also handles failures: temporary problems are retried automatically first, and when the page is reopened it checks a turn whose result never arrived, without charging credits twice. Your game decides what the AI does and whose turn it is.
 
-**When to use it**: Best for game cards with AI steps that need clear feedback for thinking, cooldown countdowns, and failures. Pairs with `official/game-core`. Skip it if your card makes no AI calls.
+**When to use it**: Games that run AI turns with `official/game-core`. For short lines and small interactions while players wait, use `community/wait-stage`. A game with no AI turns does not need it.
 
-![AI turn status bar showing turn progress and verification controls from community/game-turn-ux.](media/preview.webp)
+![Three states shown by game-turn-ux: thinking, a countdown, and a failure with options to retry or switch models](media/cover.webp)
 
-*AI turn status bar showing turn progress and verification controls from `community/game-turn-ux`.*
+*Three states shown by game-turn-ux: thinking, a countdown, and a failure with options to retry or switch models*
 
 ## Install
+
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/game-turn-ux --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `turn-ux`) in your asset manifest.
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
-```js
-const { createTurnUx } = await import(url('turn-ux'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const turnUx = createTurnUx({
-  game,
-  sdk,
-  barrier: true,                                      // avoids duplicate lock banners alongside community/game-barrier
-  onStatusChange: (state) => {
-    playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
-  },
-  onSwitchModel: () => roster.pickModel(currentSeatId), // optional: switch only the failed seat's model
-  onSkip: () => playRulebookFallback(currentSeatId),    // optional: omit to hide the Skip button
-});
+**1. Create a card and install the component.**
 
-const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
-
-playButton.onclick = async () => {
-  await turnUx.execute(steps).catch(() => {});
-};
-
-// Clean up on exit: removeBanner(); turnUx.dispose();
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/game-turn-ux --dir my-game
 ```
+
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTurnUx } = await use('game-turn-ux');
+
+  const game = createGame({
+    id: 'turn-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 10 }),
+    commands: {
+      collect: {
+        description: 'Take one coin',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.coins > 0 ? null : 'No coins left'),
+        apply(state) {
+          state.coins -= 1;
+          return [{ type: 'coin:taken' }];
+        },
+      },
+    },
+    steps: {
+      slime: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ coins: state.coins }) },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><button style="min-height:44px"></button>';
+  const [slot, button] = root.children;
+
+  const render = () => {
+    button.textContent = `Take a coin · Coins left: ${game.state.coins}`;
+    button.disabled = ux.getState().status !== 'ready' || game.state.coins === 0;
+  };
+  const ux = createTurnUx({ game, sdk, onStatusChange: () => queueMicrotask(render) });
+  ux.renderBanner(slot);
+  game.on('state:change', render);
+  render();
+
+  button.onclick = async () => {
+    game.dispatch('collect', {});
+    if (game.state.coins > 0) await ux.execute([{ step: 'slime', actorLabel: 'Slime' }]);
+  };
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. `manifest` is the asset list, passed to `game-core`. `game-core` is already installed when you create a new card.
+
+`steps` registers one thing the AI can do: `context` is the AI settings file in `my-game/contexts/`, `tool` is the command it calls, and `vars` is the data it gets to see. The `starter` and `collect` used in the example come with every new card. If you switch to your own command, write the same name in `tools` in `card.json` and in `tools` in the AI settings file.
+
+Always run AI turns with `ux.execute()`. If you call `game.turn.run()` directly, the status bar does not react.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** A button that reads “Take a coin · Coins left: 10”. Press it once: you take a coin, the AI takes one too, and 8 are left. The fake AI in the local preview answers too fast for you to see “Slime is thinking…”. Change the preview command to `hearthroom game preview my-game --serve --mode limited-run` to see the countdown and the automatic retries.
 
 ## API
 
 ### `createTurnUx(options)`
 
-Creates the turn status controller and returns a frozen object.
-
-| Parameter | Required | Default | Description |
-|---|---|---|---|
-| `game` | Yes | — | Game instance created by `official/game-core` |
-| `sdk` | No | `null` | Used to detect the player's locale |
-| `barrier` | No | `false` | Set `true` when paired with `community/game-barrier` so lock and startup checks are not duplicated |
-| `onStatusChange(state)` | No | — | Called whenever status changes, useful for enabling or disabling your primary button |
-| `onSwitchModel(state)` | No | — | Called when the player clicks "Switch model" (e.g. `roster.pickModel(seatId)` from `community/ai-player-roster`) |
-| `seatModel(state)` | No | — | Returns the name of the model the failed step's seat runs on (for example from the roster's seat). The copyable report shows it as `seat model:`; the chat's own model is `chat model:` |
-| `onSkip(state)` | No | — | Optional hook for the "Skip" button in failure states; omitted by default so no Skip button appears. Return `false` to keep the failure bar open |
-| `onOpenSlots()` | No | — | With save slots: when one slot or none is left, the status bar says so between turns with a "View saves" button that calls this; open your save panel here. A turn stopped because every slot is taken shows the same button |
-| `autoRetry` | No | `2` | How many times a failed AI step is retried on its own (after 1 s, then 3 s) before the bar asks the player; also accepts `{ attempts, toolFailures, delaysMs }`, `0` turns it off. Low credits, models without tool support and refused steps are never retried on their own. An AI that still made no valid move after its repairs is retried on its own only `toolFailures` times (default `0`, at most 5), because each try is charged |
-| `autoCheck` | No | `true` | When the page is opened, shown again or back on line while a step waits to be checked, the bar checks it by itself and finishes the turn that was under way; the card's next turn is not started. `false` leaves it to the player. With a bad connection it keeps trying for about a minute (`state.rejoining`), then leaves the button. Needs game-core 1.9.8 |
-| `dismissible` | No | `true` | Set `false` on auto-driven table cards to omit the close button |
-| `locale`, `copy` | No | auto-detected | Override locale or any string in `TURN_TEXT` |
-| `errorPrefix` | No | `'HR'` | Prefix of the error codes; `'WG'` shows `WG-SAVE-FULL` |
-
-### Returned object and other exports
+| Option | Default | Description |
+|---|---|---|
+| `game` | Required | The game made with `createGame`. |
+| `sdk` | None | Used to read the player’s language. Without it the interface is in English. |
+| `onStatusChange(state)` | None | Called when the status changes, and once a second during a countdown. Use it to disable your action buttons. |
+| `onSwitchModel(state)` | None | The “Switch model” button appears only if you pass this. Inside it you can call `pickModel()` from `community/ai-player-roster`. |
+| `onSkip(state)` | None | The “Skip” button appears only if you pass this. Let the game go on inside it, for example by having your code move for the AI. Return `false` to keep the failure message. |
+| `onOpenSlots()` | None | The “View saves” button appears only if you pass this. For games with multiple save slots. |
+| `autoRetry` | See right | Automatic retries: `{ attempts: 2, toolFailures: 0, delaysMs: [1000, 3000] }`. `attempts` is the number of tries for problems such as a bad connection, up to 5; `toolFailures` is the number for when the AI does not follow the rules. `false` turns all of them off. |
+| `autoCheck` | `true` | When the page is opened, the tab is shown again or the connection comes back, checks any turn whose result never arrived. |
+| `barrier` | `false` | Set `true` when you also use `community/game-barrier`, which then shows progress locks and main chat failures. Leave it off if that component is not installed, or those situations are not shown at all. |
+| `dismissible` | `true` | Whether a failure message can be closed. |
+| `locale`, `copy`, `slotsCopy` | The player’s language | Interface language and text. |
+| `errorPrefix` | `'HR'` | The start of error codes: a capital letter first, then capital letters or digits, up to 8 characters. Anything else falls back to `HR`. |
+| `seatModel(state)` | None | Return the name of this AI’s model to put it in the error report. |
 
 | Member | Description |
 |---|---|
-| `renderBanner(container)` | Prepends the status bar inside `container` and returns a remove function |
-| `renderSlots(container, { onClose, label })` | For a game created with `{ slots: true }`: draws the save panel (list, save, load, new game, delete, with a confirmation before anything is replaced) into `container` and returns a remove function |
-| `execute(steps)` | Runs an AI turn and updates the status bar across progress and outcomes; if `game.turn.run` throws, updates the bar first and then rethrows |
-| `stop()` | For a stop button of your own (needs game-core 1.7.0 or later): stops the call on its way, the pause before an automatic retry and a countdown. The bar shows "Stopping…" until the call has settled. Nothing more is sent until the player acts; the bar offers Retry unless a default move finished the step. Returns `false` when nothing is under way |
-| `retry()` | Retries the failed tail on the same turn via `game.turn.retry()` |
-| `switchModel()` | Runs `onSwitchModel(state)` or opens the host picker when available |
-| `skip()` | Runs `onSkip(state)` from a failure state and dismisses the bar unless `onSkip` returns `false` |
-| `recheck()` | Only for a step whose result is unknown (`state.canRecheck`). It confirms a step the game still holds, or shows Retry for a kept failure. Otherwise it returns the bar to `ready`; your card starts its next turn as usual, and game-core checks the seats before it sends anything. A step whose result is unknown never offers Skip |
-| `reconcile()` | Connects to verify an unconfirmed step (when the player clicks "Check progress"; the bar also does this by itself, see `autoCheck`). Once it is confirmed, the turn's later steps that were certainly never sent run by themselves, and each is charged as usual; with any doubt it stops and shows Retry |
-| `refresh()` | Recomputes status from local game state without making network calls |
-| `setInvalid(message?)`, `clearInvalid()` | Shows or clears a card-specific incomplete-input notice |
-| `dismiss()` | Closes a failure notice and returns to `ready` |
-| `getState()`, `getRunLog()` | Returns the current status object or run history |
-| `dispose()` | Stops countdown timers and removes listeners |
-| `reportText()` | The error report for the current failure ('' when nothing failed), for the card's own report form |
-| `createTurnUxCore`, `STATUSES`, `chargeOf`, `stepChargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | Headless core and helpers |
+| `renderBanner(element)` | Puts the status bar at the top of this element and returns a function that removes it. |
+| `await execute(steps)` | Runs an AI turn, for example `[{ step: 'slime', actorLabel: 'Slime' }]`. It can run several steps in a row. Returns `null` when a turn cannot run right now. |
+| `getState()` | The current state; see the table below. |
+| `await retry()`, `stop()` | Retries, or stops the running turn. |
+| `await switchModel()`, `await skip()`, `dismiss()` | The same as pressing the matching button. |
+| `await reconcile()`, `await recheck()`, `await continueFromSave()`, `refresh()` | Checks an unconfirmed turn, checks progress again, continues from the save, reads the state again. |
+| `setInvalid(message)`, `clearInvalid()` | Shows or clears a notice such as “Something is still missing”. |
+| `renderSlots(element, { onClose, label })` | Draws the save panel. The game must be created with `{ slots: true }`. |
+| `reportText()`, `getRunLog()` | The text of the error report, and the steps run this time. |
+| `text`, `slotsText`, `locale` | The text for the current language. |
+| `dispose()` | Shuts it down. Remove the screen elements separately with the function `renderBanner` returned. |
 
-## Error codes
+`getState().status`:
 
-On a failure the bar adds a line "Error code HR-…"; opening it shows the error details and "Copy error report". The report holds only the code, the failing step and seat label, the code the platform returned, the exception message (shortened), the chat model name, the component version and the time: no game state, inputs or model replies. `errorPrefix` replaces `HR` with your own prefix (A–Z, 0–9, up to 8). `community/game-barrier` panels use the same codes. While the bar shows a failure, `getState().error` is `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`.
+| Value | Meaning |
+|---|---|
+| `ready` | The player can act. |
+| `running` | The AI is acting. |
+| `rate_limited` | Too many requests; counting down. |
+| `invalid_input` | Shows the notice you gave with `setInvalid()`. |
+| `insufficient` | Not enough credits. |
+| `tool_unsupported` | The current model cannot use card tools; switch models. |
+| `needs_reconcile` | The result of the last step is not known yet. “Retry” checks it first. |
+| `locked` | Progress was updated on another page; reload. |
+| `failed_uncharged`, `failed_charged` | Failed. The first charged no credits; the second charged credits, or it isn’t known yet whether it did. |
 
-| Code | Meaning | Retry button |
-|---|---|---|
-| `HR-SAVE-FULL` | The game's save has no room for the next step | No |
-| `HR-SAVE-WRITE` | The save before sending failed (rate limit, network) | Yes |
-| `HR-SLOTS-FULL` | Every save slot is in use | Yes, with "View saves"; tried again once a save is deleted |
-| `HR-SLOT-BUSY` | The slot has a step waiting to settle | No |
-| `HR-SLOT-UNREADABLE` | The slot can't be read (damaged, or saved by a newer version) | No |
-| `HR-SAVE-OFF` | Saving is not available | Yes |
-| `HR-AI-OFF` | The AI capability (contexts) is not available | Yes |
-| `HR-NOT-READY` | No game loaded yet, or an unfinished turn comes first | Yes |
-| `HR-BUSY` | Another turn or a restore is running | Yes |
-| `HR-SWITCHED` | The player switched chats before sending | No |
-| `HR-NOT-SENT` | Stopped before sending for another reason | Yes |
-| `HR-NO-CREDITS` | Not enough credits | Yes |
-| `HR-STEP-COST` | The step costs more than the card's per-turn setting | No |
-| `HR-CHATS-FULL` | This chat has no room for more AI characters or history | Yes |
-| `HR-CONTEXT-FULL` | An AI seat's record is longer than the chosen model reads (channel history) | No; Switch model, and View saves to start over |
-| `HR-RATE` | Too many calls; retried after the countdown | Yes |
-| `HR-MODEL-TOOLS` | The current model can't use tools | Yes |
-| `HR-AI-UNAVAILABLE` | The platform cannot find or has disabled this AI context | Yes |
-| `HR-CONFLICT` | The step doesn't match the platform's record of it | Yes |
-| `HR-EXPIRED` | This round's batch closed or expired | Yes |
-| `HR-SIGNED-OUT` | Signed out | No |
-| `HR-MSG-NOT-SENT` | The main-chat step wasn't sent | Yes |
-| `HR-AI-NO-MOVE` | The model didn't call the required tool | Yes |
-| `HR-AI-BAD-MOVE` | Wrong tool, bad arguments, or the rules rejected the move | Yes |
-| `HR-AI-TOO-LONG` | The output hit its length and was cut off | Yes |
-| `HR-AI-FAILED` | The call ended with no reply (the platform doesn't say whether it timed out) | Yes |
-| `HR-LINE-DOWN` | The AI model's lane is unavailable right now and no reply came; Switch model comes first | Yes |
-| `HR-AI-CUT-OFF` | Part of a reply had arrived when the call ended | Yes |
-| `HR-AI-STOPPED` | The call was stopped, by the player in the AI call panel or by the platform when the chat goes back or branches; it is never sent again on its own | Yes |
-| `HR-AI-BLOCKED` | Content rules stopped the reply | Yes |
-| `HR-NO-RECORD` | The platform has no record of this step (no proof it went out) | Yes |
-| `HR-NETWORK` | The server did not answer; Retry first checks the step, then sends it again only if it did not go through | Yes |
-| `HR-UNKNOWN` | Sent, outcome unknown | Yes |
-| `HR-CARD-UPDATED` | The card changed this step after it failed | No |
-| `HR-CARD-ERROR` | The card's plan or arguments were rejected | No |
-| `HR-NEWER-SAVE` | Another page has newer progress | No |
-| `HR-SAVE-UNCHECKED` | Progress can't be confirmed right now | No |
-| `HR-SLOT-CHANGED` | Another page saved this slot since it was read | No |
-| `HR-UNSAVED` | Paid turns after the last save could not be brought back | No; "Continue from save" instead |
-| `HR-OTHER` | Any code not listed (the report carries the raw code) | Yes |
+`createTurnUxCore(options)` is the version with no interface. Also exported are `STATUSES`, `TURN_ERRORS`, `TURN_TEXT`, `SLOT_TEXT`, `VERSION`, and `chargeOf`, `stepChargeOf`, `isToolFailure`, `turnLocale`, `errorCode`, `slotRows`, `slotFailure`.
 
-## FAQ
+## Errors
 
-**Does the status bar hit the network on load to check unfinished turns?**
-Yes, when a step was on its way as the page went. The check itself is never charged. If the step went through, the rest of that turn, which was never sent, runs and is charged as usual. It is left to the player when the result stays unclear, a step failed or was stopped, the next step is a message to the main chat, another tab of this browser is playing the turn, or the turn was started on another device. `autoCheck: false` turns it off.
+When the AI fails, credits run short or requests come too often, `execute()` does not throw; look at `getState()`. When the game is set up wrong or the connection drops, it updates the status bar first and then throws, so catch it with `try`.
 
-**Will it overlap with `community/game-barrier` banners?**
-No. Pass `barrier: true` so startup lock and reconcile prompts aren't duplicated. As long as the status bar's container sits inside `game-barrier`'s `root`, the bar automatically shifts below any `game-barrier` strip.
+| Message | Cause and fix |
+|---|---|
+| `game-turn-ux: game with turn.run and turn.pending is required` | `game` was not passed, or something else was passed. |
+| `renderSlots needs a game created with { slots: true }` | The game does not have multiple save slots turned on. |
 
-**Do failure notices disappear on their own?**
-No. Failure messages stay visible until the player clicks the close button or starts the next action.
+On a failure the status bar shows an error code, and players can copy an error report to send you. The report holds no game content and no AI replies.
 
-**Does the status bar play a fallback move automatically when the player clicks "Skip"?**
-No. The component never invents a fallback move. If you omit `onSkip`, the Skip button is not shown at all; when you provide `onSkip`, your card decides how to substitute or advance the failed step.
+**Saves**
 
-**Why doesn't the status bar show credit amounts?**
-Actual spending is shown exclusively in the top Records panel. The bar only states when nothing was charged, and points players to Records otherwise. A failure is judged by the failed step's own charge: in a turn of several seats (a vote round), seats applied before the failed one do not make it a charged failure. Those are reported as `turn some` in the copyable report, and as `state.turnCharge` when it differs from `state.charge`.
+| Code | Meaning |
+|---|---|
+| `HR-SAVE-FULL` | This run’s save has no room for the next step. |
+| `HR-SAVE-WRITE` | The save was not written before sending. |
+| `HR-SAVE-OFF` | The save feature did not load. |
+| `HR-SAVE-UNCHECKED` | Progress cannot be confirmed right now. |
+| `HR-NEWER-SAVE` | Another page has newer progress. |
+| `HR-UNSAVED` | The turns after the last save cannot be brought back; you can continue from the save. |
+| `HR-SLOTS-FULL` | All save slots are used. |
+| `HR-SLOT-BUSY`, `HR-SLOT-UNREADABLE`, `HR-SLOT-CHANGED` | This slot still has a step waiting for its result, cannot be read, or was changed by another page. |
 
-**Does the bar retry a failed AI turn by itself?**
-Yes. On an upstream error, a timeout or a dropped connection, the bar shows "Retrying (attempt 1)…" and retries on its own, up to 2 times by default. Only then does it show Retry, Switch model and Skip. An AI that still made no valid move after game-core's repairs (game-core 1.6.0 or later) stops on the bar right away, since each try is charged. A card that runs without anyone watching can allow automatic tries with `autoRetry: { toolFailures: n }`. When the same step stops twice in a row, Switch model comes first and the line says how many times it failed. Retries go through `game.turn.retry()`, so an applied result is never applied twice; each attempt is billed for what it actually used. Pass `autoRetry: 0` to turn it off. A call the player stopped is never retried on its own. Stopping during a repair is recognised with game-core 1.6.0 or later.
+**Before sending**
+
+| Code | Meaning |
+|---|---|
+| `HR-NOT-SENT` | Stopped before anything was sent. Most often the step is not in `steps`. |
+| `HR-NOT-READY`, `HR-BUSY` | The game has not finished loading, or another turn is running. |
+| `HR-SWITCHED` | The player switched chats before it was sent. |
+| `HR-NO-CREDITS`, `HR-STEP-COST` | Not enough credits, or over the per-step limit set by the card. |
+| `HR-RATE` | Too many requests. |
+| `HR-SIGNED-OUT` | The sign-in is no longer valid. |
+| `HR-MODEL-TOOLS` | The current model cannot use card tools. “Retry” appears only after switching models. |
+| `HR-AI-OFF`, `HR-AI-UNAVAILABLE` | Extra AI calls are not turned on, or this AI setting cannot be found. |
+| `HR-CHATS-FULL`, `HR-CONTEXT-FULL` | The AI’s chat records are full, or longer than the model can read. |
+| `HR-MSG-NOT-SENT` | The main chat step was not sent. |
+
+**The AI’s reply**
+
+| Code | Meaning |
+|---|---|
+| `HR-AI-NO-MOVE` | The AI did not call the required command. |
+| `HR-AI-BAD-MOVE` | What the AI called breaks the rules. |
+| `HR-AI-TOO-LONG`, `HR-AI-CUT-OFF` | The reply was too long and got truncated, or broke off partway. |
+| `HR-AI-FAILED`, `HR-LINE-DOWN` | Nothing was received, or the model is unavailable for now. |
+| `HR-AI-STOPPED` | The player stopped it, or the chat was rolled back. |
+| `HR-AI-BLOCKED` | Content rules blocked the reply. |
+
+**Unknown results and others**
+
+| Code | Meaning |
+|---|---|
+| `HR-NETWORK`, `HR-UNKNOWN`, `HR-NO-RECORD` | No result was received. A retry checks first and sends again only if the step did not finish. |
+| `HR-CONFLICT`, `HR-EXPIRED` | It does not match the platform’s record, or this round has expired. |
+| `HR-CARD-UPDATED`, `HR-CARD-ERROR` | The card changed this step, or what the card sent was not accepted. |
+| `HR-OTHER` | Another problem; the original code is in the report. |
+
+## Limits and FAQ
+
+**Is there an automatic retry when the AI does not follow the rules?**
+`game-core` first asks it to correct itself once. If that still fails, it stops and lets the player decide. To try again automatically, set `autoRetry: { toolFailures: 1 }`. Every try is charged by usage.
+
+**Why is there no “Switch model” button?**
+You need to provide `onSwitchModel`. This also applies when a failure message mentions switching models.
+
+**The AI failed, so why does the status bar show nothing?**
+When a step has a `fallback`, it goes straight to that and is not treated as a failure. Also check that you run it with `ux.execute()` and have not turned on `barrier` by mistake.
+
+**Why does a failure message come back after I close it?**
+The step is still unresolved, so it shows again after a reload or after loading a save. It goes away once you retry, skip or let the game move on.
+
+**How do I keep the game running on its own?**
+After each `execute()`, check `getState().status` and start the next turn only when it is `'ready'`. Do not call it again during a countdown or an automatic retry.

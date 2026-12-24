@@ -12,12 +12,20 @@ It only handles the dialogue box. Backgrounds, sprites, choices and sound effect
 
 ## Install
 
-Run this for a card you already have. Components it depends on are installed with it.
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/beat-pager --dir my-game
 hearthroom media manifest my-game
 ```
+
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
@@ -64,7 +72,7 @@ export async function start({ sdk, use }) {
     onEnd: () => console.log('last line'),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   pager.mount(sdk.stage.el());
 
   pager.setPage('demo', [
@@ -77,7 +85,7 @@ export async function start({ sdk, use }) {
 
 `sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. To have it receive AI replies automatically, replace the final `pager.setPage(...)` with `pager.bindSdk(sdk)`.
 
-The component knows who is speaking only when the AI writes replies in the forms below. Put these forms in the character definition:
+The component knows who is speaking only when the AI writes replies in the forms below. Paste these forms into `my-game/definition.md`:
 
 | Written as | Shown as |
 |---|---|
@@ -95,7 +103,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**What you see:** The dialogue box types out “It’s still raining.”, with 1 / 3 below it. Tap the box and Mia’s name plate, the “smiling” tag and the spoken line appear.
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** The dialogue box types out “It’s still raining.”, with 1 / 3 below it. Once it has finished, tap the box and Mia’s name plate, the “smiling” tag and the spoken line appear.
 
 ## API
 
@@ -111,7 +121,7 @@ Every option can be left out.
 | `speakerColors` | `{}` | Name plate colors, for example `{ 'Mia': '#e88' }`. |
 | `showExpressionTag` | `true` | Whether to show the expression tag. |
 | `backlogLines` | `2` | How many previous lines stay above. 0 shows none. |
-| `charsPerSecond` | `36` | Typing speed. See the FAQ. |
+| `charsPerSecond` | `72` | Characters typed per second. |
 | `autoPlayDelayMs` | `1400` | How long auto-read stays on each line. |
 | `streamBuffer` | `1` | While a reply is still being generated, this many of its last lines are held back. |
 | `keyboard` | `true` | Space, Enter and → go forward; ← goes back. |
@@ -162,9 +172,6 @@ This component has no error codes of its own. Text it can’t make sense of beco
 | An error thrown inside `onBeat` | It is passed straight out. Catch it yourself with `try`. |
 
 ## Limits and FAQ
-
-**How slow can the typing be?**
-The slowest is about 36 characters per second. Any `charsPerSecond` of 35 or less gives that speed. The default, 36, actually types about 71 characters per second.
 
 **Why is the screen one line behind while a reply is being generated?**
 The last line may not be finished yet, so it is held until the next line appears or the reply ends. Set `streamBuffer` to 0 to wait one line less.

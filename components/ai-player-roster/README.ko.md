@@ -12,12 +12,20 @@
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/ai-player-roster --dir my-game
 hearthroom media manifest my-game
 ```
+
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
@@ -105,6 +113,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
 
 **보이는 화면:** ‘나’와 ‘AI 1’ 두 자리가 보여요. ‘AI 플레이어 추가’ 버튼으로 세 번째 자리를 더하고, AI의 스타일과 모델을 바꿀 수 있어요. ‘시작’ 버튼을 누르면 아래에 지금의 자리 배치가 나와요.
 

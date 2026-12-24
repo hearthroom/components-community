@@ -12,12 +12,20 @@
 
 ## 安裝
 
-已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/rpg-sheet-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
@@ -73,7 +81,7 @@ export async function start({ sdk, use }) {
     },
   }, { locale });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
 
   sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
@@ -89,7 +97,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**會看到什麼**：角色面板上的體力是 15/20，背包裡有銅鑰匙和兩瓶鎮靜劑，任務頁籤有一個進行中的任務。按「填入輸入框」，草稿會出現在聊天輸入框。
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
+
+**會看到什麼**：角色面板上的體力是 15/20，背包裡有銅鑰匙和兩瓶鎮靜劑，任務頁籤有一個進行中的任務。按「填入輸入框」，草稿會出現在聊天輸入框。本機預覽沒有真的聊天輸入框；把卡片推到你自己的私人卡，就看得到草稿。
 
 ## API
 
@@ -149,12 +159,67 @@ hearthroom game preview my-game --serve
 
 ### 讓 AI 更新面板
 
+分三步。範例的道具和任務代號沿用上面的 `main.mjs`。
+
+**1. 教 AI 怎麼寫。** 把這段貼進 `my-game/definition.md` 的最後：
+
+````text
+劇情讓數值、道具或任務改變時，在回覆最後加上這個區塊，沒有改變就不要寫：
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "油燈" },
+  { "op": "quest.advance", "id": "cellar" }
+] }
+```
+
+代號：hp 是體力，key 是銅鑰匙，tonic 是鎮靜劑，cellar 是「查明地下室」任務。新道具用新的英文代號。
+````
+
+**2. AI 的回覆會像這樣：**
+
+````text
+你推開門，樓梯上積滿灰塵。一塊鬆動的木板劃傷了你的手，牆邊掛著一盞油燈。
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "油燈" }
+] }
+```
+````
+
+**3. 收到回覆時套用。** 在 `main.mjs` 第一個 `const` 的大括號裡加上 `parseSheetOpsBlock`，再把這段貼在 `createRpgSheetPanel(…)` 後面：
+
+```js
+const applied = new Set();
+sdk.on('message:done', (message) => {
+  const id = message.serverId ?? message.id;
+  if (message.role !== 'ai' || applied.has(id)) return;
+
+  const block = parseSheetOpsBlock(message.content ?? '');
+  if (!block.ok) return;
+
+  applied.add(id);
+  const result = sheet.applyOps(block.ops, {
+    maxStatDelta: 5,
+    allowedOps: ['stat.adjust', 'item.add', 'item.remove', 'quest.advance'],
+  });
+  if (result.rejected.length) console.warn(result.rejected);
+});
+```
+
+同一則回覆可能收到不只一次，`applied` 用來避免重複計算。重新打開頁面時，平台會把舊訊息依序再送一次，所以面板會照對話重新算出來；玩家自己按「使用」扣掉的數量不會保留，要保留請看常見問題。
+
+想在本機預覽試：新增 `my-game/preview/game-replies.json`，內容寫 `{ "main": "…" }`，把上面那則回覆放進引號裡（換行寫成 `\n`，雙引號寫成 `\"`），再到瀏覽器主控台執行 `sdk.message.send('開門')`。
+
+也可以改用卡片工具，AI 比較不會寫錯格式：用 `buildSheetToolSchema(sheet, { maxOps: 16 })` 產生定義，放進 `card.json` 的 `tools`，送訊息時指定 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`，收到後讀 `message.toolCall.args.ops`。
+
 | 函式 | 說明 |
 |---|---|
-| `buildSheetToolSchema(sheet, { name, maxOps })` | 產生卡片工具的定義，放進 `card.json` 的 `tools`。送訊息時要指定工具：`sdk.message.send(text, { tool: 'update_rpg_sheet' })`，AI 才會用它。 |
-| `parseSheetOpsBlock(text)` | 讀出回覆裡 `rpg-ops` 區塊的變更。要先在角色設定裡教 AI 寫這個區塊。 |
-
-收到結果後，把 `ops` 交給 `sheet.applyOps`。工具定義裡沒有道具代號，要讓 AI 改既有道具，請把 `getPublicSummary()` 一起給它。
+| `parseSheetOpsBlock(text, tag?)` | 讀出 `rpg-ops` 區塊，回傳 `{ ok, ops, cleanText, reason }`。`cleanText` 是拿掉區塊後的文字。 |
+| `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | 產生卡片工具的定義。裡面沒有道具代號，要讓 AI 改既有道具，請把 `getPublicSummary()` 一起給它。 |
 
 其他匯出：`applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments`，以及常數 `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT`。改顏色時，在外層元素設定 `--hr-sheet-accent` 這類變數，完整清單在 `SHEET_CSS_VARS`。
 

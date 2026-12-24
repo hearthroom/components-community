@@ -12,12 +12,20 @@
 
 ## 安装
 
-已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/particle-fx --dir my-game
 hearthroom media manifest my-game
 ```
+
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
@@ -77,6 +85,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
 
 **会看到什么**：深色区块里一直下雪。点任何地方，会从那一点喷出彩带。
 

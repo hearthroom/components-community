@@ -1,98 +1,187 @@
-# Phaser 2D ゲームエンジン
+# Phaser 2D エンジン
 
-このコンポーネント（`community/engine-phaser`）を使うと、定番の 2D Web ゲームエンジンである Phaser で全画面のゲームを描画できます。スコアやルール、セーブは `official/game-core` に任せ、Phaser 側は状態の描画とタップ入力の変換だけに集中できます。画面リサイズ、バックグラウンド時の一時停止、モバイルでの初回タップ音声アンロック、終了時の片付けまで自動で処理します。
+Phaser 4 で全画面の 2D ゲーム画面を作ります。Phaser とゲームのルールをつなぐので、状態に合わせて絵を描けば、プレイヤーのタップがコマンドになります。拡大縮小、バックグラウンドでの一時停止、スマートフォンで最初のタップ後に音を出せるようにする処理、離れるときの後片付けは対応済みです。Phaser 本体も含まれているので、別にダウンロードする必要はありません。
 
-Phaser 4.3.0 本体、連携ラッパー、そのまま遊べる港のサンプル画面（`dist/templates/harbor.mjs`：`harborScene` と港の定義をエクスポート。詳細は `community/template-harbor`）を同梱しています。
+点数、ルール、セーブは `game-core` が受け持ち、このコンポーネントは画面を描くだけです。
 
-**使いどころ**：スプライト、タイルマップ、軽い物理演算、トゥイーン演出を使う 2D ゲーム向けです。3D なら `community/engine-three` を選びます。ボタンやテキスト、カード UI だけで組めるゲームにはどちらも不要で、通常の HTML だけで十分です。
+**使いどころ**：キャラクターの移動、当たり判定、アニメーションがある 2D ゲームに向いています。文章とボタンだけのゲームは普通の Web 要素で十分です。3D には `community/engine-three` を使ってください。
 
-![community/engine-phaser で描画した 2D 港サンプル画面](media/harbor-2d.webp)
+![engine-phaser で描いた港の小さなゲーム](media/harbor-2d.webp)
 
-*`community/engine-phaser` で描画した 2D 港サンプル画面*
+*engine-phaser で描いた港の小さなゲーム*
 
 ## インストール
+
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-インストール時に `official/game-core` も自動で入ります。ファイルは `assets/components/community/engine-phaser@<バージョン>/` に配置されます。マニフェストで `dist/phaser.esm.min.js` に `engine/phaser`、`dist/index.mjs` に `engine/adapter` のような短いキー名を付けておくと、将来のアップデートでコードを書き換えずに済みます。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-```js
-const Phaser = (await import(url('engine/phaser'))).default;
-const { createPhaserAdapter } = await import(url('engine/adapter'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const scene = {
-  preload(ctx) { ctx.load('boat'); },              // 素材マニフェストのキー名
-  create(ctx) {
-    const { boat } = ctx.game.state;
-    ctx.sprite = ctx.scene.add.image(boat.x * 64, boat.y * 64, 'boat');
-    ctx.scene.input.on('pointerdown', (p) => ctx.dispatch('move', { x: p.x, y: p.y }));
-  },
-  onEvents(ctx, events) {
-    for (const e of events) if (e.type === 'boat:moved') ctx.sprite.setPosition(e.x * 64, e.y * 64);
-  },
-};
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/engine-phaser --dir my-game
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `official/game-core` の `createGame` が返すインスタンスです。
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+新しいカードには `game-core` が最初から入っているので、別にインストールする必要はありません。
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createPhaserAdapter } = await use('engine-phaser');
+  const { default: Phaser } = await use('engine-phaser', 'dist/phaser.esm.min.js');
+
+  const game = createGame({
+    id: 'coin-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one coin',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.coins += 1;
+          return [{ type: 'coin:collected' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  const scene = {
+    create(ctx) {
+      const { width, height } = ctx.scene.scale;
+      ctx.label = ctx.scene.add.text(20, 20, '', { fontSize: '24px', color: '#ffffff' });
+      ctx.coin = ctx.scene.add.circle(width / 2, height / 2, 48, 0xf2c14e).setInteractive();
+      ctx.coin.on('pointerdown', () => ctx.dispatch('collect', {}));
+      ctx.label.setText('コイン ' + ctx.game.state.coins);
+    },
+    onEvents(ctx) {
+      ctx.game.save.checkpoint();
+      ctx.label.setText('コイン ' + ctx.game.state.coins);
+      ctx.scene.tweens.add({ targets: ctx.coin, scale: 1.2, duration: 90, yoyo: true });
+    },
+  };
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="position:relative;height:100dvh"></div>';
+
+  if (!(await game.save.restore())) game.save.startNew();
+  const adapter = createPhaserAdapter({ Phaser, sdk, scene, config: { backgroundColor: '#1b2440' } });
+  await adapter.mount(root.firstChild, game);
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。2 番目の引数でコンポーネント内の別のファイルを指定します。Phaser 本体は `dist/phaser.esm.min.js` にあります。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：紺色の画面の中央にコインが 1 枚、左上に「コイン 0」と表示されます。コインをタップするたびに数字が 1 増え、コインが弾んで、そのつど保存されます。再読み込みしても数字は残ります。
 
 ## API
 
 ### `createPhaserAdapter(options)`
 
-シーン定義と環境 SDK を結びつけた Phaser コントローラーを作成します。
-
-| パラメータ | 必須 | 説明 |
+| オプション | 必須 | 説明 |
 |---|---|---|
-| `Phaser` | はい | `engine/phaser` から読み込んだ Phaser 4 モジュール |
-| `sdk` | はい | ゲーム環境から渡される SDK オブジェクト |
-| `scene` | はい | シーンのライフサイクル定義（下表） |
-| `config` | いいえ | `backgroundColor`、`scale.min`、`scale.max` など Phaser 設定への追加オプション。リサイズはコンテナ追従固定で、画像はすべて CORS で読み込みます |
+| `Phaser` | はい | `dist/phaser.esm.min.js` から読み込んだ Phaser です。 |
+| `sdk` | はい | プラットフォームの窓口です。 |
+| `scene` | はい | 自分で書くシーンです。次の表を参照してください。 |
+| `config` | いいえ | `backgroundColor` など、Phaser の設定に追加するオプションです。拡大縮小の方式は常にコンテナに合わせます。 |
 
-### `scene` のコールバック
+### シーン
 
-| 関数 | 呼ばれるタイミング |
+| 関数 | 実行されるタイミング |
 |---|---|
-| `create(ctx)` | 必須。`ctx.game.state` をもとに画面オブジェクトを作成 |
-| `preload(ctx)` | `create` の前。`ctx.load(key)` で素材を予約 |
-| `update(ctx, time, delta)` | 一時停止していない毎フレーム |
-| `onEvents(ctx, events)` | コマンド実行で発生したイベントを受け取るとき |
-| `rebuild(ctx, state)` | 読み込み・巻き戻し・会話切り替えによる復元後。未指定ならシーンを初期化して `create` を再実行 |
-| `snapshotTransient(ctx)`、`restoreTransient(ctx, data)` | 再マウント時にゲーム状態外の演出を引き継ぐとき |
+| `create(ctx)` | 必須です。`ctx.game.state` に合わせて描きます。 |
+| `preload(ctx)` | `create` の前です。`ctx.load(key)` で素材を読み込みます。 |
+| `onEvents(ctx, events)` | コマンドの完了後に、そのコマンドで発生したイベントを受け取ります。 |
+| `update(ctx, time, delta)` | 毎フレーム実行します。一時停止中は実行しません。 |
+| `rebuild(ctx, state)` | セーブの読み込みや巻き戻しのあとです。書かない場合は、シーンを空にして `create` を実行し直します。 |
+| `snapshotTransient(ctx)`、`restoreTransient(ctx, data)` | 画面をしまって開き直すときに、ゲームの状態に含まれない演出を保ちます。自動では実行されません。しまう前に `adapter.snapshotTransient()` を呼んでデータを取得し、開き直したあとに `adapter.restoreTransient(data)` で戻してください。 |
 
-`ctx` には `scene`（Phaser シーン）、`Phaser`、`game`、`adapter`、`dispatch(name, args)`（プレイヤー操作の送信）、`url(key)`、`load(key, kind?)`（マニフェストから画像・音声・JSON を読み込み）が入っています。
+`ctx` には `scene`（Phaser のシーン）、`Phaser`、`game`、`adapter`、`dispatch(name, args)`、`url(key)`、`load(key, kind?)` があります。
 
-### 戻り値のメンバー
+### 返されるオブジェクト
 
-| メソッド | 説明 |
+| メンバー | 説明 |
 |---|---|
-| `mount(el, game)` | 指定したコンテナ `el` 内で Phaser を起動します |
-| `unmount()` | Phaser を終了してリソースを片付けます |
-| `pause()`、`resume()` | ゲームループと音声を一時停止・再開します |
-| `resize()` | キャンバスを即座にコンテナサイズへ合わせます |
-| `setMuted(on)` | ミュートを切り替えます |
+| `await mount(element, game)`、`unmount()` | 要素の中で開始し、片付けます。要素には高さが必要です。 |
+| `pause()`、`resume()` | 一時停止と再開です。 |
+| `resize()` | すぐにコンテナの大きさに合わせます。 |
+| `setMuted(on)` | 消音します。 |
 
-## よくある質問
+## エラー処理
 
-**シーン内から `game.state` を直接書き換えてもいいですか？**
-直接書き換えず、`ctx.dispatch(name, args)` でコマンドを送ってください。直接変えるとリプレイ結果と画面表示がずれてしまいます。
+| メッセージ | 原因と対処 |
+|---|---|
+| `createPhaserAdapter: Phaser is required` | `Phaser` を渡していないか、読み込んだものが `dist/phaser.esm.min.js` ではありません。その `default` を使ってください。 |
+| `createPhaserAdapter: scene.create is required` | シーンに `create` 関数がありません。 |
+| `engine-phaser: unsupported asset kind …` | `ctx.load` が対応するのは `image`、`audio`、`json` だけです。ほかのファイルは `ctx.url(key)` で URL を取得し、自分で読み込んでください。 |
 
-**レイアウトが変わったときのサイズ調整は？**
-次の入力を受け付ける前に `adapter.resize()` を呼んでください。Phaser の `scale.refresh()` は直接呼ばないでください。
+画像や音声の読み込みに失敗してもゲームは止まりません。シーンの `onEvents` が `asset:error` イベントを受け取ります。
 
-**バックグラウンド一時停止や音声アンロックは自前で書く必要がありますか？**
-不要です。ページが隠れると自動で一時停止し、初回タップで音声をアンロック、`stage:close` と `dispose` で自動終了します。
+**古いカードの更新で `conflicting sources for game-core` と表示される場合**：1.0.4 以前のバージョンはコミュニティ版のコアを使っていて、現在のコアとは一緒に入れられません。次の 3 行を順に実行してください。それまではカードは変更されていないので、そのまま使えます。
 
-**自前の閉じるボタンで全画面を閉じたのに片付けが走りません。**
-`sdk.stage.close()` を直接呼ぶと `stage:close` イベントが届きません。`community/game-barrier` の閉じるボタンを使えば片付けまでまとめて行えます。
+```sh
+hearthroom component remove community/engine-phaser --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-phaser --dir my-game
+```
 
-**スクリプトや画像を必ず素材マニフェスト経由で読み込む理由は？**
-マニフェスト経由にしておくと、サイト内ストレージと GitHub ホスティングのどちらでも同じカードがそのまま動きます。
+## 制限とよくある質問
+
+**画面が真っ白になるのはなぜですか？**
+画面を置く要素に高さがありません。サンプルでは `height:100dvh` でページいっぱいにしています。
+
+**シーンの中で `game.state` を直接書き換えてもいいですか？**
+できません。`ctx.dispatch` でコマンドを送ってください。直接書き換えた内容は保存されず、画面にも通知されません。
+
+**画像はどこに置きますか？**
+`assets/` の下に置き、`hearthroom media manifest my-game` を実行してから、素材リストの名前を指定して `ctx.load` を呼びます。
+
+**自作の閉じるボタンを押しても、裏でゲームが動き続けるのはなぜですか？**
+`sdk.stage.close()` はコンポーネントに通知しません。`community/game-barrier` の `closeButton()` を使ってください。

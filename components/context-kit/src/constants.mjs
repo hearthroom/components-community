@@ -1,7 +1,7 @@
 // Shared constants, template specifications, and warning codes for official/context-kit.
 // Pure ES2022, zero DOM, zero network, zero Node-only imports.
 
-export const CONTEXT_KIT_VERSION = '1.0.2';
+export const CONTEXT_KIT_VERSION = '1.0.3';
 export const PRESET_SCHEMA_VERSION = 'hearthroom.st-preset.v1';
 
 export const VOICE_SLOT_MACRO = '{{voiceSlot}}';

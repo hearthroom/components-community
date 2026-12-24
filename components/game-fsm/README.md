@@ -1,136 +1,210 @@
-# Turn Phases & Cooldown State Machine
+# Turn phases and cooldowns
 
-This component (`community/game-fsm`) provides a finite state machine (splitting a game into explicit phases with allowed commands and guarded transitions) and deterministic turn-based cooldown timers. All runtime state lives as plain JSON inside `game.state` with zero closure state, so commands lock automatically during AI turns or after game over while staying 100% compatible with saves and replay hashes.
+Manages which phase the game is in, what can be done in that phase, and how many turns a skill still has to wait. You write down the phases and how they change, and it can then block actions that should not happen.
 
-**When to use it**: Use this whenever a game has distinct turn phases (such as draw, player action, enemy response, and result), conditional win/loss branches, or turn-based skill cooldowns and buff durations stored in `game.state`. For title, pause, result, and loading overlays, use `community/game-flow-shell`. For deterministic card decks and seeded rolls, use `community/game-rng-kit`. For millisecond hitstop and screen feedback, use `community/game-juice`.
+It only makes the decisions. It draws nothing on screen and does not remember the current phase for you; phases and cooldowns live in your game state and are saved with it.
 
-![Diagram of turn phases and cooldown timers in community/game-fsm.](media/cover.webp)
+**When to use it**: Turn-based games with a fixed flow, such as “draw, act, enemy turn”, or skills that need a few turns before they can be used again. A small game with a single screen where everything can be pressed at any time does not need it. Cooldowns are counted in turns. For a countdown in seconds, keep time yourself.
 
-*Turn phase transitions and cooldown timer flow in `community/game-fsm`.*
+![Turn phases controlled by game-fsm: only the actions available now are lit, and Slam is still on cooldown](media/cover.webp)
+
+*Turn phases controlled by game-fsm: only the actions available now are lit, and Slam is still on cooldown*
 
 ## Install
+
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/game-fsm --dir my-game
 hearthroom media manifest my-game
 ```
 
-Files land under `assets/components/community/game-fsm@<version>/`. Give `dist/index.mjs` a short key in your asset manifest (for example `game-fsm`) so future component upgrades do not require code changes.
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
-```js
-const { defineFsm, createTimers, setTimer, isTimerReady, tickTimers } = await import(url('game-fsm'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const combatFsm = defineFsm({
-  initial: 'player',
-  states: {
-    player: {
-      allowedCommands: ['fireball', 'end_turn'],
-      on: {
-        CAST: [
-          { target: 'victory', guard: (state) => state.enemyHp <= 0 },
-          { target: 'player' },
-        ],
-        END_TURN: 'enemy',
-      },
-    },
-    enemy: {
-      allowedCommands: ['enemy_act'],
-      on: {
-        RESOLVED: [
-          { target: 'defeat', guard: (state) => state.hp <= 0 },
-          { target: 'player' },
-        ],
-      },
-    },
-    victory: {},
-    defeat: {},
-  },
-});
+**1. Create a card and install the component.**
 
-const gameDef = {
-  id: 'harbor-duel',
-  saveVersion: 1,
-  initial: () => ({ phase: combatFsm.initial, hp: 20, enemyHp: 18, timers: createTimers() }),
-  commands: {
-    fireball: {
-      schema: { type: 'null' },
-      validate: (state) =>
-        combatFsm.validateCommand(state.phase, 'fireball') ||
-        (!isTimerReady(state.timers, 'fireball') ? 'Fireball is on cooldown' : null),
-      apply(draft) {
-        draft.enemyHp = Math.max(0, draft.enemyHp - 9);
-        setTimer(draft.timers, 'fireball', 3);
-        draft.phase = combatFsm.transition(draft.phase, 'CAST', draft);
-        return [{ type: 'combat:fireball', phase: draft.phase }];
-      },
-    },
-    end_turn: {
-      schema: { type: 'null' },
-      validate: (state) => combatFsm.validateCommand(state.phase, 'end_turn'),
-      apply(draft) {
-        draft.phase = combatFsm.transition(draft.phase, 'END_TURN', draft);
-        return [{ type: 'phase:enemy' }];
-      },
-    },
-    enemy_act: {
-      schema: { type: 'null' },
-      validate: (state) => combatFsm.validateCommand(state.phase, 'enemy_act'),
-      apply(draft) {
-        draft.hp = Math.max(0, draft.hp - 5);
-        const expired = tickTimers(draft.timers);
-        draft.phase = combatFsm.transition(draft.phase, 'RESOLVED', draft);
-        return [{ type: 'combat:enemy', expired, phase: draft.phase }];
-      },
-    },
-  },
-};
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/game-fsm --dir my-game
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `gameDef` plugs directly into `createGame` from `official/game-core`.
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { defineFsm, createTimers, setTimer, getTimer, isTimerReady, tickTimers } = await use('game-fsm');
+
+  const phases = defineFsm({
+    initial: 'player',
+    states: {
+      player: { allowedCommands: ['attack', 'slam'], on: { NEXT: 'enemy' } },
+      enemy: { allowedCommands: ['enemyTurn'], on: { NEXT: 'player' } },
+    },
+  });
+
+  const command = (name, check, apply) => ({
+    description: name,
+    schema: { type: 'object', additionalProperties: false },
+    validate: (state) => phases.validateCommand(state.phase, name) ?? check(state),
+    apply(state) {
+      apply(state);
+      state.phase = phases.transition(state.phase, 'NEXT', state);
+      return [{ type: name }];
+    },
+  });
+
+  const game = createGame({
+    id: 'fsm-demo',
+    saveVersion: 1,
+    initial: () => ({ phase: phases.initial, enemyHp: 30, cooldowns: createTimers() }),
+    commands: {
+      attack: command('attack', () => null, (state) => { state.enemyHp -= 3; }),
+      slam: command('slam', (state) => (isTimerReady(state.cooldowns, 'slam') ? null : 'Slam is still on cooldown'), (state) => {
+        state.enemyHp -= 9;
+        setTimer(state.cooldowns, 'slam', 2);
+      }),
+      enemyTurn: command('enemyTurn', () => null, (state) => { tickTimers(state.cooldowns); }),
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<h2></h2><p></p><button data-do="attack">Attack</button> <button data-do="slam">Slam</button> <button data-do="enemyTurn">Enemy acts</button><p></p>';
+  const [title, info, , , , note] = root.children;
+
+  const names = { player: 'Player turn', enemy: 'Enemy turn' };
+  const render = () => {
+    title.textContent = names[game.state.phase];
+    info.textContent = `Enemy HP ${game.state.enemyHp} · Slam ${getTimer(game.state.cooldowns, 'slam')}`;
+  };
+  game.on('state:change', render);
+  for (const button of root.querySelectorAll('button')) {
+    button.style.minHeight = '44px';
+    button.onclick = () => {
+      const result = game.dispatch(button.dataset.do, {});
+      if (result.ok) game.save.checkpoint();
+      note.textContent = result.ok ? '' : result.error;
+    };
+  }
+  render();
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. `manifest` is the asset list, passed on to `game-core`. `game-core` is already installed when you create a new card.
+
+Three calls matter most: `validateCommand` checks the phase before an action, `transition` moves to the next phase, and `tickTimers` takes one turn off the cooldowns.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** The heading reads “Player turn”. Press “Slam”: enemy HP drops to 21 and the enemy turn begins. Press “Attack” now and a line in English appears below, saying it cannot be used in this phase. Press “Enemy acts” to return to the player turn, then press “Slam” again: it says it is still on cooldown.
 
 ## API
 
-### `defineFsm(definition)`
+### Phases
 
-Validates every phase, target, and guard at startup, rejects reserved prototype keys, and returns a frozen, stateless FSM definition. Each phase accepts `allowedCommands` (supporting `'*'` wildcard) and an `on` transition map whose targets can be a phase name string, `{ target, guard }`, or an ordered array of guarded branches (first matching guard wins).
+`defineFsm({ initial, states })` builds the flow. `initial` is the first phase, and `states` describes each one:
 
-### FSM object members
-
-| Method / Property | Description |
+| Field | Description |
 |---|---|
-| `initial`, `phases` | Initial phase name and frozen list of all declared phases |
-| `hasPhase(phase)` | Returns `true` if `phase` is declared |
-| `can(phase, event, state?)` | Checks whether triggering `event` in `phase` has a valid guarded transition |
-| `transition(phase, event, state?)` | Returns the next phase name; throws on unknown phase, invalid event, or failing guards |
-| `allowsCommand(phase, cmd)` | Returns whether `cmd` is permitted in `phase` (useful for disabling UI buttons) |
-| `allowedCommands(phase)` | Returns a fresh array copy of commands allowed in `phase` |
-| `validateCommand(phase, cmd)` | Returns `null` when allowed or an error message otherwise, fitting `game-core`'s `command.validate` |
-| `availableEvents(phase, state?)` | Returns events currently enabled from `phase` for `state` |
-| `isTerminal(phase)` | Returns `true` when the phase has no outgoing transitions (e.g., victory or defeat) |
+| `allowedCommands` | Names of the actions allowed in this phase. `['*']` allows everything; leaving it out allows nothing. |
+| `on` | Which event leads to which phase, such as `{ NEXT: 'enemy' }`. |
 
-### Turn cooldown timer helpers
+A phase change can have a condition: `{ target: 'win', guard: (state) => state.enemyHp <= 0 }`. Given a list, the first one that matches, from top to bottom, is used.
+
+| Member | Description |
+|---|---|
+| `validateCommand(phase, name)` | Returns `null` if the action is allowed, or the reason if not. Put it straight into the `validate` of a `game-core` command. |
+| `transition(phase, event, state)` | Returns the name of the next phase, and throws if the change is not possible. |
+| `can(phase, event, state)` | Whether the change is possible: `true` or `false`. |
+| `allowsCommand(phase, name)`, `allowedCommands(phase)` | Whether an action is allowed, and which actions are. Use them to turn buttons on and off. |
+| `availableEvents(phase, state)` | The events that can happen now. |
+| `hasPhase(name)`, `isTerminal(phase)` | Whether the phase exists, and whether it is a final one (nothing comes after it). |
+| `initial`, `phases` | The first phase, and the names of all phases. |
+
+### Cooldowns and countdowns
+
+Cooldowns are a plain object, such as `{ slam: 2 }`. An entry is removed when its time is up. Only `setTimer`, `tickTimers` and `clearTimer` change the object directly.
 
 | Function | Description |
 |---|---|
-| `createTimers(initial?)` | Creates a clean plain-JSON timer map (`Record<string, number>`), omitting zero entries |
-| `setTimer(timers, key, turns)` | Sets a positive integer turn countdown; setting `0` deletes the key |
-| `getTimer(timers, key)` | Reads remaining turns (`0` when unset or expired) |
-| `isTimerReady(timers, key)` | Returns `true` when remaining turns are `0` |
-| `clearTimer(timers, key)` | Removes a timer key immediately and returns `true` if it existed |
-| `tickTimers(timers, delta = 1)` | Decrements active timers by `delta`, removes expired keys, and returns expired keys in deterministic lexicographical order |
+| `createTimers(initial?)` | Creates one. |
+| `setTimer(timers, key, turns)` | Sets how many turns to wait. 0 clears it. |
+| `getTimer(timers, key)` | Turns left, or 0 if there is no entry. |
+| `isTimerReady(timers, key)` | Whether it can be used yet. |
+| `tickTimers(timers, turns?)` | Counts every entry down, by 1 turn unless you say otherwise. Returns the names that ran out this time. |
+| `clearTimer(timers, key)` | Removes it at once. Returns `true` if something was removed. |
 
-## FAQ
+## Errors
 
-**Why does the FSM not store `currentPhase` inside itself?**
-`official/game-core` serializes `game.state` for checkpoints and verifies replay hashes. Keeping `phase` and `timers` in `game.state` while the FSM stays stateless guarantees saves, restores, and rewinds never drift out of sync.
+If the flow is written wrong, `defineFsm` throws a `TypeError` straight away:
 
-**Can a `guard` function call `Math.random()` or mutate `state`?**
-No. Guards should be pure reads of `state` returning a boolean. Keep all randomness (`ctx.rng`) and mutations inside `game-core` command `apply` handlers so replays hash identically.
+| Message | Cause and fix |
+|---|---|
+| `FSM initial phase "…" must exist in states` | The phase named in `initial` does not exist. |
+| `Transition from "…" on "…" points to unknown target "…"` | The name of the phase to change to is misspelled. |
+| `Transition guard on "…" must be a function` | `guard` must be a function. |
+| `… cannot use reserved property name "…"` | Names such as `constructor` cannot be used. |
 
-**Why does `tickTimers` delete zero entries and sort expired keys?**
-Removing zero entries keeps snapshots compact and identical to never-set timers, and lexicographical sorting ensures deterministic event payloads across runtimes.
+Errors thrown while the game runs:
 
-**Can I use this for real-time 300ms attack windups or screen shake timers?**
-No. This library tracks discrete turn counts only; use `community/game-juice` for frame-based animations, hitstop, or tweens.
+| Message | Cause and fix |
+|---|---|
+| `Event "…" is not allowed in phase "…"` | This phase does not have that event. Check with `can()` first. |
+| `Transition from "…" on "…" blocked by guard` | The condition is not met. |
+| `Unknown phase "…"` | The phase you passed in does not exist. A common cause is that `phase` was never stored in the state. |
+| `Timer turns must be a non-negative safe integer` | The number of turns must be a whole number, 0 or higher. |
+| `timers must be a plain object` | The cooldown data is missing, or something else was passed in. |
+
+`validateCommand`, `can` and `allowsCommand` do not throw.
+
+## Limits and FAQ
+
+**Where should the phase be stored?**
+In the game state, such as `state.phase`. This component does not remember it, so loading a save and replaying both return to the right phase.
+
+**With a cooldown of 2, how long is the actual wait?**
+It depends on where you call `tickTimers`. The example counts down by 1 when the enemy acts, so after a Slam you wait out one player turn and can use it again on the next.
+
+**Can a `guard` use random numbers?**
+No. It may be called many times, and a replay would give different results. Decide with `rng` inside a command first, store the outcome in the state, and let the `guard` read it.
+
+**What if players see the reason in English?**
+The reason from `validateCommand` is meant for development. On screen, disable buttons with `allowsCommand`, or write your own message.

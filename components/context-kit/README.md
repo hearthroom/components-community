@@ -12,7 +12,7 @@ It runs on your computer to produce files. It does not call the AI, and it does 
 
 ## Install
 
-Run this for a card you already have. Components it depends on are installed with it.
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/context-kit --dir my-game

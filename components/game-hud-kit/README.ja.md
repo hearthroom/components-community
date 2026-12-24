@@ -12,12 +12,20 @@
 
 ## インストール
 
-すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/game-hud-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
@@ -82,6 +90,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
 
 **表示されるもの**：上にバーがあり、ゲーム名と「第 1 ウェーブ」が表示され、その下にヒントが 1 つ出ます。「コンポーネント」を押すと一覧が開き、各項目のインストールコマンドをコピーできます。
 

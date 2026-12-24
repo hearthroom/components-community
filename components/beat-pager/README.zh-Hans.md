@@ -12,12 +12,20 @@
 
 ## 安装
 
-已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/beat-pager --dir my-game
 hearthroom media manifest my-game
 ```
+
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
@@ -64,7 +72,7 @@ export async function start({ sdk, use }) {
     onEnd: () => console.log('last line'),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   pager.mount(sdk.stage.el());
 
   pager.setPage('demo', [
@@ -77,7 +85,7 @@ export async function start({ sdk, use }) {
 
 `sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。想让它自动接收 AI 回复，把最后的 `pager.setPage(...)` 换成 `pager.bindSdk(sdk)`。
 
-AI 照下面的写法回复，组件才认得出是谁在说话。请把写法写进角色设定：
+AI 照下面的写法回复，组件才认得出是谁在说话。请把写法粘贴进 `my-game/definition.md`：
 
 | 写法 | 显示成 |
 |---|---|
@@ -95,6 +103,8 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
+
 **会看到什么**：对话框先打出“雨还在下。”，下方是 1 / 3。打完后点一下，出现小春的名牌、“微笑”标签和台词。
 
 ## API
@@ -111,7 +121,7 @@ hearthroom game preview my-game --serve
 | `speakerColors` | `{}` | 名牌颜色，例如 `{ '小春': '#e88' }`。 |
 | `showExpressionTag` | `true` | 要不要显示表情标签。 |
 | `backlogLines` | `2` | 上方保留前面几句，0 为不显示。 |
-| `charsPerSecond` | `36` | 打字速度，见常见问题。 |
+| `charsPerSecond` | `72` | 每秒打出几个字。 |
 | `autoPlayDelayMs` | `1400` | 自动阅读时每句停多久。 |
 | `streamBuffer` | `1` | 回复还在生成时，先保留最后几句不显示。 |
 | `keyboard` | `true` | 空格键、Enter、→ 往前，← 往回。 |
@@ -162,9 +172,6 @@ hearthroom game preview my-game --serve
 | `onBeat` 里抛出的错误 | 会直接往外抛，请自己用 `try` 接住。 |
 
 ## 限制与常见问题
-
-**打字速度能调多慢？**
-最慢约每秒 36 个字。`charsPerSecond` 设 35 以下都是这个速度；默认值 36 实际约每秒 71 个字。
 
 **回复还在生成时，为什么画面慢一句？**
 最后一句可能还没写完，所以先保留，等下一句出现或回复结束才显示。把 `streamBuffer` 设成 0 可以少等一句。

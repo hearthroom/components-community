@@ -1,101 +1,205 @@
-# Three.js 3D 場景引擎
+# Three.js 3D 引擎
 
-這個組件（`community/engine-three`）讓你用 Three.js（網頁上最常見的 3D 繪圖函式庫）做全頁 3D 遊戲場景。分數、規則和存檔由 `official/game-core` 管理，Three.js 負責依狀態搭出方塊、平面與圖片貼圖物件，並把玩家點擊轉成動作。繪圖器、鏡頭、點擊選取判定和顯示卡資源釋放都由這個組件代管，瀏覽器遺失 WebGL 環境時也會自動重建。
+用 Three.js 在卡片裡畫 3D 場景。Three.js 已經包在裡面，不用另外下載；它替你處理畫布大小、每一格的更新、點選物件、分頁切到背景時暫停，以及離開時釋放資源。
 
-`dist/index.mjs` 已把 Three.js r187 與銜接層打包成單一模組，另附一份可以直接玩的港口範本畫面（`dist/templates/harbor.mjs`，匯出 `harborScene` 與港口遊戲定義，詳見 `community/template-harbor`）。
+場景裡有什麼、鏡頭怎麼擺，由你的程式決定。它不能載入 glTF、FBX 這類 3D 模型檔，也沒有附鏡頭旋轉功能。
 
-**什麼時候用**：適合 3D 棋盤、地圖或小場景（幾何形狀搭配圖片貼圖，鏡頭由你控制）。要做 2D 改用 `community/engine-phaser`。目前不支援載入 3D 模型檔，需要角色模型的遊戲建議改用 2D 圖片或貼圖平面。
+**什麼時候用**：需要立體場景的全頁遊戲。只要 2D 畫面，用 `community/engine-phaser` 比較輕。需要匯入 3D 模型或完整的遊戲編輯器，用 `community/engine-godot`。
 
-![使用 community/engine-three 繪製的 3D 港口範本畫面](media/harbor-3d.webp)
+![用 engine-three 做的港口小遊戲，有船、貨箱和燈塔](media/harbor-3d.webp)
 
-*使用 `community/engine-three` 繪製的 3D 港口範本畫面*
+*用 engine-three 做的港口小遊戲，有船、貨箱和燈塔*
 
 ## 安裝
+
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-安裝時會自動帶上 `official/game-core`。檔案放在 `assets/components/community/engine-three@<版本>/`。在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `engine/three`），以後升級組件就不必改程式碼。
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
-```js
-const { THREE, createThreeAdapter } = await import(url('engine/three'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const scene = {
-  async create(ctx) {
-    ctx.camera.position.set(0, 8, 8);
-    ctx.camera.lookAt(0, 0, 0);
-    ctx.scene.add(new THREE.HemisphereLight(0xffffff, 0x335577, 2));
-    const map = await ctx.texture('crate');            // 素材清單裡的鍵名
-    if (!ctx.active()) return;                         // 載入途中玩家已經離開
-    ctx.box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map }));
-    ctx.scene.add(ctx.box);
-  },
-  pick(ctx, hits) { if (hits.length) ctx.dispatch('open', {}); },
-  onEvents(ctx, events) { for (const e of events) if (e.type === 'box:opened') ctx.box.rotation.y += 1; },
-};
+**1. 建一張新卡，並安裝組件。**
 
-sdk.stage.open('full');
-const adapter = createThreeAdapter({ THREE, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/engine-three --dir my-game
 ```
 
-`url(key)` 從卡片的素材清單取得網址，`game` 是 `official/game-core` 的 `createGame` 建立的實例。
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { THREE, createThreeAdapter } = await use('engine-three');
+
+  const game = createGame({
+    id: 'three-demo',
+    saveVersion: 1,
+    initial: () => ({ turns: 0 }),
+    commands: {
+      spin: {
+        description: 'Turn the box',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.turns += 1;
+          return [{ type: 'box:spun' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  let box;
+  const scene = {
+    create(ctx) {
+      ctx.scene.background = new THREE.Color('#1b2238');
+      ctx.scene.add(new THREE.HemisphereLight('#ffffff', '#445577', 3));
+      ctx.camera.position.set(4, 4, 8);
+      ctx.camera.lookAt(0, 0, 0);
+      box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: '#ff6b8f' }));
+      box.rotation.y = game.state.turns * Math.PI / 4;
+      ctx.scene.add(box);
+    },
+    pick(ctx, hits) {
+      if (hits.length && ctx.dispatch('spin', {}).ok) game.save.checkpoint();
+    },
+    update(ctx, dt) {
+      const target = game.state.turns * Math.PI / 4;
+      box.rotation.y += (target - box.rotation.y) * Math.min(1, dt * 8);
+    },
+  };
+
+  sdk.stage.open('full');
+  const view = document.createElement('div');
+  view.style.height = '100dvh';
+  sdk.stage.el().append(view);
+  await createThreeAdapter({ THREE, sdk, scene }).mount(view, game);
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。`manifest` 是素材清單，交給 `game-core` 使用。`game-core` 在建新卡時就已經裝好。
+
+`create` 放好燈光、鏡頭和物件；玩家點畫面時呼叫 `pick`；`update` 每一格呼叫一次，用來做動畫。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
+
+**會看到什麼**：深藍色背景上有一個粉紅色方塊。點它一下，它會轉 45 度。重新整理後，它停在上次的角度。
 
 ## API
 
-### `createThreeAdapter(options)`
+### `createThreeAdapter({ THREE, sdk, scene, options })`
 
-建立 Three.js 場景控制器，綁定你的場景定義與遊戲環境。
-
-| 參數 | 必填 | 說明 |
-|---|---|---|
-| `THREE` | 是 | 從 `engine/three` 匯入的 Three.js 物件 |
-| `sdk` | 是 | 遊戲環境提供的 SDK 物件 |
-| `scene` | 是 | 你的場景生命週期物件（見下表） |
-| `options` | 否 | `options.renderer` 傳給 `WebGLRenderer`；`options.fov` 設定鏡頭視角，預設 `50` |
-
-### `scene` 物件回呼
-
-| 函式 | 呼叫時機 |
+| 選項 | 說明 |
 |---|---|
-| `create(ctx)` | 必填。依 `ctx.game.state` 搭出 3D 場景 |
-| `update(ctx, dt)` | 每一幀執行，`dt` 是距上一幀的秒數（上限 `0.1`） |
-| `onEvents(ctx, events)` | 動作執行後收到產生的事件清單 |
-| `rebuild(ctx, state)` | 載入、倒帶或切換對話還原進度後執行；沒寫時會清空場景再呼叫一次 `create` |
-| `pick(ctx, hits, event)` | 玩家點擊畫面後觸發，帶入點擊位置的射線命中結果，通常在這裡送出動作 |
-| `key(ctx, event)` | 畫布取得焦點時按下按鍵觸發 |
-| `resize(ctx, width, height)` | 遊戲畫面尺寸改變時觸發（單位為 CSS 像素） |
-| `dispose(ctx)` | 收掉之前觸發，用來釋放你自己建立的資源 |
+| `THREE` | 必填，用這個組件匯出的那一份。 |
+| `scene` | 必填，你的場景，見下表。 |
+| `sdk` | 給了之後，玩家關閉畫面時會自動收掉場景。 |
+| `options.fov` | 鏡頭視角，預設 50 度。 |
+| `options.renderer` | 傳給 Three.js 繪圖器的設定，例如 `{ alpha: true }`。 |
 
-`ctx` 物件包含 `THREE`、`scene`、`camera`、`renderer`、`game`、`adapter`、`dispatch(name, args)`、`url(key)`、`texture(key)`（同一張圖片貼圖只載入一次）、`audio(key)`（解碼遊戲核心預先載好的音效），以及 `active()`（這次掛載結束後會回傳 `false`）。
+`scene` 只有 `create` 必填：
 
-### 回傳物件的成員
-
-| 方法 | 說明 |
+| 函式 | 什麼時候呼叫 |
 |---|---|
-| `mount(el, game)` | 在指定容器元素 `el` 裡啟動 Three.js |
-| `unmount()` | 收掉 Three.js 並釋放顯示卡資源 |
-| `pause()`、`resume()` | 暫停或恢復渲染迴圈與音效 |
-| `resize()` | 立刻把畫布尺寸調整成目前容器大小 |
-| `setMuted(on)` | 切換靜音狀態 |
+| `create(ctx)` | 開始時，建立場景。可以是 `async`。 |
+| `update(ctx, dt)` | 每一格，`dt` 是距離上一格的秒數，最多 0.1。 |
+| `pick(ctx, hits, event)` | 玩家按下畫面。`hits` 是點擊結果，由近到遠，物件在 `hits[0].object`；點到空白是空陣列。 |
+| `onEvents(ctx, events)` | 遊戲狀態改變，收到這次的事件。 |
+| `resize(ctx, width, height)` | 畫面大小改變，開始時也會呼叫一次。 |
+| `key(ctx, event)` | 畫布有焦點時按下鍵盤。 |
+| `rebuild(ctx, state)` | 讀檔或繪圖中斷後恢復。不寫的話，會清空場景再呼叫一次 `create`。 |
+| `dispose(ctx)` | 結束時，釋放你自己建立的東西。 |
 
-## 常見問題
+`ctx` 裡有：
 
-**可以在場景裡直接改 `game.state` 嗎？**
-不要直接改，透過 `ctx.dispatch(name, args)` 送出動作。直接改狀態會讓重播結果跟玩家看到的畫面不一致。
+| 成員 | 說明 |
+|---|---|
+| `scene`、`camera`、`renderer`、`THREE` | Three.js 的場景、鏡頭、繪圖器。 |
+| `game`、`dispatch(name, args)` | 遊戲，以及送出玩家的操作。 |
+| `await texture(key)` | 載入圖片當貼圖，`key` 是素材清單裡的名稱。 |
+| `await audio(key)`、`listener` | 載入音效。播放用 `new THREE.Audio(ctx.listener).setBuffer(buffer).play()`。 |
+| `url(key)`、`active()` | 素材網址、這個場景還在不在。 |
 
-**非同步載入貼圖時，玩家中途離開遊戲怎麼辦？**
-任何 `await` 之後都先檢查 `if (!ctx.active()) return;`，再把物件加進場景，避免操作到已經收掉的實例。
+回傳的物件：
 
-**手機上的 3D 場景有什麼效能上限？**
-繪圖緩衝上限為 240 萬像素、裝置像素比上限 2。手機上的場景要保持精簡，港口範本控制在 24 次繪製呼叫、2 萬個三角形以內。
+| 成員 | 說明 |
+|---|---|
+| `await mount(element, game)` | 開始。元素要有高度。 |
+| `unmount()` | 結束並釋放資源，之後可以再 `mount`。 |
+| `pause()`、`resume()` | 暫停、繼續畫面更新，不會停掉聲音。 |
+| `setMuted(on)`、`muted` | 靜音。 |
+| `resize()`、`renderer` | 立刻重新量大小、目前的繪圖器。 |
 
-**關閉遊戲或 WebGL 環境遺失時，資源會自動釋放嗎？**
-會。頁面隱藏或 WebGL 環境遺失時會自動暫停，環境回來後自動重建；收到 `stage:close` 與 `dispose` 時會釋放幾何、材質、貼圖與渲染器。
+另外附了一個港口場景範本，檔案是 `dist/templates/harbor.mjs`，用 `use('engine-three', 'dist/templates/harbor.mjs')` 載入，匯出 `harborScene`。
 
-**用自己的按鈕關掉全頁遊戲時，為什麼沒有觸發清理？**
-直接呼叫 `sdk.stage.close()` 不會發出 `stage:close` 事件。改用 `community/game-barrier` 的關閉按鈕，它會一併做好收尾；版面變動時也請呼叫 `adapter.resize()`。
+## 錯誤處理
+
+| 訊息或情況 | 原因與處理 |
+|---|---|
+| `createThreeAdapter: THREE is required` | 沒有傳 `THREE`。 |
+| `createThreeAdapter: scene.create is required` | 場景沒有 `create`。 |
+| `Error creating WebGL context` | 玩家的裝置不能顯示 3D。接住 `mount` 的錯誤，改顯示文字說明。 |
+| `Scene closed` | 圖片或音效還沒載完，玩家就離開了。接住它，不用處理。 |
+| 圖片載入失敗 | `ctx.texture()` 會丟錯，沒接住的話整個場景都打不開。用 `try` 接住，改用單一顏色。 |
+| 全黑 | 沒有燈光，或鏡頭還在原點。加一盞燈，並設定 `ctx.camera.position`。 |
+
+`ctx.dispatch()` 不丟錯，操作不能用時回傳 `{ ok: false, error }`。
+
+## 限制與常見問題
+
+**可以載入 3D 模型檔嗎？**
+不行，只有圖片和音效的載入功能。用 `THREE` 內建的形狀組合，或改用 Godot。
+
+**看不見的物件為什麼也會被點到？**
+Three.js 會把隱藏的物件也算進去。在 `pick` 裡先檢查 `hit.object.visible`。
+
+**哪些東西會自動釋放？**
+還在場景裡的形狀、材質和貼圖，以及 `ctx.texture()` 載入的圖。已經從場景拿掉的物件、背景貼圖和正在播的聲音，要在 `dispose` 自己處理。
+
+**手機會不會太吃力？**
+解析度最高 2 倍，畫面總共不超過 240 萬像素，會自動調低。畫面沒有變化時也會一直重畫，所以物件不要太多。
+
+**可以不用 `game-core` 嗎？**
+可以。傳一個有 `on` 函式的物件就能開始：`mount(element, { on: () => () => {} })`。要用 `ctx.texture`、`ctx.audio`、`ctx.url` 或 `ctx.dispatch`，還要提供 `assets` 和 `dispatch`。
+
+**玩家關掉畫面後，怎麼再回來？**
+場景已經收掉，要由你提供入口：重新打開舞台，再呼叫一次 `mount`。`community/game-barrier` 有現成的「回到遊戲」按鈕。

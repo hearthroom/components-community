@@ -1,125 +1,180 @@
-# 全頁遊戲返回與提示
+# 全頁返回鍵與錯誤提示
 
-全頁遊戲展開後會蓋住整個對話頁，網站原本的返回鍵也會被遮住。這個組件（`community/game-barrier`）替全頁遊戲準備好五個常用介面：回到對話的按鈕、離開遊戲後的「回到遊戲」入口、AI 回合沒完成時的提示、找不到存檔時的還原選項，以及遊戲需要的 AI 呼叫暫時不能用時的說明畫面。
+全頁遊戲會蓋住整個對話頁，連網站的返回鍵也看不到。這個組件補上玩家需要的幾樣東西：回到對話的按鈕、關掉之後「回到遊戲」的入口、AI 沒完成時的說明，以及找不到存檔時的選擇。五種語言都已內建，配色跟著對話頁。
 
-所有畫面都內建繁體中文、簡體中文、英文、日文、韓文五種語言，配色大多跟著對話頁的主題和深淺色自動切換。
+它不處理遊戲規則，也不顯示 AI 思考中的進度。
 
-**什麼時候用**：只要你的遊戲卡會展開成全頁畫面（基於 `official/game-core`），就建議裝這個組件。如果遊戲只在對話訊息裡以小卡片呈現、不展開全頁，就不需要裝。
+**什麼時候用**：會展開成全頁的遊戲卡。只在訊息裡顯示小卡片、不展開全頁的卡片不需要。
+
+![關掉全頁遊戲後，輸入框上方的「回到遊戲」入口](media/back-to-game.webp)
+
+*關掉全頁遊戲後，輸入框上方的「回到遊戲」入口*
 
 ## 安裝
+
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/game-barrier --dir my-game
 hearthroom media manifest my-game
 ```
 
-安裝時會自動帶上 `official/game-core`。跑完第二行後，可以在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `barrier`），方便在程式裡引用。
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
-```js
-const { createBarrier } = await import(url('barrier'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const barrier = createBarrier({
-  sdk, game, root,                          // root：遊戲畫面裡有設定定位的容器元素
-  mount: () => adapter.mount(host, game),   // 玩家點「回到遊戲」時會再呼叫一次
-  unmount: () => adapter.unmount(),
-  onNewGame: () => startNewGame(),          // 提供這個函式，才會開啟從對話紀錄還原進度
-});
-header.prepend(barrier.closeButton({ onClose: saveDraft }));
+**1. 建一張新卡，並安裝組件。**
 
-await game.save.restore();
-await barrier.whenPlayable();               // 對話變唯讀或額外 AI 呼叫暫停時，會停在這裡顯示說明
-await adapter.mount(host, game);
-barrier.mounted();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/game-barrier --dir my-game
 ```
 
-`createBarrier` 要在 `game.save.restore()` 與 `game.turn.resume()` 之前呼叫。這樣玩家重新整理頁面時，若上一回合的 AI 步驟還沒跑完，提示畫面才能立刻接手。
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
 
-## 玩家會看到的畫面
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-| 情境 | 玩家看到的畫面 |
-|---|---|
-| 遊戲需要的 AI 呼叫不能用（例如卡片設為私人、受限或已無法使用時打開舊對話，或平台暫時關閉額外 AI 呼叫） | 整頁說明，附回到對話的按鈕 |
-| AI 回合失敗或結果未確定 | 對話框提供「回到遊戲」；若該步確定沒送出且有傳 `onRetry`，多一顆「再試一次」 |
-| 這段對話找不到存檔 | 選擇「從對話紀錄還原」或「開新的一局」 |
-| 對話紀錄裡可能有舊進度 | 畫面頂端出現一條不打斷遊戲的還原提示條 |
-| 玩家關掉全頁遊戲 | 對話輸入列上方出現「回到遊戲」入口 |
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
 
-每種整頁提示畫面的左上角都會自動放上回到對話的按鈕；提示畫面蓋住遊戲時，遊戲原本的關閉鍵會暫時藏起來。
+```js
+export async function start({ sdk, manifest, url, use }) {
+  const { createGame } = await use('game-core');
+  const { createBarrier } = await use('game-barrier');
+  const { default: definition } = await import(url('game/definition.mjs'));
+  const game = createGame(definition, sdk, { assetManifest: manifest });
 
-![遊戲裡的 AI 暫時不能用時的「目前無法遊玩」畫面](media/cant-play.webp)
+  sdk.stage.open('full');
+  const stage = sdk.stage.el();
+  const root = document.createElement('div');
+  root.style.cssText = 'position:relative;height:100dvh;padding:12px';
+  stage.replaceChildren(root);
 
-*遊戲裡的 AI 暫時不能用時的「目前無法遊玩」畫面*
+  const view = document.createElement('div');
+  view.innerHTML = '<p></p><button style="min-height:44px">收集</button>';
+  const [count, button] = view.children;
+  const draw = () => {
+    count.textContent = game.state.count + ' / 5';
+    button.disabled = game.state.count === 5;
+  };
+  button.onclick = () => {
+    if (game.dispatch('collect', {}).ok) game.save.checkpoint();
+  };
+  game.on('state:change', draw);
 
-![AI 回合未完成時的「這一步沒有完成」提示框（提供「再試一次」與「回到遊戲」）](media/not-finished.webp)
+  const barrier = createBarrier({
+    sdk,
+    game,
+    root,
+    mount: () => { root.append(view); draw(); },
+    unmount: () => view.remove(),
+    onNewGame: () => game.save.startNew(undefined, { replace: true }),
+  });
+  root.append(barrier.closeButton());
 
-*AI 回合未完成時的「這一步沒有完成」提示框（提供「再試一次」與「回到遊戲」）*
+  if (!(await game.save.restore())) game.save.startNew();
+  await barrier.whenPlayable();
+  root.append(view);
+  draw();
+  barrier.mounted();
+}
+```
 
-![這段對話找不到存檔時，選擇「從對話紀錄還原」或「開新的一局」](media/restore.webp)
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
 
-*這段對話找不到存檔時，選擇「從對話紀錄還原」或「開新的一局」*
+**4. 更新素材清單，打開預覽。**
 
-![畫面頂端的「這段對話有先前的進度」還原提示條](media/restore-strip.webp)
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
 
-*畫面頂端的「這段對話有先前的進度」還原提示條*
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
 
-![關掉全頁遊戲後，對話輸入框上方的「回到遊戲」入口](media/back-to-game.webp)
-
-*關掉全頁遊戲後，對話輸入框上方的「回到遊戲」入口*
+**會看到什麼**：左上角有返回鍵，下面是「0 / 5」和「收集」。按返回鍵會回到對話，輸入框上方出現「回到遊戲」，按下去接著玩。本機預覽沒有對話頁，返回後的入口要推到私人卡才看得到。
 
 ## API
 
 ### `createBarrier(options)`
 
-建立介面控制器，綁定遊戲狀態並回傳控制物件。
-
-| 參數 | 必填 | 說明 |
+| 選項 | 必填 | 說明 |
 |---|---|---|
-| `sdk` | 是 | 遊戲環境提供的 SDK 物件 |
-| `game` | 是 | `official/game-core` 建立的遊戲實例 |
-| `root` | 是 | 遊戲畫面裡有設定定位的容器元素，提示畫面會蓋在它上面 |
-| `mount()` | 是 | 把遊戲畫面放上頁面的函式，玩家從「回到遊戲」回來時會再呼叫一次 |
-| `unmount()` | 是 | 把遊戲畫面從頁面收起的函式 |
-| `onNewGame()` | 否 | 在這段對話開新局的函式；遊戲核心拒絕開局時回傳 `false`。傳入後才會啟用從對話紀錄還原 |
-| `onRetry()` | 否 | AI 回合確定沒送出時，在對話框多放一顆「再試一次」按鈕 |
-| `needs` | 否 | 遊戲需要的功能清單，預設為 `['contexts']`；只用一般 AI 對話、不需要額外 AI 呼叫的卡傳 `[]` |
-| `canRestore()` | 否 | 卡片自訂的還原檢查，回傳 `false` 時暫不顯示還原選項 |
-| `onStripChange(height)` | 否 | 頂端還原提示條出現或消失時呼叫，傳入提示條高度 |
-| `text` | 否 | 覆寫匯出常數 `BARRIER_TEXT` 裡的任何一句文字 |
-| `errorPrefix` | 否 | 每個面板顯示的短錯誤代碼前綴（預設 `HR`，代碼與 `community/game-turn-ux` 相同，例如 `HR-NO-CREDITS`） |
+| `sdk`、`game` | 是 | 平台介面，以及 `game-core` 建立的遊戲。 |
+| `root` | 是 | 遊戲畫面的外層元素，說明畫面會蓋在它上面。要設 `position: relative` 或 `absolute`。 |
+| `mount()`、`unmount()` | 是 | 放上、收起遊戲畫面。玩家從「回到遊戲」回來時會再呼叫 `mount()`。 |
+| `onNewGame()` | 否 | 開新局。傳了它，找不到存檔時才會出現「從對話紀錄還原」和「開新的一局」。開不成時回傳 `false`。 |
+| `onRetry()` | 否 | 一般對話的 AI 回覆確定沒送出時，多一顆「再試一次」。 |
+| `needs` | 否 | 遊戲一定要有的功能，預設 `['contexts']`。只用一般對話、不另外呼叫 AI 的卡片傳 `[]`。 |
+| `canRestore()` | 否 | 回傳 `false` 時，暫時不顯示還原的選項。 |
+| `onStripChange(height)` | 否 | 上方的還原提示條出現或消失時呼叫，`height` 是它的高度。 |
+| `text` | 否 | 覆寫 `BARRIER_TEXT` 裡的文字。 |
+| `errorPrefix` | 否 | 錯誤代碼的開頭，預設 `HR`。 |
 
-### 回傳物件的成員
+### 回傳的物件
 
 | 成員 | 說明 |
 |---|---|
-| `whenPlayable()` | 等目前環境滿足 `needs` 裡的所有功能後才 resolve；首次載入也會等對話紀錄舊進度查詢（最多約 3 秒） |
-| `mounted()` | 通知組件你的遊戲畫面已經放上頁面 |
-| `closeButton({ className, onClose })` | 回傳一顆回到對話的按鈕；點擊後先跑 `onClose`，再關掉全頁畫面並收起遊戲 |
-| `offerRestore()` | 手動打開「從對話紀錄還原／開新的一局」視窗 |
-| `offerHistoryRestore()` | 手動顯示頂端的還原提示條 |
-| `blocked` | 目前是否有整頁提示畫面蓋住遊戲 |
-| `restoreOffered` | 目前是否正在顯示還原選項 |
+| `closeButton({ className, onClose })` | 回到對話的按鈕。按下後先執行 `onClose`，再收起遊戲。 |
+| `await whenPlayable()` | 等到可以玩才繼續。不能玩時停在這裡並顯示說明。 |
+| `mounted()` | 告訴組件遊戲畫面已經放上去了。 |
+| `offerRestore()`、`offerHistoryRestore()` | 主動打開還原視窗、顯示上方的還原提示條。 |
+| `blocked`、`restoreOffered` | 目前有沒有說明蓋住遊戲、有沒有在問要不要還原。 |
 
-## 常見問題
+順序很重要：`createBarrier` 要在 `game.save.restore()` 之前呼叫，重新整理後還沒完成的那一步才接得上。
 
-**提示畫面蓋的位置不對，或沒有撐滿畫面？**
-檢查傳給 `root` 的元素有沒有設 CSS `position: relative` 或 `position: absolute`。提示畫面是靠它定位的。
+## 錯誤處理
 
-**頂端的還原提示條擋到遊戲頁首怎麼辦？**
-在 `root` 上設定 CSS 變數 `--hr-game-strip-top`（填入頁首高度），提示條就會從頁首下方開始顯示。
+組件會替你處理這些情況，不用自己做畫面：
 
-**為什麼關掉遊戲後，輸入列上方沒出現「回到遊戲」？**
-直接呼叫 `sdk.stage.close()` 不會發出 `stage:close` 事件，組件也就不會收到關閉通知。改用 `barrier.closeButton()`，它會一併處理關閉與收尾。
+| 情況 | 玩家看到什麼 |
+|---|---|
+| 這張卡或這段對話不能呼叫 AI | 整頁說明和回到對話的按鈕。`whenPlayable()` 會一直等。 |
+| 一般對話裡的 AI 回覆失敗或結果不確定 | 說明有沒有扣積分，以及「回到遊戲」。確定沒送出而且有傳 `onRetry` 時，多一顆「再試一次」。 |
+| 找不到這段對話的存檔 | 「從對話紀錄還原」和「開新的一局」。`game-core` 1.9.12 以上會先確認接得回來，才顯示還原。要傳 `onNewGame` 才有。 |
+| 對話紀錄裡可能有舊進度 | 上方一條提示，不會打斷遊戲。 |
 
-**傳了 `onNewGame` 之後，還需要自己做「沒有存檔」的畫面嗎？**
-不用。傳入 `onNewGame` 代表還原流程交由這個組件處理，卡片自己不要再顯示「沒有存檔」面板，也不要在背景自動從對話紀錄還原。
+每個說明都帶一個短代碼，例如 `HR-NO-CREDITS`，玩家回報問題時可以附上。
 
-**額外 AI 呼叫（`contexts`）失敗時，會跳出提示對話框嗎？**
-不會。提示對話框只處理一般對話推進的 AI 回合。額外 AI 呼叫的結果請顯示在卡片自己的狀態列裡，而且只有確認結算為零積分時才標示為免費。
+這兩種情況要你自己處理：
 
-**遊戲核心回報 `newer_progress` 或 `progress_unverified` 時該怎麼處理？**
-這代表進度已上鎖，組件會自動收起還原選項。這時卡片只要用純文字請玩家重新整理頁面即可，不要另外放重新整理按鈕。
+- `game.locked` 有值時，用文字請玩家重新整理頁面。
+- 遊戲步驟呼叫 AI 失敗（`game.turn.run` 的結果不是 `applied`）不會跳出說明。請在畫面上顯示，或搭配 `community/game-turn-ux`。
 
-**這個組件會改到頁面上的其他樣式嗎？**
-它只會在 `document.head` 加入一份全域樣式表 `#hr-game-barrier-css`，配色大多從對話頁的主題變數讀取。
+## 限制與常見問題
+
+**說明畫面的位置不對，或沒有蓋滿？**
+檢查 `root` 有沒有設 `position: relative` 或 `absolute`，高度是不是整個遊戲畫面。
+
+**關掉遊戲後，沒有出現「回到遊戲」？**
+用了 `sdk.stage.close()` 關閉。請改用 `closeButton()`，它會收好畫面並放上入口。
+
+**還原提示條擋到遊戲上方的標題？**
+在 `root` 設定 CSS 變數 `--hr-game-strip-top`，值是標題的高度。
+
+**為什麼沒有出現「從對話紀錄還原」？**
+這段對話的紀錄推算不出完整進度。所有 AI 步驟都設了 `replay: 'none'` 的遊戲（例如用 `community/multi-context-table`）不會出現。
+
+**傳了 `onNewGame`，還要自己做「沒有存檔」的畫面嗎？**
+不用。也不要在背景自動還原，否則會和組件的選擇衝突。

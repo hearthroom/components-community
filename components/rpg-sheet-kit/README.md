@@ -12,12 +12,20 @@ It can also check changes the AI proposes, such as picking up an item or gaining
 
 ## Install
 
-Run this for a card you already have. Components it depends on are installed with it.
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/rpg-sheet-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
@@ -73,7 +81,7 @@ export async function start({ sdk, use }) {
     },
   }, { locale });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
 
   sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
@@ -89,7 +97,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**What you see:** The character panel shows HP at 15/20. The inventory holds the Brass key and two bottles of Sedative, and the Quests tab has one active quest. Press “Insert action” and the draft appears in the chat input box.
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** The character panel shows HP at 15/20. The inventory holds the Brass key and two bottles of Sedative, and the Quests tab has one active quest. Press “Insert action” and the draft appears in the chat input box. The local preview has no real chat input box. Push the card to a private card of your own to see the draft.
 
 ## API
 
@@ -149,12 +159,67 @@ Returns `root`, `render()`, `setTab()`, `getTab()`, `setFeedback()` and `destroy
 
 ### Letting the AI update the panel
 
+Three steps. The item and quest IDs are the ones in `main.mjs` above.
+
+**1. Teach the AI the format.** Paste this at the end of `my-game/definition.md`:
+
+````text
+When the story changes a stat, an item or a quest, add this block at the end of your reply. Leave it out when nothing changes.
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "Oil lamp" },
+  { "op": "quest.advance", "id": "cellar" }
+] }
+```
+
+IDs: hp is HP, key is the Brass key, tonic is the Sedative, cellar is the "Investigate the cellar" quest. Give a new item a new ID in English.
+````
+
+**2. The AI’s reply will look like this:**
+
+````text
+You push the door open. The stairs are thick with dust. A loose board scratches your hand, and an oil lamp hangs on the wall.
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "Oil lamp" }
+] }
+```
+````
+
+**3. Apply it when the reply arrives.** In `main.mjs`, add `parseSheetOpsBlock` inside the braces on the first `const` line, then paste this after `createRpgSheetPanel(…)`:
+
+```js
+const applied = new Set();
+sdk.on('message:done', (message) => {
+  const id = message.serverId ?? message.id;
+  if (message.role !== 'ai' || applied.has(id)) return;
+
+  const block = parseSheetOpsBlock(message.content ?? '');
+  if (!block.ok) return;
+
+  applied.add(id);
+  const result = sheet.applyOps(block.ops, {
+    maxStatDelta: 5,
+    allowedOps: ['stat.adjust', 'item.add', 'item.remove', 'quest.advance'],
+  });
+  if (result.rejected.length) console.warn(result.rejected);
+});
+```
+
+The same reply can arrive more than once, so `applied` keeps it from being counted twice. When the page is opened again, the platform sends the old messages again in order, so the panel is rebuilt from the conversation. Amounts the player used up with “Use” are not kept. To keep them, see the FAQ.
+
+To try it in the local preview, create `my-game/preview/game-replies.json` containing `{ "main": "…" }`, put the reply above inside the quotation marks (write line breaks as `\n` and double quotes as `\"`), then run `sdk.message.send('Open the door')` in the browser console.
+
+You can also use a card tool, which makes the AI less likely to get the format wrong: build the definition with `buildSheetToolSchema(sheet, { maxOps: 16 })`, put it in `tools` in `card.json`, name it when you send a message with `sdk.message.send(text, { tool: 'update_rpg_sheet' })`, and read `message.toolCall.args.ops` from the result.
+
 | Function | Description |
 |---|---|
-| `buildSheetToolSchema(sheet, { name, maxOps })` | Builds the definition of a card tool to put in `tools` in `card.json`. Name the tool when you send a message, `sdk.message.send(text, { tool: 'update_rpg_sheet' })`, or the AI will not use it. |
-| `parseSheetOpsBlock(text)` | Reads the changes in the `rpg-ops` block of a reply. First teach the AI to write this block in the character setup. |
-
-When you get the result, pass `ops` to `sheet.applyOps`. The tool definition holds no item IDs, so to let the AI change existing items, give it `getPublicSummary()` as well.
+| `parseSheetOpsBlock(text, tag?)` | Reads the `rpg-ops` block and returns `{ ok, ops, cleanText, reason }`. `cleanText` is the text with the block removed. |
+| `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | Builds the definition of a card tool. It holds no item IDs, so to let the AI change existing items, give it `getPublicSummary()` as well. |
 
 Other exports: `applySheetOps`, `createInventory`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments`, and the constants `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT`. To change colors, set variables such as `--hr-sheet-accent` on an outer element. `SHEET_CSS_VARS` has the full list.
 

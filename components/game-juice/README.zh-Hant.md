@@ -12,12 +12,20 @@
 
 ## 安裝
 
-已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/game-juice --dir my-game
 hearthroom media manifest my-game
 ```
+
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
@@ -81,6 +89,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
 
 **會看到什麼**：深色區塊中央有一顆大按鈕。按下去，畫面震一下，按鈕閃光並放大，上方飄出「-42」。
 

@@ -12,12 +12,20 @@
 
 ## 安装
 
-已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/chat-state-sync --dir my-game
 hearthroom media manifest my-game
 ```
+
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
@@ -63,7 +71,7 @@ export async function start({ sdk, use }) {
     onWarn: (info) => console.warn(info.code),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   const root = sdk.stage.el();
   root.innerHTML = '<p></p><button style="min-height:44px">受伤 −4</button>';
   const [view, button] = root.children;
@@ -91,7 +99,7 @@ hp: 1
 [/status]
 ```
 
-请在角色设定里告诉 AI 每次回复都附上这个区块。
+请在 `my-game/definition.md` 告诉 AI，每次回复都附上这个区块。
 
 **4. 更新素材清单，打开预览。**
 
@@ -99,6 +107,8 @@ hp: 1
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
 
 **会看到什么**：一行字：体力、心情，以及 `ready`。按“受伤 −4”，体力变成 16；在正式的对话里回溯，体力会跟着退回去。
 

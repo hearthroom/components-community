@@ -12,7 +12,7 @@ NPC, 심판, 내레이터, 계산만 하는 AI처럼 카드 안에서 따로 움
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/context-kit --dir my-game

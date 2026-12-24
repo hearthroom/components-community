@@ -12,12 +12,20 @@ It shows no score or health and plays no sound. When the sound button is pressed
 
 ## Install
 
-Run this for a card you already have. Components it depends on are installed with it.
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/game-hud-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
@@ -82,6 +90,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 
 **What you see:** The top bar shows the game name and “Wave 1”, with a tip below it. “Components” opens the list, where you can copy the install command for each entry.
 

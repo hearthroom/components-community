@@ -1,98 +1,187 @@
-# Phaser 2D 游戏引擎
+# Phaser 2D 引擎
 
-这个组件（`community/engine-phaser`）让你用 Phaser（一套常见的 2D 网页游戏引擎）画全页游戏画面。分数、规则和存档交给 `official/game-core`，Phaser 只负责把状态画出来、把玩家点击转成动作。画面缩放、切到后台暂停、手机首次点击解锁音效和离开时清理，都由这个组件代管。
+用 Phaser 4 做全页 2D 游戏画面。它把 Phaser 接到游戏规则上：你根据状态画出图案，玩家的点击变成动作。缩放、切到后台时暂停、手机第一次点击才能出声、离开时清理，这些都已经处理好。Phaser 本体也包含在内，不用另外下载。
 
-组件内置 Phaser 4.3.0 本体、衔接层，以及一份可以直接玩的港口模板画面（`dist/templates/harbor.mjs`，导出 `harborScene` 和港口游戏定义，详见 `community/template-harbor`）。
+分数、规则和存档由 `game-core` 负责，这个组件只画画面。
 
-**什么时候用**：适合做 2D 游戏，例如图片角色、格子地图、简单物理或补间动画。要做 3D 改用 `community/engine-three`；如果整张卡只有按钮、文字、卡牌这类普通网页元素，两个引擎都不需要，直接用 HTML 写就好。
+**什么时候用**：有角色移动、碰撞、动画的 2D 游戏。只有文字和按钮的游戏用普通网页元素就好，3D 请用 `community/engine-three`。
 
-![使用 community/engine-phaser 绘制的 2D 港口模板画面](media/harbor-2d.webp)
+![用 engine-phaser 画的港口小游戏](media/harbor-2d.webp)
 
-*使用 `community/engine-phaser` 绘制的 2D 港口模板画面*
+*用 engine-phaser 画的港口小游戏*
 
 ## 安装
+
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-安装时会自动带上 `official/game-core`。文件会放在 `assets/components/community/engine-phaser@<版本>/`。素材清单默认用路径当键名，建议给两个主文件起短键名，例如把 `dist/phaser.esm.min.js` 叫 `engine/phaser`、`dist/index.mjs` 叫 `engine/adapter`，以后升级组件就不必改代码。
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
-```js
-const Phaser = (await import(url('engine/phaser'))).default;
-const { createPhaserAdapter } = await import(url('engine/adapter'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const scene = {
-  preload(ctx) { ctx.load('boat'); },              // 素材清单里的键名
-  create(ctx) {
-    const { boat } = ctx.game.state;
-    ctx.sprite = ctx.scene.add.image(boat.x * 64, boat.y * 64, 'boat');
-    ctx.scene.input.on('pointerdown', (p) => ctx.dispatch('move', { x: p.x, y: p.y }));
-  },
-  onEvents(ctx, events) {
-    for (const e of events) if (e.type === 'boat:moved') ctx.sprite.setPosition(e.x * 64, e.y * 64);
-  },
-};
+**1. 新建一张卡，并安装组件。**
 
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/engine-phaser --dir my-game
 ```
 
-`url(key)` 从卡片的素材清单获取地址，`game` 是 `official/game-core` 的 `createGame` 创建的实例。
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+新卡已经自带 `game-core`，不用另外安装。
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createPhaserAdapter } = await use('engine-phaser');
+  const { default: Phaser } = await use('engine-phaser', 'dist/phaser.esm.min.js');
+
+  const game = createGame({
+    id: 'coin-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one coin',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.coins += 1;
+          return [{ type: 'coin:collected' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  const scene = {
+    create(ctx) {
+      const { width, height } = ctx.scene.scale;
+      ctx.label = ctx.scene.add.text(20, 20, '', { fontSize: '24px', color: '#ffffff' });
+      ctx.coin = ctx.scene.add.circle(width / 2, height / 2, 48, 0xf2c14e).setInteractive();
+      ctx.coin.on('pointerdown', () => ctx.dispatch('collect', {}));
+      ctx.label.setText('金币 ' + ctx.game.state.coins);
+    },
+    onEvents(ctx) {
+      ctx.game.save.checkpoint();
+      ctx.label.setText('金币 ' + ctx.game.state.coins);
+      ctx.scene.tweens.add({ targets: ctx.coin, scale: 1.2, duration: 90, yoyo: true });
+    },
+  };
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="position:relative;height:100dvh"></div>';
+
+  if (!(await game.save.restore())) game.save.startNew();
+  const adapter = createPhaserAdapter({ Phaser, sdk, scene, config: { backgroundColor: '#1b2440' } });
+  await adapter.mount(root.firstChild, game);
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。第二个参数指定组件里的其他文件，Phaser 本体在 `dist/phaser.esm.min.js`。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
+
+**会看到什么**：深蓝色画面中央一枚金币，左上角“金币 0”。每点一次金币，数字加一，金币弹一下，并存档一次。刷新后数字还在。
 
 ## API
 
 ### `createPhaserAdapter(options)`
 
-创建 Phaser 画面控制器，绑定你的场景定义和游戏环境。
-
-| 参数 | 必填 | 说明 |
+| 选项 | 必填 | 说明 |
 |---|---|---|
-| `Phaser` | 是 | 从 `engine/phaser` 导入的 Phaser 4 对象 |
-| `sdk` | 是 | 游戏环境提供的 SDK 对象 |
-| `scene` | 是 | 你的场景生命周期对象（见下表） |
-| `config` | 否 | 合并进 Phaser 游戏配置的选项，例如 `backgroundColor`、`scale.min`、`scale.max`；缩放模式固定随容器调整，图片一律以 CORS 加载 |
+| `Phaser` | 是 | 从 `dist/phaser.esm.min.js` 加载的 Phaser。 |
+| `sdk` | 是 | 平台接口。 |
+| `scene` | 是 | 你的场景，见下表。 |
+| `config` | 否 | 加进 Phaser 设置的选项，例如 `backgroundColor`。缩放方式固定跟着容器。 |
 
-### `scene` 对象回调
+### 场景
 
-| 函数 | 调用时机 |
+| 函数 | 什么时候执行 |
 |---|---|
-| `create(ctx)` | 必填。根据 `ctx.game.state` 创建画面对象 |
-| `preload(ctx)` | `create` 之前执行，用 `ctx.load(key)` 排入素材 |
-| `update(ctx, time, delta)` | 没暂停时每一帧执行 |
-| `onEvents(ctx, events)` | 动作执行后收到产生的事件列表 |
-| `rebuild(ctx, state)` | 加载、回溯或切换对话还原进度后执行；没写时会清空场景再调用一次 `create` |
-| `snapshotTransient(ctx)`、`restoreTransient(ctx, data)` | 重新挂载时保留不属于游戏状态的临时效果 |
+| `create(ctx)` | 必填。根据 `ctx.game.state` 画出东西。 |
+| `preload(ctx)` | 在 `create` 之前，用 `ctx.load(key)` 加载素材。 |
+| `onEvents(ctx, events)` | 动作完成后，收到它生成的事件。 |
+| `update(ctx, time, delta)` | 每一帧，暂停时不执行。 |
+| `rebuild(ctx, state)` | 读档或回溯之后。没写就清空场景，重新执行 `create`。 |
+| `snapshotTransient(ctx)`、`restoreTransient(ctx, data)` | 保留不属于游戏状态的效果。不会自动执行：收起前调用 `adapter.snapshotTransient()` 获取数据，再打开后用 `adapter.restoreTransient(data)` 放回。 |
 
-`ctx` 对象包含 `scene`（Phaser 场景）、`Phaser`、`game`、`adapter`、`dispatch(name, args)`（发出玩家动作）、`url(key)`，以及 `load(key, kind?)`（加载素材清单里的图片、音效或 JSON）。
+`ctx` 里有 `scene`（Phaser 场景）、`Phaser`、`game`、`adapter`、`dispatch(name, args)`、`url(key)`、`load(key, kind?)`。
 
-### 返回对象的成员
+### 返回的对象
 
-| 方法 | 说明 |
+| 成员 | 说明 |
 |---|---|
-| `mount(el, game)` | 在指定容器元素 `el` 里启动 Phaser |
-| `unmount()` | 收掉 Phaser 并清理资源 |
-| `pause()`、`resume()` | 暂停或恢复游戏循环和音效 |
-| `resize()` | 立刻把画布尺寸调整成当前容器大小 |
-| `setMuted(on)` | 切换静音状态 |
+| `await mount(element, game)`、`unmount()` | 在元素里开始、收掉。元素要有高度。 |
+| `pause()`、`resume()` | 暂停、继续。 |
+| `resize()` | 立刻配合容器的大小。 |
+| `setMuted(on)` | 静音。 |
 
-## 常见问题
+## 错误处理
+
+| 消息 | 原因与处理 |
+|---|---|
+| `createPhaserAdapter: Phaser is required` | 没传 `Phaser`，或加载的不是 `dist/phaser.esm.min.js`。要用它的 `default`。 |
+| `createPhaserAdapter: scene.create is required` | 场景没有 `create` 函数。 |
+| `engine-phaser: unsupported asset kind …` | `ctx.load` 只支持 `image`、`audio`、`json`。其他文件用 `ctx.url(key)` 获取网址自己加载。 |
+
+图片或音效加载失败不会让游戏停下，场景的 `onEvents` 会收到 `asset:error` 事件。
+
+**更新旧卡时出现 `conflicting sources for game-core`**：1.0.4 以前的版本用的是社区版核心，和现在的不能并存。依次执行下面三行就好。在这之前卡片没有被改动，照常能用。
+
+```sh
+hearthroom component remove community/engine-phaser --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-phaser --dir my-game
+```
+
+## 限制与常见问题
+
+**画面一片空白？**
+放画面的元素没有高度。示例用 `height:100dvh` 撑满整页。
 
 **可以在场景里直接改 `game.state` 吗？**
-不要直接改，通过 `ctx.dispatch(name, args)` 发出动作。直接改状态会让回放结果跟玩家看到的画面不一致。
+不行，用 `ctx.dispatch` 发送动作。直接改的内容不会存档，也不会通知画面。
 
-**布局变动时，要怎么调整画布大小？**
-在开放新一回合输入前调用 `adapter.resize()`，不要自己调用 Phaser 的 `scale.refresh()`。
+**图片放哪里？**
+放在 `assets/` 底下，执行 `hearthroom media manifest my-game`，再用素材清单里的名称调用 `ctx.load`。
 
-**切到后台暂停、手机解锁音效和离开清理要自己写吗？**
-不用。页面隐藏时会自动暂停，玩家第一次点击时自动解锁音效，收到 `stage:close` 和 `dispose` 时会自动收掉。
-
-**用自己的按钮关掉全页游戏时，为什么画面没有自动收掉？**
-直接调用 `sdk.stage.close()` 不会发出 `stage:close` 事件。改用 `community/game-barrier` 的关闭按钮，它会一并做好收尾。
-
-**为什么脚本和图片都要通过素材清单加载？**
-从素材清单加载，同一张游戏卡不管放在站内素材库还是 GitHub 托管都能正常跑。
+**自己的关闭按钮按了，游戏还在后台运行？**
+`sdk.stage.close()` 不会通知组件。请用 `community/game-barrier` 的 `closeButton()`。

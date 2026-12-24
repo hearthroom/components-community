@@ -12,12 +12,20 @@ AI の返信を一文ずつに区切り、ビジュアルノベル風の会話�
 
 ## インストール
 
-すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/beat-pager --dir my-game
 hearthroom media manifest my-game
 ```
+
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
@@ -64,7 +72,7 @@ export async function start({ sdk, use }) {
     onEnd: () => console.log('last line'),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   pager.mount(sdk.stage.el());
 
   pager.setPage('demo', [
@@ -77,7 +85,7 @@ export async function start({ sdk, use }) {
 
 `sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。AI の返信を自動で受け取るようにするには、最後の `pager.setPage(...)` を `pager.bindSdk(sdk)` に置き換えます。
 
-AI が次の書き方で返信すると、コンポーネントは誰が話しているかを読み取れます。この書き方をキャラクター設定に書いておいてください。
+AI が次の書き方で返信すると、コンポーネントは誰が話しているかを読み取れます。この書き方を `my-game/definition.md` に貼り付けてください。
 
 | 書き方 | 表示 |
 |---|---|
@@ -95,7 +103,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**表示されるもの**：会話ボックスにまず「雨はまだ降っている。」が 1 文字ずつ表示され、下に 1 / 3 と出ます。タップして進むと、小春の名前プレート、「笑顔」のタグ、セリフが現れます。
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：会話ボックスにまず「雨はまだ降っている。」が 1 文字ずつ表示され、下に 1 / 3 と出ます。表示し終えてからタップすると、小春の名前プレート、「笑顔」のタグ、セリフが現れます。
 
 ## API
 
@@ -111,7 +121,7 @@ hearthroom game preview my-game --serve
 | `speakerColors` | `{}` | 名前プレートの色です。例：`{ '小春': '#e88' }`。 |
 | `showExpressionTag` | `true` | 表情タグを表示するかどうかです。 |
 | `backlogLines` | `2` | 上に残す直前の文の数です。0 にすると表示しません。 |
-| `charsPerSecond` | `36` | 文字送りの速さです。よくある質問を見てください。 |
+| `charsPerSecond` | `72` | 1 秒あたりに表示する文字数です。 |
 | `autoPlayDelayMs` | `1400` | オート再生で 1 文ごとに止まる時間です。 |
 | `streamBuffer` | `1` | 返信の生成中は、最後の何文かを表示せずに待ちます。 |
 | `keyboard` | `true` | スペース、Enter、→ で進み、← で戻ります。 |
@@ -162,9 +172,6 @@ hearthroom game preview my-game --serve
 | `onBeat` の中で投げたエラー | そのまま外に投げられます。自分で `try` を使って受け止めてください。 |
 
 ## 制限とよくある質問
-
-**文字送りはどこまで遅くできますか？**
-いちばん遅くて毎秒約 36 文字です。`charsPerSecond` を 35 以下にすると、すべてこの速さになります。標準値の 36 は、実際には毎秒約 71 文字です。
 
 **返信の生成中、表示が 1 文遅れるのはなぜですか？**
 最後の文はまだ書き終わっていないかもしれないので、次の文が出るか返信が終わるまで待ちます。`streamBuffer` を 0 にすると、待つ文が 1 つ減ります。

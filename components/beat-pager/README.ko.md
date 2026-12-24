@@ -12,12 +12,20 @@ AI 답변을 한 문장씩 나눠 비주얼 노벨식 대화창으로 보여줘�
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/beat-pager --dir my-game
 hearthroom media manifest my-game
 ```
+
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
@@ -64,7 +72,7 @@ export async function start({ sdk, use }) {
     onEnd: () => console.log('last line'),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   pager.mount(sdk.stage.el());
 
   pager.setPage('demo', [
@@ -77,7 +85,7 @@ export async function start({ sdk, use }) {
 
 `sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. AI 답변을 자동으로 받게 하려면 마지막의 `pager.setPage(...)` 줄을 `pager.bindSdk(sdk)` 호출로 바꾸세요.
 
-AI가 아래 형식으로 답해야 컴포넌트가 누가 말하는지 알아봐요. 이 형식을 캐릭터 설정에 적어 두세요.
+AI가 아래 형식으로 답해야 컴포넌트가 누가 말하는지 알아봐요. 이 형식을 `my-game/definition.md`에 붙여 넣으세요.
 
 | 쓰는 형식 | 보이는 모습 |
 |---|---|
@@ -95,7 +103,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**보이는 화면:** 대화창에 먼저 “비는 아직 그치지 않았다.” 문장이 한 글자씩 나오고, 아래에 1 / 3 표시가 보여요. 눌러서 넘기면 하린의 이름표, ‘미소’ 태그, 대사가 나타나요.
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 대화창에 먼저 “비는 아직 그치지 않았다.” 문장이 한 글자씩 나오고, 아래에 1 / 3 표시가 보여요. 다 나온 뒤에 누르면 하린의 이름표, ‘미소’ 태그, 대사가 나타나요.
 
 ## API
 
@@ -111,7 +121,7 @@ hearthroom game preview my-game --serve
 | `speakerColors` | `{}` | 이름표 색이에요. 예: `{ '하린': '#e88' }`. |
 | `showExpressionTag` | `true` | 표정 태그를 보여줄지 정해요. |
 | `backlogLines` | `2` | 위에 남겨 둘 이전 문장 수예요. 0이면 보이지 않아요. |
-| `charsPerSecond` | `36` | 글자가 나오는 속도예요. 자주 묻는 질문을 보세요. |
+| `charsPerSecond` | `72` | 1초에 나오는 글자 수예요. |
 | `autoPlayDelayMs` | `1400` | 자동 넘김에서 문장마다 머무는 시간이에요. |
 | `streamBuffer` | `1` | 답변이 생성되는 동안 마지막 몇 문장은 보여주지 않고 남겨 둬요. |
 | `keyboard` | `true` | 스페이스, Enter, →는 앞으로, ←는 뒤로 가요. |
@@ -162,9 +172,6 @@ hearthroom game preview my-game --serve
 | `onBeat` 안에서 던진 오류 | 그대로 밖으로 전달돼요. `try`로 직접 처리하세요. |
 
 ## 제한과 자주 묻는 질문
-
-**타이핑 속도는 얼마나 느리게 할 수 있나요?**
-가장 느린 속도는 초당 약 36자예요. `charsPerSecond` 값이 35 이하면 모두 이 속도예요. 기본값 36은 실제로는 초당 약 71자예요.
 
 **답변이 생성되는 동안 화면이 왜 한 문장 늦나요?**
 마지막 문장은 아직 다 쓰이지 않았을 수 있어서, 다음 문장이 나오거나 답변이 끝날 때까지 남겨 둬요. `streamBuffer` 값을 0으로 하면 한 문장 덜 기다려요.

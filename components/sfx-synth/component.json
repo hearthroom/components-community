@@ -1,6 +1,6 @@
 {
   "id": "community/sfx-synth",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "kind": "library",
   "engine": "none",
   "license": "MIT",

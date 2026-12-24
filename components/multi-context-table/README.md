@@ -1,234 +1,286 @@
-# Multi-AI Independent Memory
+# Separate memory per AI
 
-This component (`community/multi-context-table`) puts several AI characters at one table to speak and act in turns while each knows only what it is supposed to know. Whether you are building Werewolf night chat, hidden auction bids, backroom negotiations, or palace intrigue, roles stay in character without leaking secrets across seats, and players can review each AI's private memory and reasoning after the match.
+Seat several AIs at one table, each remembering only what it saw and heard. You record everything that happens and mark who can see it. When an AI’s turn comes, it receives only what is new since last time and visible to it. That way an undercover player does not reveal things it should not know, and a long game does not need the whole record sent again each time.
 
-Under the hood, each AI seat runs on its own declared context (`history: "append"`) with a match-scoped `instanceKey`, receiving only new events allowed by its channel whitelist. Table state is plain JSON that lives directly inside `official/game-core` state and updates inside command `apply(draft)` handlers with full save and replay support. It touches no DOM and makes no network requests.
+It only handles who knows what. Your game rules decide the speaking order and the winner.
 
-**When to use it**: Use it whenever two or more AI characters need separate secrets, team-only chat, turn-by-turn decisions, or post-game memory review. Pairs with `official/game-core`, `community/game-turn-ux`, and optionally `community/ai-player-roster`. Skip it if all game information is public or your card uses a single shared AI context.
+**When to use it**: Multiplayer games where each side has its own secrets, such as Werewolf, undercover games or negotiations. You do not need it with only one AI, or when everyone sees the same things.
 
-![Four AI seats receiving shared broadcasts while keeping separate private memories with community/multi-context-table.](media/cover.webp)
+![Different seats at one table seeing different records](media/cover.webp)
 
-*Four AI seats receiving shared broadcasts while keeping separate private memories with `community/multi-context-table`.*
+*Different seats at one table seeing different records*
 
 ## Install
+
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `table`) in your asset manifest.
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
-```js
-const {
-  createTableState,
-  attachTable,
-  defineTableStep,
-  deriveRunId,
-  validateSeatTarget,
-  assertAllStepsIsolated,
-} = await import(url('table'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const def = {
-  id: 'werewolf-demo',
-  saveVersion: 1,
-  requires: ['contexts', 'cardTools', 'saves'],
-  initial(seed) {
-    const table = createTableState({
-      runId: deriveRunId(seed, 1),
-      seats: [
-        { seatId: 'seat_1', isHuman: true, channels: ['public'], label: 'You' },
-        { seatId: 'seat_2', isHuman: false, contextId: 'ai_1', channels: ['public', 'private:seat_2'], label: 'Seer' },
-        { seatId: 'seat_5', isHuman: false, contextId: 'ai_4', channels: ['public', 'wolves', 'private:seat_5'], label: 'Wolf' },
-      ],
-    });
-    return { round: 1, matchNo: 1, seed, table };
-  },
-  project(state) {
-    return attachTable(state.table).publicView();
-  },
-  commands: {
-    begin_turn: {
-      description: 'Bind the acting AI seat before running its step',
-      schema: { type: 'object', required: ['actor'], additionalProperties: false, properties: { actor: { type: 'string' } } },
-      sources: ['system'],
-      apply(draft, args) {
-        attachTable(draft.table).beginSeatTurn(args.actor);
-        return [{ type: 'turn:bound', actor: args.actor }];
-      },
-    },
-    night_act: {
-      description: 'Record the active AI seat night decision',
-      schema: { type: 'object', required: ['target'], additionalProperties: false, properties: { target: { type: ['string', 'null'] }, privateNote: { type: 'string' } } },
-      sources: ['model'],
-      apply(draft, args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.requireActiveSeat();
-        const allowed = t.getAliveSeats().map((s) => s.seatId);
-        const checked = validateSeatTarget(args.target, allowed, {
-          selfSeatId: actor,
-          excludeSelf: true,
-          rng: ctx.rng,
-        });
-        if (args.privateNote) {
-          t.pushThought(actor, { round: draft.round, phase: 'night', text: args.privateNote, target: checked.target });
-        }
-        t.endSeatTurn({ advanceCursor: true });
-        return [{ type: 'night:acted', seatId: actor }];
-      },
-    },
-    night_fallback: {
-      description: 'Fallback on failed AI turn without advancing the cursor',
-      schema: { type: 'object', additionalProperties: false, properties: {} },
-      sources: ['system'],
-      apply(draft, _args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.getActiveSeat();
-        if (actor) {
-          validateSeatTarget(null, t.getAliveSeats().map((s) => s.seatId), { selfSeatId: actor, excludeSelf: true, rng: ctx.rng });
-        }
-        t.endSeatTurn({ advanceCursor: false });
-        return [{ type: 'night:fallback', seatId: actor }];
-      },
-    },
-  },
-  steps: {
-    wolf_night: defineTableStep({
-      context: 'ai_4',
-      tool: 'night_act',
-      purpose: 'wolf_night',
-      extraVars: (state) => ({ round: state.round }),
-      fallback: () => ({ name: 'night_fallback', args: {} }),
-    }),
-  },
-};
+**1. Create a card and install the component.**
 
-assertAllStepsIsolated(def.steps);
-
-// When running a turn with community/game-turn-ux:
-game.dispatch('begin_turn', { actor: 'seat_5' }, { source: 'system' });
-const table = attachTable(game.state.table);
-await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/multi-context-table --dir my-game
 ```
 
-## Input modes and prompt caching
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
 
-- **Delta (default, `input: 'delta'`)**: the context sets `history: "append"`. Each call sends only the events this seat has not seen, and the platform keeps the seat's own history.
-- **Snapshot (`input: 'snapshot'`)**: the context sets `history: "none"`. Each call sends everything this seat could see this match. Use it when a seat calls several tools (night action, speech, vote): the platform sends only the step's own tool, so a delta history stops matching the cache whenever the tool changes.
-
-- **Card stream (`input: 'channel'`, 1.4.0, with `official/game-core` 1.3.0)**: the table records into the conversation's card stream and each AI seat's memory lives on the platform: no copy of the match in its save, nothing summarized or dropped by the table, and a loaded save brings every seat back to that moment. See [Card stream](#card-stream).
-
-The component lays a snapshot out as `brief` (fixed all match: role, persona, rules), `chronicle` (visible events, only ever appended to) and `now` (what changes each turn: the task, living seats, `unseen` new lines). The platform sorts input keys before sending; these three top-level keys sort in that order and your keys live inside them, so they cannot jump ahead. A seat's next request starts exactly like its previous one, and routes with prompt caching bill that part at the cached rate. When old events are evicted, the chronicle's first line moves only every 24 events, flagged by `now.olderOmitted`. Nothing to configure.
-
-```js
-steps[`speak_${ctx}`] = defineTableStep({
-  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
-  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
-  now: (s) => ({ task: 'speak', day: s.day }),
-});
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
 ```
 
-## Card stream
+This example has two AIs, which takes a few more files.
 
-Create the table with `createTableState({ runId, seats, channel: true })` and give the game definition `channel: tableChannel()`. Before each AI call `game-core` writes the events the stream does not have yet; on save, load, new game and delete it pins, restores, empties or drops the stream. On a host without the stream (`sdk.capabilities().channels` false) the step falls back to `withoutChannel` (default `'delta'`).
+Create `my-game/contexts/ai-1.json`. Then make a copy named `ai-2.json`, and in it change `ai-1` to `ai-2` and `AI 1` to `AI 2`. Each AI needs its own file, and `history` must be `append` so that it remembers its own earlier turns:
 
-- Every AI seat needs its own `contextId` (one declaration per seat, never `public`) and keeps one instance across loads and new games. A channel table seats at most 16 AI seats.
-- An event every AI seat could see when it was recorded goes out with audience `["public"]`; any other goes out with the context ids of the AI seats that could see it. So each seat's declaration is `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }` with `assembly: "platform"`, and no `fold`.
-- Each event's text is one JSON line from `row` (default `defaultChronicleRow`), or the string `row` returns, cut to 2,048 bytes.
-- `table.pushBrief(seatId, brief)` gives a seat its role and persona for the match as one private event; briefs are never evicted, so a fresh stream gets them again.
-- `resetRun` starts the next match, and the stream starts over with it. For loads, give the definition `branch` as in the example: on a host without the stream, `rotate: !channels` still moves the seats to new instances.
-- The table's own `events` stay for the screen and the rules (`publicView`, `getVotes`) and follow `limits` as before; they are no longer the seats' memory. They still pass through the table on the way out: an event evicted before the next AI call never reaches the stream, and text is cut to `maxTextChars` (default 240). Set `limits` so a whole round between two AI calls fits, for example `{ maxTextChars: 600, maxStateBytes: 48000 }` for 500-character player speeches.
-- The platform does not compact a stream history: a seat whose history no longer fits its `contextBudget` is refused before anything is charged (`game-core` marks the row `reason: 'context_full'`). Size `contextBudget` for the longest match.
+```json
+{ "id": "ai-1", "name": "AI 1", "preset": "contexts/table.preset.json", "history": "append", "assembly": "platform", "playerLore": "deny", "playerPersona": "omit", "tools": ["speak"] }
+```
+
+Create `my-game/contexts/table.preset.json`. Both AIs share these instructions:
+
+```json
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "You are one player at a table. The input is JSON: delta lists what you have heard since your last turn. Answer in character by calling speak once, with one or two sentences in the language of the other players." },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [{ "character_id": 0, "order": [{ "identifier": "main", "enabled": true }, { "identifier": "chatHistory", "enabled": true }, { "identifier": "input", "enabled": true }] }]
+  },
+  "selection": { "profileId": 0 }
+}
+```
+
+Add the tool below to the `tools` array in `my-game/card.json`:
+
+```json
+[
+  {
+    "name": "speak",
+    "description": "Say one or two sentences to the table.",
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "maxLength": 200 } }
+    }
+  }
+]
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
 
 ```js
-const definition = {
-  // ...
-  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
-  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
-  branch: (state, { execution, channels }) => {
-    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
-    return state;
-  },
-  steps: {
-    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
-      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
-  },
-};
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTableState, attachTable, defineTableStep, deriveRunId } = await use('multi-context-table');
+
+  const speak = {
+    type: 'object', additionalProperties: false, required: ['text'],
+    properties: { text: { type: 'string', maxLength: 200 } },
+  };
+  const seatStep = (seatId, context) => defineTableStep({ seatId, context, tool: 'speak', purpose: 'speak' });
+
+  const game = createGame({
+    id: 'table-demo',
+    saveVersion: 1,
+    initial(seed) {
+      const state = {
+        table: createTableState({
+          runId: deriveRunId(seed, 1),
+          seats: [
+            { seatId: 's1', isHuman: true, label: 'You', channels: ['public'] },
+            { seatId: 's2', isHuman: false, contextId: 'ai-1', label: 'AI 1', channels: ['public', 'secret'] },
+            { seatId: 's3', isHuman: false, contextId: 'ai-2', label: 'AI 2', channels: ['public'] },
+          ],
+        }),
+      };
+      attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'secret', speaker: 'system', text: 'Only you know this: the key is under the flowerpot.' });
+      return state;
+    },
+    commands: {
+      say: {
+        description: 'The player speaks to the whole table',
+        sources: ['player'],
+        schema: speak,
+        apply(state, { text }) {
+          attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's1', text });
+          return [{ type: 'table:said' }];
+        },
+      },
+      turnOf: {
+        description: 'Give the turn to one AI seat',
+        sources: ['system'],
+        schema: { type: 'object', additionalProperties: false, required: ['seat'], properties: { seat: { type: 'string' } } },
+        apply(state, { seat }) {
+          attachTable(state.table).beginSeatTurn(seat);
+          return [{ type: 'table:turn' }];
+        },
+      },
+      speak: {
+        description: 'The AI seat whose turn it is speaks',
+        sources: ['model'],
+        schema: speak,
+        apply(state, { text }) {
+          const table = attachTable(state.table);
+          table.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: table.requireActiveSeat(), text });
+          table.endSeatTurn({ advanceCursor: true });
+          return [{ type: 'table:said' }];
+        },
+      },
+    },
+    steps: { speak_s2: seatStep('s2', 'ai-1'), speak_s3: seatStep('s3', 'ai-2') },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<ul></ul><button data-seat="s2">AI 1</button> <button data-seat="s3">AI 2</button><h3>What each of them heard</h3><p id="s2"></p><p id="s3"></p>';
+  const $ = (q) => root.querySelector(q);
+
+  const draw = () => {
+    const table = attachTable(game.state.table);
+    $('ul').replaceChildren(...table.publicView().events.map((event) => {
+      const line = document.createElement('li');
+      line.textContent = `${event.speaker}: ${event.text}`;
+      return line;
+    }));
+    for (const seat of ['s2', 's3']) {
+      $('#' + seat).textContent = `${table.getSeat(seat).label}: ${table.getPrivateTranscript(seat).map((event) => event.text).join(' / ')}`;
+    }
+  };
+  game.on('state:change', draw);
+
+  for (const button of root.querySelectorAll('button')) {
+    button.onclick = async () => {
+      const { seat } = button.dataset;
+      game.dispatch('turnOf', { seat }, { source: 'system' });
+      await game.turn.run([attachTable(game.state.table).buildTurnStep(seat, { step: 'speak_' + seat })]);
+    };
+  }
+
+  if (!(await game.save.restore())) {
+    game.save.startNew();
+    game.dispatch('say', { text: 'Morning, everyone. Did anyone hear a noise last night?' });
+  }
+  draw();
+}
 ```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** At the top are the messages everyone can see, followed by two buttons. Press “AI 1” or “AI 2” and that one speaks. Under “What each of them heard”, the record of AI 1 has one extra line, the secret about the key, and the record of AI 2 does not. This section is there to show you the difference; do not display it in a real game. The AI in the preview is simulated and costs no credits.
 
 ## API
 
-### State creation and attachment
+### Setup
 
 | Function | Description |
 |---|---|
-| `createTableState({ runId, seats, limits?, channel? })` | Creates a plain-JSON `TableState` ready for `game-core` `initial(seed)`; `channel: true` records into the card stream |
-| `attachTable(tableState)` | Attaches table methods directly to an existing `TableState` or `apply(draft)` mutable draft |
-| `createMultiContextTable(configOrState)` | Creates a standalone table from config or attaches to an existing `TableState` |
-| `restoreMultiContextTable(snapshot)` | Deep-clones and validates a saved `TableSnapshot` (checking seats, cursors, and private-channel audiences) into a new handle |
+| `createTableState({ runId, seats, limits })` | Creates the data for one table, to put in the opening state of `game-core`. Each seat has `seatId`, `isHuman`, `label` and `channels`; an AI seat also needs `contextId`. |
+| `attachTable(state.table)` | Gets the object that operates this table. Get it again inside every action. |
+| `defineTableStep({ seatId, context, tool, purpose, … })` | Creates the AI step for this seat, to put in `steps`. |
+| `deriveRunId(seed, matchNo)` | Makes the ID of this match. Do not hard-code one, or a new match picks up the old memory. |
 
-### Table methods
+### Recording and speaking
 
 | Member | Description |
 |---|---|
-| `pushEvent(event)` | Records an event (`round`, `phase`, `channel`, `speaker`, `text`, optional `kind`, `target`, `visibleTo`, `action`) and freezes its visible audience at write time |
-| `pushBrief(seatId, brief)` | Channel tables: a seat's private brief for the match (object or string, at most 2,048 bytes), never evicted |
-| `channelOutbox(afterSeq, { row?, at? })` | Channel tables: the events after table seq `afterSeq` as `sdk.channel.append` events, with `seqs`, `ids`, `through` and `tail`; `stale` says the table no longer holds the line `at` names (another match or a replaced state). `game-core` calls it through `tableChannel()` |
-| `pushThought(seatId, { round, phase, text, target?, action? })` | Records a private reasoning note locked to `[seatId]` on `private:<seatId>`; never enters another seat's delta or transcript |
-| `recordVote({ round, phase?, voter, target, text?, privateReason? })` | Records a public vote (`voter -> target`, or `null` to abstain; validate alive targets first with `validateSeatTarget`) plus an optional private vote reason |
-| `getVotes(round?)` | Returns structured public votes `[{ seq, round, phase, voter, target, text }]` for the given round, or all rounds when omitted |
-| `getVisibleDelta(seatId)` | Returns frozen new events visible to `seatId` since its last cursor (empty array for eliminated seats) |
-| `recordTurnCursor(seatId, lastSeenSeq, { source })` | Advances `seatId`'s read cursor monotonically within events visible to `seatId`; requires `source` and advances only when `source === 'model'` |
-| `beginSeatTurn(seatId)`, `getActiveSeat()`, `requireActiveSeat()`, `endSeatTurn({ advanceCursor? })`, `advanceCursor(seatId)` | Binds the acting AI seat in state so model tools cannot spoof another seat, advances the cursor only on committed model turns (pass `advanceCursor: false` on fallback), and lets `endSeatTurn` close quietly on self-elimination or unbound fallback |
-| `buildVars(seatId, extra?)` | Builds plain-JSON `vars` with `seatId`, `runId`, `instanceKey`, `alive`, `aliveSeats`, `cursor`, `lastSeenSeq`, `evictedThroughSeq`, `deltaTruncated`, `delta`, and card-provided `extra` (rejects author-secret and unsafe prototype keys) |
-| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | Builds snapshot input `{ brief, chronicle, now }`: `chronicle` is the events the seat could see (up to elimination; `row` shapes each line), `now` adds `alive`, `aliveSeats` and `unseen`; author-secret keys are refused here too |
-| `buildTurnStep(seatId, { step, input?, actorLabel? })` | Builds `{ step, input?, instance, actorLabel }` for `community/game-turn-ux` and `game.turn.run`; throws on human or eliminated seats |
-| `getPrivateTranscript(seatId, opts?)` | Returns chronological events visible to `seatId` (up to elimination) for post-game review (`opts`: `privateOnly`, `kinds`, `round`, `phase`) |
-| `publicView()` | Returns a public-only projection (public events, votes, seat status) safe for UI and `game-core` `project(state)` without exposing private channels or notes |
-| `eliminateSeat(seatId)` | Marks a seat eliminated: stops future deltas and turn steps while keeping its transcript up to elimination |
-| `setSeatChannels(seatId, channels)` | Updates `seatId`'s channel whitelist for future events only (never widens past events) |
-| `resetRun(newRunId, newSeats?)` | Starts a fresh match with a new `runId`, clearing events and cursors and rotating every AI `instanceKey` (a channel table keeps its instances) |
-| `branchRun(newRunId, { rotate? })` | Continues the same match under a new `runId` after a save is loaded: keeps the events, gives every AI seat a new `instanceKey` and resets cursors so each seat hears what it can see again, without the turns the load replaced. Call it from game-core `definition.branch`. A channel table only takes the new `runId` (its seats follow the stream) unless `rotate: true`; pass `rotate: !channels` from game-core's `branch` |
-| `snapshot()`, `restore(snapshot)` | Exports or restores a deep-cloned plain-JSON snapshot |
-| `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | Read-only getters and table-bound target validation |
+| `pushEvent({ round, phase, channel, speaker, text })` | Records something that happened. Seats on that channel can see it; `visibleTo` can name seats directly. |
+| `pushThought(seatId, { round, phase, text })` | Records a thought only this seat knows. |
+| `recordVote({ round, voter, target, privateReason })`, `getVotes(round)` | Record and read public votes. A `target` of `null` means abstaining. |
+| `beginSeatTurn(seatId)` | Starts this AI seat’s turn. |
+| `requireActiveSeat()` | Gets whose turn it is, inside an action the AI uses. Do not trust the seat the AI reports. |
+| `endSeatTurn({ advanceCursor: true })` | Completes the turn; next time the seat gets only newer content. Pass `false` when using a fallback result. |
+| `buildTurnStep(seatId, { step, input })` | Builds the step to give to `game.turn.run`. |
 
-### Standalone helpers
+### Reading and managing
 
-| Export | Description |
+| Member | Description |
 |---|---|
-| `tableChannel({ selectTable?, row? })` | The `game-core` `definition.channel` for a channel table |
-| `defineTableStep(options)` | Creates a `game-core` `StepDef` (with `input: 'snapshot'`, pass `brief` and `now` and `vars` comes from `buildSeatInput`; with `input: 'channel'`, `vars` is `now` plus `seatId`, `alive` and `aliveSeats`, or `withoutChannel` when the host has no stream) locked to `channel: 'context'` and `replay: 'none'`, wiring `vars` and `fallback` to `TableState`, and passing `repairHint(state, input, spec)` on to game-core (1.5.0, the step's own line when a call must be repaired, e.g. which kind and fields) (uses `activeSeat` for single-step turns, pass explicit `seatId` for multi-step `game.turn.plan([stepA, stepB])`; `fallback` degrades without throwing) |
-| `deriveRunId(seed, matchNo?)` | Deterministically derives a server-safe `runId` from `seed` and match number so consecutive matches never collide |
-| `redactTableState(tableState)` | Standalone shortcut for `attachTable(tableState).publicView()` |
-| `validateSeatTarget(target, allowedSeatIds, options?)` | Checks that a target is alive, allowed, and non-self, falling back deterministically via `ctx.rng` (or `'abstain'` / `'first'`) |
-| `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | Converts `community/ai-player-roster` `getState()` into `TableSeatConfig[]` (skips empty seats and omits `promptVars`) |
-| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | Asserts in tests that `contextDecl.history` fits the step (`'append'` for delta steps, `'none'` for snapshot steps, a stream selecting `public` and the seat for channel steps) and every step in `def.steps` sets `replay: 'none'` |
-| `makeInstanceKey(runId, seatId)`, `channelInstanceKey(contextId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION`, `CHANNEL_PUBLIC_TAG`, `CHANNEL_TEXT_MAX_BYTES`, `CHANNEL_APPEND_MAX` | Collision-free server-safe `instanceKey` builder (`^[A-Za-z0-9_-]{1,64}$`) and constants |
+| `publicView()` | Only public messages, votes and seat status. Use this on screen. |
+| `getPrivateTranscript(seatId)` | Everything one seat knows, for a recap after the game. |
+| `getSeats()`, `getAliveSeats()`, `validateSeatTarget(…)` | Read the seats, and check whether the target an AI picked is allowed. |
+| `eliminateSeat(seatId)`, `setSeatChannels(seatId, channels)` | Put a seat out; change which channels it sees from then on. |
+| `resetRun(runId)`, `branchRun(runId)` | Start a new match; after loading a save, continue under a new ID. |
+| `snapshot()`, `restore(data)` | Export and restore. Not needed when the table lives in the `game-core` state. |
 
-### State size bounds
+With `community/ai-player-roster`, use `seatsFromRoster(roster)` to create the seats directly.
 
-To fit reliably within `official/game-core`'s 64 KiB save storage, `TableState` applies deterministic count and byte limits by default (configurable via `limits` in `createTableState`):
+`limits` changes how much is kept: `maxEvents` (120), `maxStateBytes` (32768), `maxTextChars` (240), `maxThoughtChars` (160). Over the limit, the oldest entries are removed first, and text that is too long is cut off.
 
-| Limit | Default | Behavior |
-|---|---|---|
-| `maxEvents` | `120` | Drops oldest events FIFO while keeping `seq` monotonic and updating `evictedThroughSeq` |
-| `maxStateBytes` | `32768` | Enforces a UTF-8 JSON byte limit on `TableState`, dropping oldest events FIFO and flagging `deltaTruncated` in `buildVars` |
-| `maxTextChars` | `240` | Truncates event text cleanly with `…` without splitting surrogate pairs |
-| `maxThoughtChars` | `160` | Truncates private note text cleanly with `…` |
-| `maxMetaBytes` | `512` | Rejects oversized `action.meta` objects (`phase`/`kind`/`action.kind` <= 48 chars, `seat.label` <= 64 chars, non-null `target` must be a known `seatId`) |
+For a livestream-style shared record (`tableChannel`, `pushBrief`, `channelOutbox`), check functions for testing and other options, see the [developer notes](https://github.com/hearthroom/components-community/blob/main/components/multi-context-table/AGENTS.md) (in English).
 
-## FAQ
+## Errors
 
-**Does widening a seat's channels mid-game reveal earlier private messages?**
-No. Every event freezes its allowed audience when `pushEvent` writes it. Changing a seat's channels later only applies to new events.
+Wrong usage throws straight away. An error thrown inside an action means the action does not take effect:
 
-**Can post-game memory review or replay expose private roles, notes, Lorebooks, or card prompts?**
-No, provided you keep secrets inside the table: expose only `publicView()` to UI and `project(state)`, never put private targets or notes in public command events or public state, and keep `replay: 'none'` on every step (`assertAllStepsIsolated(def.steps)`). `buildVars` also rejects author-secret keys (see `FORBIDDEN_VAR_KEYS`).
+| Message | Cause and fix |
+|---|---|
+| `seats must list at least one seat` | There are no seats. |
+| `seat … needs boolean isHuman` | Every seat needs `isHuman: true` or `false`. |
+| `no active seat turn in progress — call beginSeatTurn(seatId)…` | `beginSeatTurn` was not called first. |
+| `human seat "…" does not run an AI turn` | You cannot ask the AI to speak for a human seat. |
+| `eliminated seat "…" cannot begin an AI turn` | This seat is already out. |
+| `StepDef must set replay: "none"…` | Create the step with `defineTableStep`. |
 
-**How do I keep a new match or checkpoint rewind from inheriting old AI memory?**
-Derive each match's `runId` with `deriveRunId(seed, matchNo)` and call `resetRun(nextRunId)` on a new match so every AI seat gets a fresh collision-free `instanceKey`. `official/game-core` does not call `sdk.context.truncate` on checkpoint rewind, so cards that rewind with `history: "append"` should call `sdk.context.truncate` per AI seat or rotate `runId` with `resetRun` (up to 64 instances per context declaration).
+**If updating an old card gives `conflicting sources for game-core`:** versions up to 1.5.1 used the community core, which cannot be installed alongside the current one. Run these three lines in order. Until then the card has not been changed and works as before.
 
-**Does `history: "append"` block new players with starter credits at admission?**
-No. On fresh seats and turns whose history is still below the memory compaction threshold, platform admission only checks the current request itself and adds no compaction allowance, so new players with only starter credits can take AI turns normally. Once a seat's history approaches the compaction threshold, admission includes a compaction allowance scaled to that context's declared `contextBudget` and current history length rather than the model's full window, and final billing always settles on actual usage. For short tabletop matches, setting a right-sized `contextBudget` per seat (such as `12000`–`16000` instead of the `64000` default) keeps compaction turns light on player balances.
+```sh
+hearthroom component remove community/multi-context-table --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/multi-context-table --dir my-game
+```
+
+## Limits and FAQ
+
+**An AI still said something it should not know?**
+First check what it actually received with `getPrivateTranscript(seatId)`. The usual causes are a wrong channel, or a secret written into the shared instructions.
+
+**Does each AI need its own file?**
+Yes, one each in `contexts/`. They can share the same preset for instructions.
+
+**Can players see the secrets?**
+A screen that uses only `publicView()` does not show them. But the whole state is in the player’s browser, where someone with technical skills can find it. Do not put in anything that would ruin things if it were seen.
+
+**In a long game, will the AI forget the beginning?**
+Only the latest 120 entries are kept here, but the AI’s own conversation history is still there. You can record important things again on a new day.

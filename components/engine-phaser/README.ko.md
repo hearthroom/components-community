@@ -1,98 +1,187 @@
-# Phaser 2D 게임 엔진
+# Phaser 2D 엔진
 
-이 컴포넌트(`community/engine-phaser`)를 쓰면 널리 쓰이는 2D 웹 게임 엔진인 Phaser로 전체 화면 게임을 그릴 수 있어요. 점수, 규칙, 저장은 `official/game-core`가 맡고, Phaser는 현재 상태를 화면에 그리며 클릭을 조작 명령으로 바꾸는 역할만 담당해요. 화면 크기 조절, 백그라운드 일시 정지, 모바일 첫 탭 오디오 잠금 해제, 종료 시 정리까지 알아서 처리해 줘요.
+Phaser 4로 전체 화면 2D 게임 화면을 만들어요. Phaser를 게임 규칙에 연결해 줘서, 상태에 맞춰 그림을 그리면 플레이어의 터치가 명령이 돼요. 화면 크기 맞춤, 백그라운드로 가면 일시 정지, 휴대폰에서 첫 터치 뒤에 소리 내기, 나갈 때 정리하기는 이미 처리되어 있어요. Phaser 본체도 들어 있어서 따로 내려받지 않아도 돼요.
 
-패키지에는 Phaser 4.3.0 본체, 연동 래퍼, 바로 플레이할 수 있는 항구 예제 화면(`dist/templates/harbor.mjs`에서 `harborScene`과 항구 게임 정의를 내보냄, 자세한 내용은 `community/template-harbor` 참고)이 함께 들어 있어요.
+점수, 규칙, 저장은 `game-core`가 맡고, 이 컴포넌트는 화면만 그려요.
 
-**언제 쓰나요**: 스프라이트, 타일 맵, 가벼운 물리, 트윈 애니메이션이 있는 2D 게임에 잘 맞아요. 3D는 `community/engine-three`를 쓰세요. 버튼, 텍스트, 카드처럼 일반 웹 요소만으로 충분한 게임이라면 두 엔진 모두 필요 없어요.
+**언제 쓰나요**: 캐릭터 이동, 충돌, 애니메이션이 있는 2D 게임에 알맞아요. 글과 버튼만 있는 게임은 일반 웹 요소로 충분하고, 3D는 `community/engine-three`를 쓰세요.
 
-![community/engine-phaser로 렌더링한 2D 항구 예제 화면](media/harbor-2d.webp)
+![engine-phaser로 그린 작은 항구 게임](media/harbor-2d.webp)
 
-*`community/engine-phaser`로 렌더링한 2D 항구 예제 화면*
+*engine-phaser로 그린 작은 항구 게임*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `official/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-phaser@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/phaser.esm.min.js`는 `engine/phaser`, `dist/index.mjs`는 `engine/adapter`처럼 짧은 키 이름으로 바꿔 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const Phaser = (await import(url('engine/phaser'))).default;
-const { createPhaserAdapter } = await import(url('engine/adapter'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const scene = {
-  preload(ctx) { ctx.load('boat'); },              // 에셋 매니페스트의 키 이름
-  create(ctx) {
-    const { boat } = ctx.game.state;
-    ctx.sprite = ctx.scene.add.image(boat.x * 64, boat.y * 64, 'boat');
-    ctx.scene.input.on('pointerdown', (p) => ctx.dispatch('move', { x: p.x, y: p.y }));
-  },
-  onEvents(ctx, events) {
-    for (const e of events) if (e.type === 'boat:moved') ctx.sprite.setPosition(e.x * 64, e.y * 64);
-  },
-};
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/engine-phaser --dir my-game
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `official/game-core`의 `createGame`으로 만든 인스턴스예요.
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+새 카드에는 `game-core`가 이미 들어 있어서 따로 설치하지 않아도 돼요.
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createPhaserAdapter } = await use('engine-phaser');
+  const { default: Phaser } = await use('engine-phaser', 'dist/phaser.esm.min.js');
+
+  const game = createGame({
+    id: 'coin-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one coin',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.coins += 1;
+          return [{ type: 'coin:collected' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  const scene = {
+    create(ctx) {
+      const { width, height } = ctx.scene.scale;
+      ctx.label = ctx.scene.add.text(20, 20, '', { fontSize: '24px', color: '#ffffff' });
+      ctx.coin = ctx.scene.add.circle(width / 2, height / 2, 48, 0xf2c14e).setInteractive();
+      ctx.coin.on('pointerdown', () => ctx.dispatch('collect', {}));
+      ctx.label.setText('코인 ' + ctx.game.state.coins);
+    },
+    onEvents(ctx) {
+      ctx.game.save.checkpoint();
+      ctx.label.setText('코인 ' + ctx.game.state.coins);
+      ctx.scene.tweens.add({ targets: ctx.coin, scale: 1.2, duration: 90, yoyo: true });
+    },
+  };
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="position:relative;height:100dvh"></div>';
+
+  if (!(await game.save.restore())) game.save.startNew();
+  const adapter = createPhaserAdapter({ Phaser, sdk, scene, config: { backgroundColor: '#1b2440' } });
+  await adapter.mount(root.firstChild, game);
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. 두 번째 인수로 컴포넌트 안의 다른 파일을 지정해요. Phaser 본체는 `dist/phaser.esm.min.js`에 있어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 짙은 파란색 화면 가운데에 코인 하나가 있고, 왼쪽 위에 ‘코인 0’이 보여요. 코인을 누를 때마다 숫자가 1 늘고 코인이 통통 튀면서 한 번씩 저장돼요. 새로고침해도 숫자는 남아 있어요.
 
 ## API
 
 ### `createPhaserAdapter(options)`
 
-씬 정의와 환경 SDK를 연결한 Phaser 컨트롤러를 만들어요.
-
-| 매개변수 | 필수 | 설명 |
+| 옵션 | 필수 | 설명 |
 |---|---|---|
-| `Phaser` | 예 | `engine/phaser`에서 불러온 Phaser 4 모듈 |
-| `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체 |
-| `scene` | 예 | 씬 라이프사이클 콜백 객체(아래 표 참고) |
-| `config` | 아니오 | `backgroundColor`, `scale.min`, `scale.max` 등 Phaser 설정에 합쳐질 옵션. 크기 조절은 컨테이너 맞춤 고정이며 이미지는 모두 CORS로 불러와요 |
+| `Phaser` | 예 | `dist/phaser.esm.min.js`에서 불러온 Phaser예요. |
+| `sdk` | 예 | 플랫폼 인터페이스예요. |
+| `scene` | 예 | 직접 만드는 장면이에요. 아래 표를 보세요. |
+| `config` | 아니요 | `backgroundColor`처럼 Phaser 설정에 더할 옵션이에요. 크기 조절 방식은 항상 컨테이너를 따라가요. |
 
-### `scene` 콜백
+### 장면
 
-| 함수 | 호출 시점 |
+| 함수 | 실행되는 때 |
 |---|---|
-| `create(ctx)` | 필수. `ctx.game.state`에 맞춰 화면 오브젝트를 생성해요 |
-| `preload(ctx)` | `create` 전에 실행. `ctx.load(key)`로 에셋을 예약해요 |
-| `update(ctx, time, delta)` | 일시 정지 상태가 아닐 때 매 프레임 실행돼요 |
-| `onEvents(ctx, events)` | 명령 실행으로 발생한 이벤트 목록을 받아요 |
-| `rebuild(ctx, state)` | 불러오기, 되감기, 대화 전환 후 복원될 때 실행돼요. 생략하면 씬을 비우고 `create`를 다시 호출해요 |
-| `snapshotTransient(ctx)`, `restoreTransient(ctx, data)` | 다시 마운트할 때 게임 상태 밖의 일시 연출을 유지해요 |
+| `create(ctx)` | 필수예요. `ctx.game.state`에 맞춰 그려요. |
+| `preload(ctx)` | `create`보다 먼저 실행돼요. `ctx.load(key)`로 에셋을 불러오세요. |
+| `onEvents(ctx, events)` | 명령이 끝난 뒤, 그 명령에서 생긴 이벤트를 받아요. |
+| `update(ctx, time, delta)` | 매 프레임 실행돼요. 일시 정지 중에는 실행되지 않아요. |
+| `rebuild(ctx, state)` | 저장을 불러오거나 되감은 뒤에 실행돼요. 작성하지 않으면 장면을 비우고 `create`를 다시 실행해요. |
+| `snapshotTransient(ctx)`, `restoreTransient(ctx, data)` | 화면을 접었다가 다시 열 때, 게임 상태에 없는 효과를 유지해요. 자동으로 실행되지 않아요. 접기 전에 `adapter.snapshotTransient()`를 호출해 데이터를 받고, 다시 연 뒤에 `adapter.restoreTransient(data)`로 되돌려 놓으세요. |
 
-`ctx`에는 `scene`(Phaser 씬), `Phaser`, `game`, `adapter`, `dispatch(name, args)`(플레이어 명령 전송), `url(key)`, `load(key, kind?)`(매니페스트에서 이미지·오디오·JSON 불러오기)가 들어 있어요.
+`ctx`에는 `scene`(Phaser 장면), `Phaser`, `game`, `adapter`, `dispatch(name, args)`, `url(key)`, `load(key, kind?)`가 있어요.
 
-### 반환 객체 멤버
+### 반환되는 객체
 
-| 메서드 | 설명 |
+| 멤버 | 설명 |
 |---|---|
-| `mount(el, game)` | 지정한 컨테이너 요소 `el` 안에서 Phaser를 시작해요 |
-| `unmount()` | Phaser를 종료하고 리소스를 정리해요 |
-| `pause()`, `resume()` | 게임 루프와 오디오를 멈추거나 재개해요 |
-| `resize()` | 캔버스 크기를 현재 컨테이너에 맞춰 즉시 조정해요 |
-| `setMuted(on)` | 음소거를 전환해요 |
+| `await mount(element, game)`, `unmount()` | 요소 안에서 시작하고, 치워요. 요소에는 높이가 있어야 해요. |
+| `pause()`, `resume()` | 일시 정지하고, 다시 이어서 해요. |
+| `resize()` | 바로 컨테이너 크기에 맞춰요. |
+| `setMuted(on)` | 음소거해요. |
 
-## 자주 묻는 질문
+## 오류 처리
 
-**씬 안에서 `game.state`를 직접 바꿔도 되나요?**
-직접 바꾸지 말고 `ctx.dispatch(name, args)`로 명령을 보내세요. 상태를 직접 건드리면 리플레이 결과와 화면이 달라질 수 있어요.
+| 메시지 | 원인과 해결 |
+|---|---|
+| `createPhaserAdapter: Phaser is required` | `Phaser`를 넘기지 않았거나, 불러온 파일이 `dist/phaser.esm.min.js`가 아니에요. 불러온 결과의 `default`를 쓰세요. |
+| `createPhaserAdapter: scene.create is required` | 장면에 `create` 함수가 없어요. |
+| `engine-phaser: unsupported asset kind …` | `ctx.load`는 `image`, `audio`, `json`만 지원해요. 다른 파일은 `ctx.url(key)`로 URL을 받아 직접 불러오세요. |
 
-**레이아웃이 바뀌었을 때 캔버스 크기는 어떻게 맞추나요?**
-다음 턴 입력을 열기 전에 `adapter.resize()`를 호출하세요. Phaser의 `scale.refresh()`는 직접 호출하지 마세요.
+이미지나 소리를 불러오지 못해도 게임은 멈추지 않아요. 장면의 `onEvents`가 `asset:error` 이벤트를 받아요.
 
-**백그라운드 일시 정지, 오디오 잠금 해제, 종료 정리를 직접 짜야 하나요?**
-아니요. 페이지가 숨겨지면 자동으로 일시 정지하고, 첫 탭에 오디오 잠금을 풀며, `stage:close`와 `dispose`를 받으면 자동으로 정리해요.
+**예전 카드를 업데이트할 때 `conflicting sources for game-core` 메시지가 나오면**: 1.0.4 이하 버전은 커뮤니티 버전 코어를 써서 지금의 코어와 함께 설치할 수 없어요. 아래 세 줄을 순서대로 실행하면 돼요. 실행하기 전까지는 카드가 바뀌지 않아 그대로 쓸 수 있어요.
 
-**직접 만든 닫기 버튼으로 닫았더니 정리가 안 돼요.**
-`sdk.stage.close()`를 직접 호출하면 `stage:close` 이벤트가 전달되지 않아요. `community/game-barrier`의 닫기 버튼을 쓰면 정리까지 함께 처리돼요.
+```sh
+hearthroom component remove community/engine-phaser --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-phaser --dir my-game
+```
 
-**스크립트와 이미지를 왜 모두 에셋 매니페스트로 불러오나요?**
-매니페스트를 거치면 같은 카드가 사이트 보관소와 GitHub 호스팅 어느 쪽에서도 그대로 동작해요.
+## 제한과 자주 묻는 질문
+
+**화면이 비어 있나요?**
+화면을 담는 요소에 높이가 없어요. 예제에서는 `height:100dvh`로 페이지를 가득 채워요.
+
+**장면에서 `game.state`를 직접 바꿔도 되나요?**
+안 돼요. `ctx.dispatch`로 명령을 보내세요. 직접 바꾼 내용은 저장되지 않고 화면에도 알려지지 않아요.
+
+**이미지는 어디에 두나요?**
+`assets/` 아래에 두고 `hearthroom media manifest my-game`을 실행한 다음, 에셋 목록에 있는 이름으로 `ctx.load`를 호출하세요.
+
+**직접 만든 닫기 버튼을 눌렀는데 게임이 뒤에서 계속 돌아가나요?**
+`sdk.stage.close()`는 컴포넌트에 알려 주지 않아요. `community/game-barrier`의 `closeButton()`을 쓰세요.

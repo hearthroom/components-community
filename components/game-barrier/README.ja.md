@@ -1,125 +1,180 @@
-# 全画面ゲームの戻るボタンと案内画面
+# 戻るボタンとエラー表示
 
-全画面ゲームを開くと会話ページ全体が覆われ、サイト標準の戻るボタンも隠れます。このコンポーネント（`community/game-barrier`）は、全画面ゲームに必要な 5 つの UI をまとめて用意します。会話へ戻るボタン、ゲームを閉じたあとの「ゲームに戻る」入口、AI ターンが終わらなかったときの案内、セーブがないときの復元ダイアログ、必要な AI 機能が使えないときの説明画面です。
+全画面のゲームは会話ページ全体を覆うので、サイトの戻るボタンも見えなくなります。このコンポーネントは、プレイヤーに必要なものを補います。会話に戻るボタン、閉じたあとの「ゲームに戻る」の入口、AI が完了しなかったときの説明、セーブが見つからないときの選択肢です。5 つの言語が組み込まれていて、配色は会話ページに合わせます。
 
-すべての画面は繁体字中国語、簡体字中国語、英語、日本語、韓国語の 5 言語に対応しています。配色の大部分は会話ページのテーマやライト／ダークモードに自動で追従します。
+ゲームのルールは扱わず、AI が考えている間の進み具合も表示しません。
 
-**使いどころ**：`official/game-core` を使って全画面で開くゲームカードなら導入をおすすめします。メッセージ内の小さなカードだけで完結するゲームには不要です。
+**使いどころ**：全画面に広がるゲームカードに向いています。メッセージ内に小さなカードを表示するだけで、全画面にしないカードには不要です。
+
+![全画面ゲームを閉じたあと、入力欄の上に出る「ゲームに戻る」の入口](media/back-to-game.webp)
+
+*全画面ゲームを閉じたあと、入力欄の上に出る「ゲームに戻る」の入口*
 
 ## インストール
+
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/game-barrier --dir my-game
 hearthroom media manifest my-game
 ```
 
-インストール時に `official/game-core` も一緒に入ります。2 行目を実行したあと、素材マニフェストで `dist/index.mjs` に短いキー名（例：`barrier`）を付けておくとコードから読み込みやすくなります。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-```js
-const { createBarrier } = await import(url('barrier'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const barrier = createBarrier({
-  sdk, game, root,                          // root：ゲーム画面内の position 指定済みコンテナ
-  mount: () => adapter.mount(host, game),   // 「ゲームに戻る」を押したときに再実行されます
-  unmount: () => adapter.unmount(),
-  onNewGame: () => startNewGame(),          // これを渡すと会話履歴からの復元が有効になります
-});
-header.prepend(barrier.closeButton({ onClose: saveDraft }));
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-await game.save.restore();
-await barrier.whenPlayable();               // 会話が閲覧専用、または追加 AI 呼び出しが停止中ならここで待機
-await adapter.mount(host, game);
-barrier.mounted();
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/game-barrier --dir my-game
 ```
 
-`createBarrier` は `game.save.restore()` や `game.turn.resume()` より前に呼び出してください。ページを再読み込みしたときに途中の AI ターンが残っていても、案内画面がすぐ引き継げます。
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
 
-## プレイヤーに表示される画面
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-| 状況 | 表示される画面 |
-|---|---|
-| 必要な AI 機能が使えない（カードが非公開・制限中・利用不可になった過去会話を開いた、または追加 AI 呼び出しが一時停止中など） | 全画面の説明パネル（会話へ戻るボタン付き） |
-| AI ターンが失敗した、または結果が未確定 | 「ゲームに戻る」付きダイアログ。未送信が確定していて `onRetry` を渡している場合は「もう一度試す」も表示 |
-| この会話にセーブがない | 「会話履歴から復元」または「新しく始める」の選択 |
-| 会話履歴に過去の進行があるかもしれない | ゲームを中断しない復元案内バーを画面上部に表示 |
-| 全画面ゲームを閉じたあと | 入力欄の上に「ゲームに戻る」入口を表示 |
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
 
-全画面の案内パネルには左上に会話へ戻るボタンが自動で付きます。パネルが画面を覆っている間、カード自前の閉じるボタンは一時的に隠れます。
+```js
+export async function start({ sdk, manifest, url, use }) {
+  const { createGame } = await use('game-core');
+  const { createBarrier } = await use('game-barrier');
+  const { default: definition } = await import(url('game/definition.mjs'));
+  const game = createGame(definition, sdk, { assetManifest: manifest });
 
-![ゲーム内の AI が使えないときの「今は遊べません」案内画面](media/cant-play.webp)
+  sdk.stage.open('full');
+  const stage = sdk.stage.el();
+  const root = document.createElement('div');
+  root.style.cssText = 'position:relative;height:100dvh;padding:12px';
+  stage.replaceChildren(root);
 
-*ゲーム内の AI が使えないときの「今は遊べません」案内画面*
+  const view = document.createElement('div');
+  view.innerHTML = '<p></p><button style="min-height:44px">集める</button>';
+  const [count, button] = view.children;
+  const draw = () => {
+    count.textContent = game.state.count + ' / 5';
+    button.disabled = game.state.count === 5;
+  };
+  button.onclick = () => {
+    if (game.dispatch('collect', {}).ok) game.save.checkpoint();
+  };
+  game.on('state:change', draw);
 
-![AI ターンが終わらなかったときの「完了できませんでした」ダイアログ（「もう一度」と「ゲームに戻る」）](media/not-finished.webp)
+  const barrier = createBarrier({
+    sdk,
+    game,
+    root,
+    mount: () => { root.append(view); draw(); },
+    unmount: () => view.remove(),
+    onNewGame: () => game.save.startNew(undefined, { replace: true }),
+  });
+  root.append(barrier.closeButton());
 
-*AI ターンが終わらなかったときの「完了できませんでした」ダイアログ（「もう一度」と「ゲームに戻る」）*
+  if (!(await game.save.restore())) game.save.startNew();
+  await barrier.whenPlayable();
+  root.append(view);
+  draw();
+  barrier.mounted();
+}
+```
 
-![セーブデータが見つからないときの「会話履歴から復元」／「新しいゲームをはじめる」選択画面](media/restore.webp)
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
 
-*セーブデータが見つからないときの「会話履歴から復元」／「新しいゲームをはじめる」選択画面*
+**4. 素材リストを更新して、プレビューを開きます。**
 
-![画面上部に表示される「以前の進行状況があります」復元案内バー](media/restore-strip.webp)
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
 
-*画面上部に表示される「以前の進行状況があります」復元案内バー*
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
 
-![全画面ゲームを閉じたあと、入力欄の上に表示される「ゲームに戻る」入口](media/back-to-game.webp)
-
-*全画面ゲームを閉じたあと、入力欄の上に表示される「ゲームに戻る」入口*
+**表示されるもの**：左上に戻るボタンがあり、下に「0 / 5」と「集める」が表示されます。戻るボタンを押すと会話に戻り、入力欄の上に「ゲームに戻る」が出るので、押すと続きから遊べます。手元のプレビューには会話ページがないため、戻ったあとの入口は非公開カードに push して確認してください。
 
 ## API
 
 ### `createBarrier(options)`
 
-案内 UI のコントローラーを作り、ゲーム状態に紐づけます。
-
-| パラメータ | 必須 | 説明 |
+| オプション | 必須 | 説明 |
 |---|---|---|
-| `sdk` | はい | ゲーム環境から渡される SDK オブジェクト |
-| `game` | はい | `official/game-core` で作成したゲームインスタンス |
-| `root` | はい | position を指定したコンテナ要素。案内パネルはこの上に重なります |
-| `mount()` | はい | ゲーム画面を描画する関数。「ゲームに戻る」から戻ったときも呼ばれます |
-| `unmount()` | はい | ゲーム画面を片付ける関数 |
-| `onNewGame()` | いいえ | この会話で新しく始める関数。コアが拒否したときは `false` を返します。渡すと履歴復元が有効になります |
-| `onRetry()` | いいえ | AI ターンが未送信と確定したときに「もう一度試す」ボタンを追加します |
-| `needs` | いいえ | ゲームが必要な機能の配列。既定値は `['contexts']`。追加 AI 呼び出しを使わないカードは `[]` を渡します |
-| `canRestore()` | いいえ | カード独自の復元チェック。`false` を返すと復元案内を保留します |
-| `onStripChange(height)` | いいえ | 上部の復元案内バーの表示・非表示が切り替わるときに高さを受け取ります |
-| `text` | いいえ | エクスポートされている `BARRIER_TEXT` の文言を上書きします |
-| `errorPrefix` | いいえ | 各パネルに出す短いエラーコードの接頭辞（既定は `HR`。コードは `community/game-turn-ux` と共通で、例は `HR-NO-CREDITS`） |
+| `sdk`、`game` | はい | プラットフォームの窓口と、`game-core` で作ったゲームです。 |
+| `root` | はい | ゲーム画面の外側の要素です。説明画面はこの上に重なります。`position: relative` か `absolute` を指定してください。 |
+| `mount()`、`unmount()` | はい | ゲーム画面の表示と片付けです。プレイヤーが「ゲームに戻る」から戻ると、`mount()` をもう一度呼びます。 |
+| `onNewGame()` | いいえ | 新しいゲームを始めます。これを渡した場合だけ、セーブが見つからないときに「会話履歴から復元」と「新しいゲームをはじめる」が出ます。始められないときは `false` を返してください。 |
+| `onRetry()` | いいえ | 通常の会話の AI の返信が送られなかったと確定したときに、「もう一度」ボタンが追加されます。 |
+| `needs` | いいえ | ゲームに欠かせない機能で、既定は `['contexts']` です。通常の会話だけを使い、AI を別に呼び出さないカードは `[]` を渡します。 |
+| `canRestore()` | いいえ | `false` を返すと、復元の選択肢を一時的に表示しません。 |
+| `onStripChange(height)` | いいえ | 上部の復元の帯が出たり消えたりするときに呼ばれます。`height` は帯の高さです。 |
+| `text` | いいえ | `BARRIER_TEXT` の文言を上書きします。 |
+| `errorPrefix` | いいえ | エラーコードの先頭部分で、既定は `HR` です。 |
 
-### 戻り値のメンバー
+### 返されるオブジェクト
 
 | メンバー | 説明 |
 |---|---|
-| `whenPlayable()` | `needs` の機能がすべて揃うまで待機します。初回読み込み時は履歴復元の確認も最大約 3 秒待ちます |
-| `mounted()` | ゲーム画面の表示が完了したことを伝えます |
-| `closeButton({ className, onClose })` | 会話へ戻るボタンを返します。クリック時に `onClose` を実行し、全画面を閉じて `unmount()` を呼びます |
-| `offerRestore()` | 復元／新規開始ダイアログを手動で開きます |
-| `offerHistoryRestore()` | 上部の復元案内バーを手動で表示します |
-| `blocked` | 全画面の案内パネルが表示中かどうか |
-| `restoreOffered` | 復元案内を表示中かどうか |
+| `closeButton({ className, onClose })` | 会話に戻るボタンです。押すと先に `onClose` を実行し、そのあとゲームを片付けます。 |
+| `await whenPlayable()` | 遊べる状態になってから先へ進みます。遊べない間はここで止まり、説明を表示します。 |
+| `mounted()` | ゲーム画面を表示したことをコンポーネントに知らせます。 |
+| `offerRestore()`、`offerHistoryRestore()` | 復元のダイアログを開きます。上部の復元の帯を表示します。 |
+| `blocked`、`restoreOffered` | 説明画面がゲームを覆っているか、復元するかを尋ねているかを示します。 |
 
-## よくある質問
+順番が大切です。`createBarrier` は `game.save.restore()` より前に呼んでください。そうしないと、再読み込み後に未完了のステップを引き継げません。
 
-**案内パネルの位置がずれる、または画面全体に広がらないときは？**
-`root` に渡した要素へ CSS の `position: relative` または `position: absolute` が設定されているか確認してください。パネルは `root` を基準に配置されます。
+## エラー処理
 
-**上部の復元案内バーがゲームのヘッダーと重なるときは？**
-`root` に CSS 変数 `--hr-game-strip-top`（ヘッダーの高さなど）を設定すると、その分だけ下にずれて表示されます。
+次の場合はコンポーネントが対応するので、画面を自分で作る必要はありません。
 
-**ゲームを閉じたあと「ゲームに戻る」が出ないときは？**
-`sdk.stage.close()` を直接呼ぶと `stage:close` イベントが発火せず、コンポーネントが終了を検知できません。閉じる処理は `barrier.closeButton()` を使ってください。
+| 状況 | プレイヤーに表示されるもの |
+|---|---|
+| このカードか会話では AI を呼び出せない | 全画面の説明と、会話に戻るボタンです。`whenPlayable()` は待ち続けます。 |
+| 通常の会話の AI の返信が失敗したか、結果が確定しない | ポイントが消費されたかどうかの説明と、「ゲームに戻る」です。送られなかったと確定し、`onRetry` を渡している場合は、「もう一度」ボタンも出ます。 |
+| この会話のセーブが見つからない | 「会話履歴から復元」と「新しいゲームをはじめる」です。`game-core` 1.9.12 以上では、つなぎ直せることを先に確認してから復元ボタンを表示します。`onNewGame` を渡した場合だけ出ます。 |
+| 会話履歴に以前の進行状況があるかもしれない | 上部に案内の帯が出ます。ゲームは中断しません。 |
 
-**`onNewGame` を渡した場合、自前の「セーブなし」画面も必要ですか？**
-不要です。`onNewGame` を渡すと復元フローはこのコンポーネントが管理します。自前の「セーブなし」パネルを出したり、裏側で自動復元したりしないでください。
+どの説明にも `HR-NO-CREDITS` のような短いコードが付きます。プレイヤーが不具合を報告するときに添えてもらえます。
 
-**追加 AI 呼び出し（`contexts`）が失敗してもダイアログは出ますか？**
-出ません。ダイアログが扱うのは通常の会話ターンだけです。追加 AI 呼び出しの結果はカード側のステータス欄に表示し、無料と表記するのは消費ゼロが確定したときだけにしてください。
+次の 2 つは自分で対応してください。
 
-**コアが `newer_progress` や `progress_unverified` を返したときは？**
-進行がロックされた状態のため、コンポーネントは復元案内を自動で引っ込めます。カード側はページを再読み込みするようテキストだけで案内し、再読み込みボタンは置かないでください。
+- `game.locked` に値があるときは、ページを再読み込みするようプレイヤーに文章で案内します。
+- ゲームのステップで AI の呼び出しに失敗しても（`game.turn.run` の結果が `applied` でない場合）、説明は出ません。画面に表示するか、`community/game-turn-ux` を組み合わせてください。
 
-**ページの他のスタイルに影響はありますか？**
-`document.head` にスタイルシート `#hr-game-barrier-css` を 1 つ追加します。色の大部分は会話ページのテーマ変数から読み込みます。
+## 制限とよくある質問
+
+**説明画面の位置がずれる、または全体を覆わないのはなぜですか？**
+`root` に `position: relative` か `absolute` があるか、高さがゲーム画面全体になっているかを確認してください。
+
+**ゲームを閉じても「ゲームに戻る」が出ないのはなぜですか？**
+`sdk.stage.close()` で閉じています。`closeButton()` を使ってください。画面を片付けて、入口を表示します。
+
+**復元の帯がゲーム上部の見出しに重なる場合は？**
+`root` に CSS 変数 `--hr-game-strip-top` を設定し、値を見出しの高さにします。
+
+**「会話履歴から復元」が出ないのはなぜですか？**
+この会話の履歴からは、進行状況をすべて導き出せないためです。AI のステップすべてに `replay: 'none'` を指定したゲーム（`community/multi-context-table` を使うゲームなど）では表示されません。
+
+**`onNewGame` を渡した場合も、「セーブがない」画面を自分で作りますか？**
+不要です。裏で自動的に復元することもしないでください。コンポーネントが出す選択肢とぶつかります。

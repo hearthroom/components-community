@@ -1,154 +1,251 @@
-# AI 턴 상태 표시줄
+# AI 턴 상태 바
 
-이 컴포넌트(`community/game-turn-ux`)는 AI 턴의 모든 상태(생각 중, 입력 부족, 대기 카운트다운, 포인트 부족, 도구 미지원 모델, 진행 확인, 진행 잠금, 실패)를 콘텐츠 맨 위 상태 표시줄로 보여 줘요. 대기 상태(`ready`)에서는 숨겨지고, 활성화되면 한 문장으로 현재 상황을 알리며 상황에 맞는 버튼(수동 확인 시 “진행 확인”, 재시도 가능한 실패 시 “다시 시도”, 모델 변경 경로가 있을 때 “모델 변경”, `onSkip`을 넘기면 “건너뛰기”)을 자동으로 띄워요.
+`game-core`로 만든 게임에서 AI가 행동할 때 상태를 한 줄로 보여줘요. 누가 생각 중인지, 몇 초를 기다려야 하는지, 왜 실패했는지와 함께 다시 시도하거나 모델을 바꾸는 버튼이 나와요. 알릴 일이 없으면 숨겨져요.
 
-표시줄에는 금액을 적지 않고 실제 차감 내역은 화면 위쪽 ‘기록’에서 확인해요. 5개 언어가 기본 내장돼 있으며 색상은 대화 페이지 테마를 자동으로 따라가요.
+실패도 처리해요. 일시적인 문제는 먼저 자동으로 다시 시도하고, 페이지를 다시 열면 결과를 받지 못한 턴을 확인해요. 포인트가 두 번 차감되지는 않아요. AI가 무엇을 할지, 누구 차례인지는 게임에서 정해요.
 
-**언제 쓰나요**: AI 단계가 있고 진행 중, 카운트다운, 실패 안내를 깔끔하게 보여 주고 싶은 게임 카드에 잘 맞아요. `official/game-core`와 함께 쓰며 AI 호출이 없는 카드에는 필요 없어요.
+**언제 쓰나요**: `official/game-core`로 AI 턴을 실행하는 게임에 알맞아요. 기다리는 동안 짧은 대사와 간단한 상호작용을 보여주려면 `community/wait-stage`를 쓰세요. 게임에 AI 턴이 없으면 필요하지 않아요.
 
-![community/game-turn-ux로 콘텐츠 상단에 표시한 AI 턴 상태 표시줄](media/preview.webp)
+![game-turn-ux가 보여주는 세 가지 상태: 생각 중, 카운트다운, 실패 후 다시 시도 또는 모델 변경](media/cover.webp)
 
-*`community/game-turn-ux`로 콘텐츠 상단에 표시한 AI 턴 상태 표시줄*
+*game-turn-ux가 보여주는 세 가지 상태: 생각 중, 카운트다운, 실패 후 다시 시도 또는 모델 변경*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/game-turn-ux --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `official/game-core`도 함께 들어가요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `turn-ux`)을 붙여 두세요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const { createTurnUx } = await import(url('turn-ux'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const turnUx = createTurnUx({
-  game,
-  sdk,
-  barrier: true,                                      // community/game-barrier와 함께 쓸 때 잠금 표시 중복 방지
-  onStatusChange: (state) => {
-    playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
-  },
-  onSwitchModel: () => roster.pickModel(currentSeatId), // 선택: 실패한 좌석 모델만 변경
-  onSkip: () => playRulebookFallback(currentSeatId),    // 선택: 생략하면 “건너뛰기” 버튼 숨김
-});
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
-
-playButton.onclick = async () => {
-  await turnUx.execute(steps).catch(() => {});
-};
-
-// 나갈 때 정리: removeBanner(); turnUx.dispose();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/game-turn-ux --dir my-game
 ```
+
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTurnUx } = await use('game-turn-ux');
+
+  const game = createGame({
+    id: 'turn-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 10 }),
+    commands: {
+      collect: {
+        description: 'Take one coin',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.coins > 0 ? null : 'No coins left'),
+        apply(state) {
+          state.coins -= 1;
+          return [{ type: 'coin:taken' }];
+        },
+      },
+    },
+    steps: {
+      slime: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ coins: state.coins }) },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><button style="min-height:44px"></button>';
+  const [slot, button] = root.children;
+
+  const render = () => {
+    button.textContent = `동전 하나 가져오기 · 남은 동전 ${game.state.coins}`;
+    button.disabled = ux.getState().status !== 'ready' || game.state.coins === 0;
+  };
+  const ux = createTurnUx({ game, sdk, onStatusChange: () => queueMicrotask(render) });
+  ux.renderBanner(slot);
+  game.on('state:change', render);
+  render();
+
+  button.onclick = async () => {
+    game.dispatch('collect', {});
+    if (game.state.coins > 0) await ux.execute([{ step: 'slime', actorLabel: '슬라임' }]);
+  };
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. `manifest`는 에셋 목록이고 `game-core`에 넘겨요. `game-core`는 새 카드를 만들 때 이미 설치돼 있어요.
+
+`steps`에는 AI가 할 수 있는 행동 하나를 등록해요. `context`는 `my-game/contexts/`에 있는 AI 설정 파일, `tool`은 AI가 호출할 명령, `vars`는 AI에게 보여줄 데이터예요. 예제에서 쓰는 `starter`와 `collect`는 새 카드에 처음부터 있어요. 직접 만든 명령으로 바꾸려면 `card.json`의 `tools`와 AI 설정 파일의 `tools`에도 같은 이름을 적으세요.
+
+AI 턴은 반드시 `ux.execute()`로 실행하세요. `game.turn.run()`을 직접 호출하면 상태 바가 반응하지 않아요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** ‘동전 하나 가져오기 · 남은 동전 10’이라고 적힌 버튼 하나가 보여요. 한 번 누르면 내가 하나, AI도 하나를 가져가서 8개가 남아요. 내 컴퓨터 미리보기의 가짜 AI는 너무 빨리 답해서 ‘슬라임 생각 중…’은 보이지 않아요. 미리보기 명령을 `hearthroom game preview my-game --serve --mode limited-run`으로 바꾸면 카운트다운과 자동 재시도를 볼 수 있어요.
 
 ## API
 
 ### `createTurnUx(options)`
 
-턴 상태 컨트롤러를 만들고 동결 객체를 반환해요.
-
-| 매개변수 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `game` | 예 | — | `official/game-core`로 만든 게임 인스턴스 |
-| `sdk` | 아니오 | `null` | 플레이어 언어 감지에 사용 |
-| `barrier` | 아니오 | `false` | `community/game-barrier`와 함께 쓸 때 `true`로 두면 잠금·초기 확인을 중복 표시하지 않아요 |
-| `onStatusChange(state)` | 아니오 | — | 상태가 바뀔 때마다 호출(카드 기본 버튼 활성/비활성 전환용) |
-| `onSwitchModel(state)` | 아니오 | — | “모델 변경” 클릭 시 호출(예: `community/ai-player-roster`의 `roster.pickModel(seatId)`) |
-| `onSkip(state)` | 아니오 | — | 실패 상태의 “건너뛰기” 버튼 훅. 넘기지 않으면 버튼이 표시되지 않으며, `false`를 반환하면 실패 안내를 유지해요 |
-| `onOpenSlots()` | 아니요 | — | 저장 칸 사용 시 빈 칸이 1칸 이하가 되면 턴 사이에 상태 표시줄로 한 번 알리고, "저장 보기" 버튼이 이 함수를 호출합니다. 여기서 저장 화면을 여세요. 칸이 모두 차서 멈춘 턴에도 같은 버튼이 나옵니다 |
-| `autoRetry` | 아니요 | `2` | AI 단계가 실패했을 때 플레이어에게 묻기 전에 자동으로 다시 시도하는 횟수(1초, 3초 뒤)예요. `{ attempts, delaysMs }`도 받고, `0`이면 꺼져요. 포인트 부족, 도구 미지원 모델, 거절된 단계는 자동으로 다시 시도하지 않아요 |
-| `autoCheck` | 아니요 | `true` | 페이지를 열거나 화면으로 돌아오거나 연결이 복구됐을 때 확인을 기다리는 단계가 있으면, 표시줄이 스스로 확인하고 그 턴을 끝까지 이어 가요. 다음 턴은 시작하지 않아요. `false`면 플레이어가 직접 눌러요. 연결이 불안정하면 1분쯤 다시 시도하고(`state.rejoining`), 그래도 안 되면 버튼을 남겨요. game-core 1.9.8이 필요해요 |
-| `dismissible` | 아니오 | `true` | 자동 진행 테이블 카드는 `false`로 닫기 버튼을 숨길 수 있어요 |
-| `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `TURN_TEXT` 문구 일부 덮어쓰기 |
-| `errorPrefix` | 아니오 | `'HR'` | 오류 코드 접두사. `'WG'`이면 `WG-SAVE-FULL`로 표시 |
-
-### 반환 객체와 기타 내보내기
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `game` | 필수 | `createGame`으로 만든 게임이에요. |
+| `sdk` | 없음 | 플레이어의 언어를 읽는 데 써요. 주지 않으면 화면이 영어로 나와요. |
+| `onStatusChange(state)` | 없음 | 상태가 바뀔 때 호출되고, 카운트다운 중에는 1초마다 호출돼요. 행동 버튼을 비활성화할 때 쓰세요. |
+| `onSwitchModel(state)` | 없음 | 이 값을 줘야 ‘모델 변경’ 버튼이 생겨요. 안에서 `community/ai-player-roster`의 `pickModel()`을 호출할 수 있어요. |
+| `onSkip(state)` | 없음 | 이 값을 줘야 ‘건너뛰기’ 버튼이 생겨요. 안에서 게임을 계속 진행시키세요. 예를 들면 프로그램이 AI 대신 한 수를 두게 해요. `false`를 돌려주면 실패 메시지가 남아요. |
+| `onOpenSlots()` | 없음 | 이 값을 줘야 ‘저장 보기’ 버튼이 생겨요. 저장 칸을 여러 개 쓰는 게임에서 사용해요. |
+| `autoRetry` | 오른쪽 참고 | 자동 재시도: `{ attempts: 2, toolFailures: 0, delaysMs: [1000, 3000] }`. `attempts`는 연결 같은 문제일 때의 횟수로 최대 5번이고, `toolFailures`는 AI가 규칙대로 행동하지 않았을 때의 횟수예요. `false`면 모두 꺼져요. |
+| `autoCheck` | `true` | 페이지를 열거나, 탭으로 돌아오거나, 연결이 복구되면 결과를 받지 못한 턴을 자동으로 확인해요. |
+| `barrier` | `false` | `community/game-barrier`를 함께 쓸 때 `true`로 설정하면, 진행 잠금과 메인 채팅의 실패를 그쪽에서 보여줘요. 설치하지 않았다면 켜지 마세요. 켜면 이런 상황이 표시되지 않아요. |
+| `dismissible` | `true` | 실패 메시지를 닫을 수 있는지 정해요. |
+| `locale`, `copy`, `slotsCopy` | 플레이어의 언어 | 화면 언어와 문구예요. |
+| `errorPrefix` | `'HR'` | 오류 코드의 앞부분이에요. 영어 대문자로 시작하고 숫자를 넣을 수 있으며 최대 8자예요. 규칙에 맞지 않으면 `HR`을 써요. |
+| `seatModel(state)` | 없음 | 이 AI의 모델 이름을 돌려주면 오류 보고서에 적혀요. |
 
 | 멤버 | 설명 |
 |---|---|
-| `renderBanner(container)` | `container` 맨 위에 상태 표시줄을 붙이고 제거 함수를 반환해요 |
-| `renderSlots(container, { onClose, label })` | `{ slots: true }`로 만든 게임용입니다. 저장 화면(목록, 저장, 불러오기, 새 게임, 삭제. 바꾸거나 지우기 전에 확인)을 `container`에 그리고 제거 함수를 반환합니다 |
-| `execute(steps)` | AI 단계를 실행하고 진행과 결과에 따라 표시줄을 자동 갱신해요. `game.turn.run`이 예외를 던지면 표시줄을 먼저 갱신한 뒤 예외를 다시 던져요 |
-| `stop()` | 카드에 직접 만든 중지 버튼용이에요(game-core 1.7.0 이상 필요). 보내는 중인 호출, 자동 재시도 전 대기, 카운트다운을 멈춰요. 정산이 끝날 때까지 표시줄에 "중지하는 중…"이 나와요. 플레이어가 조작하기 전에는 아무것도 보내지 않아요. 기본 동작으로 단계가 끝난 경우가 아니면 "다시 시도"를 보여 줘요. 진행 중인 것이 없으면 `false`를 돌려줘요 |
-| `retry()` | `game.turn.retry()`로 같은 턴의 실패 단계를 안전하게 재시도해요 |
-| `switchModel()` | `onSwitchModel(state)` 또는 호스트 모델 선택기를 열어요 |
-| `skip()` | 실패 상태에서 `onSkip(state)`를 호출하고 `false`가 아니면 표시줄을 닫아요 |
-| `recheck()` | 결과를 알 수 없는 단계(`state.canRecheck`)에서만 동작해요. 게임이 갖고 있는 단계는 확인하고, 보관된 실패 턴에서는 “다시 시도”를 보여 줘요. 그 밖의 경우에는 표시줄을 `ready`로 되돌리니, 카드는 평소처럼 다음 턴을 시작하면 돼요. game-core는 보내기 전에 좌석을 먼저 확인해요. 결과를 알 수 없는 단계에는 “건너뛰기”를 띄우지 않아요 |
-| `reconcile()` | 미확인 단계를 네트워크로 확인(“진행 확인” 버튼을 눌렀을 때 호출. 표시줄이 스스로 하기도 해요. `autoCheck` 참고). 확인되면 같은 턴에서 확실히 보내지 않은 다음 단계들이 이어서 진행되고 평소처럼 차감돼요. 하나라도 불확실하면 멈추고 “다시 시도”를 보여 줘요 |
-| `refresh()` | 네트워크 요청 없이 로컬 게임 상태로 표시줄을 다시 계산해요 |
-| `setInvalid(message?)`, `clearInvalid()` | 카드 자체 입력 부족 안내 표시 또는 해제 |
-| `dismiss()` | 실패 안내를 닫고 `ready`로 돌아가요 |
-| `getState()`, `getRunLog()` | 현재 상태 객체 또는 실행 기록 반환 |
-| `dispose()` | 카운트다운 타이머 중지 및 리스너 해제 |
-| `reportText()` | 현재 실패의 오류 보고서 텍스트(실패가 없으면 빈 문자열). 카드 자체 보고 양식에 넣을 수 있어요 |
-| `createTurnUxCore`, `STATUSES`, `chargeOf`, `TURN_TEXT`, `turnLocale`, `TURN_ERRORS`, `errorCode`, `VERSION` | UI 없는 코어와 보조 함수 |
+| `renderBanner(element)` | 상태 바를 이 요소의 맨 위에 놓고, 제거하는 함수를 돌려줘요. |
+| `await execute(steps)` | AI 턴을 실행해요. 예: `[{ step: 'slime', actorLabel: '슬라임' }]`. 여러 단계를 이어서 실행할 수 있어요. 지금 실행할 수 없으면 `null`을 돌려줘요. |
+| `getState()` | 현재 상태예요. 아래 표를 보세요. |
+| `await retry()`, `stop()` | 다시 시도하거나, 실행 중인 턴을 멈춰요. |
+| `await switchModel()`, `await skip()`, `dismiss()` | 해당 버튼을 누르는 것과 같아요. |
+| `await reconcile()`, `await recheck()`, `await continueFromSave()`, `refresh()` | 확인되지 않은 턴 확인, 진행 다시 확인, 저장한 곳부터 계속, 상태 다시 읽기예요. |
+| `setInvalid(message)`, `clearInvalid()` | ‘아직 입력이 부족해요’ 같은 안내를 보여주거나 지워요. |
+| `renderSlots(element, { onClose, label })` | 저장 화면을 그려요. 게임을 `{ slots: true }`로 만들어야 해요. |
+| `reportText()`, `getRunLog()` | 오류 보고서 내용과 이번에 실행한 단계예요. |
+| `text`, `slotsText`, `locale` | 현재 언어의 문구예요. |
+| `dispose()` | 작동을 멈춰요. 화면 요소는 `renderBanner`가 돌려준 함수로 따로 제거하세요. |
 
-## 오류 코드
+`getState().status`:
 
-실패하면 상태 바에 "오류 코드 HR-…" 줄이 추가되고, 펼치면 오류 상세와 "오류 보고서 복사"가 나와요. 보고서에는 코드, 실패한 단계와 좌석 라벨, 플랫폼이 돌려준 코드, 예외 메시지(줄임), 대화 모델 이름, 컴포넌트 버전과 시간만 들어가고 게임 상태·입력·모델 답변은 들어가지 않아요. `errorPrefix`로 `HR`을 직접 정한 접두사(A–Z, 0–9, 최대 8자)로 바꿀 수 있어요. `community/game-barrier` 패널도 같은 코드를 써요. 실패를 표시하는 동안 `getState().error`는 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`예요.
+| 값 | 뜻 |
+|---|---|
+| `ready` | 행동할 수 있어요. |
+| `running` | AI가 행동 중이에요. |
+| `rate_limited` | 호출이 너무 잦아 카운트다운 중이에요. |
+| `invalid_input` | `setInvalid()`로 넘긴 안내를 보여줘요. |
+| `insufficient` | 포인트가 부족해요. |
+| `tool_unsupported` | 지금 모델은 카드 도구를 쓸 수 없어요. 모델을 바꿔야 해요. |
+| `needs_reconcile` | 이전 단계의 결과를 아직 몰라요. ‘다시 시도’를 누르면 먼저 확인해요. |
+| `locked` | 다른 페이지에서 진행이 갱신됐어요. 새로고침해야 해요. |
+| `failed_uncharged`, `failed_charged` | 실패했어요. 앞의 것은 포인트가 차감되지 않았고, 뒤의 것은 차감됐거나 차감 여부를 아직 알 수 없는 경우예요. |
 
-| 코드 | 의미 | 다시 시도 버튼 |
-|---|---|---|
-| `HR-SAVE-FULL` | 이 게임의 저장 공간에 다음 단계가 들어가지 않음 | 없음 |
-| `HR-SAVE-WRITE` | 보내기 전 저장 실패(빈도 제한, 네트워크) | 있음 |
-| `HR-SLOTS-FULL` | 저장 칸이 모두 사용 중 | 있음("저장 보기"도 표시, 하나를 지우면 자동으로 한 번 다시 시도) |
-| `HR-SLOT-BUSY` | 이 칸에 정산을 기다리는 단계가 있음 | 없음 |
-| `HR-SLOT-UNREADABLE` | 칸을 읽을 수 없음(손상, 또는 더 새로운 버전에서 저장) | 없음 |
-| `HR-SAVE-OFF` | 저장 기능을 쓸 수 없음 | 있음 |
-| `HR-AI-OFF` | AI 기능(contexts)을 쓸 수 없음 | 있음 |
-| `HR-NOT-READY` | 게임을 아직 불러오지 않았거나 끝나지 않은 턴이 먼저 | 있음 |
-| `HR-BUSY` | 다른 턴이나 복원이 진행 중 | 있음 |
-| `HR-SWITCHED` | 보내기 전에 대화가 바뀜 | 없음 |
-| `HR-NOT-SENT` | 다른 이유로 보내기 전에 멈춤 | 있음 |
-| `HR-NO-CREDITS` | 포인트 부족 | 있음 |
-| `HR-STEP-COST` | 카드의 턴당 설정보다 포인트가 더 필요함 | 없음 |
-| `HR-CHATS-FULL` | 이 대화의 AI 캐릭터 또는 기록이 가득 참 | 있음 |
-| `HR-CONTEXT-FULL` | AI 자리의 기록이 선택한 모델이 읽을 수 있는 길이를 넘음(이벤트 스트림 기록) | 없음("모델 변경"과, 새로 시작할 수 있는 "저장 보기" 표시) |
-| `HR-RATE` | 호출이 너무 잦음(카운트다운 후 재시도) | 있음 |
-| `HR-MODEL-TOOLS` | 현재 모델이 도구를 지원하지 않음 | 있음 |
-| `HR-AI-UNAVAILABLE` | 이 AI 컨텍스트를 찾을 수 없거나 꺼져 있음 | 있음 |
-| `HR-CONFLICT` | 이 단계가 플랫폼의 기록과 맞지 않음 | 있음 |
-| `HR-EXPIRED` | 이번 라운드 배치가 닫히거나 만료됨 | 있음 |
-| `HR-SIGNED-OUT` | 로그인 만료 | 없음 |
-| `HR-MSG-NOT-SENT` | 메인 대화 단계를 보내지 못함 | 있음 |
-| `HR-AI-NO-MOVE` | 모델이 지정한 도구를 부르지 않음 | 있음 |
-| `HR-AI-BAD-MOVE` | 도구 이름·인수·규칙 검사 실패 | 있음 |
-| `HR-AI-TOO-LONG` | 출력이 길이에 도달해 잘림 | 있음 |
-| `HR-AI-FAILED` | 아무 내용도 받지 못한 채 호출이 끝남(시간 초과인지는 알 수 없음) | 있음 |
-| `HR-LINE-DOWN` | AI 모델의 회선을 지금은 쓸 수 없고 아무 내용도 받지 못함. “모델 변경”이 맨 앞에 표시됨 | 있음 |
-| `HR-AI-CUT-OFF` | 답변 일부를 받은 뒤 호출이 끊김 | 있음 |
-| `HR-AI-STOPPED` | 호출이 중지됨: 플레이어가 AI 호출 패널에서 중지했거나, 대화를 되돌리거나 분기할 때 플랫폼이 중지함. 자동으로 다시 보내지 않음 | 있음 |
-| `HR-AI-BLOCKED` | 콘텐츠 규정으로 중단 | 있음 |
-| `HR-NO-RECORD` | 이 단계의 기록이 없음(보낸 증거 없음) | 있음 |
-| `HR-NETWORK` | 서버가 응답하지 않음. 다시 시도는 먼저 이 단계를 확인하고, 끝나지 않았을 때만 다시 보냄 | 있음 |
-| `HR-UNKNOWN` | 보냈지만 결과를 모름 | 있음 |
-| `HR-CARD-UPDATED` | 실패 후 카드가 이 단계를 바꿈 | 없음 |
-| `HR-CARD-ERROR` | 카드의 계획이나 인수가 거부됨 | 없음 |
-| `HR-NEWER-SAVE` | 다른 페이지에 더 새 진행이 있음 | 없음 |
-| `HR-SAVE-UNCHECKED` | 진행을 확인할 수 없음 | 없음 |
-| `HR-SLOT-CHANGED` | 읽은 뒤 다른 페이지가 이 칸에 저장함 | 없음 |
-| `HR-UNSAVED` | 마지막 저장 이후의 유료 턴을 되돌릴 수 없음 | 없음(대신 "저장한 곳부터 계속") |
-| `HR-OTHER` | 표에 없는 코드(보고서에 원래 코드 포함) | 있음 |
+`createTurnUxCore(options)`는 화면이 없는 버전이에요. 그 밖에 `STATUSES`, `TURN_ERRORS`, `TURN_TEXT`, `SLOT_TEXT`, `VERSION`과 `chargeOf`, `stepChargeOf`, `isToolFailure`, `turnLocale`, `errorCode`, `slotRows`, `slotFailure`도 내보내요.
 
-## 자주 묻는 질문
+## 오류 처리
 
-**페이지를 열자마자 자동으로 네트워크에 연결해 미완료 턴을 확인하나요?**
-페이지를 떠날 때 답변을 기다리던 단계가 있으면 확인해요. 확인 자체는 차감되지 않아요. 그 단계가 끝났다면 같은 턴에서 아직 보내지 않은 단계가 이어지고 평소처럼 차감돼요. 결과가 여전히 불확실하거나, 단계가 실패·중지됐거나, 다음 단계가 메인 채팅 메시지이거나, 같은 브라우저의 다른 탭이 그 턴을 진행 중이거나, 다른 기기에서 시작한 턴이면 플레이어에게 맡겨요. `autoCheck: false`로 끌 수 있어요.
+AI가 실패하거나, 포인트가 부족하거나, 호출이 너무 잦을 때 `execute()`는 오류를 던지지 않아요. `getState()`를 확인하세요. 게임 설정이 잘못됐거나 연결이 끊기면 상태 바를 먼저 갱신한 뒤 오류를 던지니 `try`로 받으세요.
 
-**`community/game-barrier`와 함께 쓰면 표시줄이 겹치지 않나요?**
-겹치지 않아요. `barrier: true`를 넘기면 잠금 표시가 중복되지 않으며, 상태 표시줄 컨테이너가 `game-barrier`의 `root` 안에 있으면 `game-barrier` 안내 바가 뜰 때 자동으로 아래로 내려가요.
+| 메시지 | 원인과 해결 |
+|---|---|
+| `game-turn-ux: game with turn.run and turn.pending is required` | `game`을 넘기지 않았거나 다른 값을 넘겼어요. |
+| `renderSlots needs a game created with { slots: true }` | 게임에서 여러 저장 칸을 켜지 않았어요. |
 
-**실패 안내는 자동으로 사라지나요?**
-사라지지 않아요. 플레이어가 닫기 버튼을 누르거나 다음 행동을 시작할 때까지 유지돼요.
+실패하면 상태 바에 오류 코드가 붙고, 플레이어는 오류 보고서를 복사해 보낼 수 있어요. 보고서에는 게임 내용과 AI의 응답이 들어 있지 않아요.
 
-**“건너뛰기”를 누르면 상태 표시줄이 AI 대신 자동으로 수를 두나요?**
-아니요. 컴포넌트는 대신 두지 않아요. `onSkip`을 넘기지 않으면 버튼 자체가 보이지 않으며, 넘겼을 때 카드가 직접 규칙 대리나 턴 건너뛰기를 처리해요.
+**저장**
 
-**차감 포인트 금액을 표시줄에 보여 주지 않는 이유는 무엇인가요?**
-실제 차감 내역은 상단 ‘기록’ 한 곳에서만 안내해요. 표시줄은 차감되지 않은 게 확실할 때만 그 사실을 알리고, 그 외에는 상단 ‘기록’을 안내해요.
+| 코드 | 뜻 |
+|---|---|
+| `HR-SAVE-FULL` | 이번 게임의 저장에 다음 단계를 담을 공간이 없어요. |
+| `HR-SAVE-WRITE` | 보내기 전에 저장이 기록되지 않았어요. |
+| `HR-SAVE-OFF` | 저장 기능이 불러와지지 않았어요. |
+| `HR-SAVE-UNCHECKED` | 지금은 진행을 확인할 수 없어요. |
+| `HR-NEWER-SAVE` | 다른 페이지에 더 새로운 진행이 있어요. |
+| `HR-UNSAVED` | 마지막 저장 이후의 턴은 되살릴 수 없어요. 저장한 곳부터 계속할 수 있어요. |
+| `HR-SLOTS-FULL` | 저장 칸을 모두 썼어요. |
+| `HR-SLOT-BUSY`, `HR-SLOT-UNREADABLE`, `HR-SLOT-CHANGED` | 이 칸에 결과를 기다리는 단계가 있거나, 읽을 수 없거나, 다른 페이지에서 바뀌었어요. |
 
-**AI가 실패하면 자동으로 다시 시도하나요?**
-네. 업스트림 오류, 시간 초과, 연결 끊김, 수정 후에도 도구 호출이 없을 때 상태 표시줄에 "다시 시도 중(1번째)…"을 보여 주고 자동으로 다시 시도해요(기본 최대 2번). 그래도 실패하면 그때 "다시 시도" "모델 변경" "건너뛰기"를 보여 줘요. `game.turn.retry()`를 쓰기 때문에 이미 반영된 결과가 두 번 반영되지 않고, 시도마다 실제 사용량대로 과금돼요. `autoRetry: 0`으로 끌 수 있어요. 플레이어가 중지한 호출은 자동으로 다시 시도하지 않아요. 수정 중에 누른 중지는 game-core 1.6.0부터 인식해요.
+**보내기 전**
+
+| 코드 | 뜻 |
+|---|---|
+| `HR-NOT-SENT` | 보내기 전에 멈췄어요. 대부분 `steps`에 그 단계가 없어서예요. |
+| `HR-NOT-READY`, `HR-BUSY` | 게임이 아직 다 불러와지지 않았거나, 다른 턴이 실행 중이에요. |
+| `HR-SWITCHED` | 보내기 전에 플레이어가 대화를 바꿨어요. |
+| `HR-NO-CREDITS`, `HR-STEP-COST` | 포인트가 부족하거나, 카드에 설정한 단계당 상한을 넘었어요. |
+| `HR-RATE` | 호출이 너무 잦아요. |
+| `HR-SIGNED-OUT` | 로그인이 만료됐어요. |
+| `HR-MODEL-TOOLS` | 지금 모델은 카드 도구를 쓸 수 없어요. 모델을 바꿔야 ‘다시 시도’가 나와요. |
+| `HR-AI-OFF`, `HR-AI-UNAVAILABLE` | 추가 AI 호출이 켜져 있지 않거나, 이 AI 설정을 찾을 수 없어요. |
+| `HR-CHATS-FULL`, `HR-CONTEXT-FULL` | AI의 대화 기록이 가득 찼거나, 모델이 읽을 수 있는 길이를 넘었어요. |
+| `HR-MSG-NOT-SENT` | 메인 채팅의 단계가 전송되지 않았어요. |
+
+**AI의 응답**
+
+| 코드 | 뜻 |
+|---|---|
+| `HR-AI-NO-MOVE` | AI가 지정된 명령을 호출하지 않았어요. |
+| `HR-AI-BAD-MOVE` | AI가 호출한 내용이 규칙에 맞지 않아요. |
+| `HR-AI-TOO-LONG`, `HR-AI-CUT-OFF` | 응답이 너무 길어 잘렸거나, 중간에 끊겼어요. |
+| `HR-AI-FAILED`, `HR-LINE-DOWN` | 아무 내용도 받지 못했거나, 모델을 잠시 쓸 수 없어요. |
+| `HR-AI-STOPPED` | 플레이어가 멈췄거나, 대화를 이전으로 되돌렸어요. |
+| `HR-AI-BLOCKED` | 콘텐츠 규정 때문에 응답이 차단됐어요. |
+
+**결과를 알 수 없는 경우와 기타**
+
+| 코드 | 뜻 |
+|---|---|
+| `HR-NETWORK`, `HR-UNKNOWN`, `HR-NO-RECORD` | 결과를 받지 못했어요. 다시 시도하면 먼저 확인하고, 끝나지 않았을 때만 다시 보내요. |
+| `HR-CONFLICT`, `HR-EXPIRED` | 플랫폼의 기록과 맞지 않거나, 이번 회차가 만료됐어요. |
+| `HR-CARD-UPDATED`, `HR-CARD-ERROR` | 카드에서 이 단계가 바뀌었거나, 카드가 보낸 내용이 받아들여지지 않았어요. |
+| `HR-OTHER` | 그 밖의 문제예요. 보고서에 원래 코드가 있어요. |
+
+## 제한과 자주 묻는 질문
+
+**AI가 규칙대로 행동하지 않으면 자동으로 다시 시도하나요?**
+`game-core`가 먼저 한 번 고쳐 달라고 요청해요. 그래도 안 되면 멈추고 플레이어가 정하게 해요. 자동으로 한 번 더 시도하려면 `autoRetry: { toolFailures: 1 }`을 설정하세요. 시도할 때마다 사용량만큼 포인트가 차감돼요.
+
+**‘모델 변경’ 버튼이 안 보여요.**
+`onSwitchModel`을 넘겨야 해요. 실패 메시지에 모델을 바꾸라는 말이 있을 때도 마찬가지예요.
+
+**AI가 실패했는데 상태 바에 아무것도 안 떠요.**
+단계에 `fallback`이 있으면 바로 그쪽으로 진행하고 실패로 치지 않아요. `ux.execute()`로 실행했는지, `barrier`를 잘못 켜지 않았는지도 확인하세요.
+
+**실패 메시지를 닫았는데 왜 다시 나타나나요?**
+그 단계가 아직 해결되지 않아서, 새로고침하거나 저장을 불러온 뒤에 다시 보여요. 다시 시도하거나, 건너뛰거나, 게임을 진행시키면 사라져요.
+
+**게임이 자동으로 계속 진행되게 하려면 어떻게 하나요?**
+`execute()`를 호출할 때마다 `getState().status`를 확인하고, `'ready'`일 때만 다음 턴을 시작하세요. 카운트다운이나 자동 재시도 중에는 다시 호출하지 마세요.

@@ -1,88 +1,183 @@
 # 항구 미니게임 템플릿
 
-이 컴포넌트(`community/template-harbor`)는 `official/game-core`로 만든 완성된 미니게임이에요. 플레이어는 6×6 바다에서 배를 몰아 화물 상자를 줍고 부두에 팔아, 연료가 떨어지기 전에 10코인을 모으면 승리해요. 플레이어는 약간의 포인트를 써서 AI 항만 관리인에게 다음 날씨를 정해 달라고 요청할 수도 있어요.
+바로 플레이할 수 있고, 고쳐서 나만의 게임으로 만들 수도 있는 완성된 작은 게임이에요. 플레이어는 6×6 바다에서 배를 몰아 화물 상자를 줍고 부두로 돌아와 팔아요. 연료가 떨어지기 전에 코인 10개를 벌면 이겨요. 도중에 AI가 연기하는 항만장에게 다음 날씨를 정해 달라고 할 수 있어요.
 
-코드를 읽고 바로 고쳐 쓰기 좋도록 짧게 구성했어요. 명령, 이벤트, 시드 기반 랜덤 배치(리플레이 결과 동일), 게임을 멈추지 않는 AI 호출, AI가 올바른 답을 못 줬을 때 규칙이 대신 이어받는 흐름을 한 번에 볼 수 있어요.
+규칙만 들어 있고 화면은 직접 만들어야 해요. 배우기 위한 템플릿이라서, 그대로 올릴 수 있는 작품은 아니에요.
 
-**언제 쓰나요**: 첫 게임 카드의 출발점이 필요할 때, AI 결정을 턴 안에 넣는 법을 보고 싶을 때, 엔진이나 배포 흐름을 점검할 짧은 테스트 게임이 필요할 때 쓰세요. 예제 템플릿이므로 그대로 게시하는 완성작은 아니에요.
+**언제 쓰나요**: 게임 카드를 처음 만들면서 규칙, 랜덤, 이벤트, AI 단계를 어떻게 함께 쓰는지 보고 싶을 때 알맞아요. 이미 만든 규칙이 있다면 필요 없어요.
 
+![항만장의 날씨 예보가 적용되어 바다에 폭풍이 친 화면](media/forecast.webp)
 
-![항만 관리인의 날씨 예보가 적용돼 바다가 폭풍 상태가 된 화면](media/forecast.webp)
-
-*항만 관리인의 날씨 예보가 적용돼 바다가 폭풍 상태가 된 화면*
+*항만장의 날씨 예보가 적용되어 바다에 폭풍이 친 화면*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/template-harbor --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `official/game-core`도 자동으로 함께 들어가요. 화면을 붙이려면 `official/engine-phaser`(2D)나 `official/engine-three`(3D)를 추가하세요. 두 엔진 컴포넌트 모두 게임 정의와 씬을 하나로 묶은 `dist/templates/harbor.mjs`를 포함하고 있어요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
 
-항만 관리인을 쓰려면 추가 AI 호출 설정과 도구 하나가 필요해요.
-- `templates/contexts/harbormaster.json`과 기본 프리셋 파일을 카드의 `contexts/` 폴더에 복사하세요.
-- `templates/tools.json`의 도구를 `card.json`의 `tools`에 추가하세요.
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const { createGame } = await import(url('core'));
-const { harbor, harborScene } = await import(url('engine/harbor'));   // dist/templates/harbor.mjs
-const { createPhaserAdapter } = await import(url('engine/adapter'));
-const Phaser = (await import(url('engine/phaser'))).default;
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const game = createGame(harbor, sdk, { assetManifest: MANIFEST });
-await game.save.restore();          // 저장 데이터가 없으면 씬이 자동으로 새 게임을 시작해요
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene: harborScene({ boatKey: 'boat', crateKey: 'crate' }) });
-await adapter.mount(sdk.stage.el(), game);
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
+
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/template-harbor --dir my-game
 ```
 
-상태 표시줄, 유료 날씨 예보, 복귀 안내까지 모두 붙인 전체 실행 예제는 저장소의 `cards/harbor/launch.mjs`를 참고하세요.
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+설치하면 항만장의 AI 설정(`contexts/harbormaster.json`)과 `card.json`의 `weather` 도구도 함께 추가되니 직접 복사하지 않아도 돼요.
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { harbor, SIZE, DOCK, GOAL, crateCells } = await use('template-harbor', 'dist/harbor.mjs');
+  const game = createGame(harbor, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = `
+    <pre style="font-size:22px;line-height:1.5"></pre>
+    <p id="info"></p>
+    <button data-dir="n">↑</button> <button data-dir="s">↓</button> <button data-dir="w">←</button> <button data-dir="e">→</button>
+    <button id="dock">부두에서 팔기</button> <button id="ask">항만장에게 날씨 묻기</button>
+    <p id="line"></p>`;
+  const $ = (q) => root.querySelector(q);
+
+  const draw = () => {
+    const { boat, coins, cargo, fuel, weather, over } = game.state;
+    const crates = crateCells(game.state).map(([x, y]) => x + ',' + y);
+    let map = '';
+    for (let y = 0; y < SIZE; y += 1) {
+      for (let x = 0; x < SIZE; x += 1) {
+        if (x === boat.x && y === boat.y) map += '⛵';
+        else if (crates.includes(x + ',' + y)) map += '📦';
+        else map += x === DOCK.x && y === DOCK.y ? '⚓' : '🌊';
+      }
+      map += '\n';
+    }
+    $('pre').textContent = map;
+    $('#info').textContent = `코인 ${coins}/${GOAL}  화물 ${cargo}  연료 ${fuel}  날씨 ${weather}  ${over ?? ''}`;
+  };
+  game.on('state:change', draw);
+
+  for (const button of root.querySelectorAll('[data-dir]')) {
+    button.onclick = () => game.dispatch('move', { dir: button.dataset.dir });
+  }
+  $('#dock').onclick = () => {
+    if (game.dispatch('dock', {}).ok) game.save.checkpoint();
+  };
+  game.on('weather:changed', (event) => { $('#line').textContent = event.line || event.kind; });
+  $('#ask').onclick = async () => {
+    $('#ask').disabled = true;
+    try {
+      await game.turn.run([{ step: 'forecast' }]);
+    } catch (err) {
+      $('#line').textContent = '항만장이 대답하지 않았어요 ' + (err.code ?? '');
+    }
+    $('#ask').disabled = false;
+  };
+
+  if (!(await game.save.restore())) {
+    game.save.startNew();
+    game.dispatch('start', {});
+  }
+  draw();
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 아이콘으로 그린 바다, 코인과 연료 숫자, 방향 버튼이 보여요. 방향 버튼으로 화물 상자 위에 가면 상자를 주워요. 닻이 있는 곳으로 돌아와 ‘부두에서 팔기’를 누르면 코인으로 바뀌어요. ‘항만장에게 날씨 묻기’를 누르면 날씨와 항만장의 말이 바뀌어요. 팔 때와 날씨를 물을 때 저장되고, 새로고침하면 그 시점으로 돌아가요. 화물 상자의 위치는 판마다 달라요. 미리보기의 AI는 모의 AI라서 포인트를 쓰지 않아요.
 
 ## API
 
-### `dist/harbor.mjs` 내보내기
+### `dist/harbor.mjs`에서 내보내는 것
 
-| 항목 | 설명 |
+| 이름 | 설명 |
 |---|---|
-| `harbor` | `createGame`에 넘기는 항구 게임 정의 |
-| `SIZE`, `DOCK`, `GOAL` | 바다 한 변 크기(6), 부두 좌표, 승리 목표(10코인) |
-| `crateCells(state)` | 현재 바다에 놓인 화물 상자 위치 목록을 반환해요 |
+| `harbor` | `createGame`에 넘기는 게임 규칙 |
+| `SIZE`, `DOCK`, `GOAL` | 바다 한 변의 길이 6, 부두 좌표 `{ x, y }`, 클리어에 필요한 코인 10 |
+| `crateCells(state)` | 화물 상자 위치, `[[x, y], …]` |
 
-### 명령(Commands)
+### 명령
 
-| 명령 | 출처 | 인자와 효과 |
+| 명령 | 쓸 수 있는 주체 | 설명 |
 |---|---|---|
-| `start` | 시스템 | 새 바다 시작: 부두에 배 배치, 연료 30, 화물 상자 배치 |
-| `move` | 플레이어 | `{ dir: 'n' \| 's' \| 'e' \| 'w' }`로 한 칸 이동. 연료 1 소모(폭풍 시 2), 안개 시 최대 2상자 적재 |
-| `dock` | 플레이어 | 부두에서 화물 판매(잔잔한 날씨면 가격 2배) 및 연료 4 보충 |
-| `weather` | 모델 또는 시스템 | `{ kind: 'calm' \| 'fog' \| 'storm', line? }`로 다음 날씨 설정(항만 관리인 대사 선택 포함) |
+| `start` | 플레이어, 시스템 | 첫 화물 상자를 놓아요. 새 판을 시작한 뒤 한 번 호출하세요. |
+| `move` | 플레이어 | `{ dir }` 값으로 `n`, `s`, `e`, `w`를 받아요. 한 칸에 연료 1을 쓰고, 폭풍일 때는 2를 써요. 안개가 끼면 상자를 두 개까지만 실어요. |
+| `dock` | 플레이어 | 부두에서 화물을 팔고 연료 4를 보충해요. 잔잔한 날씨(`calm`)에는 가격이 두 배예요. |
+| `weather` | AI, 시스템 | `{ kind, line }` 값이에요. `kind`는 `calm`, `fog`, `storm` 중 하나이고, `line`은 항만장의 한마디예요. |
 
-날씨 예보 단계는 `harbormaster`에게 `weather` 도구를 호출하도록 요청해요. 도구 인자 스키마가 `weather` 명령과 같아서 AI 응답도 플레이어 조작과 똑같이 코어 검증을 거쳐요.
+AI 단계의 이름은 `forecast`예요. `game.turn.run([{ step: 'forecast' }])`로 실행하세요.
 
-### 이벤트(Events)
+### 이벤트
 
-| 이벤트 | 발생 시점 |
+`harbor:started`, `boat:moved`, `crate:picked`, `cargo:sold`, `weather:changed`, `harbor:over`(`result`는 `won` 또는 `lost`).
+
+## 오류 처리
+
+명령이 규칙에 맞지 않으면 `game.dispatch`가 `{ ok: false, error }`를 돌려줘요.
+
+| `error` | 원인 |
 |---|---|
-| `harbor:started` | 새 바다가 준비됐을 때 |
-| `boat:moved` | 배가 한 칸 이동했을 때 |
-| `crate:picked` | 화물 상자를 하나 주웠을 때 |
-| `cargo:sold` | 부두에서 화물을 팔았을 때 |
-| `harbor:over` | 승패가 결정됐을 때 |
-| `weather:changed` | 다음 구간 날씨가 바뀌었을 때 |
+| `not started`, `not playing` | 아직 `start`를 호출하지 않았거나 이번 판이 이미 끝났어요. |
+| `already started` | `start`를 두 번 호출했어요. 저장을 불러왔을 때는 다시 호출하지 마세요. |
+| `off the map` | 바다 밖으로 나가려고 했어요. |
+| `not at the dock`, `no cargo` | 부두에 있지 않거나 배에 화물이 없어요. |
+| `game over` | 이번 판은 이미 끝났어요. 새 판을 시작하세요. |
 
-## 자주 묻는 질문
+항만장의 대답이 형식에 맞지 않으면 게임이 코인 수에 따라 날씨를 골라서 멈추지 않아요. 호출 전체가 실패하면 `game.turn.run`이 오류를 던지니, 예제처럼 `try`로 잡으세요.
 
-**날씨 예보 단계에서 포인트가 자동으로 차감되나요?**
-아니요. 플레이어가 예보 동작을 실행할 때만 호출되며, 정산 후 실제 사용량 기준으로 청구돼요. 실행 전에 포인트 상한 확인 창으로 플레이를 막지 마세요.
+## 제한과 자주 묻는 질문
 
-**AI가 잘못된 형식으로 답하면 게임이 멈추나요?**
-아니요. 유효한 응답이 오지 않으면 현재 코인 수에 따라 규칙이 날씨를 순환시켜 게임이 그대로 이어져요.
+**2D나 3D 화면으로 바꾸고 싶나요?**
+`community/engine-phaser`나 `community/engine-three`를 추가로 설치하세요. 두 컴포넌트의 `dist/templates/harbor.mjs`에는 이 게임에 맞는 장면 `harborScene`이 있고, 이 규칙도 이미 들어 있어요.
 
-**이 대화에서 추가 AI 호출을 쓸 수 없을 때는 어떻게 되나요?**
-이 템플릿은 추가 AI 호출에 의존해요. `community/game-barrier`를 함께 쓰면 플레이어에게 안내 화면과 대화로 돌아가는 버튼이 표시돼요.
+**나만의 게임으로 바꾸려면 어떻게 하나요?**
+[규칙의 소스 코드](https://github.com/hearthroom/components-community/blob/main/components/template-harbor/src/harbor.mjs)를 내 파일로 복사한 다음 고치고, `id` 값도 꼭 바꾸세요. 설치된 파일을 직접 고치면 업데이트할 때 덮어써져요.
 
-**예제에 들어 있는 UI 문구를 그대로 출시해도 되나요?**
-`cards/harbor/launch.mjs`의 문구는 영어와 번체 중국어 임시 텍스트예요. 실제 출시할 카드에는 직접 작성한 문구로 바꿔 넣으세요.
+**날씨를 물으면 포인트가 드나요?**
+실제 카드에서는 들어요. 호출할 때마다 실제 사용량만큼 계산돼요. 플레이어가 버튼을 누를 때만 호출해요.

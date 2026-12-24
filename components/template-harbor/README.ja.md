@@ -1,88 +1,183 @@
-# 港ミニゲームテンプレート
+# 港ミニゲームのひな形
 
-このコンポーネント（`community/template-harbor`）は、`official/game-core` で作った完結済みのミニゲームです。プレイヤーは 6×6 の海で船を動かし、荷物を拾って港で売り、燃料が尽きる前に 10 コイン稼ぐと勝利します。プレイヤーは少しポイントを使って、AI が演じる港長に次の天気を決めてもらうこともできます。
+そのまま遊べて、作り替えて自分のゲームにもできる、完成した小さなゲームです。プレイヤーは 6×6 の海で船を進め、貨物箱を拾い、埠頭に戻って売ります。燃料がなくなる前にコインを 10 枚稼げば勝ちです。途中で、AI が演じる港長に次の天気を決めてもらえます。
 
-読んでそのまま改造しやすいよう短くまとめています。コマンド、イベント、シード値によるランダム配置（リプレイで再現可能）、ゲームを止めない AI 呼び出し、AI が有効な返答を返せなかったときのルール側フォールバックを一通り確認できます。
+含まれるのはルールだけで、画面は自分で書きます。学習用のひな形で、そのまま公開できる作品ではありません。
 
-**使いどころ**：最初のゲームカードの土台にしたいとき、AI の判断をターンに組み込む流れを見たいとき、エンジンや公開手順のテストにセーブ・復元・有料ステップを含む短いゲームが欲しいときに使います。サンプル用テンプレートなので、そのまま公開する完成作品ではありません。
+**使いどころ**：初めてゲームカードを作るときに、ルール、乱数、イベント、AI のステップをどう組み合わせて書くかを見たい場合に向いています。すでに自分のルールがある場合は不要です。
 
+![港長の天気予報が反映され、海が嵐になった画面](media/forecast.webp)
 
-![港長の天気予報が反映され、海が嵐になった状態](media/forecast.webp)
-
-*港長の天気予報が反映され、海が嵐になった状態*
+*港長の天気予報が反映され、海が嵐になった画面*
 
 ## インストール
+
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/template-harbor --dir my-game
 hearthroom media manifest my-game
 ```
 
-インストール時に `official/game-core` も自動で入ります。画面を付けるには `official/engine-phaser`（2D）か `official/engine-three`（3D）を追加してください。どちらにもゲーム定義とシーンをまとめた `dist/templates/harbor.mjs` が同梱されています。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
 
-港長には追加 AI 呼び出し設定とツールが 1 つずつ必要です。
-- `templates/contexts/harbormaster.json` とそのプリセットをカードの `contexts/` フォルダへコピーします。
-- `templates/tools.json` のツールを `card.json` の `tools` に追加します。
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-```js
-const { createGame } = await import(url('core'));
-const { harbor, harborScene } = await import(url('engine/harbor'));   // dist/templates/harbor.mjs
-const { createPhaserAdapter } = await import(url('engine/adapter'));
-const Phaser = (await import(url('engine/phaser'))).default;
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const game = createGame(harbor, sdk, { assetManifest: MANIFEST });
-await game.save.restore();          // セーブがないときはシーンが自動で新しく始めます
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene: harborScene({ boatKey: 'boat', crateKey: 'crate' }) });
-await adapter.mount(sdk.stage.el(), game);
+**1. 新しいカードを作り、コンポーネントを入れます。**
+
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/template-harbor --dir my-game
 ```
 
-ステータス欄、有料の天気予報、戻る案内まで含めた完全な起動例は、リポジトリ内の `cards/harbor/launch.mjs` を参照してください。
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+インストールすると、港長の AI 設定（`contexts/harbormaster.json`）と `card.json` の `weather` ツールも一緒に追加されるので、自分でコピーする必要はありません。
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { harbor, SIZE, DOCK, GOAL, crateCells } = await use('template-harbor', 'dist/harbor.mjs');
+  const game = createGame(harbor, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = `
+    <pre style="font-size:22px;line-height:1.5"></pre>
+    <p id="info"></p>
+    <button data-dir="n">↑</button> <button data-dir="s">↓</button> <button data-dir="w">←</button> <button data-dir="e">→</button>
+    <button id="dock">接岸して売る</button> <button id="ask">港長に天気を聞く</button>
+    <p id="line"></p>`;
+  const $ = (q) => root.querySelector(q);
+
+  const draw = () => {
+    const { boat, coins, cargo, fuel, weather, over } = game.state;
+    const crates = crateCells(game.state).map(([x, y]) => x + ',' + y);
+    let map = '';
+    for (let y = 0; y < SIZE; y += 1) {
+      for (let x = 0; x < SIZE; x += 1) {
+        if (x === boat.x && y === boat.y) map += '⛵';
+        else if (crates.includes(x + ',' + y)) map += '📦';
+        else map += x === DOCK.x && y === DOCK.y ? '⚓' : '🌊';
+      }
+      map += '\n';
+    }
+    $('pre').textContent = map;
+    $('#info').textContent = `コイン ${coins}/${GOAL}  積み荷 ${cargo}  燃料 ${fuel}  天気 ${weather}  ${over ?? ''}`;
+  };
+  game.on('state:change', draw);
+
+  for (const button of root.querySelectorAll('[data-dir]')) {
+    button.onclick = () => game.dispatch('move', { dir: button.dataset.dir });
+  }
+  $('#dock').onclick = () => {
+    if (game.dispatch('dock', {}).ok) game.save.checkpoint();
+  };
+  game.on('weather:changed', (event) => { $('#line').textContent = event.line || event.kind; });
+  $('#ask').onclick = async () => {
+    $('#ask').disabled = true;
+    try {
+      await game.turn.run([{ step: 'forecast' }]);
+    } catch (err) {
+      $('#line').textContent = '港長から返事がありません ' + (err.code ?? '');
+    }
+    $('#ask').disabled = false;
+  };
+
+  if (!(await game.save.restore())) {
+    game.save.startNew();
+    game.dispatch('start', {});
+  }
+  draw();
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：アイコンを並べた海と、コインと燃料の数字、方向ボタンが表示されます。方向ボタンで貨物箱の上に進むと拾えます。錨の位置に戻って「接岸して売る」を押すとコインになります。「港長に天気を聞く」を押すと、天気と港長の言葉が更新されます。売ったときと天気を聞いたときに保存され、再読み込みするとその時点に戻ります。貨物箱の位置はゲームごとに変わります。プレビューの AI は模擬なので、ポイントは使いません。
 
 ## API
 
 ### `dist/harbor.mjs` のエクスポート
 
-| エクスポート | 説明 |
+| 名前 | 説明 |
 |---|---|
-| `harbor` | `createGame` に渡す港ゲームの定義 |
-| `SIZE`、`DOCK`、`GOAL` | 海の 1 辺（6）、港の座標、クリア目標（10 コイン） |
-| `crateCells(state)` | 現在海に出ている荷物の位置一覧を返します |
+| `harbor` | `createGame` に渡すゲームのルール |
+| `SIZE`、`DOCK`、`GOAL` | 海の一辺の長さ 6、埠頭の座標 `{ x, y }`、クリアに必要なコイン 10 |
+| `crateCells(state)` | 貨物箱の位置、`[[x, y], …]` |
 
-### コマンド（Commands）
+### コマンド
 
-| コマンド | 発行元 | 引数と効果 |
+| コマンド | 使える人 | 説明 |
 |---|---|---|
-| `start` | システム | 新しい海を作成：港に船を配置、燃料 30、荷物を配置 |
-| `move` | プレイヤー | `{ dir: 'n' \| 's' \| 'e' \| 'w' }` で 1 マス移動。燃料 1 消費（嵐は 2）、霧では荷物 2 個まで |
-| `dock` | プレイヤー | 港で荷物を売却（凪なら売値 2 倍）し、燃料を 4 回復 |
-| `weather` | モデルまたはシステム | `{ kind: 'calm' \| 'fog' \| 'storm', line? }` で次の天気を決定（港長のセリフ付き可） |
+| `start` | プレイヤー、システム | 最初の貨物箱を置きます。新しいゲームを始めたあとに 1 回呼びます。 |
+| `move` | プレイヤー | `{ dir }`（`n`、`s`、`e`、`w`）です。1 マスごとに燃料を 1、嵐のときは 2 使います。霧のときに積めるのは 2 箱までです。 |
+| `dock` | プレイヤー | 埠頭で積み荷を売り、燃料を 4 補給します。穏やかな天気（`calm`）では値段が 2 倍になります。 |
+| `weather` | AI、システム | `{ kind, line }` です。`kind` は `calm`、`fog`、`storm` のいずれかで、`line` は港長の一言です。 |
 
-天気予報ステップでは `harbormaster` に `weather` ツールを呼ばせます。ツールの引数形式が `weather` コマンドと同一のため、AI の返答もプレイヤー操作と同じくコアで検証されます。
+AI のステップ名は `forecast` です。`game.turn.run([{ step: 'forecast' }])` で実行します。
 
-### イベント（Events）
+### イベント
 
-| イベント | 発生タイミング |
+`harbor:started`、`boat:moved`、`crate:picked`、`cargo:sold`、`weather:changed`、`harbor:over`（`result` は `won` か `lost`）。
+
+## エラー処理
+
+ルールに合わないコマンドには、`game.dispatch` が `{ ok: false, error }` を返します。
+
+| `error` | 原因 |
 |---|---|
-| `harbor:started` | 新しい海の準備が完了したとき |
-| `boat:moved` | 船が 1 マス動いたとき |
-| `crate:picked` | 荷物を 1 つ拾ったとき |
-| `cargo:sold` | 港で荷物を売ったとき |
-| `harbor:over` | 勝敗が決まったとき |
-| `weather:changed` | 次の天気が更新されたとき |
+| `not started`、`not playing` | まだ `start` を呼んでいないか、ゲームが終わっています。 |
+| `already started` | `start` を 2 回呼んでいます。セーブを読み込んだときは、もう一度呼ばないでください。 |
+| `off the map` | 海の外に出ようとしました。 |
+| `not at the dock`、`no cargo` | 埠頭にいないか、船に積み荷がありません。 |
+| `game over` | ゲームが終わっています。新しいゲームを始めてください。 |
 
-## よくある質問
+港長の返答が形式に合わない場合は、コインの数に応じて天気を選ぶので、ゲームは止まりません。呼び出し全体が失敗すると `game.turn.run` がエラーを投げます。サンプルのように `try` で受け取ってください。
 
-**天気予報ステップで勝手にポイントが減ることはありますか？**
-ありません。プレイヤーが天気予報を実行したときだけ呼び出され、実際の使用量に応じて精算されます。実行前にポイント上限の確認ダイアログで操作を止めないでください。
+## 制限とよくある質問
 
-**AI が不正な形式を返したとき、ゲームが止まりませんか？**
-止まりません。有効な返答が得られない場合は、現在のコイン数に応じてルール側が天気を切り替え、プレイを続けられます。
+**2D や 3D の画面にしたい場合は？**
+`community/engine-phaser` か `community/engine-three` を追加で入れてください。それぞれの `dist/templates/harbor.mjs` に対応するシーン `harborScene` があり、このルールも含まれています。
 
-**この会話で追加 AI 呼び出しが使えないときはどうなりますか？**
-このテンプレートは追加 AI 呼び出しを使います。`community/game-barrier` を組み合わせていれば、「今は遊べません」の案内画面と会話へ戻るボタンが表示されます。
+**自分のゲームに作り替えるには？**
+[ルールのソースコード](https://github.com/hearthroom/components-community/blob/main/components/template-harbor/src/harbor.mjs)を自分のファイルにコピーしてから編集し、`id` も忘れずに変えてください。インストールされたファイルを直接編集すると、更新時に上書きされます。
 
-**サンプル内の UI 文言はそのまま公開できますか？**
-`cards/harbor/launch.mjs` の文言は英語と繁体字の仮テキストです。公開するカードでは自分の文言に差し替えてください。
+**天気を聞くとポイントは消費されますか？**
+実際のカードでは消費され、呼び出しごとに実際の使用量で計算されます。呼び出すのはプレイヤーがボタンを押したときだけです。
