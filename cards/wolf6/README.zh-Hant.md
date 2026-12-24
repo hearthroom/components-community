@@ -14,7 +14,7 @@
 
 ## 安裝
 
-下載整個倉庫：
+下載整個儲存庫：
 
 ```sh
 git clone --depth 1 https://github.com/hearthroom/components-community
@@ -97,7 +97,7 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 可以，程式採 MIT 授權，請保留授權檔。圖片由 AI 產生，也包含在內。
 
 **怎麼變成可以預覽、推送的卡片？**
-目前還不行，只能讀和改原始碼。[官方倉庫](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 建得出卡片資料夾，但不會放進遊戲主程式，打開是全黑畫面。規則可以照最小範例修改和測試，也可以把需要的檔案拿去用在自己的卡片。
+目前還不行，只能讀和改原始碼。[官方儲存庫](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 建得出卡片資料夾，但不會放進遊戲主程式，打開是全黑畫面。規則可以照最小範例修改和測試，也可以把需要的檔案拿去用在自己的卡片。
 
 **包含其他作品的人物嗎？**
 不包含。同人角色包另外製作，不在這份原始碼裡。要做自己的一桌人物，看[角色包說明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英文）。
