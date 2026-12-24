@@ -182,7 +182,7 @@ test('12 the slot is taken by another chat while the AI answers: the paid answer
   assert.equal((await p.play(p.open(guard))).state.value, 6);
 });
 
-test('13 a turn of several calls, replaced elsewhere after the first: at most one more goes out', async () => {
+test('13 a turn of several calls, replaced elsewhere after the first: no other goes out', async () => {
   const { p, tab, game } = await twoPlaces();
   tab.hang = true;
   const { sends } = p;
@@ -192,7 +192,7 @@ test('13 a turn of several calls, replaced elsewhere after the first: at most on
   p.revs.set('hg-s0', 'elsewhere');
   for (let i = 1; i <= 4; i++) { if (p.sends < sends + i) break; p.last.settle(3); await sleep(60); }
   await played;
-  assert.ok(p.sends <= sends + 2, `${p.sends - sends} calls`);
+  assert.equal(p.sends, sends + 1);
 });
 
 test('14 a platform without versions: the requests are the ones of today', async () => {
@@ -242,4 +242,166 @@ test('16 an answer that was paid for but comes to nothing: said once, and the ne
   assert.equal(told.length, 1);
   assert.deepEqual([game.locked, game.state.value], [null, there.state.value]);
   assert.deepEqual(statuses(await game.turn.run(step)), ['applied']);
+});
+
+/** Another chat of the card plays on the same store. */
+const elsewhere = (p, id) => { const other = platform({ disk: p.disk, revs: p.revs, id }); return other.play(other.open(guard)).then((game) => ({ p: other, game })); };
+/** That chat's game now sits in the slot of this one. */
+async function takesTheSlot(p) {
+  p.disk.delete('hg-s0'); p.revs.delete('hg-s0');
+  const { game } = await elsewhere(p, 'other');
+  game.save.startNew();
+  game.dispatch('move', { by: 7 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.ok(p.disk.has('hg-s0'));
+  return () => JSON.stringify(p.disk.get('hg-s0'));
+}
+const slotKeys = (p) => p.keys().filter((key) => /^hg-s\d$/.test(key));
+/** Every slot but the one this game is in holds something else. */
+const fill = (p) => { for (let i = 1; i < 10; i++) { p.disk.set(`own-${i}`, 'x'); p.revs.set(`own-${i}`, `r${i}`); } };
+
+test('17 stopped as it saves: what was not stored goes to a free slot by itself, one slot however often', async () => {
+  const { p, game, there } = await twoPlaces();
+  there.dispatch('move', { by: 100 });
+  await there.save.checkpoint();
+  const newest = JSON.stringify(p.disk.get('hg-s0')), told = [];
+  game.on('save:copied', ({ key }) => told.push(key));
+  for (let i = 0; i < 5; i++) { game.dispatch('move', { by: 5 }); await quiet(game.save.checkpoint()); }
+  assert.equal(game.locked?.rows.at(-1).error, 'newer_progress');
+  assert.deepEqual([slotKeys(p).length, JSON.stringify(p.disk.get('hg-s0')), new Set(told).size], [2, newest, 1]);
+  const here = game.state.value, [copy] = told;
+  assert.equal(await game.save.loadLatest(), true);
+  assert.equal(game.state.value, there.state.value);
+  // Loaded by the player, it is a game of its own: a later stop does not write over it.
+  const { game: third } = await elsewhere(p, 'third');
+  await third.slots.load(copy);
+  assert.equal(third.state.value, here);
+  const kept = JSON.stringify(p.disk.get(copy));
+  there.dispatch('move', { by: 100 });
+  await quiet(there.save.checkpoint());
+  game.dispatch('move', { by: 1 });
+  await quiet(game.save.checkpoint());
+  assert.equal(JSON.stringify(p.disk.get(copy)), kept);
+});
+
+test('18 the slot holds the game of another chat as this one saves: a free slot is taken, that game stays', async () => {
+  const { p, game } = await twoPlaces();
+  const theirs = await takesTheSlot(p), kept = theirs();
+  game.dispatch('move', { by: 5 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.deepEqual([theirs(), game.locked], [kept, null]);
+  assert.equal((await p.play(p.open(guard))).state.value, 8);
+});
+
+test('19 the same with no free slot: nothing is written over, the player is asked, and it is saved once there is room', async () => {
+  const { p, game } = await twoPlaces();
+  const theirs = await takesTheSlot(p), kept = theirs(), told = [];
+  fill(p);
+  game.on('save:no-slot', () => told.push(1));
+  game.dispatch('move', { by: 5 });
+  assert.equal((await game.save.checkpoint()).ok, false);
+  await quiet(game.save.checkpoint());
+  assert.deepEqual([theirs(), told.length, game.state.value, game.locked], [kept, 1, 8, null]);
+  p.disk.delete('own-9'); p.revs.delete('own-9');
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.deepEqual([theirs(), (await p.play(p.open(guard))).state.value], [kept, 8]);
+});
+
+test('20 no free slot as the AI is to be called: asked first; not chosen: nothing sent or charged; chosen: sent', async () => {
+  for (const choose of [false, true]) {
+    const { p, game } = await twoPlaces();
+    const theirs = await takesTheSlot(p), kept = theirs(), { sends } = p, paid = charged(p);
+    fill(p);
+    game.on('save:no-slot', ({ use, cancel }) => { if (choose) use('hg-s0'); else cancel(); });
+    const out = await quiet(game.turn.run(step));
+    assert.deepEqual([p.sends, charged(p) > paid, theirs() === kept, game.locked], [sends + (choose ? 1 : 0), choose, !choose, null]);
+    if (choose) assert.deepEqual(statuses(out), ['applied']);
+    assert.equal(game.state.value, choose ? 6 : 3);
+  }
+});
+
+test('21 stopped with no free slot, or the copy cannot be stored: nothing is loaded by itself, and the player may try again', async () => {
+  for (const why of ['full', 'refused']) {
+    const { p, tab, game, there } = await twoPlaces();
+    there.dispatch('move', { by: 100 });
+    await there.save.checkpoint();
+    if (why === 'full') fill(p); else tab.fail = (key) => (key !== 'hg-s0' && /^hg-s/.test(key) ? offline() : null);
+    game.dispatch('move', { by: 5 });
+    await quiet(game.save.checkpoint());
+    assert.deepEqual([game.locked?.rows.at(-1).error, game.state.value, game.save.unsaved()], ['newer_progress', 8, true], why);
+    if (why === 'full') { p.disk.delete('own-9'); p.revs.delete('own-9'); await tab.sdk.save.refresh(); } else tab.fail = null;
+    const copy = await game.save.copyHere();
+    assert.equal(game.save.unsaved(), false);
+    assert.equal(p.saved(copy), 8);
+  }
+});
+
+test('22 the slot the player is about to write over was stored again meanwhile: not written, asked again with what it holds now', async () => {
+  const { p, game } = await twoPlaces();
+  const { game: theirs } = await elsewhere(p, 'other');
+  theirs.save.startNew();
+  theirs.dispatch('move', { by: 7 });
+  assert.equal((await theirs.save.checkpoint()).ok, true);
+  const page = p.open(guard), here = await p.play(page);
+  const shown = here.slots.list().find(({ key }) => key === 'hg-s1');
+  theirs.dispatch('move', { by: 1 });
+  await theirs.save.checkpoint();
+  const kept = JSON.stringify(p.disk.get('hg-s1'));
+  assert.equal(await here.slots.saveAs('hg-s1', { overwrite: true, version: shown.version }).catch((error) => error.code), 'slot_changed');
+  assert.equal(JSON.stringify(p.disk.get('hg-s1')), kept);
+  const again = here.slots.list().find(({ key }) => key === 'hg-s1');
+  assert.notEqual(again.version, shown.version);
+  assert.equal(await here.slots.saveAs('hg-s1', { overwrite: true, version: again.version }), 'hg-s1');
+  assert.equal(p.saved('hg-s1'), game.state.value);
+});
+
+test('23 two new chats save for the first time at once: a slot each', async () => {
+  const p = platform({ id: 'one' });
+  const other = platform({ disk: p.disk, revs: p.revs, id: 'two' });
+  const [one, two] = [await p.play(p.open(guard)), await other.play(other.open(guard))];
+  for (const [game, by] of [[one, 5], [two, 7]]) { game.save.startNew(); game.dispatch('move', { by }); }
+  const saved = await Promise.all([one.save.checkpoint(), two.save.checkpoint()]);
+  assert.deepEqual([saved.map(({ ok }) => ok), slotKeys(p).map((key) => p.saved(key)).sort()], [[true, true], [5, 7]]);
+});
+
+test('24 stored, but the answer was lost: saved again with the version it had; that is no newer progress', async () => {
+  const { p, tab, game } = await twoPlaces();
+  const { set } = tab.sdk.save;
+  let lose = true;
+  tab.sdk.save.set = async (key, ...rest) => { await set(key, ...rest); if (lose && key === 'hg-s0') { lose = false; p.lost = tab.sdk.save.version(key); throw offline(); } };
+  game.dispatch('move', { by: 5 });
+  await quiet(game.save.checkpoint());
+  assert.equal(lose, false);
+  game.dispatch('move', { by: 1 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.deepEqual([game.locked, slotKeys(p).length, p.saved()], [null, 1, 9]);
+  assert.ok(tab.guarded > 0);
+});
+
+test('25 the platform stops comparing versions while a game is played: it is saved and played all the same', async () => {
+  const { p, tab, game } = await twoPlaces();
+  const { set } = tab.sdk.save;
+  tab.sdk.save.set = async (key, value, opts) => { if (opts && 'ifVersion' in opts) { tab.refused = true; throw storeError('NOT_SUPPORTED', 'no versions'); } return set(key, value); };
+  game.dispatch('move', { by: 5 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.deepEqual(statuses(await game.turn.run(step)), ['applied']);
+  await game.save.checkpoint();
+  assert.deepEqual([tab.refused, p.saved(), game.locked], [true, 11, null]);
+});
+
+test('26 claimed, and the page gone before the input of the call was kept: the step can be given up elsewhere, uncharged', async () => {
+  const { p, tab, game } = await twoPlaces();
+  const { sends } = p, paid = charged(p);
+  tab.fail = (key) => (tab.guarded > 0 && !/^hg-s/.test(key) ? offline() : null);
+  tab.sdk.context.run = () => new Promise(() => {});
+  void quiet(game.turn.run(step));
+  await until(() => tab.guarded > 0, 'the claim');
+  await sleep(30);
+  tab.close();
+  tab.fail = offline;
+  const next = await p.play(p.open(guard));
+  assert.ok(next.turn.pending());
+  await next.turn.cancel();
+  assert.deepEqual([next.turn.pending(), next.locked, next.state.value, p.sends, charged(p)], [null, null, 3, sends, paid]);
+  assert.deepEqual(statuses(await next.turn.run(step)), ['applied']);
 });

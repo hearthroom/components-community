@@ -1,7 +1,7 @@
 import { createPresence } from './presence.mjs';
 import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
-import { saveSystem } from './saves.mjs';
+import { saveSystem, answered } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
 import { readSaveLimits } from './save-limits.mjs';
 import { MAX_KEYS, SLOT_KEYS } from './slot-store.mjs';
@@ -57,11 +57,11 @@ export function createGame(def, sdk, options = {}) {
   async function probe() {
     const jobs = [];
     if (sdk.archive?.list && !archives) {
-      archiveCheck ??= sdk.archive.list().then(() => { archives = true; }, () => { archiveCheck = undefined; });
+      archiveCheck ??= answered(sdk.archive.list()).then(() => { archives = true; }, () => { archiveCheck = undefined; });
       jobs.push(archiveCheck);
     }
     if (sdk.shared?.read && options.sharedProbeKey && !shared) {
-      jobs.push(sdk.shared.read(options.sharedProbeKey).then(() => { shared = true; }, () => {}));
+      jobs.push(answered(sdk.shared.read(options.sharedProbeKey)).then(() => { shared = true; }, () => {}));
     }
     await Promise.all(jobs);
     const observed = capabilities();
@@ -166,7 +166,7 @@ export function createGame(def, sdk, options = {}) {
   } });
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
-  runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
+  runtime.onPlayerDispatch = () => { saves.opened(); saves.onPlayerDispatch(); };
 
   // game.slots (slots: true), the way game saves work: each conversation plays one slot, its
   // autosave, written every turn. A save is a copy in another slot that turns never touch;
@@ -241,9 +241,14 @@ export function createGame(def, sdk, options = {}) {
   // has a slot replaces its game there in the background; a chat only opening the card takes
   // no slot until its first turn. A turn started meanwhile waits for it; if the write fails,
   // that turn writes the new game.
-  function startNewInSlot(seed) {
+  // A game started before its chat could be read has its place now: the stream of the game before is left.
+  runtime.placed = () => {
+    channel.owe(null);
+    if (channel.enabled()) runtime.replacing = slotOp(moveStream).catch(() => {});
+  };
+  function startNewInSlot(seed, options) {
     const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
-    if (!saves.startNewGame(seed)) return false;
+    if (!saves.start(seed, options)) return false;
     channel.owe(null);
     if (!replacing && !channel.enabled()) return true;
     const epoch = runtime.epoch;
