@@ -232,8 +232,8 @@ export function createGame(def, sdk, options = {}) {
     try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
   }
   // A turn started while the new game is being written waits for that; the caller hears of a failure.
-  function writeReplaced(write) {
-    const written = (async () => { if (write) await replacePlaying(); await moveStream(); })();
+  function writeReplaced() {
+    const written = (async () => { await replacePlaying(); await moveStream(); })();
     runtime.replacing = written.catch(() => {});
     return written;
   }
@@ -241,20 +241,20 @@ export function createGame(def, sdk, options = {}) {
   // has a slot replaces its game there in the background; a chat only opening the card takes
   // no slot until its first turn. A turn started meanwhile waits for it; if the write fails,
   // that turn writes the new game.
-  // A game started before its chat could be read has its place now: the stream of the game before is left.
-  runtime.placed = () => {
-    channel.owe(null);
-    if (channel.enabled()) runtime.replacing = slotOp(moveStream).catch(() => {});
-  };
+  // The platform deletes the records no line of the stream reaches. A new game that replaces none
+  // of this chat's own may stand beside earlier progress the player can still take back (a fork, a
+  // save that was deleted), so it only owes the move: its first AI call makes it.
+  // A game started before its chat could be read has its place now, and owes the same.
+  runtime.placed = () => channel.owe(null);
   function startNewInSlot(seed, options) {
     const replacing = Boolean(slots.active()?.key) && !slots.unsettled();
     if (!saves.start(seed, options)) return false;
     channel.owe(null);
-    if (!replacing && !channel.enabled()) return true;
+    if (!replacing) return true;
     const epoch = runtime.epoch;
     runtime.replacing = slotOp(async () => {
       if (runtime.epoch !== epoch) return;
-      if (replacing) await replacePlaying();
+      await replacePlaying();
       await moveStream();
     }).catch(() => {});
     return true;
@@ -303,7 +303,7 @@ export function createGame(def, sdk, options = {}) {
       channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
-      await writeReplaced(true);
+      await writeReplaced();
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => replaceOp(async () => {
@@ -313,7 +313,7 @@ export function createGame(def, sdk, options = {}) {
       if (!saves.startNewGame(seed, pass)) throw turnError('not_ready', 'A new game cannot start now');
       channel.owe(null);
       // A chat with no slot yet takes one at its first turn.
-      await writeReplaced(replacing);
+      if (replacing) await writeReplaced();
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
@@ -416,7 +416,8 @@ export function createGame(def, sdk, options = {}) {
     dispatch(name, args, { source = 'player' } = {}) {
       if (runtime.busy) return { ok: false, error: 'A turn is in progress' };
       if (runtime.restoring) return { ok: false, error: 'A restore is in progress' };
-      if (!runtime.routeReady || saves.stateBehind()) return { ok: false, error: 'Restore or start a new game first' };
+      // The calls a new game is about to pass over keep only its AI waiting.
+      if (!runtime.routeReady || (saves.stateBehind() && !saves.learning())) return { ok: false, error: 'Restore or start a new game first' };
       return runtime.commit(name, args, source);
     },
     on(type, listener) {

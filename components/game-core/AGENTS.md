@@ -89,7 +89,8 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   checkpoint. The core reuses the identity recorded with the checkpoint or turn
   when the archive list is temporarily unavailable. If the identity cannot be
   verified, keep existing saves and wait for a verified restore before writing.
-  This restore does not query Context history. When save:missing has
+  Where the chat has a save, this restore does not query Context history; where it surely has none, the
+  core reads the card's Context entries once, read-only (1.9.12). When save:missing has
   localSlotMismatch, offer player-initiated restoration from Context history via
   game.save.restore(undefined, { manual: true }). New listeners receive the
   latest missing-save event for that conversation. For an empty local slot,
@@ -124,10 +125,40 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   restore(undefined, { byItself: true }), which does not); pass replace for a New game button of
   your own that calls save.startNew(). game.save.opened() says that the card has finished opening
   (game-barrier's mounted() does it).
-  game.save.earlier() resolves to 'save', 'some' (earlier progress in the
-  records alone), 'none', 'unread', or 'unknown' where the platform gives this card no records to
+  game.save.earlier() resolves to 'save', 'some' (earlier progress that the records alone can bring
+  back), 'none', 'unread', or 'unknown' where the platform gives this card no records to
   look in; historyAvailable() is true for 'some', false for 'none' and
   null for the rest. game-barrier 1.3.0 does all of this for a card.
+- Progress in the records, and no save (1.9.12): a chat whose save was deleted, or a fork.
+  - Opening the card and starting a new game deletes none of the records. The new game's first AI
+    call leaves them: with a card stream (definition.channel) the platform then deletes the seats'
+    earlier questions and answers. A card that calls the AI by itself as it opens does that at once,
+    so let the player start the game first. Up to 1.9.11 startNew() deleted them as the card opened.
+  - The new game leaves only the calls that were there as the page opened. Any other is another page's:
+    the new game then stops at its first AI call (newer_progress, unsent and free) and does not write
+    over that page's save. A chat switched to when the page had been open for over two minutes, or
+    whose records could not be read in that time, stops the same way; a reload plays on.
+  - While a call that was there as the page opened is still being answered, the player can move, and
+    a turn rejects with slot_busy, unsent; it goes out once that call is over.
+  - Known limitation: calls another page made within two minutes of this page opening count as earlier
+    ones when the records could not be read as this page opened, when the page came from another chat
+    meanwhile, or with slots.startNew(): the new game then replaces that page's save.
+  - 'some' means that the whole game was worked out from the records, so offering
+    restore(undefined, { manual: true }) keeps its word. It is 'none' for calls sent with
+    replay: 'none' (every AI seat of multi-context-table): they carry none of the game's moves.
+    It is also 'none' when a page made moves after its last AI call and only the lost save had them.
+    In a chat rewound past its save, ask game.save.restorable() instead; the restored game then
+    replaces that save.
+  - Moves made after the very last AI call are in no record: the game comes back as it was after that
+    call's answer. While a call is still being answered earlier() is 'unread'.
+  - Known limitation: with a card stream, the first AI call of a game brought back this way starts the
+    stream over, and its calls begin from a state only the save holds. Should that save be lost as
+    well, earlier() is 'none': the records cannot bring the game back a second time.
+  - game.save.restorable() resolves to true, false, or null when it cannot be said: whether a manual
+    restore would bring a game back, also in a chat whose save no longer fits it (a rewind). Offer
+    the button on true; game-barrier 1.3.2 asks before it does.
+  - A manual restore that cannot bring the game back returns false and locks nothing; a new game can
+    be started. Up to 1.9.11 it never succeeded, and ended in progress_unverified.
 - The save writer checks the complete shared journal and snapshot index against
   the highest paid position it knows in every conversation. A settled receipt
   outranks its pending admission. When any conversation cannot be preserved,
@@ -278,7 +309,7 @@ contexts declare history from the card stream remember through the platform.
   in the state. saveAs pins a checkpoint into the copy; load restores it (when
   it is gone, another chat's save or one pushed past 16 pins, the stream starts
   empty and the game's kept record is written again); startNew starts an empty
-  stream; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
+  stream, at once when it replaces a saved game, else at its first AI call; remove and overwrite unpin. A move the stream cannot make yet (BUSY)
   is kept in the slot and made before the next call.
 - After a move the platform lists only the calls on the line it moved to. The game reads the
   seats' records right after its own move, and hg-channel keeps which calls it left behind

@@ -592,6 +592,10 @@ test('the player goes to another conversation while the stream is being written:
 
 test('the player goes to another conversation while the stream moves for a new game: nothing is read for the game left', async () => {
   const { p, a, reads, goThere, streamOf, there } = await twoConversations();
+  // Its game has a slot: a new one replaces it, and the stream moves at once.
+  assert.equal(a.save.startNew(), true);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal((await a.save.checkpoint()).ok, true);
   const { restore } = p.host.channel;
   let reached = false; let release;
   const gate = new Promise((resolve) => { release = resolve; });
@@ -613,13 +617,18 @@ test('the player goes to another conversation while the stream moves for a new g
 
 test('the player goes to another conversation while the listing is read after a move: its first turn does not wait for that', async () => {
   const { p, a, reads, goThere, streamOf, there } = await twoConversations();
+  // Its game has a slot: a new one replaces it, and the stream moves at once.
+  assert.equal(a.save.startNew(), true);
+  assert.deepEqual(rows(await a.turn.run(step)), applied);
+  assert.equal((await a.save.checkpoint()).ok, true);
   const { restore } = p.host.channel;
-  let release;
+  let release; let moving = false;
   const gate = new Promise((resolve) => { release = resolve; });
   // The reading right after the move is the one held.
-  p.host.channel.restore = async (token) => { const out = await restore(token); reads.gate = gate; return out; };
+  p.host.channel.restore = async (token) => { const out = await restore(token); reads.gate = gate; moving = true; return out; };
   assert.equal(a.save.startNew(), true);
-  for (let i = 0; !(p.host.stats.restores && reads.gate === null) && i < 200; i++) await sleep(5);
+  for (let i = 0; !(moving && reads.gate === null) && i < 200; i++) await sleep(5);
+  assert.ok(moving && reads.gate === null, 'the listing is being read');
   goThere();
   await sleep(300);
   assert.equal(a.state.value, 6);

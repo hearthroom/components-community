@@ -28,14 +28,14 @@
     },
     {
       "path": "conformance/runtime.mjs",
-      "bytes": 73922,
-      "sha256": "7a5bdb5882e1d4299234723ee4b493fdd2e7d670eff2630da4db07cee6867ef9",
+      "bytes": 74710,
+      "sha256": "45775618de777daa975a7a9c37e0ecab237f6309bbba930d75eea1d244ee5f38",
       "license": "MIT"
     },
     {
       "path": "dist/index.mjs",
-      "bytes": 281105,
-      "sha256": "d3109b41b499fe687b88d86bf4d0010b4ae46fd27cea0a83231156957a737cde",
+      "bytes": 285359,
+      "sha256": "926cccabdc85453ebbf84f45023f7901823353c24d272891d5031d4aa271a205",
       "license": "MIT"
     }
   ],
@@ -87,5 +87,5 @@
     "ja": "ゲームルールとセーブ",
     "ko": "게임 규칙과 저장"
   },
-  "version": "1.9.11"
+  "version": "1.9.12"
 }
