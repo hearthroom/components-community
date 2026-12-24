@@ -46,11 +46,11 @@
     "media/preview.webp"
   ],
   "summary": {
-    "en": "Lists your card’s DLC inside the game and lets players turn them on or off. Connect your save and screen, and players return to where they were after the page reloads. Five languages.",
-    "ja": "カードの DLC をゲーム内に一覧表示し、オン・オフを切り替えられます。セーブと画面をつなぐと、読み込み直したあとも元の場所に戻れます。5 言語対応。",
-    "ko": "카드의 DLC를 게임 안에 목록으로 보여 주고 켜고 끌 수 있어요. 저장과 화면을 연결하면 새로 불러온 뒤에도 보던 곳으로 돌아가요. 5개 언어 지원.",
-    "zh-Hans": "在游戏里列出这张卡的 DLC，玩家可以直接开关。接上你的存档和画面后，页面刷新也能回到原来的地方。内置五种语言。",
-    "zh-Hant": "在遊戲裡列出這張卡的 DLC，玩家可以直接開關。接上你的存檔與畫面後，頁面重新載入也能回到原本的地方。五語內建。"
+    "en": "Lists your card’s DLC inside the game and lets players turn them on or off.",
+    "ja": "カードの DLC をゲーム内に一覧表示し、その場でオン・オフを切り替えられます。",
+    "ko": "카드의 DLC를 게임 안에 보여 주고, 플레이어가 바로 켜고 끌 수 있어요.",
+    "zh-Hans": "在游戏里列出这张卡的 DLC，玩家可以直接开关。",
+    "zh-Hant": "在遊戲裡列出這張卡的 DLC，玩家可以直接開關。"
   },
   "title": {
     "en": "In-game DLC manager",

@@ -77,10 +77,22 @@ const remove = dlc.render(document.querySelector('#dlc'));
 
 `createDlcCore` 的用法相同，但沒有 `render()`、`locale` 與 `text`。`DLC_TEXT` 是五種語言的文字。
 
-## 常見問題
+## 出錯時
 
-**為什麼按了沒有切換？**
-有畫面內容的 DLC 需要重新載入頁面，`beforeReload` 失敗時平台會保留原本的設定。請確認存檔能在 5 秒內完成。
+清單會告訴玩家發生了什麼事。自己畫介面時請讀 `getState()`：切換被拒時，`notice` 是 `{ kind: 'failed', key, … }`。除了連線中斷，DLC 都維持原樣。
+
+| 發生什麼事 | 怎麼判斷 | 你要做什麼 |
+|---|---|---|
+| 存檔失敗，或超過 5 秒 | `key: 'save'` | 檢查 `beforeReload`：要在 5 秒內完成，存好後不要回傳 `false` |
+| `set()` 不是在點擊時直接呼叫 | `key: 'gesture'` | 在點擊處理函式裡直接呼叫，前面不要等待其他工作 |
+| AI 還在回覆，或上一次切換還沒完成 | `key: 'busy_reply'`、`'busy_calls'`、`'busy_set'` | 不用處理，玩家稍後再切換 |
+| 玩家沒有登入，或還沒確認年齡 | `key: 'login'`、`'adult'` | 不用處理 |
+| 切換途中連線中斷 | `key: 'network'` | 可能已經切換成功，不要寫成失敗。下一次 `load()` 會重讀清單並確認結果 |
+| 頁面重新載入了，但 DLC 沒有切換 | `key: 'unchanged'` | 不用處理，玩家可以再試一次 |
+| 清單讀不到 | `phase: 'error'` | `render()` 會顯示「再試一次」；自己畫介面時再呼叫一次 `load()` |
+| 平台在這裡不提供開關 | `phase: 'unsupported'` | 讓遊戲照常進行。清單會請玩家改用對話頁選單裡的「擴充」 |
+
+## 常見問題
 
 **為什麼有些 DLC 沒有開關？**
 你設成預設加入的 DLC，要等對話開始後才能停用。在那之前，清單會寫明原因，不放開關。

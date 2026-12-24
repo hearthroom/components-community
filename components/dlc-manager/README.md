@@ -77,10 +77,22 @@ Create one manager per page; `render()` can be called more than once.
 
 `createDlcCore` is the same without `render()`, `locale` and `text`. `DLC_TEXT` holds the wording in five languages.
 
-## FAQ
+## When something goes wrong
 
-**Why did nothing switch?**
-Display content needs a reload, and the platform keeps the old setting when `beforeReload` fails. Check that your save can finish within 5 seconds.
+The list tells the player what happened. For your own screen, read `getState()`: a refused switch leaves `notice` as `{ kind: 'failed', key, … }`. Except when the connection drops, the DLC stays as it was.
+
+| What happened | How to tell | What to do |
+|---|---|---|
+| The save failed, or took more than 5 seconds | `key: 'save'` | Check `beforeReload`: it must return within 5 seconds and must not return `false` once the save is done |
+| `set()` was not called straight from a click | `key: 'gesture'` | Call it in the click handler, with nothing awaited before it |
+| The AI is still replying, or the last switch has not finished | `key: 'busy_reply'`, `'busy_calls'`, `'busy_set'` | Nothing. The player switches again afterwards |
+| The player is not signed in, or has not confirmed their age | `key: 'login'`, `'adult'` | Nothing |
+| The connection dropped during a switch | `key: 'network'` | It may have gone through, so do not call it a failure. The next `load()` reads the list and settles it |
+| The page reloaded, but the DLC did not switch | `key: 'unchanged'` | Nothing. The player can try again |
+| The list could not be read | `phase: 'error'` | `render()` shows a Try again button. On your own screen, call `load()` again |
+| The platform does not offer switching here | `phase: 'unsupported'` | Let the game go on. The list points to Extensions in the chat menu |
+
+## FAQ
 
 **Why is there no switch on some DLC?**
 A DLC you set to be added by default can be turned off only after a chat starts. Before that, the list explains this instead of showing a switch.
