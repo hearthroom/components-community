@@ -36,6 +36,16 @@ test('without a chat, or when it cannot be read, nothing is claimed', async () =
   assert.equal(await packWatch({ chat: async () => 'a', list: undefined }).moved(), false);
 });
 
+test('where the platform tells what is on and what the page has, that is what counts', async () => {
+  let items = [{ kinds: ['display'], enabled: true, loaded: true }, { kinds: ['lore'], enabled: true, loaded: true }], ids = 'x'; const w = packWatch({ chat: async () => 'a', list: async () => ({ items: dlc(ids) }), dlc: async () => { if (!items) throw new Error('NETWORK'); return { items }; } });
+  assert.equal(await w.moved(), false);
+  // Turned on or off in the game itself, and the page made again: what is on is what the page has.
+  ids = 'y'; assert.equal(await w.moved(), false);
+  items = [{ kinds: ['display', 'lore'], enabled: false, loaded: true }]; assert.equal(await w.moved(), true);
+  items = [{ kinds: ['lore'], enabled: true, loaded: false }, { kinds: ['opening'], enabled: true, loaded: false }, { kinds: ['display'], enabled: null, loaded: false }]; assert.equal(await w.moved(), false, 'a lorebook needs no new page, and before the chat nothing is on or off');
+  items = null; assert.equal(await w.moved(), false);
+});
+
 test('another chat starts over: the platform gives it its own page', async () => {
   const c = chat(); await c.watch.moved(); c.items = dlc('x'); assert.equal(await c.watch.moved(), true);
   c.id = 'b'; assert.equal(await c.watch.moved(), false);

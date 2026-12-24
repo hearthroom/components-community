@@ -264,10 +264,6 @@ test('the 1.x save says how many slots it takes; one slot goes without saying', 
   });
 });
 
-test('the page over a switched chat draws in every language and names no error code', () => {
-  for (const lang of LANGS) firstPage(lang, (m) => { const html = V.movingOf(m); sound(html, `${lang} moving`); assert.doesNotMatch(html, /HR-/); });
-});
-
 test('the lit tab is the panel shown, and Seats opens a seat even while the table came up by itself', () => {
   let seen = 0;
   match({ players: 9, level: 'standard', prefer: 'villager', seed: 'tabs' }, (s, p) => {

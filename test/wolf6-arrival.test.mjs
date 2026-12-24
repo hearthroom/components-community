@@ -1,40 +1,17 @@
-// The chat changed under the page: what is drawn stays covered until the new chat's match is read,
+// The chat changed under the page: no tap counts until the new chat's match is read,
 // and nothing is started or asked of an AI that no save would hold.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createArrival, keptFor, createKeeper, LATE_MS } from '../cards/wolf6/arrival.mjs';
+import { createArrival, createKeeper } from '../cards/wolf6/arrival.mjs';
 import { TEXT } from '../cards/wolf6/text.mjs';
 import { statusOf, haltOf } from '../cards/wolf6/status.mjs';
 
-test('the cover stays until the match is read; a long read says so and never lets a tap through', () => {
+test('no tap counts from the change of the chat until its match is there', () => {
   const a = createArrival();
-  assert.equal(a.on, false);
-  a.leave(1000);
-  assert.deepEqual([a.on, a.late, a.count], [true, false, 1]);
-  assert.equal(a.tick(1000 + LATE_MS - 1), false);
-  assert.equal(a.tick(1000 + LATE_MS), true, 'the page is drawn again');
-  assert.deepEqual([a.on, a.late], [true, true]);
-  assert.equal(a.tick(1000 + LATE_MS * 100), false); assert.equal(a.on, true, 'no time limit lifts it');
-  a.again(5_000_000); assert.deepEqual([a.on, a.late], [true, false]);
-  a.done(); assert.deepEqual([a.on, a.late, a.count], [false, false, 1]);
-  a.leave(1); a.unread(); assert.deepEqual([a.on, a.late, a.count], [true, true, 2]);
-  assert.equal(a.tick(2, true), true, 'a page of the platform or the barrier takes over'); assert.equal(a.on, false);
-});
-
-test('a chat whose own save is not open yet gets no new match over it', () => {
-  const rows = [{ key: 'hg-s0', conversation: 'B' }, { key: 'hg-s1', conversation: 'A', current: true }, { key: 'hg-s2', conversation: null }];
-  assert.equal(keptFor(rows, 'B'), true);
-  assert.equal(keptFor(rows, 'A'), false, 'the match being played may be replaced');
-  assert.equal(keptFor(rows, 'C'), false); assert.equal(keptFor(rows, null), false);
-  assert.equal(keptFor([{ key: 'x', conversation: 'B', old: true }, { key: 'legacy', legacy: true }], 'B'), false);
-});
-
-test('a save that was read and does not fit may be left for a new match; one that was not read may not', () => {
-  const a = createArrival();
-  a.missed({ localSlotMismatch: false }); assert.equal(a.unfit, false, 'nothing was read');
-  a.missed({ localSlotMismatch: true }); assert.equal(a.unfit, true);
-  a.leave(1); assert.equal(a.unfit, false, 'that was the save of the chat left behind');
-  a.missed({ localSlotMismatch: true }); a.missed(); assert.equal(a.unfit, false);
+  assert.deepEqual([a.on, a.count], [false, 0]);
+  a.leave(); a.leave();
+  assert.deepEqual([a.on, a.count], [true, 2]);
+  a.done(); assert.deepEqual([a.on, a.count], [false, 2]);
 });
 
 test('no AI is asked for a match that has no place among the saves', async () => {
@@ -61,9 +38,9 @@ test('without credits every page says so, the night included', () => {
   }
 });
 
-test('the words of the cover stand under their own language', () => {
+test('the words of a match without a place stand under their own language', () => {
   const only = { 'zh-Hant': /[會顯牌局動]/, 'zh-Hans': /[会显牌局动]/, en: /^[\x20-\x7e’“”]+$/, ja: /[\u3040-\u30ff]/, ko: /[\uac00-\ud7af]/ };
-  for (const [lang, re] of Object.entries(only)) for (const k of ['moving.title', 'moving.body', 'moving.late.title', 'moving.late.body', 'status.lost.title', 'status.lost.body']) {
+  for (const [lang, re] of Object.entries(only)) for (const k of ['status.lost.title', 'status.lost.body']) {
     assert.match(TEXT[lang][k] ?? '', re, `${lang} ${k}`);
     if (lang === 'zh-Hant') assert.doesNotMatch(TEXT[lang][k], /[会显动这对话读个]/, k);
     if (lang === 'zh-Hans') assert.doesNotMatch(TEXT[lang][k], /[會顯動這對話讀個]/, k);
