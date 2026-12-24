@@ -156,28 +156,28 @@ test('8 known to have no place to be stored: asked before the AI is called; not 
   }
 });
 
-test('9 stopped as it saves: what was not stored goes to a free slot by itself, one slot however often', async () => {
+test('9 stopped as it saves: kept in a free slot by itself, one slot however often; stopped again later: in another', async () => {
   const { p, game, there } = await twoPlaces();
+  const told = [];
+  game.on('save:copied', ({ key }) => told.push(key));
   there.dispatch('move', { by: 100 });
   await there.save.checkpoint();
-  const newest = JSON.stringify(p.disk.get('hg-s0')), told = [];
-  game.on('save:copied', ({ key }) => told.push(key));
-  for (let i = 0; i < 5; i++) { game.dispatch('move', { by: 5 }); await quiet(game.save.checkpoint()); }
+  const newest = JSON.stringify(p.disk.get('hg-s0'));
+  game.dispatch('move', { by: 5 });
+  for (let i = 0; i < 5; i++) await quiet(game.save.checkpoint());
   assert.equal(game.locked?.rows.at(-1).error, 'newer_progress');
-  assert.deepEqual([slotKeys(p).length, JSON.stringify(p.disk.get('hg-s0')), new Set(told).size], [2, newest, 1]);
-  const here = game.state.value, [copy] = told;
+  assert.deepEqual([slotKeys(p).length, JSON.stringify(p.disk.get('hg-s0')), told.length], [2, newest, 1]);
+  const [copy] = told, kept = JSON.stringify(p.disk.get(copy));
+  assert.equal(p.saved(copy), 8);
   assert.equal(await game.save.loadLatest(), true);
-  assert.equal(game.state.value, there.state.value);
-  // Loaded by the player, it is a game of its own: a later stop does not write over it.
-  const { game: third } = await elsewhere(p, 'third');
-  await third.slots.load(copy);
-  assert.equal(third.state.value, here);
-  const kept = JSON.stringify(p.disk.get(copy));
+  // The first copy may hold an answer the player has not seen yet.
   there.dispatch('move', { by: 100 });
   await quiet(there.save.checkpoint());
   game.dispatch('move', { by: 1 });
   await quiet(game.save.checkpoint());
+  assert.deepEqual([told.length, new Set(told).size, slotKeys(p).length], [2, 2, 3]);
   assert.equal(JSON.stringify(p.disk.get(copy)), kept);
+  assert.equal(p.saved(told[1]), 104);
 });
 
 test('10 stopped with no free slot, or the copy cannot be stored: nothing is loaded by itself, and the player may try again', async () => {
@@ -189,6 +189,9 @@ test('10 stopped with no free slot, or the copy cannot be stored: nothing is loa
     game.dispatch('move', { by: 5 });
     await quiet(game.save.checkpoint());
     assert.deepEqual([game.locked?.rows.at(-1).error, game.state.value, game.save.unsaved()], ['newer_progress', 8, true], why);
+    const { sends } = p;
+    await quiet(game.turn.run(step));
+    assert.equal(p.sends, sends, why);
     if (why === 'full') { p.disk.delete('own-9'); p.revs.delete('own-9'); await tab.sdk.save.refresh(); } else tab.fail = null;
     const copy = await game.save.copyHere();
     assert.equal(game.save.unsaved(), false);
