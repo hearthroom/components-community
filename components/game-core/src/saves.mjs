@@ -1415,7 +1415,8 @@ export function saveSystem(runtime) {
     try {
       const result = await answered(sdk.archive.list());
       const current = result?.items?.filter(item => item.isCurrent) ?? [];
-      return { current: current.length === 1 ? current[0] : null, ambiguous: current.length > 1, networkError: false };
+      return { current: current.length === 1 ? current[0] : null, ambiguous: current.length > 1, networkError: false,
+        none: result?.items?.length === 0 };
     } catch (error) {
       const unavailable = absent(error);
       return { unavailable, networkError: !unavailable && (error?.code ?? 'NETWORK') === 'NETWORK' };
@@ -1562,7 +1563,10 @@ export function saveSystem(runtime) {
     if (!identity || epoch !== runtime.epoch) {
       // unread: the chat's records did not come, so nothing is known about its save.
       const here = epoch === runtime.epoch;
-      const unread = here && (historyFailed || !archive.unavailable);
+      // No chat has begun: a page just opened, a preview, a guest. There is nothing to read then.
+      const begun = Boolean(history) || !archive.none || sdk.history?.capabilities().available === true;
+      const unread = here && (historyFailed || (!archive.unavailable && begun));
+      if (here) noChat = !historyFailed && !begun;
       return { observed: null, unread, transientNetwork: here && !identityBlocked && !conflict &&
         (archive.networkError || historyNetworkError) && Boolean(currentPosition) };
     }
@@ -1909,6 +1913,8 @@ export function saveSystem(runtime) {
 
   // The last reading of this chat did not come: whether it has a save is not known.
   let chatUnread = false;
+  // It said that no chat has begun yet.
+  let noChat = false;
   // The player chose a new game over waiting for that.
   let chosen = false;
   // The game being played was started while its chat was unread: it has no slot yet, and neither a
@@ -1966,12 +1972,16 @@ export function saveSystem(runtime) {
   const opened = () => { toldFalse = false; };
 
   /** The player would rather start a new game than wait for this chat to be read: the next startNew()
-   * may. The chat's save, if it has one, is not touched. false: there is no slot such a game could take. */
-  function stopWaiting() {
+   * may. The chat's save, if it has one, is not touched. false: such a game would have no slot of its
+   * own, or, without slots, the device holds a save it might write over. check: only say so. */
+  function stopWaiting({ check = false } = {}) {
     if (runtime.disposed || runtime.busy || runtime.turning || runtime.progressLock) return false;
-    // A read under way in a chat already read has an end the player can wait for.
-    if (runtime.restoring ? currentPosition : !identityBlocked) return !runtime.restoring;
-    if (!runtime.slots?.store.freeKey()) return false;
+    const room = () => (runtime.slots ? Boolean(runtime.slots.store.freeKey()) : !mayHaveStoredData());
+    // A chat already read needs no room of its own. A read of it under way has an end to wait for.
+    const known = runtime.restoring ? Boolean(currentPosition) : !identityBlocked;
+    if (check) return known || room();
+    if (known) return !runtime.restoring;
+    if (!room()) return false;
     clearTimeout(unreadTimer);
     if (runtime.restoring) {
       // It may never come back. What it still brings is void, as after any newer read.
@@ -1979,7 +1989,7 @@ export function saveSystem(runtime) {
       runtime.restoreEpoch = null;
       abortEpochWaits();
       runtime.missingSave = null;
-      runtime.slots.unbind();
+      runtime.slots?.unbind();
       chatUnread = true;
     }
     opened();
@@ -2126,11 +2136,12 @@ export function saveSystem(runtime) {
       // A game started now takes a slot of its own: the damaged save is not written over.
       if (damaged && !matchesLocal) runtime.slots?.letGo();
       const localSlotMismatch = hasLocal && !matchesLocal;
+      // Told before the listeners are: one of them may start the new game at once.
+      if (!unread && toldFalse) opened();
       runtime.missingSave = { type: 'save:missing', localSlotMismatch, ...(unread ? { unread } : {}) };
       emit('save:missing', { localSlotMismatch, ...(unread ? { unread } : {}) });
       if (unread && identityBlocked) readAgain(); else unreadTimes = 0;
       chatUnread = unread;
-      if (!unread && toldFalse) opened();
       if (unplaced) placeLater();
     } else unreadTimes = 0;
     return false;
@@ -2146,7 +2157,7 @@ export function saveSystem(runtime) {
    * records did not come, so nothing can be said yet; 'unknown', this card is given none to look in. */
   async function earlier() {
     if (!runtime.capabilities().saves || !sdk.context?.instances || !sdk.context.list || !sdk.capabilities?.().contexts) return 'unknown';
-    if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition) return 'unread';
+    if (runtime.busy || runtime.restoring || runtime.progressLock || !currentPosition) return !currentPosition && noChat && !runtime.restoring ? 'unknown' : 'unread';
     const position = currentPosition;
     const epoch = runtime.epoch;
     const current = () => epoch === runtime.epoch && sameRoute(position, currentPosition);
@@ -2634,8 +2645,9 @@ export function saveSystem(runtime) {
     if (toldFalse === null) toldFalse = !restored && identityBlocked && runtime.missingSave?.unread === true;
     // The next turn waits for this; a listing that cannot be read excuses nothing.
     if (restored && !slot && runtime.channel) runtime.replacing = runtime.channel.reread().catch(() => {});
-    // The player chose what to play: nothing the card was told before stands in the way now.
-    if (restored && (slot || options?.manual)) opened();
+    // The card asked and was told of the save: the false of before is over. byItself: a component
+    // asked on its own, and the card may not have heard.
+    if (restored && !options?.byItself) opened();
     return restored;
   }
 

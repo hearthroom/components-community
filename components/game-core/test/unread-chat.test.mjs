@@ -504,3 +504,81 @@ for (const [group, name] of [['context', 'list'], ['context', 'instances'], ['hi
   assert.deepEqual([now.state.value, now.locked, p.ops.size - ops], [before + 4, null, 1]);
   assert.deepEqual([(await now.turn.run(step)).rows[0].status, p.ops.size - ops], ['applied', 2]);
 });
+
+for (const slots of [true, false]) test(`the line was down as the card opened, then the chat surely has no save: the save:missing that says so may start the game at once (${slots ? 'slots' : 'one set of keys'})`, async () => {
+  const p = platform();
+  const [first] = await p.begin(undefined, { slots });
+  first.close();
+  Object.assign(p.transcript, { id: 'other', messages: [], contexts: [], revision: '1' });
+  const tab = p.open(), { list } = tab.sdk.history;
+  let down = true;
+  tab.sdk.history.list = async (...args) => { if (down) throw offline(); return list(...args); };
+  const game = createGame(definition(), tab.sdk, { seed: 'seed', ...(slots ? { slots } : {}) });
+  const started = [];
+  game.on('save:missing', ({ unread }) => { if (!unread) started.push(game.save.startNew()); });
+  assert.equal(await game.save.restore(), false);
+  down = false;
+  await sleep(2600);
+  assert.deepEqual([started, game.dispatch('move', { by: 1 }).ok], [[true], true]);
+});
+
+for (const slots of [true, false]) test(`the player asks again and the save comes: the next new game is not refused (${slots ? 'slots' : 'one set of keys'})`, async () => {
+  const p = platform();
+  const [first] = await p.begin(undefined, { slots });
+  first.close();
+  const tab = p.open(), { list } = tab.sdk.history;
+  let down = true;
+  tab.sdk.history.list = async (...args) => { if (down) throw offline(); return list(...args); };
+  const game = createGame(definition(), tab.sdk, { seed: 'seed', ...(slots ? { slots } : {}) });
+  assert.equal(await game.save.restore(), false);
+  down = false;
+  assert.equal(await game.save.restore(), true);
+  assert.deepEqual([game.state.value, game.save.startNew()], [3, true]);
+});
+
+test('a component asks again by itself (byItself): the card may still go by the false it was told', async () => {
+  const p = await saved();
+  const { net, game } = opened(p, 'NETWORK');
+  assert.equal(await game.save.restore(), false);
+  net.code = null;
+  assert.equal(await game.save.restore(undefined, { byItself: true }), true);
+  assert.deepEqual([game.save.startNew(), game.state.value], [false, 110]);
+});
+
+for (const slots of [true, false]) test(`a device with no save of this card, the chat cannot be read: a new game may be started (${slots ? 'slots' : 'one set of keys'})`, async () => {
+  const p = platform(), tab = p.open(), { list } = tab.sdk.history;
+  let mute = true;
+  tab.sdk.history.list = (...args) => (mute ? new Promise(() => {}) : list(...args));
+  const game = createGame(definition(), tab.sdk, { seed: 'seed', ...(slots ? { slots } : {}) });
+  void game.save.restore();
+  await sleep(20);
+  assert.equal(game.save.stopWaiting({ check: true }), true);
+  assert.equal(game.save.startNew(), false, 'the check changes nothing');
+  assert.deepEqual([game.save.stopWaiting(), game.save.startNew()], [true, true]);
+  mute = false;
+  assert.equal(game.dispatch('move', { by: 5 }).ok, true);
+  const played = await game.turn.run(step);
+  assert.deepEqual([played.rows[0].status, game.state.value, (await game.save.checkpoint()).ok], ['applied', 8, true]);
+});
+
+test('without slots a save on the device may be this chat\'s: no new game is offered over it', async () => {
+  const p = platform();
+  const [first] = await p.begin(undefined, { slots: false });
+  first.close();
+  const tab = p.open();
+  tab.sdk.history.list = async () => { throw offline(); };
+  const game = createGame(definition(), tab.sdk, { seed: 'seed' });
+  await game.save.restore();
+  assert.deepEqual([game.save.stopWaiting({ check: true }), game.save.stopWaiting(), game.save.startNew()], [false, false, false]);
+});
+
+test('no chat has begun yet (nothing to read, and the list of chats is empty): that is not unread', async () => {
+  const p = platform(), tab = p.open();
+  tab.sdk.history.capabilities = () => ({ available: false, reason: 'no_conversation' });
+  tab.sdk.archive.list = async () => ({ items: [] });
+  const game = createGame(definition(), tab.sdk, { seed: 'seed', slots: true });
+  const told = [];
+  game.on('save:missing', ({ unread }) => told.push(unread === true));
+  assert.equal(await game.save.restore(), false);
+  assert.deepEqual([told, await game.save.earlier(), game.save.startNew()], [[false], 'unknown', true]);
+});

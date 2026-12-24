@@ -15,11 +15,11 @@
 //        starts as new, and a quiet strip above the composer offers the same restore.
 
 const TEXT = {
-  "zh-Hant": { errorCode: "錯誤代碼 {code}", close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。", reading: "正在讀取這段對話的遊戲進度…", unreadTitle: "暫時讀不到這段對話的進度", unreadBody: "網路恢復時會自動再讀一次。", unreadNew: "也可以先開新的一局，這段對話原有的存檔不會被改動。讀到進度之前，新的一局不能用 AI。", readAgain: "重試", readingAgain: "正在讀取…" },
-  "zh-Hans": { errorCode: "错误代码 {code}", close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。", reading: "正在读取这段对话的游戏进度…", unreadTitle: "暂时读不到这段对话的进度", unreadBody: "网络恢复时会自动再读一次。", unreadNew: "也可以先开新的一局，这段对话原有的存档不会被改动。读到进度之前，新的一局不能用 AI。", readAgain: "重试", readingAgain: "正在读取…" },
-  "en": { errorCode: "Error code {code}", close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card.", reading: "Loading this chat’s game progress…", unreadTitle: "Can’t load this chat’s progress", unreadBody: "It tries again automatically when you’re back online.", unreadNew: "You can also start a new run. Existing saves from this chat stay as they are. Until this chat’s progress loads, the new run can’t use AI.", readAgain: "Retry", readingAgain: "Loading…" },
-  "ja": { errorCode: "エラーコード {code}", close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。", reading: "この会話のゲームの進行状況を読み込み中…", unreadTitle: "この会話の進行状況をまだ読み込めません", unreadBody: "接続が戻ると自動でもう一度読み込みます。", unreadNew: "新しいゲームを始めることもできます。この会話の既存のセーブは変わりません。進行状況を読み込めるまで、新しいゲームでは AI を使えません。", readAgain: "再試行", readingAgain: "読み込み中…" },
-  "ko": { errorCode: "오류 코드 {code}", close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요.", reading: "이 대화의 게임 진행 상황을 불러오는 중…", unreadTitle: "이 대화의 진행 상황을 못 불러왔어요", unreadBody: "다시 연결되면 자동으로 한 번 더 불러와요.", unreadNew: "새 판을 시작할 수도 있어요. 이 대화의 기존 저장은 그대로예요. 진행 상황을 불러오기 전에는 새 판에서 AI를 쓸 수 없어요.", readAgain: "다시 시도", readingAgain: "불러오는 중…" },
+  "zh-Hant": { errorCode: "錯誤代碼 {code}", close: "回到對話", title: "這一步沒有完成", notCharged: "沒有扣積分。", unsure: "是否扣積分以對話紀錄為準。", hint: "開著 Agent 模式的話，先關掉再試。", step1: "打開模型選單", step2: "在底部關閉 Agent", retry: "再試一次", resume: "回到遊戲", resumeFailed: "沒能回到遊戲，請再試一次。", siteTitle: "目前無法遊玩", siteBody: "這段對話現在不能使用遊戲裡的 AI，所以這張卡暫時玩不了。", missingTitle: "找不到這段對話的遊戲存檔", missingBody: "這段對話的紀錄可以用來重新算出進度，也可以開新的一局。還原不會扣積分。", restore: "從對話紀錄還原", restoring: "正在還原…", restoreFailed: "這段對話的紀錄裡沒有可還原的遊戲進度。", newGame: "開新的一局", restoreHint: "這段對話有先前的進度", unverified: "暫時無法確認遊戲進度，請重新整理網\u2060頁，或回到對話後再進入這張卡片。", reading: "正在讀取這段對話的遊戲進度…", unreadTitle: "暫時讀不到這段對話的進度", unreadBody: "網路恢復時會自動再讀一次。", unreadNew: "也可以先開新的一局，這段對話原有的存檔不會被改動。讀到進度之前，新的一局不能用 AI，關掉頁面也不會保留。", readAgain: "重試", readingAgain: "正在讀取…" },
+  "zh-Hans": { errorCode: "错误代码 {code}", close: "回到对话", title: "这一步没有完成", notCharged: "没有扣积分。", unsure: "是否扣积分以对话记录为准。", hint: "开着 Agent 模式的话，先关掉再试。", step1: "打开模型菜单", step2: "在底部关闭 Agent", retry: "再试一次", resume: "回到游戏", resumeFailed: "没能回到游戏，请再试一次。", siteTitle: "目前无法游玩", siteBody: "这段对话现在不能使用游戏里的 AI，所以这张卡暂时玩不了。", missingTitle: "找不到这段对话的游戏存档", missingBody: "这段对话的记录可以用来重新算出进度，也可以开新的一局。还原不会扣积分。", restore: "从对话记录还原", restoring: "正在还原…", restoreFailed: "这段对话的记录里没有可还原的游戏进度。", newGame: "开新的一局", restoreHint: "这段对话有先前的进度", unverified: "暂时无法确认游戏进度，请刷新网\u2060页，或回到对话后再进入这张卡片。", reading: "正在读取这段对话的游戏进度…", unreadTitle: "暂时读不到这段对话的进度", unreadBody: "网络恢复时会自动再读一次。", unreadNew: "也可以先开新的一局，这段对话原有的存档不会被改动。读到进度之前，新的一局不能用 AI，关掉页面也不会保留。", readAgain: "重试", readingAgain: "正在读取…" },
+  "en": { errorCode: "Error code {code}", close: "Back to chat", title: "This step didn't finish", notCharged: "Nothing was charged.", unsure: "Check the chat history to see whether it was charged.", hint: "If Agent mode is on, turn it off and try again.", step1: "Open the model menu", step2: "Turn off Agent at bottom", retry: "Try again", resume: "Back to game", resumeFailed: "Couldn't get back to the game. Try again.", siteTitle: "Can't play right now", siteBody: "This chat can't run the game's AI right now, so this card can't be played.", missingTitle: "No game save found for this chat", missingBody: "The chat history can rebuild your progress, or you can start a new run. Restoring doesn't cost credits.", restore: "Restore from chat history", restoring: "Restoring…", restoreFailed: "This chat's history has no game progress to restore.", newGame: "Start a new run", restoreHint: "Earlier progress found", unverified: "Can't confirm the game progress right now. Reload the page, or go back to the chat and reopen this card.", reading: "Loading this chat’s game progress…", unreadTitle: "Can’t load this chat’s progress", unreadBody: "It tries again automatically when you’re back online.", unreadNew: "You can also start a new run; existing saves stay as they are. Until progress loads, it has no AI and is lost if you close the page.", readAgain: "Retry", readingAgain: "Loading…" },
+  "ja": { errorCode: "エラーコード {code}", close: "会話に戻る", title: "完了できませんでした", notCharged: "ポイントは減っていません。", unsure: "消費の有無は会話履歴で確認できます。", hint: "Agentモードがオンなら、オフにしてからもう一度。", step1: "モデル選択を開く", step2: "下部のAgentをオフ", retry: "もう一度", resume: "ゲームに戻る", resumeFailed: "ゲームに戻れませんでした。もう一度お試しください。", siteTitle: "今は遊べません", siteBody: "この会話では現在ゲーム内の AI を使えないため、このカードは遊べません。", missingTitle: "この会話のゲームのセーブデータが見つかりません", missingBody: "会話履歴から進行状況を復元することも、新しいゲームをはじめることもできます。復元でポイントは減りません。", restore: "会話履歴から復元", restoring: "復元しています…", restoreFailed: "この会話の履歴に、復元できるゲームの進行状況がありません。", newGame: "新しいゲームをはじめる", restoreHint: "以前の進行状況があります", unverified: "現在、ゲームの進行状況を確認できません。ページを再読み込みするか、会話に戻ってからこのカードを開き直してください。", reading: "この会話のゲームの進行状況を読み込み中…", unreadTitle: "この会話の進行状況をまだ読み込めません", unreadBody: "接続が戻ると自動でもう一度読み込みます。", unreadNew: "新しいゲームも始められます。既存のセーブは変わりません。読み込めるまで AI は使えず、閉じると新しいゲームは残りません。", readAgain: "再試行", readingAgain: "読み込み中…" },
+  "ko": { errorCode: "오류 코드 {code}", close: "대화로 돌아가기", title: "끝내지 못했어요", notCharged: "포인트는 차감되지 않았어요.", unsure: "차감 여부는 대화 기록을 확인하세요.", hint: "Agent 모드가 켜져 있으면 끄고 다시 시도하세요.", step1: "모델 메뉴 열기", step2: "아래 Agent 끄기", retry: "다시 시도", resume: "게임으로", resumeFailed: "게임으로 돌아가지 못했어요. 다시 시도해 주세요.", siteTitle: "지금은 못 해요", siteBody: "이 대화에서는 지금 게임 속 AI를 쓸 수 없어서 이 카드를 플레이할 수 없어요.", missingTitle: "이 대화의 게임 저장 데이터를 찾지 못했어요", missingBody: "대화 기록으로 진행 상황을 다시 계산하거나 새 판을 시작할 수 있어요. 복원해도 포인트는 차감되지 않아요.", restore: "대화 기록에서 복원", restoring: "복원하는 중…", restoreFailed: "이 대화 기록에는 복원할 수 있는 게임 진행 상황이 없어요.", newGame: "새 판 시작", restoreHint: "이전 진행 상황이 있어요", unverified: "지금은 게임 진행 상황을 확인할 수\u00a0없어요. 페이지를 새로고침하거나 대화로 돌아간 뒤 이 카드를 다시 여세요.", reading: "이 대화의 게임 진행 상황을 불러오는 중…", unreadTitle: "이 대화의 진행 상황을 못 불러왔어요", unreadBody: "다시 연결되면 자동으로 한 번 더 불러와요.", unreadNew: "새 판을 시작할 수도 있어요. 기존 저장은 그대로예요. 불러오기 전에는 새 판에서 AI를 쓸 수 없고, 페이지를 닫으면 남지 않아요.", readAgain: "다시 시도", readingAgain: "불러오는 중…" },
 };
 
 import { errorCode, keyOfRow } from '../../game-turn-ux/src/errors.mjs';
@@ -559,8 +559,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     reading.shown = '';
     drawReading(unread);
   }
-  // It cannot be read for long: the player may start a new game, kept in a slot of its own. Without a
-  // free slot there is no place where it would leave the saves alone, so it is not offered.
+  // It cannot be read for long: the player may start a new game, kept in a slot of its own. Where it
+  // would not leave the saves alone (no free slot; or no slots at all and a save here), it is not offered.
   function offerNew() {
     const mine = reading;
     if (!mine || disposed) return;
@@ -568,18 +568,27 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     if (blocked) return;
     if (mine.shown !== 'unread') { drawReading(true); return; }
     if (mine.fresh || !panel || typeof onNewGame !== 'function' || typeof game.save.stopWaiting !== 'function') return;
-    if (!(game.slots?.usage?.()?.freeSlots > 0)) return;
+    if (!(game.slots ? game.slots.usage?.()?.freeSlots > 0 : game.save.stopWaiting({ check: true }))) return;
     if (typeof canRestore === 'function' && !canRestore()) return;
     mine.fresh = true;
     const button = node('button', 'hr-game-barrier__btn hr-game-barrier__btn--secondary', t.newGame);
     button.type = 'button';
-    button.addEventListener('click', () => {
-      if (reading !== mine || game.save.stopWaiting() === false) return;
+    const choose = () => {
+      if (reading !== mine) return;
+      // The core is reading this chat once more, which ends by itself: the press holds until then.
+      if (game.save.stopWaiting() === false) {
+        button.setAttribute('aria-busy', 'true');
+        button.textContent = t.readingAgain;
+        clearTimeout(mine.chosen);
+        mine.chosen = setTimeout(choose, 200);
+        return;
+      }
       // On the first load the card starts its own game once whenPlayable() is done.
       const own = mine.first && !ready && !wantRestore;
       stopReading();
       if (!own && onNewGame() === false) refused();
-    });
+    };
+    button.addEventListener('click', choose);
     mine.again.after(button);
     const more = node('p', 'hr-game-barrier__text', t.unreadNew);
     more.id = panel.getAttribute('aria-describedby') + '-new';
@@ -599,8 +608,8 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
   }
   function stopReading() {
     if (!reading) return;
-    const { timer, cover, long, choice, shown, done } = reading;
-    for (const each of [timer, cover, long, choice]) clearTimeout(each);
+    const { timer, cover, long, choice, chosen, shown, done } = reading;
+    for (const each of [timer, cover, long, choice, chosen]) clearTimeout(each);
     reading = null;
     if (shown && panel?.dataset.barrier === shown) { clearPanel(); root.focus?.({ preventScroll: true }); }
     done();
@@ -634,7 +643,7 @@ export function createBarrier({ sdk, game, root, mount, unmount, onRetry, onNewG
     // The button answers the player's press; a read that goes on by itself leaves it as it is.
     if (pressed) say(true);
     // What it finds arrives as state:change or save:missing, like the read of the chat switch itself.
-    const [ok] = await Promise.all([Promise.resolve(game.save.restore()).catch(() => false), pressed ? new Promise((resolve) => { setTimeout(resolve, 400); }) : null]);
+    const [ok] = await Promise.all([Promise.resolve(game.save.restore(undefined, { byItself: true })).catch(() => false), pressed ? new Promise((resolve) => { setTimeout(resolve, 400); }) : null]);
     if (mine.asking !== ask) return;
     mine.asking = 0;
     say(false);

@@ -58,8 +58,10 @@ barrier.mounted();
   that answers within a quarter of a second shows no cover. It asks again by itself, shows a panel with
   Retry and Back to chat after a few failed reads or eight seconds, and goes on asking; a line that comes
   back is enough. After twenty seconds the panel also offers Start a new run, when the card passed
-  `onNewGame`, uses `{ slots: true }` and has a free slot: the new game is kept in that slot, the chat's
-  own save is not touched, and no AI is called until the chat can be read. By itself the barrier runs
+  `onNewGame` and either uses `{ slots: true }` and has a free slot, or has no slots and no save of this
+  card on the device: the chat's own save is not touched, no AI is called until the chat can be read, and
+  closing the page before that loses the new game. A press while the chat is being read once more holds
+  until that read ends. By itself the barrier runs
   `onNewGame()` only once it is sure that there is no save. On the first load
   `whenPlayable()` waits for the same; `restoreOffered` is then true when the save came, so start no
   game of your own (a `startNew()` that comes all the same is refused once by game-core 1.9.10). Do not draw a cover or a panel for this yourself.

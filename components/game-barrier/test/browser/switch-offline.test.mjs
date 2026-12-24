@@ -34,7 +34,7 @@ const sdk = {
   stage: { shown: true, visible: () => sdk.stage.shown, open() { sdk.stage.shown = true; }, close() { sdk.stage.shown = false; } },
   on: (type, listener) => { (on[type] ??= []).push(listener); },
 };
-const game = createGame(definition(), sdk, { seed: 'seed', slots: true });
+const game = createGame(definition(), sdk, { seed: 'seed', ...(query.has('keys') ? {} : { slots: true }) });
 const root = document.querySelector('#root'), paint = () => { document.querySelector('#value').textContent = 'value ' + game.state.value; };
 game.on('state:change', paint);
 const started = [];
@@ -263,7 +263,7 @@ test('a chat whose records do not come', { skip, timeout: 900_000 }, async (t) =
     assert.deepEqual([await buttons(page), told.started], [['重試', '回到對話'], []]);
     await offered(page);
     assert.deepEqual(await buttons(page), ['重試', '開新的一局', '回到對話']);
-    assert.match((await page.look()).text, /原有的存檔不會被改動。讀到進度之前，新的一局不能用 AI/);
+    assert.match((await page.look()).text, /原有的存檔不會被改動。讀到進度之前，新的一局不能用 AI，關掉頁面也不會保留/);
     if (process.env.SHOTS) await page.shot(path.join(process.env.SHOTS, 'choice.png'));
     await page.run('press(1); 1');
     const now = await page.look();
@@ -297,6 +297,33 @@ test('a chat whose records do not come', { skip, timeout: 900_000 }, async (t) =
     const now = await wait(async () => again.look(), 'the card');
     await sleep(300);
     assert.deepEqual([now.value, now.panel, (await again.look()).started], [0, null, [true]]);
+  });
+
+  await t.test('the new game is chosen while the chat is being read once more: the press holds until that ends', async (t) => {
+    const { s, page, go } = await twoChats(t, b);
+    s.net.fail['context.instances'] = 'INTERNAL';
+    await go(THIRD);
+    await offered(page);
+    s.net.slow['history.list'] = 3000;
+    await page.run('void game.save.restore(); 1');
+    await sleep(300);
+    await page.run('press(1); 1');
+    assert.deepEqual([await buttons(page), (await page.look()).started], [['重試', '正在讀取…', '回到對話'], []]);
+    await wait(async () => (await page.look()).started.length, 'the new game', 12_000);
+    const now = await page.look();
+    assert.deepEqual([now.value, now.panel, now.started], [0, null, [true]]);
+  });
+
+  await t.test('a card without slots on a device without its saves, never read: the player may start a game', async (t) => {
+    const s = await stage();
+    t.after(() => s.close());
+    s.net.fail['history.list'] = 'INTERNAL';
+    const page = await b.page(`${s.url}?lang=zh-Hant&keys`);
+    await offered(page);
+    await page.run(`document.querySelectorAll('.hr-game-barrier__actions button')[1].click(); 1`);
+    const now = await wait(() => page.look(), 'the card');
+    await sleep(300);
+    assert.deepEqual([now.value, now.panel, (await page.look()).started], [0, null, [true]]);
   });
 
   await t.test('a slow line: each answer is waited for, not asked for again', async (t) => {
