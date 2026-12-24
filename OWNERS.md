@@ -14,6 +14,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [chat-check-roll](components/chat-check-roll/README.md) | Hearthroom team, looking for an owner |
 | [chat-state-sync](components/chat-state-sync/README.md) | Hearthroom team, looking for an owner |
 | [context-kit](components/context-kit/README.md) | Hearthroom team, looking for an owner |
+| [dlc-manager](components/dlc-manager/README.md) | Hearthroom team, looking for an owner |
 | [engine-godot](components/engine-godot/README.md) | Hearthroom team, looking for an owner |
 | [engine-phaser](components/engine-phaser/README.md) | Hearthroom team, looking for an owner |
 | [engine-three](components/engine-three/README.md) | Hearthroom team, looking for an owner |
