@@ -243,3 +243,28 @@ test('streaming waiting flag is true when caught up to last available beat; same
   p2.dispose();
   p3.dispose();
 });
+
+test('charsPerSecond is the speed a reader gets, and the default is 72', () => {
+  const shownAfterOneSecond = (options) => {
+    let tick = null;
+    let every = 0;
+    const pager = createBeatPagerCore({
+      ...options,
+      reducedMotion: false,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      setInterval: (fn, ms) => { tick = fn; every = ms; return 1; },
+      clearInterval: () => {},
+    });
+    pager.setPage('speed', '字'.repeat(300), { complete: true });
+    for (let t = every; t <= 1000; t += every) tick();
+    const shown = pager.getState().visibleText.length;
+    pager.dispose();
+    return shown;
+  };
+  for (const speed of [10, 20, 35, 36, 60]) {
+    const shown = shownAfterOneSecond({ charsPerSecond: speed });
+    assert.ok(Math.abs(shown - speed) <= 2, `${speed} a second showed ${shown}`);
+  }
+  assert.ok(Math.abs(shownAfterOneSecond({}) - 72) <= 2);
+});
