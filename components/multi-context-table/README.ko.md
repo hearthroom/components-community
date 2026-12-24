@@ -1,233 +1,300 @@
-# 멀티 AI 독립 기억
+# AI마다 다른 기억
 
-이 컴포넌트(`community/multi-context-table`)는 여러 AI 캐릭터를 한 테이블에 앉혀 차례대로 발언하고 행동하게 하면서, 각자 알아야 할 사실만 따로 기억하게 해 줘요. 늑대인간·마피아의 밤 대화, 경매의 숨긴 입찰가, 협상의 이면 조건, 궁중 암투의 속내처럼 비밀이 섞이면 안 되는 카드에서도 다른 좌석의 정보를 엿보지 못하며, 게임이 끝난 뒤에는 각 AI의 속마음과 기억을 좌석별로 복기할 수 있어요.
+여러 AI를 한 테이블에 앉히고, 각자 자기가 보고 들은 것만 기억하게 해요. 일어난 일을 하나씩 기록하면서 누가 볼 수 있는지 표시하면, 어떤 AI의 차례가 됐을 때 지난번 이후에 자기가 볼 수 있는 새 내용만 받아요. 그러면 스파이가 알면 안 되는 일을 말하지 않고, 게임이 길어져도 매번 전체 기록을 다시 보낼 필요가 없어요.
 
-내부적으로는 각 AI 좌석이 따로 선언한 context(`history: "append"`)와 판마다 분리된 `instanceKey`를 쓰며, 자기 차례가 오면 채널 허용 목록에 맞는 새 이벤트만 받아요. 상태는 순수 JSON으로 유지되므로 `official/game-core` 상태에 그대로 저장하고 커맨드의 `apply(draft)` 안에서 바로 갱신할 수 있어요. 저장 복원과 리플레이를 지원하며, 화면 렌더링이나 외부 네트워크 요청은 하지 않아요.
+누가 무엇을 아는지만 관리해요. 발언 순서와 승패는 게임 규칙에서 정하세요.
 
-**언제 쓰나요**: 두 명 이상의 AI 캐릭터가 각자 비밀이나 팀 전용 대화를 가진 채 차례로 판단하거나 종료 후 기억 복기가 필요한 카드에 잘 맞아요. `official/game-core`, `community/game-turn-ux`, `community/ai-player-roster`와 함께 쓸 수 있어요. 모든 정보가 공개된 카드나 공유 AI 컨텍스트 하나만 쓰는 카드에는 필요 없어요.
+**언제 쓰나요**: 마피아 게임, 라이어 게임, 협상 테이블처럼 저마다 비밀이 있는 여러 명의 게임에 알맞아요. AI가 하나뿐이거나 모두가 같은 것을 본다면 필요 없어요.
 
-![community/multi-context-table로 공개 이벤트를 공유하면서 AI 좌석별 비밀 기억을 분리한 구조](media/cover.webp)
+![같은 테이블의 두 AI가 서로 다른 기록을 보고, 비밀은 AI 1만 알아요](media/cover.webp)
 
-*`community/multi-context-table`로 공개 이벤트를 공유하면서 AI 좌석별 비밀 기억을 분리한 구조*
+*같은 테이블의 두 AI가 서로 다른 기록을 보고, 비밀은 AI 1만 알아요*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core`도 함께 설치돼요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `table`)을 붙여 두세요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const {
-  createTableState,
-  attachTable,
-  defineTableStep,
-  deriveRunId,
-  validateSeatTarget,
-  assertAllStepsIsolated,
-} = await import(url('table'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const def = {
-  id: 'werewolf-demo',
-  saveVersion: 1,
-  requires: ['contexts', 'cardTools', 'saves'],
-  initial(seed) {
-    const table = createTableState({
-      runId: deriveRunId(seed, 1),
-      seats: [
-        { seatId: 'seat_1', isHuman: true, channels: ['public'], label: '나' },
-        { seatId: 'seat_2', isHuman: false, contextId: 'ai_1', channels: ['public', 'private:seat_2'], label: '예언자' },
-        { seatId: 'seat_5', isHuman: false, contextId: 'ai_4', channels: ['public', 'wolves', 'private:seat_5'], label: '늑대인간' },
-      ],
-    });
-    return { round: 1, matchNo: 1, seed, table };
-  },
-  project(state) {
-    return attachTable(state.table).publicView();
-  },
-  commands: {
-    begin_turn: {
-      description: 'Bind the acting AI seat before running its step',
-      schema: { type: 'object', required: ['actor'], additionalProperties: false, properties: { actor: { type: 'string' } } },
-      sources: ['system'],
-      apply(draft, args) {
-        attachTable(draft.table).beginSeatTurn(args.actor);
-        return [{ type: 'turn:bound', actor: args.actor }];
-      },
-    },
-    night_act: {
-      description: 'Record the active AI seat night decision',
-      schema: { type: 'object', required: ['target'], additionalProperties: false, properties: { target: { type: ['string', 'null'] }, privateNote: { type: 'string' } } },
-      sources: ['model'],
-      apply(draft, args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.requireActiveSeat();
-        const allowed = t.getAliveSeats().map((s) => s.seatId);
-        const checked = validateSeatTarget(args.target, allowed, {
-          selfSeatId: actor,
-          excludeSelf: true,
-          rng: ctx.rng,
-        });
-        if (args.privateNote) {
-          t.pushThought(actor, { round: draft.round, phase: 'night', text: args.privateNote, target: checked.target });
-        }
-        t.endSeatTurn({ advanceCursor: true });
-        return [{ type: 'night:acted', seatId: actor }];
-      },
-    },
-    night_fallback: {
-      description: 'Fallback on failed AI turn without advancing the cursor',
-      schema: { type: 'object', additionalProperties: false, properties: {} },
-      sources: ['system'],
-      apply(draft, _args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.getActiveSeat();
-        if (actor) {
-          validateSeatTarget(null, t.getAliveSeats().map((s) => s.seatId), { selfSeatId: actor, excludeSelf: true, rng: ctx.rng });
-        }
-        t.endSeatTurn({ advanceCursor: false });
-        return [{ type: 'night:fallback', seatId: actor }];
-      },
-    },
-  },
-  steps: {
-    wolf_night: defineTableStep({
-      context: 'ai_4',
-      tool: 'night_act',
-      purpose: 'wolf_night',
-      extraVars: (state) => ({ round: state.round }),
-      fallback: () => ({ name: 'night_fallback', args: {} }),
-    }),
-  },
-};
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-assertAllStepsIsolated(def.steps);
-
-// community/game-turn-ux로 턴 실행하기:
-game.dispatch('begin_turn', { actor: 'seat_5' }, { source: 'system' });
-const table = attachTable(game.state.table);
-await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/multi-context-table --dir my-game
 ```
 
-## 입력 방식과 프롬프트 캐시
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
 
-- **증분(기본, `input: 'delta'`)**: context는 `history: "append"`. 매번 그 자리가 아직 보지 못한 이벤트만 보내고, 자리별 기록은 플랫폼이 보관해요.
-- **스냅숏(`input: 'snapshot'`)**: context는 `history: "none"`. 매번 그 자리가 이번 판에서 볼 수 있는 기록 전체를 보내요. 한 자리가 여러 도구(밤 행동, 발언, 투표)를 쓴다면 이쪽을 권해요. 플랫폼은 단계마다 그 단계의 도구만 보내기 때문에, 증분 기록은 도구가 바뀔 때마다 캐시가 이어지지 않아요.
-
-- **카드 스트림(`input: 'channel'`, 1.4.0, `official/game-core` 1.3.0과 함께)**: 테이블이 대화의 카드 스트림에 이벤트를 기록하고, 각 AI 좌석의 기억은 플랫폼에 있어요. 저장에 판의 사본이 들어가지 않고, 테이블이 요약하거나 버리지도 않으며, 저장을 불러오면 모든 좌석이 그 시점으로 돌아가요. [카드 스트림](#카드-스트림)을 참고하세요.
-
-스냅숏은 `brief`(판 내내 그대로: 역할, 인물 설정, 규칙), `chronicle`(볼 수 있는 이벤트, 뒤에만 추가), `now`(턴마다 바뀜: 할 일, 살아 있는 자리, 새 줄 수 `unseen`) 순서로 짜여요. 플랫폼은 보내기 전에 입력 키를 정렬하는데, 이 세 최상위 키는 이 순서대로 놓이고 작성자의 키는 그 안에 들어가서 앞으로 끼어들지 않아요. 같은 자리의 다음 요청은 이전 요청과 같은 앞부분으로 시작하고, 프롬프트 캐시를 지원하는 회선에서는 그 부분이 캐시 가격으로 과금돼요. 오래된 이벤트가 밀려날 때 기록의 첫 줄은 24건마다 한 번씩만 움직이고 `now.olderOmitted`로 표시돼요. 따로 설정할 건 없어요.
-
-```js
-steps[`speak_${ctx}`] = defineTableStep({
-  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
-  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
-  now: (s) => ({ task: 'speak', day: s.day }),
-});
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
 ```
 
-## 카드 스트림
+이 예제에는 AI가 둘이라서 파일을 몇 개 더 준비해야 해요.
 
-`createTableState({ runId, seats, channel: true })`로 테이블을 만들고 게임 정의에 `channel: tableChannel()`을 넣어요. AI를 호출하기 전마다 `game-core`가 스트림에 아직 없는 이벤트를 써 넣어요. 저장, 불러오기, 새 게임, 삭제 때는 각각 스트림을 고정하고, 복원하고, 비우고, 고정을 풀어요. 호스트에 스트림이 없으면(`sdk.capabilities().channels`가 false) 그 단계는 `withoutChannel`(기본 `'delta'`)로 돌아가요.
+`my-game/contexts/ai-1.json` 파일을 만드세요. 그리고 `ai-2.json`이라는 이름으로 복사한 뒤, 안의 `ai-1` 값을 `ai-2`로, `AI 1` 값을 `AI 2`로 바꾸세요. AI마다 자기 파일이 있어야 하고, `history` 값이 `append`여야 자기의 이전 턴을 기억해요.
 
-- AI 좌석마다 고유한 `contextId`가 필요해요(좌석당 선언 하나, `public`은 안 돼요). 불러오기와 새 게임을 거쳐도 같은 인스턴스를 유지해요. 스트림 테이블에는 AI 좌석을 최대 16개까지 둘 수 있어요.
-- 기록 당시 모든 AI 좌석이 볼 수 있던 이벤트는 audience `["public"]`로, 그 밖의 이벤트는 볼 수 있던 AI 좌석의 context id로 나가요. 그래서 각 좌석의 선언은 `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }`에 `assembly: "platform"`이고, `fold`는 쓰지 않아요.
-- 각 이벤트의 텍스트는 `row`(기본 `defaultChronicleRow`)가 만든 JSON 한 줄, 또는 `row`가 돌려주는 문자열이며 2,048바이트로 잘려요.
-- `table.pushBrief(seatId, brief)`는 그 좌석의 역할과 페르소나를 비공개 이벤트 하나로 전달해요. brief는 지워지지 않아서 새 스트림에도 다시 전달돼요.
-- `resetRun`은 다음 판을 시작하고 스트림도 함께 새로 시작해요. 불러오기에 대비해 예제처럼 정의에 `branch`를 넣으세요. 호스트에 스트림이 없어도 `rotate: !channels`로 좌석이 새 인스턴스로 옮겨 가요.
-- 테이블 자체의 `events`는 화면과 규칙 판정(`publicView`, `getVotes`)을 위해 남고 기존처럼 `limits`를 따라요. 더 이상 좌석의 기억은 아니에요. 이벤트는 여전히 테이블을 거쳐 나가요. 다음 AI 호출 전에 밀려난 이벤트는 스트림에 닿지 않고, 텍스트는 `maxTextChars`(기본 240)에서 잘려요. AI 호출 사이의 한 라운드가 다 들어가도록 `limits`를 정하세요. 예를 들어 플레이어 발언이 500자라면 `{ maxTextChars: 600, maxStateBytes: 48000 }`처럼요.
-- 플랫폼은 스트림 기록을 압축하지 않아요. 좌석의 기록이 `contextBudget`에 들어가지 않으면 과금 전에 거절돼요(`game-core`가 그 행에 `reason: 'context_full'`을 표시해요). `contextBudget`은 가장 긴 판에 맞춰 정하세요.
-```js
-const definition = {
-  // ...
-  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
-  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
-  branch: (state, { execution, channels }) => {
-    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
-    return state;
-  },
-  steps: {
-    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
-      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
-  },
-};
+```json
+{ "id": "ai-1", "name": "AI 1", "preset": "contexts/table.preset.json", "history": "append", "assembly": "platform", "playerLore": "deny", "playerPersona": "omit", "tools": ["speak"] }
 ```
+
+`my-game/contexts/table.preset.json` 파일을 만드세요. 두 AI가 이 지시를 함께 써요.
+
+```json
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "You are one player at a table. The input is JSON: delta lists what you have heard since your last turn. Answer in character by calling speak once, with one or two sentences in the language of the other players." },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [{ "character_id": 0, "order": [{ "identifier": "main", "enabled": true }, { "identifier": "chatHistory", "enabled": true }, { "identifier": "input", "enabled": true }] }]
+  },
+  "selection": { "profileId": 0 }
+}
+```
+
+아래 도구를 `my-game/card.json`의 `tools` 배열에서 원래 있던 `collect` 뒤에 추가하세요.
+
+```json
+{
+  "name": "speak",
+  "description": "Say one or two sentences to the table.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 200
+      }
+    }
+  }
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTableState, attachTable, defineTableStep, deriveRunId } = await use('multi-context-table');
+
+  const speak = {
+    type: 'object', additionalProperties: false, required: ['text'],
+    properties: { text: { type: 'string', maxLength: 200 } },
+  };
+  const seatStep = (seatId, context) => defineTableStep({ seatId, context, tool: 'speak', purpose: 'speak' });
+
+  const game = createGame({
+    id: 'table-demo',
+    saveVersion: 1,
+    initial(seed) {
+      const state = {
+        table: createTableState({
+          runId: deriveRunId(seed, 1),
+          seats: [
+            { seatId: 's1', isHuman: true, label: '나', channels: ['public'] },
+            { seatId: 's2', isHuman: false, contextId: 'ai-1', label: 'AI 1', channels: ['public', 'secret'] },
+            { seatId: 's3', isHuman: false, contextId: 'ai-2', label: 'AI 2', channels: ['public'] },
+          ],
+        }),
+      };
+      attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'secret', speaker: 'system', text: '당신만 알고 있어요: 열쇠는 화분 밑에 있어요.' });
+      return state;
+    },
+    commands: {
+      say: {
+        description: 'The player speaks to the whole table',
+        sources: ['player'],
+        schema: speak,
+        apply(state, { text }) {
+          attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's1', text });
+          return [{ type: 'table:said' }];
+        },
+      },
+      turnOf: {
+        description: 'Give the turn to one AI seat',
+        sources: ['system'],
+        schema: { type: 'object', additionalProperties: false, required: ['seat'], properties: { seat: { type: 'string' } } },
+        apply(state, { seat }) {
+          attachTable(state.table).beginSeatTurn(seat);
+          return [{ type: 'table:turn' }];
+        },
+      },
+      speak: {
+        description: 'The AI seat whose turn it is speaks',
+        sources: ['model'],
+        schema: speak,
+        apply(state, { text }) {
+          const table = attachTable(state.table);
+          table.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: table.requireActiveSeat(), text });
+          table.endSeatTurn({ advanceCursor: true });
+          return [{ type: 'table:said' }];
+        },
+      },
+    },
+    steps: { speak_s2: seatStep('s2', 'ai-1'), speak_s3: seatStep('s3', 'ai-2') },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<ul></ul><button data-seat="s2">AI 1</button> <button data-seat="s3">AI 2</button><h3>각자 들은 내용</h3><p id="s2"></p><p id="s3"></p>';
+  const $ = (q) => root.querySelector(q);
+
+  const draw = () => {
+    const table = attachTable(game.state.table);
+    $('ul').replaceChildren(...table.publicView().events.map((event) => {
+      const line = document.createElement('li');
+      line.textContent = `${event.speaker}: ${event.text}`;
+      return line;
+    }));
+    for (const seat of ['s2', 's3']) {
+      $('#' + seat).textContent = `${table.getSeat(seat).label}: ${table.getPrivateTranscript(seat).map((event) => event.text).join(' / ')}`;
+    }
+  };
+  game.on('state:change', draw);
+
+  for (const button of root.querySelectorAll('button')) {
+    button.onclick = async () => {
+      const { seat } = button.dataset;
+      game.dispatch('turnOf', { seat }, { source: 'system' });
+      await game.turn.run([attachTable(game.state.table).buildTurnStep(seat, { step: 'speak_' + seat })]);
+    };
+  }
+
+  if (!(await game.save.restore())) {
+    game.save.startNew();
+    game.dispatch('say', { text: '다들 좋은 아침이에요. 어젯밤에 무슨 소리 들은 사람 있어요?' });
+  }
+  draw();
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 맨 위에 모두가 볼 수 있는 발언이 있고, 그 아래에 버튼 두 개가 있어요. ‘AI 1’이나 ‘AI 2’ 버튼을 누르면 해당 AI가 발언해요. 아래 ‘각자 들은 내용’에서 AI 1의 기록에는 열쇠에 관한 비밀 한 문장이 더 있고, AI 2의 기록에는 없어요. 이 영역은 차이를 확인하라고 만든 것이니 실제 게임에서는 보여주지 마세요. 미리보기의 AI는 모의 AI라서 발언이 항상 ‘preview’로 나오고 포인트가 들지 않아요.
 
 ## API
 
-### 상태 생성 및 연결
+### 만들기
 
 | 함수 | 설명 |
 |---|---|
-| `createTableState({ runId, seats, limits?, channel? })` | `game-core`의 `initial(seed)`에 바로 넣을 수 있는 순수 JSON `TableState`를 만들어요. `channel: true`면 카드 스트림에 기록해요 |
-| `attachTable(tableState)` | 기존 `TableState`나 커맨드 `apply(draft)` 초안에 직접 연결해 조작해요 |
-| `createMultiContextTable(configOrState)` | 설정으로 새 인스턴스를 만들거나 기존 `TableState`에 연결해요 |
-| `restoreMultiContextTable(snapshot)` | 저장된 `TableSnapshot`을 복사·검증(좌석·커서·개인 채널 권한 확인)해 새 테이블 핸들로 복원해요 |
+| `createTableState({ runId, seats, limits })` | 테이블 하나의 데이터를 만들어 `game-core`의 시작 상태에 넣어요. 자리마다 `seatId`, `isHuman`, `label`, `channels` 값이 있고, AI 자리에는 `contextId` 값도 있어야 해요. |
+| `attachTable(state.table)` | 이 테이블을 다루는 객체를 가져와요. 동작 안에서는 매번 다시 가져와야 해요. |
+| `defineTableStep({ seatId, context, tool, purpose, … })` | 이 자리의 AI 단계를 만들어 `steps`에 넣어요. |
+| `deriveRunId(seed, matchNo)` | 이번 판의 ID를 만들어요. 직접 고정해서 쓰지 마세요. 새 판이 이전 기억에 이어져요. |
 
-### 테이블 메서드
+### 기록과 발언
 
 | 멤버 | 설명 |
 |---|---|
-| `pushEvent(event)` | 이벤트(`round`, `phase`, `channel`, `speaker`, `text`, 선택 `kind`, `target`, `visibleTo`, `action`)를 기록하고 기록 시점에 볼 수 있는 좌석을 고정해요 |
-| `pushBrief(seatId, brief)` | 스트림 테이블: 좌석의 비공개 brief(객체 또는 문자열, 최대 2,048바이트)이며 지워지지 않아요 |
-| `channelOutbox(afterSeq, { row?, at? })` | 스트림 테이블: 테이블 seq가 `afterSeq` 뒤인 이벤트를 `sdk.channel.append` 이벤트로 돌려주고 `seqs`, `ids`, `through`, `tail`을 붙여요. `stale`은 테이블이 `at`이 가리키는 줄을 더 이상 갖고 있지 않다는 뜻이에요(다른 판이거나 상태가 바뀐 경우). `game-core`가 `tableChannel()`을 통해 호출해요 |
-| `pushThought(seatId, { round, phase, text, target?, action? })` | `seatId` 본인만 볼 수 있는 밤의 메모를 `private:<seatId>`에 기록하며, 다른 좌석의 새 이벤트나 복기에는 들어가지 않아요 |
-| `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 공개 투표(`voter -> target`, 기권은 `null`, 대상 생존 여부는 먼저 `validateSeatTarget`으로 확인)를 기록하고 투표자 본인만 볼 수 있는 이유도 함께 남길 수 있어요 |
-| `getVotes(round?)` | 지정 라운드(생략 시 전체)의 공개 투표 목록 `[{ seq, round, phase, voter, target, text }]`을 반환해요 |
-| `getVisibleDelta(seatId)` | 마지막 커서 이후 `seatId`에 보이는 새 이벤트만 반환해요(탈락 좌석은 빈 배열을 반환해요) |
-| `recordTurnCursor(seatId, lastSeenSeq, { source })` | `seatId`가 실제로 볼 수 있는 범위 안에서만 읽음 커서를 단조 증가로 갱신해요(`source`는 필수이고 `'model'`일 때만 옮겨요) |
-| `beginSeatTurn(seatId)`, `getActiveSeat()`, `requireActiveSeat()`, `endSeatTurn({ advanceCursor? })`, `advanceCursor(seatId)` | 현재 행동 중인 AI 좌석을 상태에 고정해 다른 좌석 사칭을 막고, 모델이 확정했을 때만 커서를 옮겨요(대체 실행에서는 `advanceCursor: false`를 써요). 차례 중 스스로 탈락했거나 미고정 대체 실행일 때도 `endSeatTurn`은 오류 없이 조용히 마무리해요 |
-| `buildVars(seatId, extra?)` | `seatId`, `runId`, `instanceKey`, `alive`, `aliveSeats`, `cursor`, `lastSeenSeq`, `evictedThroughSeq`, `deltaTruncated`, `delta`와 카드가 넘긴 `extra`로 순수 JSON `vars`를 만들며, 작성자 비밀 키와 위험한 프로토타입 키를 거부해요 |
-| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | 스냅숏 입력 `{ brief, chronicle, now }`을 만들어요. `chronicle`은 그 자리가 볼 수 있는 이벤트(탈락한 자리는 탈락 시점까지, `row`로 줄마다 항목 지정), `now`에는 `alive`, `aliveSeats`, `unseen`이 붙어요. 작성자 비공개 키는 여기서도 거부해요 |
-| `buildTurnStep(seatId, { step, input?, actorLabel? })` | `community/game-turn-ux`와 `game.turn.run`에 맞는 `{ step, input?, instance, actorLabel }`을 만들어요(인간·탈락 좌석은 오류를 내요) |
-| `getPrivateTranscript(seatId, opts?)` | 게임 종료 후 기억 복기용으로 `seatId`가 본 이벤트를 시간순으로 반환해요(탈락 좌석은 탈락 시점까지이며 `opts`는 `privateOnly`, `kinds`, `round`, `phase`를 지원해요) |
-| `publicView()` | 공개 이벤트, 공개 투표, 좌석 생존 상태만 담은 읽기 전용 뷰를 돌려줘 UI와 `game-core`의 `project(state)`에 안전하게 쓸 수 있어요 |
-| `eliminateSeat(seatId)` | 좌석을 탈락 처리해 이후 이벤트 수신과 턴 실행을 막고, 탈락 전까지의 복기 기록은 남겨 둬요 |
-| `setSeatChannels(seatId, channels)` | 이후 이벤트에 적용할 채널 허용 목록을 갱신해요(이전 이벤트는 소급 공개되지 않아요) |
-| `resetRun(newRunId, newSeats?)` | 새 `runId`로 새 판을 시작하며 이벤트·커서를 비우고 모든 AI 좌석의 `instanceKey`를 새로 바꿔요(스트림 테이블은 인스턴스를 유지해요) |
-| `branchRun(newRunId, { rotate? })` | 저장을 불러온 뒤 새 `runId`로 같은 판을 이어 갑니다. 이벤트는 유지하고 AI 좌석마다 새 `instanceKey`를 주고 커서를 처음으로 돌려, 좌석이 볼 수 있는 이벤트를 다시 받고 불러오기로 대체된 턴은 이어받지 않습니다. game-core의 `definition.branch`에서 호출하세요. 스트림 테이블은 새 `runId`만 받아들이고(좌석은 스트림을 따라요) `rotate: true`일 때만 바꿔요. game-core의 `branch`에서는 `rotate: !channels`를 넘기세요 |
-| `snapshot()`, `restore(snapshot)` | 순수 JSON 스냅샷을 내보내거나 복원해요 |
-| `getSeat(seatId)`, `getSeats()`, `getAliveSeats()`, `getInstanceKey(seatId)`, `getCursor(seatId)`, `getRunId()`, `getEvictedThroughSeq()`, `validateSeatTarget(...)` | 읽기 전용 상태를 조회하고 현재 생존 좌석 기준으로 대상을 검증해요 |
+| `pushEvent({ round, phase, channel, speaker, text })` | 일어난 일을 기록해요. 그 채널이 있는 자리에서 볼 수 있고, `visibleTo` 값으로 자리를 직접 지정할 수도 있어요. |
+| `pushThought(seatId, { round, phase, text })` | 이 자리만 아는 생각을 기록해요. |
+| `recordVote({ round, voter, target, privateReason })`, `getVotes(round)` | 공개 투표를 기록하고 읽어요. `target` 값이 `null`이면 기권이에요. |
+| `beginSeatTurn(seatId)` | 이 AI 자리의 차례를 시작해요. |
+| `requireActiveSeat()` | AI가 쓰는 동작 안에서 지금 누구 차례인지 가져와요. AI가 스스로 말한 자리는 믿지 마세요. |
+| `endSeatTurn({ advanceCursor: true })` | 이번 차례를 마쳐요. 다음에는 더 새로운 내용만 줘요. 대체 결과를 쓸 때는 `false` 값을 넘기세요. |
+| `buildTurnStep(seatId, { step, input })` | `game.turn.run`에 넘길 단계를 만들어요. |
 
-### 독립 헬퍼
+### 읽기와 관리
 
-| 내보내기 | 설명 |
+| 멤버 | 설명 |
 |---|---|
-| `tableChannel({ selectTable?, row? })` | 스트림 테이블용 `game-core` `definition.channel`이에요 |
-| `defineTableStep(options)` | `input: 'snapshot'`이면 `brief`와 `now`를 넘기고 `vars`는 `buildSeatInput`이 만들어요. `input: 'channel'`이면 `vars`는 `now`에 `seatId`, `alive`, `aliveSeats`를 더한 값이고, 호스트에 스트림이 없으면 `withoutChannel`을 써요. `channel: 'context'`와 `replay: 'none'`을 고정한 `game-core` `StepDef`를 만들어요(단일 단계에서 `seatId`를 생략하면 `activeSeat`를 쓰고, 여러 단계 `game.turn.plan([stepA, stepB])`에서는 단계마다 `seatId`를 명시해요. `fallback`은 미고정 상태에서도 오류를 내지 않고 대체해요) |
-| `deriveRunId(seed, matchNo?)` | `seed`와 판 번호로 결정론적 `runId`를 만들어 새 판이 겹치지 않게 해요 |
-| `redactTableState(tableState)` | `attachTable(tableState).publicView()`를 바로 호출해요 |
-| `validateSeatTarget(target, allowedSeatIds, options?)` | 생존·자기 제외·허용 목록을 확인하고, 잘못된 대상이나 시간 초과 시 `ctx.rng`(또는 기권·첫 항목)으로 유효한 대상을 골라 줘요 |
-| `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | `community/ai-player-roster`의 `getState()`를 `TableSeatConfig[]`로 바꿔요(빈 좌석은 건너뛰고 `promptVars`는 복사하지 않아요) |
-| `assertContextConfig(contextDecl, stepDef?)`, `assertAllStepsIsolated(steps)` | 테스트에서 `history`(증분 단계는 `'append'`, 스냅숏 단계는 `'none'`, 스트림 단계는 `public`과 해당 좌석을 고르는 선언)와 `def.steps` 전체의 `replay: 'none'` 설정을 검사해요 |
-| `makeInstanceKey(runId, seatId)`, `channelInstanceKey(contextId)`, `DEFAULT_LIMITS`, `FORBIDDEN_VAR_KEYS`, `TABLE_STATE_VERSION`, `CHANNEL_PUBLIC_TAG`, `CHANNEL_TEXT_MAX_BYTES`, `CHANNEL_APPEND_MAX` | 충돌 없는 서버 호환 `instanceKey` 생성 함수(`^[A-Za-z0-9_-]{1,64}$`)와 상수예요 |
+| `publicView()` | 공개 발언, 투표, 자리 상태만 있어요. 화면에는 이걸 쓰세요. |
+| `getPrivateTranscript(seatId)` | 어떤 자리가 아는 전부예요. 게임이 끝난 뒤 돌아볼 때 써요. |
+| `getSeats()`, `getAliveSeats()`, `validateSeatTarget(…)` | 자리를 읽고, AI가 고른 대상을 고를 수 있는지 확인해요. |
+| `eliminateSeat(seatId)`, `setSeatChannels(seatId, channels)` | 탈락시키기, 이후에 보이는 채널 바꾸기예요. |
+| `resetRun(runId)`, `branchRun(runId)` | 새 판 시작하기, 저장을 불러온 뒤 새 ID로 바꿔 이어 하기예요. |
+| `snapshot()`, `restore(data)` | 내보내고 복원해요. `game-core` 상태에 넣었다면 직접 할 필요가 없어요. |
 
-### 상태 크기 기준
+`community/ai-player-roster`와 함께 쓸 때는 `seatsFromRoster(roster)` 함수로 자리를 바로 만드세요.
 
-`official/game-core`의 64 KiB 저장 공간 안에 안정적으로 들어가도록 `TableState`는 기본 개수·바이트 제한을 적용해요. `createTableState`의 `limits`로 조정할 수 있어요.
+`limits` 옵션으로 보관하는 양을 조절할 수 있어요: `maxEvents`(120), `maxStateBytes`(32768), `maxTextChars`(240), `maxThoughtChars`(160). 넘으면 가장 오래된 것부터 지우고, 너무 긴 글은 잘라요.
 
-| 항목 | 기본값 | 동작 |
-|---|---|---|
-| `maxEvents` | `120` | 초과하면 가장 오래된 이벤트부터 순서대로 지우고 `evictedThroughSeq`를 갱신해요(`seq`는 계속 증가시켜요) |
-| `maxStateBytes` | `32768` | `TableState`의 UTF-8 JSON 바이트 크기를 제한해 초과하면 오래된 이벤트부터 지우고 `buildVars`에 `deltaTruncated`를 표시해요 |
-| `maxTextChars` | `240` | 이모지 등 서로게이트 페어를 깨지 않고 잘라 끝에 `…`를 붙여요 |
-| `maxThoughtChars` | `160` | 밤의 메모 텍스트를 안전하게 잘라 끝에 `…`를 붙여요 |
-| `maxMetaBytes` | `512` | 바이트 기준을 넘는 `action.meta` 기록을 거부해요(`phase`·`kind`·`action.kind` 48자, `seat.label` 64자 제한, null이 아닌 `target`은 알려진 `seatId`만 허용해요) |
+생중계 방식의 공유 기록(`tableChannel`, `pushBrief`, `channelOutbox`), 테스트용 검사 함수와 다른 옵션은 [개발 설명](https://github.com/hearthroom/components-community/blob/main/components/multi-context-table/AGENTS.md)(영어)에서 확인하세요.
 
-## 자주 묻는 질문
+## 오류 처리
 
-**진행 중에 채널 권한을 넓히면 이전 비밀 메시지도 보이나요?**
-아니요. `pushEvent`를 기록할 때 볼 수 있는 좌석 목록이 고정되므로 `setSeatChannels`는 그 이후 새 이벤트에만 적용돼요.
+사용법이 잘못되면 바로 오류가 발생해요. 동작 안에서 오류가 발생하면 그 동작은 적용되지 않아요.
 
-**종료 후 기억 복기나 리플레이에서 비밀 역할, 밤의 메모, Lorebook, 카드 프롬프트가 노출될 수 있나요?**
-비밀 정보를 테이블 안에만 두면 노출되지 않아요. UI와 `project(state)`에는 `publicView()`만 넘기고, 비밀 대상이나 메모를 공개 커맨드 이벤트나 공개 상태에 넣지 않으며, 모든 스텝을 `replay: 'none'`으로 유지하세요(`assertAllStepsIsolated`로 검사할 수 있어요). `buildVars`도 작성자 비밀 키를 거부해요(전체 목록은 `FORBIDDEN_VAR_KEYS` 참고).
+| 메시지 | 원인과 해결 |
+|---|---|
+| `seats must list at least one seat` | 자리가 없어요. |
+| `seat … needs boolean isHuman` | 모든 자리에 `isHuman: true` 또는 `false`를 적어야 해요. |
+| `no active seat turn in progress — call beginSeatTurn(seatId)…` | `beginSeatTurn` 함수를 먼저 호출하지 않았어요. |
+| `human seat "…" does not run an AI turn` | 사람 자리에서는 AI에게 발언을 시킬 수 없어요. |
+| `eliminated seat "…" cannot begin an AI turn` | 이 자리는 이미 탈락했어요. |
+| `StepDef must set replay: "none"…` | 단계는 `defineTableStep` 함수로 만드세요. |
 
-**새 판을 시작하거나 저장을 되돌릴 때 이전 AI 기억이 섞이지 않게 하려면 어떻게 하나요?**
-매 판 `deriveRunId(seed, matchNo)`로 `runId`를 만들고 새 판에서 `resetRun(nextRunId)`를 호출하면 모든 AI 좌석에 겹치지 않는 새 `instanceKey`가 붙어요. `official/game-core`는 저장 되돌리기 시 `history: "append"` 기록을 자르지 않으므로, 되돌리기를 지원하는 카드는 각 AI 좌석에 `sdk.context.truncate`를 호출하거나 `resetRun`으로 새 `runId`를 써야 해요(선언 하나당 최대 64개 인스턴스까지 쓸 수 있어요).
+**예전 카드를 업데이트할 때 `conflicting sources for game-core` 오류가 나면:** 1.5.1 이하 버전은 커뮤니티판 코어를 써서 지금의 코어와 함께 둘 수 없어요. 아래 세 줄을 순서대로 실행하면 돼요. 그전까지 카드는 바뀌지 않았고 그대로 쓸 수 있어요.
 
-**AI 좌석에 `history: "append"`를 쓰면 가입 포인트만 있는 신규 플레이어도 잔액 확인에서 막히나요?**
-막히지 않아요. 좌석의 첫 호출과 기록이 기억 정리 기준에 도달하기 전 턴에서는 플랫폼이 해당 요청 자체의 비용만 확인하고 기억 정리 여유분을 덧붙이지 않아요. 기록이 정리 기준에 가까워졌을 때만 모델 전체 창이 아니라 해당 좌석이 선언한 `contextBudget`과 현재 기록 길이에 맞춘 정리 비용을 포함하며, 최종 정산은 언제나 실제 사용량 기준으로 처리해요. 짧은 테이블 게임이라면 좌석별 `contextBudget`을 기본값 `64000` 대신 실제 분량에 맞춰(예: `12000`–`16000`) 설정해 두면 정리 턴의 잔액 부담도 가볍게 유지할 수 있어요.
+```sh
+hearthroom component remove community/multi-context-table --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/multi-context-table --dir my-game
+```
+
+## 제한과 자주 묻는 질문
+
+**AI가 알면 안 되는 일을 말했어요.**
+먼저 `getPrivateTranscript(seatId)` 함수로 AI가 실제로 무엇을 받았는지 확인하세요. 흔한 원인은 채널을 잘못 줬거나 공유 지시에 비밀을 쓴 거예요.
+
+**AI마다 자기 파일이 있어야 하나요?**
+네. `contexts/`에 하나씩 있어야 해요. 지시는 같은 preset을 함께 쓸 수 있어요.
+
+**플레이어가 비밀을 볼 수 있나요?**
+화면에서 `publicView()` 결과만 쓰면 보이지 않아요. 하지만 전체 상태는 플레이어의 브라우저에 있어서 기술을 아는 사람은 찾아낼 수 있어요. 보이면 게임을 망치는 내용은 넣지 마세요.
+
+**게임이 아주 길어지면 AI가 앞부분을 잊나요?**
+여기에는 최근 120건만 남지만, AI 자신의 대화 기록은 그대로 있어요. 중요한 일은 새로운 날에 다시 한 번 기록해도 돼요.

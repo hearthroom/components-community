@@ -2,7 +2,7 @@
 
 テキストアドベンチャーのカードに、能力値、持ち物と装備、人間関係、任務、カウントダウンをまとめたキャラクターパネルを追加します。プレイヤーが道具のボタンを押すと対応する行動の文がチャットの入力欄に入り、送るかどうかはプレイヤーが決めます。
 
-道具を拾う、好感度が上がるといった AI が提案する変更を確かめて、妥当なものだけをパネルに記録することもできます。セーブはしないので、再読み込みすると最初の値に戻ります。保存する方法はよくある質問を見てください。
+道具を拾う、好感度が上がるといった AI が提案する変更を確かめて、妥当なものだけをパネルに記録することもできます。それ自体はセーブしません。再読み込みすると、AI による変更は会話から計算し直せますが（「AI にパネルを更新させる」を参照）、それ以外は最初の値に戻ります。保存する方法はよくある質問を見てください。
 
 **使いどころ**：道具、能力値、好感度、任務を記録するテキストアドベンチャーや TRPG 風のカードに向いています。巻き戻しや分岐に合わせてパネルも変えたいときは `community/chat-state-sync` と組み合わせてください。記録するデータがないカードには必要ありません。
 
@@ -12,12 +12,29 @@
 
 ## インストール
 
-すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/rpg-sheet-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
@@ -73,7 +90,7 @@ export async function start({ sdk, use }) {
     },
   }, { locale });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
 
   sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
@@ -89,7 +106,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**表示されるもの**：キャラクターパネルの体力は 15/20 で、持ち物には銅の鍵と 2 本の鎮静剤があり、任務タブには進行中の任務が 1 つあります。「入力欄に入れる」を押すと、下書きがチャットの入力欄に入ります。
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：キャラクターパネルの体力は 15/20 で、持ち物には銅の鍵と 2 本の鎮静剤があり、任務タブには進行中の任務が 1 つあります。「入力欄に入れる」を押すと、下書きがチャットの入力欄に入ります。手元のプレビューには本物のチャット入力欄がありません。自分の非公開カードにカードをプッシュすると、下書きを確認できます。
 
 ## API
 
@@ -149,12 +168,80 @@ hearthroom game preview my-game --serve
 
 ### AI にパネルを更新させる
 
+手順は 4 つです。道具と任務の ID は、上の `main.mjs` のものを使います。
+
+**1. AI に書き方を教えます。** 次の内容を `my-game/definition.md` の末尾に貼り付けます。
+
+````text
+物語の中で能力値、道具、任務が変わったときは、返信の最後に次のブロックを付けてください。変化がないときは書かないでください。
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "ランプ" },
+  { "op": "quest.advance", "id": "cellar" }
+] }
+```
+
+ID：hp は体力、key は銅の鍵、tonic は鎮静剤、cellar は任務「地下室を調べる」です。新しい道具には、英語の新しい ID を付けてください。
+````
+
+**2. AI の返信は次のようになります。**
+
+````text
+扉を押し開けると、階段にはほこりが積もっていた。ゆるんだ板で手を切ってしまった。壁にはランプが掛かっている。
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "ランプ" }
+] }
+```
+````
+
+**3. 返信を受け取ったら適用します。** `main.mjs` の最初の `const` の行にある波括弧の中に `parseSheetOpsBlock` を足してから、次のコードを `createRpgSheetPanel(…)` の後ろに貼り付けます。
+
+```js
+const applied = new Set();
+sdk.on('message:done', (message) => {
+  const id = message.serverId ?? message.id;
+  if (message.role !== 'ai' || applied.has(id)) return;
+
+  const block = parseSheetOpsBlock(message.content ?? '');
+  if (!block.ok) return;
+
+  applied.add(id);
+  const result = sheet.applyOps(block.ops, {
+    maxStatDelta: 5,
+    allowedOps: ['stat.adjust', 'item.add', 'item.remove', 'quest.advance'],
+  });
+  if (result.rejected.length) console.warn(result.rejected);
+});
+```
+
+同じ返信が 2 回以上届くことがあるので、`applied` で二重に数えないようにしています。ページを開き直すと、プラットフォームが過去のメッセージを順にもう一度送るため、パネルは会話のとおりに計算し直されます。プレイヤーが「使う」で減らした数は残りません。残したい場合は、よくある質問を見てください。
+
+**4. ブロックを隠します。** このルールがないと、返信の中の JSON がプレイヤーに見えてしまいます。`my-game/rules.json` の `rules` に加えます。
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+手元のプレビューで試すには、`my-game/preview/game-replies.json` を作り、中身を `{ "main": "…" }` にします。手順 2 の返信を引用符の中に入れ（改行は `\n`、二重引用符は `\"` と書きます）、ブラウザーのコンソールで `sdk.message.send('扉を開ける')` を実行します。手元のプレビューは過去のメッセージを送り直さないので、再読み込みするとパネルは最初の値に戻ります。
+
+カードのツールを使う方法もあり、AI が書き方を間違えにくくなります。`buildSheetToolSchema(sheet, { maxOps: 16 })` で定義を作って `card.json` の `tools` に入れ、メッセージを送るときに `sdk.message.send(text, { tool: 'update_rpg_sheet' })` と指定して、受け取った `message.toolCall.args.ops` を読みます。
+
 | 関数 | 説明 |
 |---|---|
-| `buildSheetToolSchema(sheet, { name, maxOps })` | カードのツール定義を作ります。`card.json` の `tools` に入れます。メッセージを送るときに `sdk.message.send(text, { tool: 'update_rpg_sheet' })` のようにツールを指定しないと、AI は使いません。 |
-| `parseSheetOpsBlock(text)` | 返信の `rpg-ops` ブロックにある変更を読み取ります。先に、このブロックの書き方をキャラクター設定で AI に教えておきます。 |
-
-結果を受け取ったら、`ops` を `sheet.applyOps` に渡します。ツール定義には道具の ID が含まれないので、すでにある道具を AI に変更させるには `getPublicSummary()` も一緒に渡してください。
+| `parseSheetOpsBlock(text, tag?)` | `rpg-ops` ブロックを読み取り、`{ ok, ops, cleanText, reason }` を返します。`cleanText` はブロックを取り除いた文章です。 |
+| `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | カードのツール定義を作ります。定義には道具の ID が含まれないので、すでにある道具を AI に変更させるには `getPublicSummary()` も一緒に渡してください。 |
 
 ほかに `applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments` と、定数の `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT` を公開しています。色を変えるには、外側の要素に `--hr-sheet-accent` などの変数を設定します。すべての変数は `SHEET_CSS_VARS` にあります。
 

@@ -1,98 +1,202 @@
-# タッチ・キーボード操作
+# タッチ操作とキー設定
 
-このコンポーネント（`community/virtual-input`）は、1 つの操作定義からスマホのタッチ操作と PC のキーボード・マウス操作の両方をまとめて扱います。移動スティック、アクションボタン、スワイプ、ポインターなどの操作を宣言するだけで、スマホでは仮想スティックとボタン、PC では折りたためるキー一覧カードを表示し、操作設定画面（操作切替、フローティング／固定スティック、利き手切替、キー変更と競合入れ替え）まで備えています。
+一つの設定で、スマートフォンのタッチ操作と、パソコンのキーボード・マウスの両方に対応します。スマートフォンではスティックとボタンが表示され、パソコンではキー操作になってキーの案内が出ます。プレイヤーはキーを自分で変えることもできます。プログラムは「今どちらに動くか、加速を押しているか」を調べるだけで、プレイヤーがどの端末を使っているかを気にする必要はありません。
 
-UI 文言は 5 言語（繁・簡・英・日・韓）を内蔵し、配色は会話ページのテーマに自動で合わせます。
+**使いどころ**：移動・ジャンプ・射撃のような、リアルタイムの操作が必要なゲームに向いています。メニューとボタンだけのカードには必要ありません。
 
-**使いどころ**：スマホと PC の両方で遊ぶアクション、リアルタイム、ボードゲームなど、スティックやショートカットキーが必要なカードに向いています。通常のボタンクリックだけで完結するカードには不要です。
+![同じゲーム。スマートフォンではスティックとボタン、パソコンではキーの案内](media/cover.webp)
 
-![community/virtual-input で表示した仮想スティックとタッチ操作ボタン](media/preview.webp)
-
-*`community/virtual-input` で表示した仮想スティックとタッチ操作ボタン*
+*同じゲーム。スマートフォンではスティックとボタン、パソコンではキーの案内*
 
 ## インストール
+
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/virtual-input --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core` への依存はありません。2 行目の実行後、素材マニフェストで `dist/index.mjs` に短いキー名（例：`virtual-input`）を付けてください。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-```js
-const { createVirtualInput } = await import(url('virtual-input'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const input = createVirtualInput({
-  container: document.querySelector('#stage'),
-  storageKey: 'my-game-controls',
-  sdk,
-  actions: {
-    move: {
-      type: 'axis2d', label: '移動', touch: 'joystick',
-      keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
-      altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
-    },
-    fire: { type: 'button', label: '発射', touch: { kind: 'button', slot: 'primary' }, keys: ['Space'] },
-  },
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-// ゲームループ内で取得：
-const { x, y } = input.axis('move');
-if (input.pressed('fire')) shoot();
-
-// 操作設定を開く（通常は上部バーの設定ボタンから）：
-settingsButton.onclick = () => input.openSettings();
-// 終了時に片付け：input.destroy();
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/virtual-input --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createVirtualInput } = await use('virtual-input');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = `
+    <div id="field" style="position:relative;height:100dvh;overflow:hidden;background:#1b2440">
+      <button id="keys" style="position:absolute;top:12px;right:12px;min-height:44px">操作設定</button>
+      <div id="ship" style="position:absolute;left:50%;top:40%;font-size:32px">▲</div>
+    </div>`;
+  const field = root.querySelector('#field');
+  const ship = root.querySelector('#ship');
+
+  const input = createVirtualInput({
+    container: field,
+    storageKey: 'my-game-controls',
+    sdk,
+    actions: {
+      move: {
+        type: 'axis2d', label: '移動', touch: 'joystick',
+        keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
+        altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
+      },
+      boost: { type: 'button', label: '加速', keys: ['Space'], touch: { kind: 'button', slot: 'primary' } },
+    },
+  });
+  root.querySelector('#keys').onclick = () => input.openSettings();
+
+  let x = 0;
+  let y = 0;
+  let frame = 0;
+  const step = () => {
+    const speed = input.pressed('boost') ? 6 : 3;
+    const move = input.axis('move');
+    x += move.x * speed;
+    y += move.y * speed;
+    ship.style.transform = `translate(${x}px, ${y}px)`;
+    frame = requestAnimationFrame(step);
+  };
+  step();
+
+  sdk.on('dispose', () => {
+    cancelAnimationFrame(frame);
+    input.destroy();
+  });
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：画面の中央に三角形があります。スマートフォンでは左下のスティックで動かし、「加速」を押し続けると速くなります。パソコンでは WASD か矢印キーで動かし、スペースキーを押し続けて加速します。画面の隅にはキーの案内が出ます。「操作設定」を押すとキーを変えられます。
 
 ## API
 
 ### `createVirtualInput(options)`
 
-入力レイヤーを作成し、タッチ UI とキー一覧カードを配置してコントローラーを返します。`container` または `storageKey` が欠けると `TypeError` を投げます。
+| オプション | 必須 | 説明 |
+|---|---|---|
+| `container` | はい | ゲーム画面の要素で、この中にスティックとボタンを置きます。`position: relative` を指定してください。 |
+| `storageKey` | はい | プレイヤーが変えたキーを保存する名前です。ゲームごとに違う名前にします。 |
+| `actions` | はい | ゲームで使う操作です。下の表を参照してください。 |
+| `touchLayout` | いいえ | タッチ操作の配置：`joystickMode`（`floating` は指に追従、`fixed` は固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。 |
+| `showKeyHints` | いいえ | パソコンでキーの案内を表示するかどうかで、既定では表示します。 |
+| `sdk`、`locale`、`copy` | いいえ | 画面の言語と文言です。`sdk` を渡すとプレイヤーの言語になります。 |
+| `storage` | いいえ | 自前の保存方法 `{ get, set }` です。既定ではブラウザーに保存します。 |
 
-| パラメータ | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `container` | はい | — | タッチ UI、キー一覧、設定画面を配置するコンテナ要素 |
-| `storageKey` | はい | — | プレイヤーのキー設定とタッチ設定を保存するキー名 |
-| `actions` | はい | — | 操作定義：`axis2d`（`keys` の各方向は単一キーコード文字列、予備は `altKeys`）、`button`（`keys` は配列、`mouse: 'left' \| 'right'` と `hint: { group?, hidden? }` 指定可）、`swipe4`、`pointer2d` |
-| `touchLayout` | いいえ | `{}` | タッチ設定：`joystickMode`（`'floating' \| 'fixed'`）、`handedness`（`'left-stick' \| 'right-stick'`）、`radiusPx`（`52`）、`deadzone`（`0.14`）、`safeBottomPx` |
-| `showKeyHints` | いいえ | `true` | キーボードモード時に右下のキー一覧カードを表示するか |
-| `sdk` | いいえ | `null` | 任意。プレイヤーの言語判定に使用 |
-| `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `VIRTUAL_INPUT_TEXT` の一部上書き |
-| `storage` | いいえ | `localStorage` | 自前の `{ get(key), set(key, value) }` ストレージ |
+### 操作の種類
 
-### 戻り値とその他のエクスポート
+どの操作にも `type` と `label` が必要です。
+
+| `type` | 用途 | 設定 |
+|---|---|---|
+| `axis2d` | 移動 | `keys: { up, down, left, right }` にキーコードを一つずつ指定し、2 組目は `altKeys` に入れます。`touch: 'joystick'`。 |
+| `button` | 一回押す、または押し続ける | `keys` はキーコードの配列です。`mouse: 'left'` または `'right'`、`touch: { kind: 'button', slot: 'primary' }`。 |
+| `pointer2d` | 照準、位置の指定 | キーの設定は不要です。 |
+| `swipe4` | 上下左右のスワイプ | `on('swipe', …)` で受け取ります。 |
+
+キーコードは、`KeyW`、`Space`、`ArrowUp` のようなブラウザーの `KeyboardEvent.code` です。
+
+### 返されるオブジェクト
 
 | メンバー | 説明 |
 |---|---|
-| `scheme` | 現在の操作方式（`'touch'` または `'kbm'`） |
-| `axis(name)` | `axis2d` 操作の現在値 `{ x, y }` |
-| `pressed(name)` | `button` 操作が押されているか |
-| `pointer(name)` | `pointer2d` 操作の `{ x, y, nx, ny, down }` |
-| `on(event, cb)` | `'action'`・`'axis'`・`'swipe'`・`'scheme:change'`・`'bindings:change'`・`'settings'` を購読（解除関数を返します） |
-| `openSettings()`、`closeSettings()` | 操作設定画面を開閉（表示中はゲーム入力を一時停止） |
-| `resetBindings()` | すべてのキー設定を初期値へ戻します |
-| `setEnabled(on)` | 全入力の有効／停止を切り替え |
-| `showMonitor(on)`、`subscribeDebug(cb)` | 1 行デバッグバーの表示切替、または入力スナップショット購読 |
-| `destroy()` | リスナーと生成した DOM をすべて削除 |
-| `createInputCore`、`keyLabel`、`shapeStick`、`isTextTarget`、`VIRTUAL_INPUT_TEXT`、`inputLocale` | UI なしのコアと補助関数 |
+| `axis(name)` | 移動方向 `{ x, y }` で、それぞれ -1 から 1 の間です。下向きが正です。 |
+| `pressed(name)` | ボタンが押されているかどうかです。 |
+| `pointer(name)` | ポインターの位置 `{ x, y, nx, ny, down }` です。`nx`、`ny` は 0 から 1 の割合です。 |
+| `scheme` | プレイヤーが今使っているのが `touch` か `kbm` かを示します。 |
+| `on(event, fn)` | `action`、`axis`、`swipe`、`scheme:change`、`bindings:change`、`settings` を監視し、解除する関数を返します。 |
+| `openSettings()`、`closeSettings()` | 操作設定を開閉します。開いている間、ゲームには操作が届きません。 |
+| `resetBindings()` | 既定のキーに戻します。 |
+| `setEnabled(on)` | ストーリーの再生中など、すべての操作を一時停止・再開します。 |
+| `showMonitor(on)`、`subscribeDebug(fn)` | 現在の入力値を表示します。デバッグ用です。 |
+| `destroy()` | すべての要素と監視を取り除きます。 |
 
-## よくある質問
+ほかに、画面を持たない `createInputCore` と、`keyLabel`、`shapeStick`、`isTextTarget`、`inputLocale`、`VIRTUAL_INPUT_TEXT` もエクスポートしています。
 
-**AZERTY など非 QWERTY キーボードでも W／A／S／D と表示されるのはなぜですか？**
-物理キー位置（`KeyboardEvent.code`）で判定しており、キー表示名は QWERTY 配列を基準にしています。配列が違っても同じ指の位置で操作できます。
+## エラー処理
 
-**ゲームパッドやポインターロックには対応していますか？**
-対応していません。ゲーム環境で開放されていない API のため、タッチ・キーボード・通常ポインターのみ扱います。
+設定が正しくないと、`createVirtualInput` は `TypeError` を発生させます。
 
-**テキスト入力欄に打ち込んでいる最中にショートカットが誤爆しませんか？**
-しません。入力欄にフォーカスがある間は単キー操作を自動で一時停止し、フォーカスが外れると再開します。
+| メッセージ | 原因と対処 |
+|---|---|
+| `container must be an element` | 要素がまだページに置かれていないか、セレクターが間違っています。 |
+| `storageKey is required` | `storageKey` を指定していません。 |
+| `actions must name at least one action` | `actions` が空です。 |
+| `action "…" needs a type and a label` | この操作に `label` がありません。 |
+| `action "…" keys need up, down, left and right` | `axis2d` は 4 方向をすべて書きます。使わない方向は `null` にします。 |
+| `action "…" keys must be a list of key codes` | `button` の `keys` は `['Space']` のような配列にします。 |
 
-**タッチ操作を使わずキーボードショートカットだけのカードではどうなりますか？**
-`actions` に `touch` 指定が 1 つもなければ、タッチ UI は一切描画されません。
+ブラウザーに保存できない場合もエラーにはならず、再読み込みすると既定のキーに戻るだけです。
 
-**固定スティックや右スティック配置にすると左下の表示と重なりませんか？**
-重なりません。固定スティックや右手配置で左下にコントロールが来るときは、底面マージンが自動で 144px 以上に引き上げられます。
+## 制限とよくある質問
+
+**スティックが画面の外に出たり、位置がずれたりします。**
+`container` に `position: relative` が指定されていないか、高さがありません。
+
+**毎フレーム読み取る必要がありますか？**
+移動や押し続ける操作では必要です。ゲームループの中で `axis()` と `pressed()` を読み取ります。一回押したことだけを知りたい場合は、`on('action', …)` を使います。
+
+**プレイヤーが入力欄に文字を打っているとき、キャラクターは動きますか？**
+動きません。入力欄にフォーカスがある間、キー入力はゲームの操作になりません。
+
+**ゲームパッドに対応していますか？**
+今のところ対応していません。

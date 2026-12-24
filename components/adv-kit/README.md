@@ -12,12 +12,29 @@ It decides when to change which picture, and your card puts it on screen. You su
 
 ## Install
 
-Run this for a card you already have. Components it depends on are installed with it.
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/adv-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
+
+When the files are in place, refresh the asset list and open the preview. Do this again whenever you add, change or remove a file under `assets/`:
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+The error `Cannot read properties of undefined (reading 'url')` means the asset list has not been refreshed. If the opening shows `⟦hearthroom-game-launch⟧`, first make sure `rules.json` has the `game-launch` rule, then refresh the asset list. Check an existing card with `hearthroom card check`; `game check` is only for cards made with `game init`.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
@@ -103,6 +120,8 @@ export async function start({ sdk, use }) {
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 
 **What you see:** A brown background and the first line. Press “Next scene” and the background of the same café fades to purple. Press it again and the screen goes black, shows “Park”, then lights up green.
 

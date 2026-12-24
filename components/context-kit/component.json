@@ -10,7 +10,7 @@
     {
       "path": "dist/index.mjs",
       "bytes": 33093,
-      "sha256": "3463f43dcbecb1b3991808c2810c90e9a597e076dadbf8db5c9e5010bac04a6f",
+      "sha256": "3e46fce2c42dbb74ff0739a428f99e42f2f39ae591cab461cc18ba57bfa6830e",
       "license": "MIT"
     }
   ],
@@ -67,5 +67,5 @@
     "zh-Hans": "AI 角色设定生成器",
     "zh-Hant": "AI 角色設定產生器"
   },
-  "version": "1.0.2"
+  "version": "1.0.3"
 }

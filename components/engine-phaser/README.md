@@ -1,98 +1,196 @@
-# Phaser 2D game engine
+# Phaser 2D engine
 
-This component (`community/engine-phaser`) lets you draw full-page 2D visuals with Phaser, a widely used 2D web game engine. `official/game-core` owns scores, rules, and saves; Phaser renders the current state and turns taps or clicks into commands. Resizing, pausing in the background, unlocking mobile audio on first tap, and tearing down on exit are all handled for you.
+Full-page 2D game screens with Phaser 4. It connects Phaser to your game rules: you draw from the state, and the player’s taps become commands. Scaling, pausing in the background, sound that starts only after the first tap on phones and cleanup on leaving are already handled. Phaser itself is included, so there is nothing else to download.
 
-The package bundles Phaser 4.3.0, the lifecycle wrapper, and a playable harbor scene (`dist/templates/harbor.mjs`, exporting `harborScene` and the harbor definition; see `community/template-harbor`).
+Scores, rules and saves belong to `game-core`. This component only draws the screen.
 
-**When to use it**: Choose this for 2D games with sprites, tile maps, lightweight physics, or tween animations. For 3D scenes, use `community/engine-three`. If your card only needs buttons, text, or HTML cards, skip both engines and write plain HTML.
+**When to use it**: 2D games with moving characters, collisions and animation. A game made of only text and buttons does fine with ordinary web elements. For 3D, use `community/engine-three`.
 
-![2D harbor example scene rendered with community/engine-phaser.](media/harbor-2d.webp)
+![A small harbor game drawn with engine-phaser](media/harbor-2d.webp)
 
-*2D harbor example scene rendered with `community/engine-phaser`.*
+*A small harbor game drawn with engine-phaser*
 
 ## Install
+
+To add it to a card you already have, install it first. Components it depends on come with it.
 
 ```sh
 hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `official/game-core`. Files land under `assets/components/community/engine-phaser@<version>/`. Give the two main entry files short manifest keys (such as `engine/phaser` for `dist/phaser.esm.min.js` and `engine/adapter` for `dist/index.mjs`) so future component upgrades do not require code changes.
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
+
+When the files are in place, refresh the asset list and open the preview. Do this again whenever you add, change or remove a file under `assets/`:
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+The error `Cannot read properties of undefined (reading 'url')` means the asset list has not been refreshed. If the opening shows `⟦hearthroom-game-launch⟧`, first make sure `rules.json` has the `game-launch` rule, then refresh the asset list. Check an existing card with `hearthroom card check`; `game check` is only for cards made with `game init`.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
-```js
-const Phaser = (await import(url('engine/phaser'))).default;
-const { createPhaserAdapter } = await import(url('engine/adapter'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const scene = {
-  preload(ctx) { ctx.load('boat'); },              // key from your asset manifest
-  create(ctx) {
-    const { boat } = ctx.game.state;
-    ctx.sprite = ctx.scene.add.image(boat.x * 64, boat.y * 64, 'boat');
-    ctx.scene.input.on('pointerdown', (p) => ctx.dispatch('move', { x: p.x, y: p.y }));
-  },
-  onEvents(ctx, events) {
-    for (const e of events) if (e.type === 'boat:moved') ctx.sprite.setPosition(e.x * 64, e.y * 64);
-  },
-};
+**1. Create a card and install the component.**
 
-sdk.stage.open('full');
-const adapter = createPhaserAdapter({ Phaser, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/engine-phaser --dir my-game
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `official/game-core`.
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+A new card already includes `game-core`, so you do not install it separately.
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createPhaserAdapter } = await use('engine-phaser');
+  const { default: Phaser } = await use('engine-phaser', 'dist/phaser.esm.min.js');
+
+  const game = createGame({
+    id: 'coin-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one coin',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.coins += 1;
+          return [{ type: 'coin:collected' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  const scene = {
+    create(ctx) {
+      const { width, height } = ctx.scene.scale;
+      ctx.label = ctx.scene.add.text(20, 20, '', { fontSize: '24px', color: '#ffffff' });
+      ctx.coin = ctx.scene.add.circle(width / 2, height / 2, 48, 0xf2c14e).setInteractive();
+      ctx.coin.on('pointerdown', () => ctx.dispatch('collect', {}));
+      ctx.label.setText('Coins ' + ctx.game.state.coins);
+    },
+    onEvents(ctx) {
+      ctx.game.save.checkpoint();
+      ctx.label.setText('Coins ' + ctx.game.state.coins);
+      ctx.scene.tweens.add({ targets: ctx.coin, scale: 1.2, duration: 90, yoyo: true });
+    },
+  };
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="position:relative;height:100dvh"></div>';
+
+  if (!(await game.save.restore())) game.save.startNew();
+  const adapter = createPhaserAdapter({ Phaser, sdk, scene, config: { backgroundColor: '#1b2440' } });
+  await adapter.mount(root.firstChild, game);
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. The second argument picks another file inside the component. Phaser itself is in `dist/phaser.esm.min.js`.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** A dark blue screen with one gold coin in the middle and “Coins 0” at top left. Each tap on the coin adds one, the coin bounces, and the game saves. The number is still there after a reload.
 
 ## API
 
 ### `createPhaserAdapter(options)`
 
-Creates a Phaser display controller bound to your scene callbacks and environment SDK.
-
-| Parameter | Required | Description |
+| Option | Required | Description |
 |---|---|---|
-| `Phaser` | Yes | The Phaser 4 module imported from `engine/phaser` |
-| `sdk` | Yes | The SDK provided by the game environment |
-| `scene` | Yes | Your scene lifecycle object (see below) |
-| `config` | No | Extra Phaser config such as `backgroundColor`, `scale.min`, or `scale.max`. Scaling always fits the container and images load with CORS |
+| `Phaser` | Yes | Phaser, loaded from `dist/phaser.esm.min.js`. |
+| `sdk` | Yes | The platform interface. |
+| `scene` | Yes | Your scene. See the table below. |
+| `config` | No | Options added to the Phaser config, such as `backgroundColor`. The scale mode always follows the container. |
 
-### `scene` callbacks
+### Scene
 
-| Callback | When it runs |
+| Function | When it runs |
 |---|---|
-| `create(ctx)` | Required. Builds visual objects from `ctx.game.state` |
-| `preload(ctx)` | Before `create`; queue assets with `ctx.load(key)` |
-| `update(ctx, time, delta)` | Every frame while not paused |
-| `onEvents(ctx, events)` | Receives events emitted by a command |
-| `rebuild(ctx, state)` | Runs after load, rewind, or chat switch; if omitted, the scene resets and calls `create` again |
-| `snapshotTransient(ctx)`, `restoreTransient(ctx, data)` | Preserves visual-only effects across remounts |
+| `create(ctx)` | Required. Draws from `ctx.game.state`. |
+| `preload(ctx)` | Before `create`. Load assets with `ctx.load(key)`. |
+| `onEvents(ctx, events)` | After a command finishes, with the events it produced. |
+| `update(ctx, time, delta)` | Every frame. Not run while paused. |
+| `rebuild(ctx, state)` | After a save is loaded or a rewind. Without it, the scene is cleared and `create` runs again. |
+| `snapshotTransient(ctx)`, `restoreTransient(ctx, data)` | Keep effects that are not part of the game state when the screen is put away and opened again. They do not run automatically: call `adapter.snapshotTransient()` before putting the screen away to get the data, and `adapter.restoreTransient(data)` after opening it again to put it back. |
 
-`ctx` exposes `scene` (the Phaser scene), `Phaser`, `game`, `adapter`, `dispatch(name, args)` to send player moves, `url(key)`, and `load(key, kind?)` to load images, audio, or JSON from the asset manifest.
+`ctx` holds `scene` (the Phaser scene), `Phaser`, `game`, `adapter`, `dispatch(name, args)`, `url(key)` and `load(key, kind?)`.
 
-### Returned object
+### The returned object
 
-| Method | Description |
+| Member | Description |
 |---|---|
-| `mount(el, game)` | Starts Phaser inside container element `el` |
-| `unmount()` | Stops Phaser and cleans up resources |
-| `pause()`, `resume()` | Pauses or resumes the loop and audio |
-| `resize()` | Immediately fits the canvas to the container |
-| `setMuted(on)` | Toggles mute |
+| `await mount(element, game)`, `unmount()` | Start inside an element, and take down. The element needs a height. |
+| `pause()`, `resume()` | Pause and continue. |
+| `resize()` | Fit the size of the container right away. |
+| `setMuted(on)` | Mute the sound. |
 
-## FAQ
+## Errors
 
-**Can I mutate `game.state` directly inside the scene?**
-No. Send moves through `ctx.dispatch(name, args)` so replays match what players saw on screen.
+| Message | Cause and fix |
+|---|---|
+| `createPhaserAdapter: Phaser is required` | `Phaser` is missing, or what was loaded is not `dist/phaser.esm.min.js`. Use its `default`. |
+| `createPhaserAdapter: scene.create is required` | The scene has no `create` function. |
+| `engine-phaser: unsupported asset kind …` | `ctx.load` supports only `image`, `audio` and `json`. For other files, get the URL with `ctx.url(key)` and load them yourself. |
 
-**How should I resize the canvas after a layout change?**
-Call `adapter.resize()` before enabling input for the next turn. Do not call Phaser's `scale.refresh()` directly.
+An image or sound that fails to load does not stop the game. The scene’s `onEvents` receives an `asset:error` event.
 
-**Do I need to handle background pause, audio unlock, and teardown myself?**
-No. The wrapper pauses when the page hides, unlocks audio on the first tap, and tears down on `stage:close` and `dispose`.
+**If `conflicting sources for game-core` appears when you update an older card**: versions 1.0.4 and earlier used the community core, which cannot be installed alongside the current one. Run these three lines in order. Until then the card has not been changed and works as before.
 
-**Why didn't Phaser clean up when my custom button closed the game?**
-Calling `sdk.stage.close()` directly does not emit `stage:close`. Use the close button from `community/game-barrier` so cleanup runs automatically.
+```sh
+hearthroom component remove community/engine-phaser --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-phaser --dir my-game
+```
 
-**Why load scripts and images through the asset manifest?**
-Using the manifest keeps the same card working whether assets are hosted in the site library or on GitHub.
+## Limits and FAQ
+
+**The screen is blank?**
+The element that holds the screen has no height. The example fills the page with `height:100dvh`.
+
+**Can I change `game.state` directly in a scene?**
+No. Send a command with `ctx.dispatch`. Direct changes are not saved, and the screen is not told about them.
+
+**Where do images go?**
+Put them under `assets/`, run `hearthroom media manifest my-game`, then call `ctx.load` with the name in the asset list.
+
+**I pressed my own close button and the game is still running in the background?**
+`sdk.stage.close()` does not notify the component. Use `closeButton()` from `community/game-barrier`.

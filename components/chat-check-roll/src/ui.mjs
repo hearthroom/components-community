@@ -329,6 +329,7 @@ export function mountCheckCard(options) {
       rollBtn.disabled = false;
       rollBtn.classList.remove('hr-chk__btn--primary');
     } else {
+      rollBtn.textContent = t.rollAction;
       rollBtn.disabled = true;
       rollBtn.classList.remove('hr-chk__btn--primary');
     }

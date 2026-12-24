@@ -12,12 +12,29 @@
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/map-render --dir my-game
 hearthroom media manifest my-game
 ```
+
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
@@ -91,6 +108,8 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
 **보이는 화면:** 색이 다른 지역 세 곳이 보여요. 하나를 누르면 아래에 이름이 표시돼요. 끌어서 옮길 수 있고, 마우스 휠이나 두 손가락으로 확대·축소할 수 있어요.
 
 ## API
@@ -117,7 +136,7 @@ hearthroom game preview my-game --serve
 | 멤버 | 설명 |
 |---|---|
 | `fit('all' 또는 지역 ID 배열)` | 딱 보이도록 카메라를 옮겨요. |
-| `zoom(배율, x?, y?)` | 확대·축소해요. 1보다 작으면 확대예요. |
+| `zoom(배율, x?, y?)` | 확대·축소해요. `zoom(0.5)`는 두 배로 확대하고, `zoom(2)`는 절반으로 축소해요. |
 | `getCamera()`, `setCamera({ x, y, w })` | 카메라 위치를 읽고 써요. |
 | `pick(x, y)` | 이 위치가 어느 지역인지 ID 배열로 돌려줘요. |
 | `render()` | 다시 그려요. 색이 바뀌면 직접 호출해야 해요. |

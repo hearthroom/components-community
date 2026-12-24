@@ -2,7 +2,7 @@
 
 텍스트 모험 카드에 능력치, 가방과 장비, 인물 관계, 임무, 카운트다운을 담은 캐릭터 패널을 붙여요. 플레이어가 아이템의 버튼을 누르면 알맞은 행동 문장이 채팅 입력창에 들어가고, 보낼지는 플레이어가 정해요.
 
-아이템 획득이나 호감도 상승처럼 AI가 제안한 변경을 검사해서 말이 되는 것만 패널에 기록할 수도 있어요. 저장은 하지 않아서 새로고침하면 처음 값으로 돌아가요. 보관하는 방법은 자주 묻는 질문을 보세요.
+아이템 획득이나 호감도 상승처럼 AI가 제안한 변경을 검사해서 말이 되는 것만 패널에 기록할 수도 있어요. 스스로 저장하지는 않아요. 새로고침하면 AI가 바꾼 내용은 대화를 바탕으로 다시 계산할 수 있지만(‘AI가 패널을 갱신하게 하기’ 참고), 나머지는 처음 값으로 돌아가요. 보관하는 방법은 자주 묻는 질문을 보세요.
 
 **언제 쓰나요**: 아이템, 능력치, 호감도, 임무를 기록하는 텍스트 모험이나 TRPG 카드에 알맞아요. 되돌리기와 분기에 맞춰 패널도 바뀌게 하려면 `community/chat-state-sync`와 함께 쓰세요. 이런 정보를 기록할 일이 없는 카드에는 필요 없어요.
 
@@ -12,12 +12,29 @@
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/rpg-sheet-kit --dir my-game
 hearthroom media manifest my-game
 ```
+
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
@@ -73,7 +90,7 @@ export async function start({ sdk, use }) {
     },
   }, { locale });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
 
   sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
@@ -89,7 +106,9 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-**보이는 화면:** 캐릭터 패널의 체력은 15/20이고, 가방에는 구리 열쇠와 진정제 두 병이 있고, 임무 탭에는 진행 중인 임무가 하나 있어요. '입력창에 넣기' 버튼을 누르면 초안이 채팅 입력창에 나타나요.
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 캐릭터 패널의 체력은 15/20이고, 가방에는 구리 열쇠와 진정제 두 병이 있고, 임무 탭에는 진행 중인 임무가 하나 있어요. '입력창에 넣기' 버튼을 누르면 초안이 채팅 입력창에 나타나요. 내 컴퓨터의 미리보기에는 실제 채팅 입력창이 없어요. 카드를 내 비공개 카드에 푸시하면 초안을 볼 수 있어요.
 
 ## API
 
@@ -149,12 +168,80 @@ hearthroom game preview my-game --serve
 
 ### AI가 패널을 갱신하게 하기
 
+네 단계예요. 아이템과 임무의 ID는 위의 `main.mjs`에 있는 것을 그대로 써요.
+
+**1. AI에게 쓰는 법을 알려 주세요.** 아래 내용을 `my-game/definition.md` 끝에 붙여 넣으세요.
+
+````text
+이야기에서 능력치, 아이템, 임무가 바뀌면 답변 마지막에 아래 블록을 붙여 주세요. 바뀐 것이 없으면 쓰지 마세요.
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "등불" },
+  { "op": "quest.advance", "id": "cellar" }
+] }
+```
+
+ID: hp는 체력, key는 구리 열쇠, tonic은 진정제, cellar는 '지하실 조사하기' 임무예요. 새 아이템에는 영어로 새 ID를 붙여 주세요.
+````
+
+**2. AI의 답변은 이런 모습이에요.**
+
+````text
+문을 밀어 열자 계단에 먼지가 수북이 쌓여 있다. 헐거운 널빤지에 손을 긁혔고, 벽에는 등불 하나가 걸려 있다.
+
+```rpg-ops
+{ "ops": [
+  { "op": "stat.adjust", "id": "hp", "delta": -2 },
+  { "op": "item.add", "id": "lamp", "name": "등불" }
+] }
+```
+````
+
+**3. 답변을 받으면 적용하세요.** `main.mjs`에서 첫 번째 `const` 줄의 중괄호 안에 `parseSheetOpsBlock`을 추가한 다음, 아래 코드를 `createRpgSheetPanel(…)` 뒤에 붙여 넣으세요.
+
+```js
+const applied = new Set();
+sdk.on('message:done', (message) => {
+  const id = message.serverId ?? message.id;
+  if (message.role !== 'ai' || applied.has(id)) return;
+
+  const block = parseSheetOpsBlock(message.content ?? '');
+  if (!block.ok) return;
+
+  applied.add(id);
+  const result = sheet.applyOps(block.ops, {
+    maxStatDelta: 5,
+    allowedOps: ['stat.adjust', 'item.add', 'item.remove', 'quest.advance'],
+  });
+  if (result.rejected.length) console.warn(result.rejected);
+});
+```
+
+같은 답변이 두 번 이상 올 수 있어서, `applied`로 두 번 계산되지 않게 해요. 페이지를 다시 열면 플랫폼이 지난 메시지를 순서대로 다시 보내므로 패널은 대화에 맞춰 다시 계산돼요. 플레이어가 '사용' 버튼으로 줄인 수량은 남지 않아요. 남기려면 자주 묻는 질문을 보세요.
+
+**4. 블록을 숨기세요.** 이 규칙이 없으면 답변 속 JSON이 플레이어에게 그대로 보여요. `my-game/rules.json`의 `rules`에 추가하세요.
+
+```json
+{
+  "id": "hide-rpg-ops",
+  "name": "Hide rpg-ops",
+  "find": "/```rpg-ops[\\s\\S]*?```/g",
+  "targets": ["ai"],
+  "enabled": true,
+  "replace": ""
+}
+```
+
+내 컴퓨터의 미리보기에서 시험하려면 `my-game/preview/game-replies.json` 파일을 만들고 내용을 `{ "main": "…" }` 형태로 쓰세요. 2단계의 답변을 따옴표 안에 넣은 다음(줄바꿈은 `\n`, 큰따옴표는 `\"` 표기로 써요) 브라우저 콘솔에서 `sdk.message.send('문 열기')` 명령을 실행하세요. 내 컴퓨터의 미리보기는 지난 메시지를 다시 보내지 않아서, 새로고침하면 패널이 처음 값으로 돌아가요.
+
+카드 도구를 쓸 수도 있어요. 이러면 AI가 형식을 틀릴 일이 줄어요. `buildSheetToolSchema(sheet, { maxOps: 16 })` 호출로 정의를 만들어 `card.json`의 `tools`에 넣고, 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 지정한 뒤, 받은 `message.toolCall.args.ops`를 읽으세요.
+
 | 함수 | 설명 |
 |---|---|
-| `buildSheetToolSchema(sheet, { name, maxOps })` | 카드 도구 정의를 만들어요. `card.json`의 `tools`에 넣으세요. 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 도구를 지정해야 AI가 사용해요. |
-| `parseSheetOpsBlock(text)` | 답변의 `rpg-ops` 블록에 담긴 변경을 읽어요. 먼저 캐릭터 설정에서 AI에게 이 블록을 쓰는 법을 알려줘야 해요. |
-
-결과를 받으면 `ops` 값을 `sheet.applyOps`에 넘기세요. 도구 정의에는 아이템 ID가 없어서, AI가 기존 아이템을 바꾸게 하려면 `getPublicSummary()` 결과도 함께 줘야 해요.
+| `parseSheetOpsBlock(text, tag?)` | `rpg-ops` 블록을 읽어 `{ ok, ops, cleanText, reason }` 객체를 돌려줘요. `cleanText`는 블록을 뺀 글이에요. |
+| `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | 카드 도구 정의를 만들어요. 정의에는 아이템 ID가 없어서, AI가 기존 아이템을 바꾸게 하려면 `getPublicSummary()` 결과도 함께 줘야 해요. |
 
 그 밖에 `applySheetOps`, `createInventory`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments` 함수와 `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT` 상수를 내보내요. 색을 바꾸려면 바깥 요소에 `--hr-sheet-accent` 같은 변수를 지정하세요. 전체 목록은 `SHEET_CSS_VARS`에 있어요.
 

@@ -665,6 +665,18 @@ test('createCheckRoller tracks public-only history, exposes dynamic card.result,
   assert.equal(container.children.length, 0);
 });
 
+test('the roll button stops saying "rolling" once a single-roll result is in', () => {
+  const { doc } = makeStubDom();
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+  const card = mountCheckCard({ container, check: { label: '撬鎖', system: 'd20', dc: 10 }, rng: createSeededRng('label'), reducedMotion: true, locale: 'zh-Hant' });
+  const button = container.queryOne((el) => el.dataset.action === 'roll');
+  card.roll();
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, '擲骰檢定');
+  card.destroy();
+});
+
 test('chat-check-roll exports constants, matches component.schema.json, and uses game-rng-kit dependency', () => {
   assert.deepEqual(CHECK_SYSTEMS, ['d20', 'd100', '2d6', 'opposed']);
   assert.deepEqual(CHECK_TIERS, ['critSuccess', 'success', 'partial', 'failure', 'critFailure']);

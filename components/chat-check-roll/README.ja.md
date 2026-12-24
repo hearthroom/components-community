@@ -1,105 +1,192 @@
-# チャット判定・ダイスロールカード
+# ダイス判定
 
-このコンポーネント（`community/chat-check-roll`）は、テキストアドベンチャーや TRPG カードに再現可能な能力値判定（`d20`、`d100`、`2d6`、対抗判定・カスタム表）を追加します。情報ファイアウォールの内側で成否を確定計算し（非公開の目標値や未発動の罠はスクリプト内に留めます）、ダイスロール演出を再生したうえで、確定した結果行だけをチャットへ送るため、AI が出目をごまかしたり手加減したりするのを防げます。
+ダイスを振るカードです。プレイヤーがボタンを押すと、キャラクターの能力値と難易度からプログラムが成否を決め、結果を会話に送って、AI にその続きを書いてもらいます。結果はプログラムが計算するので、AI は変えられません。
 
-UI ラベルは 5 言語を内蔵し、チャット画面のライト・ダークテーマと視覚効果軽減（`prefers-reduced-motion`）に自動で追従します。
+d20・2d6・d100 の 3 種類のルールに対応し、自分で用意した表から 1 件を引くこともできます。難易度は、初期設定ではプレイヤーにも AI にも見えません。
 
-**使いどころ**：テキスト冒険や TRPG カードで、視覚的なダイス判定カード（`d20`、`d100`、`2d6`、対抗表）、有利・不利補正、目標値を伏せた判定を行いたいときに向いています。画面表示のない乱数処理（重み付きドロップ、天井カウント、山札、ダイス式のみ）だけが必要なら、`community/game-rng-kit` を直接使ってください。
+**使いどころ**：TRPG や冒険もののカードで、成否を能力と運で決める場面に向いています。乱数が一つほしいだけなら、`community/game-rng-kit` で足ります。
 
-![community/chat-check-roll で表示した補正内訳と確定結果つきのダイス判定カード](media/preview.webp)
+![鍵開け判定に成功したカード](media/cover.webp)
 
-*`community/chat-check-roll` で表示した補正内訳と確定結果つきのダイス判定カード*
+*鍵開け判定に成功したカード*
 
 ## インストール
 
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
+
 ```sh
-hearthroom component add community/chat-check-roll --dir my-card
-hearthroom media manifest my-card
+hearthroom component add community/chat-check-roll --dir my-game
+hearthroom media manifest my-game
 ```
 
-インストール時に `community/game-rng-kit` も自動で入ります（`official/game-core` には依存しません）。2 行目を実行したあと、素材マニフェストで `dist/index.mjs` に短いキー名（`chat-check-roll` など）を付けてください。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-```js
-const { createCheckRoller } = await import(url('chat-check-roll'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const roller = createCheckRoller({
-  seed: 'antiques-night-1',
-  sdk,
-  sfx,   // 任意：community/sfx-synth
-  juice, // 任意：community/game-juice
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-roller.mount(container, {
-  label: 'ピッキング',
-  system: 'd20',
-  stat: 3,
-  statLabel: '敏捷',
-  modifiers: [{ label: '錆びたピック', value: -1 }],
-  dc: 14,
-  firewall: true,
-  triggers: {
-    success: { effect: '錠前がカチリと開く', stateDelta: { doorOpen: true } },
-    failure: { effect: '罠は作動しなかった' },
-    critFailure: { effect: '毒針の罠が作動', stateDelta: { hpDelta: -4 } },
-  },
-}, {
-  onRoll: ({ internal }) => applyLocalState(internal.stateDelta),
-});
-
-sdk.on('dispose', () => roller.destroy());
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/chat-check-roll --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createCheckRoller } = await use('chat-check-roll');
+
+  sdk.stage.open('content');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><p></p>';
+  const [box, door] = root.children;
+
+  const roller = createCheckRoller({ seed: 'lock-2', sdk });
+  roller.mount(box, {
+    label: '鍵開け',
+    system: 'd20',
+    stat: 3,
+    statLabel: '器用さ',
+    modifiers: [{ label: 'さびた道具', value: -1 }],
+    dc: 12,
+    triggers: {
+      success: { effect: '音もなく鍵が開いた', stateDelta: { doorOpen: true } },
+      failure: { effect: '鍵が引っかかった' },
+    },
+  }, {
+    onRoll: ({ internal }) => {
+      door.textContent = internal.stateDelta?.doorOpen ? '扉：開いている' : '扉：閉まっている';
+    },
+  });
+
+  sdk.on('dispose', () => roller.destroy());
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：「鍵開け」の判定カードが表示され、器用さ +3、さびた道具 −1 と書かれています。「ダイスを振る」を押すと 13 が出て成功し、下の表示が「扉：開いている」に変わります。続けて「判定結果を送信」を押すと、次の文がプレイヤーの発言として送られ、AI が続きを書きます。
+
+> 【判定結果】鍵開け（成功、僅差；音もなく鍵が開いた）
+
+手元のプレビューでは実際には送られず、チャットの入力欄も表示されません。非公開カードにプッシュすると確認できます。サンプルはシードを固定しているので、毎回同じ結果になります。
 
 ## API
 
-### `createCheckRoller(options)` と `mountCheckCard(options)`
+### `createCheckRoller(options)`
 
-`createCheckRoller` は単一の決定論的乱数ストリーム、公開判定履歴、マウント済みカードをまとめて管理します。`mountCheckCard` はダイスカードを 1 枚単体でマウントします。
+| オプション | 既定値 | 説明 |
+|---|---|---|
+| `seed` | 固定の文字列 | 乱数のシードです。指定しないと、ページを開くたびに同じ結果になります。公開するカードでは、会話ごとに違う値を指定してください。 |
+| `rng` | なし | 自前の乱数の元で、`next()` と `int(max)` が必要です。指定すると `seed` は使いません。 |
+| `sdk` | なし | プラットフォームの窓口です。結果の送信や入力欄への書き込みには必要です。 |
+| `locale`、`copy` | プレイヤーの言語 | 画面の言語と、差し替える文言です。 |
+| `maxHistory` | `50` | 残すダイス履歴の件数です。 |
 
-| パラメータ | 対象 | 必須 | 説明 |
-|---|---|---|---|
-| `seed`、`rng` | 両方 | いいえ | 再現可能なロールに使うシード文字列または乱数インスタンス |
-| `sdk` | 両方 | いいえ | 言語検出、入力欄への下書き挿入、クリック時の同期送信に使用します |
-| `sfx`、`juice` | 両方 | いいえ | `community/sfx-synth` や `community/game-juice` を渡すと結果段階に応じた効果音・演出が鳴ります |
-| `locale`、`copy` | 両方 | いいえ | 言語指定、または `CHECK_ROLL_TEXT` の文言の上書き |
-| `maxHistory` | `createCheckRoller` | いいえ | `roller.history` に保持する公開判定履歴の最大件数 |
-| `container` | `mountCheckCard` | はい | ダイスカードを描画する DOM 要素 |
-| `check`、`resolution` | `mountCheckCard` | はい | クリック時に振る判定定義、または計算済みの判定結果 |
-| `allowReroll`、`fillInput` | `mountCheckCard` | いいえ | 振り直し許可、または即時送信せず `sdk.input` に下書きを入れる設定 |
-| `onRoll`、`onSend`、`onFill` | `mountCheckCard` | いいえ | `{ publicResult, promptText, internal }` を受け取るコールバック |
-
-### 判定エンジン関数と対応ルール
-
-`resolveCheck(spec, { rng?, seed?, locale?, copy? })` は DOM を使わずに判定を計算し、`{ publicResult, promptText, internal }` を返します。`formatCheckPrompt(resolution, { locale?, copy?, marginMode? })` はチャット送信用の結果行を整形します（`marginMode` は `'band'`・`'exact'`・`'none'`）。
-
-| `spec.system` | 内蔵ルール |
+| メンバー | 説明 |
 |---|---|
-| `'d20'` | `1d20`、有利 `'advantage'`（`2d20kh1`）、不利 `'disadvantage'`（`2d20kl1`）、自然 20／1 のクリティカル・ファンブル、任意の `partialMargin` |
-| `'d100'` | 下方ロール判定。`'regular'`・`'hard'`（1/2）・`'extreme'`（1/5）閾値、`bonusDice`／`penaltyDice`（`0`〜`3`）、技能値 `<50` で `96`〜`100`・`>=50` で `100` ファンブル |
-| `'2d6'` | 段階判定（`6-` 失敗、`7`〜`9` 部分成功、`10+` 成功）、有利（`3d6kh2`）、不利（`3d6kl2`）、任意の `12+`／`2` クリティカル |
-| `'opposed'` | 非公開相手との対抗ロール（`opponentExpr`＋`opponentStat`）、またはカスタム結果表（`table`） |
+| `roll(check)` | カードを表示せず、結果だけを計算します。 |
+| `mount(element, check, options)` | 要素の中に判定カードを置きます。 |
+| `formatPrompt(result)` | AI に送る文を作ります。 |
+| `history()` | ダイス履歴で、新しいものが最後です。 |
+| `destroy()` | すべてのカードを取り除きます。 |
 
-### 戻り値のメンバーと定数
+### 判定の内容
 
-| メンバー／エクスポート | 説明 |
+| フィールド | 説明 |
 |---|---|
-| `roller.roll(spec)` | 共有乱数ストリームで判定を解決し、`publicResult` を `roller.history` に追加します |
-| `roller.mount(container, spec, cardOptions?)` | ローラーに紐づいたダイスカードをマウントし、`{ element, roll, result, destroy }` を返します |
-| `roller.formatPrompt(resolution, options?)` | 現在の言語で判定結果テキストを整形します |
-| `roller.destroy()` | 管理下のマウント済みカードをすべて破棄します |
-| `CHECK_SYSTEMS`、`CHECK_STANCES`、`CHECK_TIERS`、`CHECK_TIER_FEEDBACK`、`CHECK_ROLL_CSS_VARS`、`CHECK_ROLL_TEXT`、`checkRollLocale` | 判定方式・結果段階（`'critSuccess'`、`'success'`、`'partial'`、`'failure'`、`'critFailure'`）、演出マップ、CSS 変数、言語ヘルパー |
+| `label` | 必須。判定の名前です。 |
+| `system` | `d20`（既定）、`2d6`、`d100`、`opposed`。`opposed` は相手と出目を比べます。`table` を指定すると、代わりに出目の合計に対応する行を表から取ります。 |
+| `stat`、`statLabel`、`modifiers` | 能力値、その名前、最大 16 個の修正値 `{ label, value }` です。 |
+| `dc` | 難易度です。`d20` はこの値以上で成功です。`d100` ではこれが技能値で、この値以下で成功です。`2d6` では完全成功の基準で、既定は 10 です。 |
+| `opponentStat`、`opponentModifiers`、`opponentExpr` | `opposed` で使う相手の能力値、修正値、ダイスです。既定では `1d20` を振ります。 |
+| `stance` | `normal`、`advantage`（有利）、`disadvantage`（不利）。 |
+| `partialMargin`、`partialAt` | どこまで足りなくても部分成功にするか。`2d6` の部分成功の基準で、既定は 7 です。 |
+| `critSuccessOn`、`critFailureOn` | 大成功・大失敗になる出目を変えます。`null` で無効になります。 |
+| `triggers` | 結果ごとの `{ effect, stateDelta }` です。`effect` はプレイヤーと AI に見せる一文、`stateDelta` はプログラム専用です。 |
+| `firewall` | 既定は `true` で、難易度を表示しません。`false` にすると難易度も表示し、送信します。 |
 
-## よくある質問
+`triggers` には `critSuccess`、`success`、`partial`、`failure`、`critFailure` を指定できます。
 
-**出目の合計とチャット文面から、隠している `dc`（目標値）を逆算されませんか？**
-既定の `firewall: true` では逆算できません。`dc`、`threshold`、`opponentStat`、`table`、未発動の `triggers` は `internal` のみに保持され（`publicResult` や `promptText` には出ません）、`marginMode` も正確な差分 `'exact'` ではなく段階表現の `'band'` になります。
+### カードのオプション
 
-**ダイスが転がるアニメーションでゲーム用の乱数が消費されませんか？**
-消費されません。転がる演出は独立したアニメーションで動き、ゲーム側の `rng` を読みません。`official/game-core` と併用する場合は、コマンド内で `resolveCheck(spec, { rng: ctx.rng })` を呼び、その `{ resolution }` を `mountCheckCard` に渡してください。
+| オプション | 説明 |
+|---|---|
+| `onRoll(result)` | 振り終えたときに呼ばれます。`result.internal` には難易度と `stateDelta` があります。画面には表示しないでください。 |
+| `onSend(prompt)`、`onFill(prompt)` | 送信したあと、入力欄に入れたあとに呼ばれます。 |
+| `fillInput` | `true` にすると「入力欄に入れる」ボタンが増え、プレイヤーは直してから送れます。 |
+| `allowReroll` | `true` にすると振り直せます。 |
+| `rollDurationMs`、`reducedMotion` | ダイスのアニメーションの長さ（既定は 520 ミリ秒）と、アニメーションを止めるかどうかです。 |
 
-**チャットへの送信にカード内蔵の送信ボタンを使うべき理由は？**
-`sdk.message.send(promptText)` はプレイヤーのクリック操作の同期処理内で（間に `await` を挟まず）呼ぶ必要があります。内蔵ボタンはこの制約を守って送信します。送信前にプレイヤーが文章を書き足せるようにしたい場合は `fillInput: true` を指定してください。
+ほかに `resolveCheck`、`mountCheckCard`、`formatCheckPrompt`、`createSeededRng` もエクスポートしています。履歴が必要ない場合は、単独で使えます。
 
-**このコンポーネント自体が AI 呼び出しを行ったり非公開設定を読んだりしますか？**
-いいえ。すべてカードのローカルで計算し、AI 呼び出しは一切行わず、カードの非公開設定や Lorebook も読み取りません。
+## エラー処理
+
+設定が正しくないと `TypeError` か `RangeError` が発生します。メッセージは `chat-check-roll:` で始まります。
+
+| メッセージ | 原因と対処 |
+|---|---|
+| `check spec requires a non-empty label` | `label` を指定していません。 |
+| `unsupported system …`、`unsupported stance …` | ルール名か、有利・不利の名前が間違っています。 |
+| `opposed table must be a non-empty array …` | `table` が空です。表を使わない場合は、この項目を書かないでください。 |
+| `partialAt cannot exceed dc/fullAt` | 部分成功の基準が完全成功より高くなっています。 |
+| `resolveCheck requires options.rng (preferred) or options.seed` | `resolveCheck` か `mountCheckCard` を単独で使うときに、乱数の元を指定していません。 |
+
+## 制限とよくある質問
+
+**再読み込みするたびに同じ結果になるのはなぜですか？**
+シードが変わっていないためです。公開するカードの `seed` には、会話やターンの番号など、変化する値を入れてください。
+
+**AI は難易度を知ることができますか？**
+初期設定では知りません。送るのは成否、差の大きさ、`effect` だけです。`effect` はそのまま送るので、起きなかったことは書かないでください。たとえば「罠は作動しなかった」と書くと、そこに罠があるとプレイヤーに分かります。
+
+**結果でゲームの状態は自動的に変わりますか？**
+変わりません。`onRoll` で `result.internal.stateDelta` を読み、どう変えるかはプログラムで決めます。
+
+**結果は保存されますか？**
+保存されません。再読み込みすると、カードも `history()` も空になります。残したい場合は、`game-core` の状態に入れるなど、自分で保存してください。

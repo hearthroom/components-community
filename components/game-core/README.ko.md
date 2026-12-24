@@ -1,127 +1,246 @@
-# 게임 규칙과 저장 코어
+# 게임 규칙과 저장
 
-이 컴포넌트(`community/game-core`)는 게임 카드의 규칙과 저장을 관리해요. 시작 상태와 각 행동의 규칙(예: 토큰 줍기, 턴 끝내기)을 적어 두면, 코어가 매 조작이 유효한지 검사하고 JSON 상태를 업데이트한 뒤 화면에 다시 그리라고 알려 줘요. AI가 한 수를 둘 때도 똑같은 규칙을 거치기 때문에 점수를 마음대로 바꿀 수 없어요.
+게임 카드의 규칙과 저장을 맡아요. 시작 상태와 명령별 규칙을 적어 두면, 명령이 가능한지 확인하고, 상태를 바꾸고, 화면에 다시 그리라고 알리고, 진행 상황을 이 대화에 저장해요. 플레이어가 버튼을 누를 때와 AI가 한 수를 둘 때 같은 규칙을 거치기 때문에, AI가 점수를 마음대로 바꿀 수 없어요.
 
-진행 상황은 현재 대화에 자동으로 저장돼요. 새로고침하거나 다른 대화에 다녀오거나 대화를 되감아도 게임 상태가 어긋나지 않아요. AI 단계는 플레이어가 버튼을 누르면 바로 실행되며, 사전 예상이나 상한을 표시하지 않아도 돼요. 연결이 끊겨도 중복 차감되지 않으며 실제 차감은 플랫폼 기록에 표시돼요.
+화면은 그리지 않아요. 화면은 일반 웹 요소로 만들거나 `community/engine-phaser`(2D), `community/engine-three`(3D)를 함께 쓰세요.
 
-**언제 쓰나요**: 코드로 규칙, 점수, 저장을 다루는 모든 게임 카드에 사용하세요. 다른 공식 컴포넌트 네 가지도 자동으로 이걸 함께 설치해요. 코드 규칙 없이 AI 텍스트만으로 진행하는 순수 텍스트 어드벤처라면 필요 없어요.
+지금 이 커뮤니티 버전은 `official/game-core`에 의존하는 컴포넌트와 같은 카드에 설치할 수 없어요. 대부분의 컴포넌트가 여기에 해당해요. 다른 컴포넌트와 함께 쓰려면 새 카드에 들어 있는 공식 버전을 쓰세요. 커뮤니티 버전의 최신 기능만 따로 써 보고 싶을 때 이 버전으로 바꾸세요.
 
-![community/game-core가 관리하는 규칙 검증, 대화 저장 동기화, 리플레이 구조](media/cover.webp)
+**언제 쓰나요**: 점수, 턴, 승패, 저장이 있거나 AI가 규칙에 따라 움직여야 하는 카드에 알맞아요. 코드로 된 규칙 없이 AI가 쓰는 글만으로 진행하는 카드에는 필요 없어요.
 
-*`community/game-core`가 관리하는 규칙 검증, 대화 저장 동기화, 리플레이 구조*
+![플레이어와 AI가 같은 규칙으로 동전을 줍고, 페이지를 다시 열어도 진행 상황이 남아 있어요](media/cover.webp)
+
+*플레이어와 AI가 같은 규칙으로 동전을 줍고, 페이지를 다시 열어도 진행 상황이 남아 있어요*
 
 ## 설치
 
-컴포넌트 카탈로그에 접근할 수 있는 계정으로 로그인한 뒤, 카드 폴더의 상위 디렉터리에서 실행하세요(`my-game`은 내 폴더 이름으로 바꿔 주세요).
+`hearthroom game init`으로 만든 새 카드에는 공식 버전이 이미 들어 있어서 따로 설치하지 않아도 돼요. 커뮤니티 버전으로 바꾸려면 공식 버전을 먼저 제거한 다음 설치하세요.
 
 ```sh
+hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
-hearthroom component verify my-game
+hearthroom media manifest my-game
 ```
 
-CLI가 설치한 버전과 경로를 `hearthroom.lock.json`에 기록해요. 이 파일을 카드와 함께 보관하면 다른 사람도 같은 버전을 쓸 수 있어요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-Node.js 24 이상이 필요해요. 아래 코드를 `my-game/demo-counter.mjs`로 저장하면, 로컬에서 SDK 대신 빈 객체를 넘겨 카운터 규칙을 바로 실행해 볼 수 있어요.
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-```js
-import { readFile } from 'node:fs/promises';
-
-const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
-const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
-const core = components.find(({ id }) => id === 'community/game-core');
-if (!core) throw new Error('Install community/game-core first.');
-
-const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
-const game = createGame({
-  id: 'demo-counter',
-  saveVersion: 1,
-  initial: () => ({ tokens: 0 }),
-  commands: {
-    collect: {
-      description: 'Collect one token',
-      schema: { type: 'object', additionalProperties: false },
-      apply(state) {
-        state.tokens += 1;
-        return [{ type: 'token:collected' }];
-      },
-    },
-  },
-}, {}, { seed: 'counter-demo' });
-
-const move = game.dispatch('collect', {});
-if (!move.ok) throw new Error(move.error);
-console.log(game.state.tokens); // 1
-```
-
-실행하면 터미널에 `1`이 출력돼요.
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
 ```sh
-node my-game/demo-counter.mjs
+hearthroom game init my-game --engine dom --language ko
+hearthroom component remove official/game-core --dir my-game
+hearthroom component add community/game-core --dir my-game
 ```
 
-### 카드 화면에 연결하기
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
 
-카드가 실제로 실행될 때는 환경이 넘겨주는 `sdk`와 빌드 과정에서 만든 에셋 매니페스트 `assetManifest`를 `createGame(definition, sdk, { assetManifest })`에 함께 전달하세요([항구 카드 실행 예제](../../cards/harbor/launch.mjs) 참고).
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-`game.on('state:change', () => render(game.state))`로 상태가 바뀌거나 복원될 때마다 화면을 갱신해요. 저장 기능을 쓴다면 `await game.save.restore()`가 `true`를 반환한 뒤에 조작을 열어 주세요. 플레이어가 새 게임을 시작하기로 하면 `game.save.startNew(undefined, { replace: true })`를 호출하고 역시 `true`를 확인한 뒤 조작을 허용하세요. `{ slots: true }`일 때 이 버튼은 `await game.slots.startNew()`를 호출하고, `game.save.startNew()`는 저장 없이 열렸을 때 카드가 스스로 시작하는 게임에만 쓰세요.
+`contexts/starter.json`과 `card.json`의 `collect` 도구는 카드를 만들 때부터 들어 있어요. 직접 게임을 만들 때는 도구 이름을 명령 이름과 똑같이 해야 해요.
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const game = createGame({
+    id: 'token-demo',
+    saveVersion: 1,
+    initial: () => ({ tokens: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one token',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.tokens < 5 ? null : 'Round complete'),
+        apply(state) {
+          state.tokens += 1;
+          return [{ type: 'token:collected' }];
+        },
+      },
+    },
+    steps: {
+      aiCollect: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ tokens: state.tokens }) },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p id="count"></p><button id="me">하나 줍기</button> <button id="ai">AI에게 줍기 맡기기</button><p id="note"></p>';
+  const $ = (id) => root.querySelector('#' + id);
+
+  const draw = () => {
+    $('count').textContent = game.state.tokens + ' / 5';
+    $('me').disabled = $('ai').disabled = game.state.tokens >= 5;
+  };
+  game.on('state:change', draw);
+
+  $('me').onclick = () => {
+    const move = game.dispatch('collect', {});
+    if (move.ok) game.save.checkpoint();
+    $('note').textContent = move.ok ? '' : move.error;
+  };
+  $('ai').onclick = async () => {
+    $('ai').disabled = true;
+    try {
+      const { rows } = await game.turn.run([{ step: 'aiCollect' }]);
+      $('note').textContent = rows[0].status === 'applied' ? 'AI가 하나 주웠어요' : 'AI 차례가 끝나지 못했어요';
+    } catch (err) {
+      $('note').textContent = 'AI 차례가 끝나지 못했어요 (' + err.code + ')';
+    }
+    draw();
+  };
+
+  if (!(await game.save.restore())) game.save.startNew();
+  draw();
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** ‘0 / 5’와 버튼 두 개가 보여요. ‘하나 줍기’를 누르면 숫자가 1 늘어요. ‘AI에게 줍기 맡기기’를 누르면 AI도 같은 규칙으로 1을 늘리고, 아래에 ‘AI가 하나 주웠어요’라고 나와요. 5가 되면 두 버튼 모두 비활성화돼요. 새로고침해도 숫자는 남아 있어요. 미리보기의 AI는 모의 AI라서 포인트를 쓰지 않아요.
 
 ## API
 
 ### `createGame(definition, sdk, options)`
 
-규칙 정의, 환경 SDK, 에셋 매니페스트를 연결해 게임 인스턴스를 만들어요.
+`definition`은 게임의 규칙이에요.
 
-| 매개변수 | 필수 | 설명 |
+| 필드 | 필수 | 설명 |
 |---|---|---|
-| `definition` | 예 | `id`, `saveVersion`, `initial()`, `commands`를 담은 게임 정의 객체 |
-| `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체. 로컬 규칙 테스트 시 `{}` 전달 가능 |
-| `options` | 아니오 | 로컬 리플레이용 `{ seed }`나 실제 실행용 `{ assetManifest }` 등 추가 설정. `{ slots: true }`를 넘기면 저장 칸을 사용합니다(아래 참고). `{ slots: { label(state) } }`는 저장에 이름도 붙입니다. `{ slots: { max: 8 } }`는 저장 키를 10개보다 적게 씁니다(FAQ 참고). |
+| `id` | 예 | 게임 식별 이름이에요. 저장 데이터가 여기에 연결되니 배포한 뒤에는 바꾸지 마세요. |
+| `saveVersion` | 예 | 저장 버전이에요. 양의 정수예요. 상태의 형식이 바뀌면 1 올리고 `migrate`를 제공하세요. |
+| `initial(seed)` | 예 | 시작 상태를 돌려줘요. 상태에는 JSON으로 바꿀 수 있는 값만 넣을 수 있어요. |
+| `commands` | 예 | 명령이에요. 명령마다 `description`, `schema`(인수 형식), `sources`(누가 쓸 수 있는지: `player`, `model`, `system`), 선택 항목인 `validate(state, args)`(문자열을 돌려주면 거부 이유가 돼요), `apply(state, args, ctx)`가 있어요. |
+| `steps` | 아니요 | AI 턴의 단계예요. `version`, `channel`, `context`, `tool`, `vars(state, input)`, 선택 항목인 `fallback`을 적어요. |
+| `derive(state)`, `project(state)` | 아니요 | 저장하지 않아도 되는 값을 계산해요. 어떤 내용을 공개할지 정해요. |
 
-### 주요 메서드와 속성
+`apply`는 받은 `state`를 직접 수정하고, 반드시 이벤트 배열을 돌려줘야 해요. 이벤트가 없으면 `[]` 값을 돌려주세요. 랜덤에는 `Math.random()` 대신 `ctx.rng`를 써야 다시 재생해도 같은 결과가 나와요.
+
+`options`: `assetManifest`는 에셋 목록이에요. `seed`는 랜덤 시드를 고정해요. `slots: true`를 주면 여러 저장 칸을 쓸 수 있고, `slots: { label, max }`로 저장에 이름을 붙이고 칸 수를 제한할 수 있어요(1~10).
+
+### 게임 진행
 
 | 멤버 | 설명 |
 |---|---|
-| `game.dispatch(name, args)` | 조작을 검증하고 실행해 `{ ok, error }` 결과를 반환해요 |
-| `game.state` | 현재 게임 상태(JSON 객체)를 읽어요 |
-| `game.on('state:change', fn)` | 상태 변경이나 복원 후 콜백을 실행해 화면을 갱신해요 |
-| `game.log()`, `game.replay(log)`, `hashState(state)` | 조작 로그를 내보내고 같은 시작점에서 리플레이해 상태 해시를 비교해요 |
-| `game.turn.run(steps)` | 플레이어가 누르면 AI 턴을 바로 실행해요. 사전 예상이나 상한은 표시하지 않고, 실제 차감은 플랫폼 기록에 표시돼요 |
-| `game.turn.resume({ manual: true })` | 유료 턴 전송 결과가 불명확할 때 플레이어가 확인을 누르면 상태를 다시 조회해요 |
-| `game.turn.stop()` | 카드에 직접 만든 중지 버튼용이에요. 보내는 중인 호출을 멈추고 사용한 만큼만 과금하며, 그 뒤로는 아무것도 보내지 않아요. 기본 동작이 있는 단계는 그 동작으로 끝나고, 나머지는 `game.turn.retry()`로 멈춘 단계부터 이어 가요. 실행 중인 호출이 없으면 `false`를 돌려줘요. `ai.call`의 답이 오지 않아 `unknown`으로 끝나면, 게임 상태를 바꾸지 않고 같은 호출을 다시 하세요. 처음 결과를 받아 오고 두 번 과금되지 않아요 |
-| `game.save.continueFromSave()` | 턴이 `unsaved_progress`를 던질 때(저장 이후 유료 턴을 재생할 수 없음, 예: `replay: 'none'` 단계) 저장한 곳부터 이어 갑니다. 그다음 턴을 다시 실행합니다 |
-| `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | 현재 대화의 저장을 불러오거나 새 게임을 시작하고 체크포인트를 남겨요 |
-| `game.assets.url(key)`, `game.assets.preload(group)` | 매니페스트에서 에셋 URL을 찾거나 그룹 단위로 미리 불러와요 |
-| `game.locked` | 더 최신 진행이 발견됐거나 검증할 수 없어 잠긴 상태를 알려 줘요 |
-| `TURN_ERROR_CODES` | `game.turn.run()`이 던지는 오류 코드(`err.code`). `err.sent === false`면 이 호출은 모델에 닿지 않았어요 |
-| `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | `{ slots: true }`일 때만 있습니다. 저장 칸 목록, 플레이 중인 게임을 사본으로 저장, 저장을 이 대화의 자동 저장으로 불러오기, 새 게임, 칸 삭제(`'legacy'`는 1.x 저장 삭제), 10칸 사용량 |
-| `definition.channel` | `{ slots: true }`이고 호스트에 카드 스트림이 있을 때: AI 좌석이 플랫폼을 통해 기억하고, 저장·불러오기·새 게임 때 기억도 게임과 함께 움직여요(FAQ 참고) |
+| `game.state` | 현재 상태예요. 읽기만 하세요. |
+| `game.dispatch(name, args)` | 명령 하나를 실행하고 `{ ok, error }`를 돌려줘요. |
+| `game.on(event, fn)` | 이벤트를 받고, 구독을 해제하는 함수를 돌려줘요. `state:change`는 상태가 바뀌거나 저장을 불러온 뒤에 발생해요. 명령이 돌려준 이벤트도 여기로 받아요. |
+| `game.locked` | 진행이 잠긴 이유예요. 잠기지 않았으면 빈 값이에요. |
+| `game.log()`, `game.replay(log)`, `hashState(state)` | 명령 기록 내보내기, 다시 재생, 상태 비교예요. 문제를 찾을 때 써요. |
 
-자세한 연동 방법은 [통합 가이드](./AGENTS.md)와 [TypeScript 타입 정의](../../contracts/game.d.ts)를 참고하세요.
+### AI 턴
 
-## 자주 묻는 질문
+| 멤버 | 설명 |
+|---|---|
+| `await game.turn.run([{ step, input }])` | 1~16개의 단계를 실행하고 `{ rows, charged }`를 돌려줘요. 각 행의 `status`는 `applied`(완료), `fallback`(대체 결과를 사용함), `failed`, `stopped`, `unknown`(결과가 아직 확실하지 않음) 중 하나예요. |
+| `game.turn.stop()` | 실행 중인 AI를 멈춰요. 이미 생성된 부분은 사용량만큼 포인트가 차감돼요. |
+| `game.turn.retryable()`, `game.turn.retry()` | 실패한 단계를 확인하고 다시 실행해요. 완료된 단계는 다시 실행하지 않아요. |
+| `game.turn.pending()`, `game.turn.resume({ manual: true })` | 결과가 아직 확실하지 않은 단계를 확인하고, 플레이어가 버튼을 누를 때 대조해요. |
 
-**같은 로그를 리플레이했는데 결과가 다르게 나와요.**
-상태와 명령 인자는 모두 JSON으로 직렬화할 수 있어야 해요. 규칙 안에서 난수가 필요하면 `Math.random()` 대신 `ctx.rng`를 써야 리플레이 결과가 일치해요.
+### 저장과 에셋
 
-**유료 AI 턴의 조건은 무엇이고, 전송 결과가 불확실할 땐 어떻게 하나요?**
-쓰기 가능한 저장, 검증된 현재 대화 진행, 그리고 해당 단계에 필요한 SDK 기능이 갖춰져 있어야 해요. 결과가 불확실할 때는 미확정 상태를 유지하다가, 플레이어가 확인 버튼을 누르면 `game.turn.resume({ manual: true })`를 호출하세요.
+| 멤버 | 설명 |
+|---|---|
+| `await game.save.restore()` | 이 대화의 저장을 불러와요. 불러왔으면 `true`를 돌려줘요. |
+| `game.save.startNew(seed?, { replace })` | 새 판을 시작해요. 직접 만든 ‘새 판 시작’ 버튼에서는 `replace: true`를 넘기세요. 그래야 기존 저장이 교체돼요. |
+| `await game.save.checkpoint()` | 저장하고 `{ ok, reason }` 값을 돌려줘요. AI 턴은 알아서 저장되지만 플레이어가 직접 한 동작은 저장되지 않아요. 스테이지를 깨거나 턴을 끝낼 때처럼 알맞은 시점에 호출하세요. |
+| `await game.save.restorable()` | 대화 기록에서 게임을 다시 이을 수 있는지 알려줘요. `true`나 `false`이고, 확실하지 않으면 `null`이에요. 1.9.12부터 있는 기능이고, 공식 버전 1.9.11에는 아직 없어요. `true`일 때만 복원 버튼을 보여주고, 누르면 `game.save.restore(undefined, { manual: true })`를 호출하세요. |
+| `game.save.continueFromSave()` | `unsaved_progress` 오류가 나오면 저장한 시점부터 이어서 해요. |
+| `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | 여러 저장 칸을 다뤄요. 목록 보기, 다른 칸에 저장, 불러오기, 새로 시작, 삭제, 사용량 확인이에요. `slots` 옵션을 켜야 해요. |
+| `game.assets.url(key)`, `game.assets.preload(group)` | 에셋 URL을 가져와요. 에셋 묶음을 미리 불러와요. |
 
-**AI에게 숨겨야 하는 비공개 정보는 어떻게 다루나요?**
-비밀 정보는 모델 입력에 넣지 마세요. 숨겨진 정보가 포함된 단계는 `replay: 'none'`으로 설정하고, AI가 알아도 되는 필드만 전달하세요.
+저장 칸, 여러 AI의 기억, 연결이 끊긴 뒤의 대조에 대한 자세한 내용은 [개발 안내](https://github.com/hearthroom/components-community/blob/main/components/game-core/AGENTS.md)(영어)에 있어요.
 
-**`game.locked`가 잠겼을 때 화면은 어떻게 보여 주나요?**
-더 최신 저장이 있거나 현재 진행을 검증할 수 없다는 뜻이에요. 페이지를 새로고침하거나 나갔다가 다시 들어오도록 안내 문구를 표시해 주세요.
+## 오류 처리
 
-**이 컴포넌트 안에 화면 렌더링 기능도 들어 있나요?**
-아니요. 화면은 일반 HTML/DOM으로 만들거나 `official/engine-phaser`(2D), `official/engine-three`(3D)와 함께 구성하세요.
+규칙에 맞지 않는 명령은 오류를 던지지 않고, `game.dispatch`가 `{ ok: false, error }`를 돌려줘요.
 
-**카드의 게임을 다른 게임으로 바꾸면 이전 저장은 어떻게 되나요?**
-저장은 정의의 게임 `id`에 묶여 있어요. `id`가 다른 게임으로 바꾸면 이전 게임의 저장은 무시되고, 새 게임의 첫 저장이 그 자리를 덮어써요. 플레이어 진행을 이어가려면 같은 `id`를 유지하고 `saveVersion`을 올린 뒤 `migrate`를 제공하세요.
+| `error` | 원인과 해결 |
+|---|---|
+| `Unknown command` | 명령 이름을 잘못 썼거나 `commands`에 없어요. |
+| `Command source is unavailable` | `sources`에 이 호출 주체가 없어요. 예를 들어 AI가 쓸 명령에 `model`이 빠진 경우예요. |
+| `Command arguments do not match the schema` | 인수가 `schema`에 맞지 않아요. |
+| `validate`에 직접 쓴 문자열 | 규칙에서 허용하지 않아요. 플레이어에게 그대로 보여줄 수 있어요. |
+| `Command must return an array of typed events`, `Expected a JSON value` | `apply`가 이벤트 배열을 돌려주지 않았거나, 상태에 JSON으로 바꿀 수 없는 값이 있어요. |
 
-**저장에 기록이 없는데 AI 좌석은 어떻게 기억하나요? (1.3.0)**
-정의에 `channel`을 넣고(테이블 게임이면 `community/multi-context-table` 1.4.0의 `tableChannel()`) `{ slots: true }`를 쓰세요. AI를 호출하기 전마다 코어가 그 뒤로 게임이 기록한 내용을 대화의 카드 스트림에 써 넣고, 각 좌석의 context는 자기 몫을 거기서 읽어요. `saveAs`는 사본에 스트림을 고정하고, `load`는 모든 좌석을 그 저장 시점으로 되돌려요(다른 대화의 저장이거나 고정이 밀려난 저장이면 좌석은 게임 자체의 기록에서 새로 시작해요). 새 게임은 빈 스트림으로 시작하고, 저장을 삭제하거나 덮어쓰면 그 고정이 풀려서 어떤 저장도 가리키지 않는 내용은 남지 않아요. 좌석의 기록이 모델에 들어가지 않으면 과금 전에 거절되고 `row.reason === 'context_full'`이 돼요. 스트림이 없는 호스트에서는 아무것도 달라지지 않아요.
+`game.turn.run`, `retry`는 실패하면 오류를 던져요. `err.code`로 구분하세요. `err.sent === false`라면 이 단계가 AI에게 전달되지 않았다는 뜻이에요.
 
-**저장 칸은 어떻게 동작하나요?**
-`createGame(definition, sdk, { slots: true })`를 사용합니다. 대화마다 한 칸(자동 저장)으로 플레이하며 매 턴 저장됩니다. `game.slots.saveAs()`는 그 게임을 다른 칸에 복사하고, 이후 턴은 그 칸을 바꾸지 않습니다. `game.slots.load(key)`는 저장을 이 대화의 자동 저장으로 복사하므로 저장 자체는 그대로 남고, 어느 대화에서든 다시 불러올 수 있습니다. 칸마다 압축해서 한 칸에 한 게임, 카드마다 10칸입니다. 1.x의 이전 저장은 목록에 한 줄로 보이며 삭제할 수 있지만 이어서 할 수는 없습니다. 옵션을 넘기지 않으면 동작은 바뀌지 않습니다. `game-turn-ux`의 `renderSlots`로 기본 저장 화면을 그릴 수 있습니다. `{ slots: { label: (state) => '2일째 밤' } }`을 넘기면 저장할 때마다 게임 상태로 이름을 붙여, 자동 저장과 거기서 저장한 세이브에 턴 수 대신 그 이름이 나옵니다. `{ slots: { max: 8 } }`로 하면 카드가 저장 키를 8개 쓴 뒤에는 새 칸을 만들지 않습니다. 카드가 직접 쓰는 키도 셉니다. `usage()`와 가득 참 표시도 이 수를 따르고, 이미 있는 칸은 그대로 쓸 수 있습니다. 8 이하면 칸이 모두 찬 상태에서 호출 중에 페이지가 사라져도 결과를 다시 받을 자리가 남습니다. 공개한 카드에서 줄일 때는 먼저 플레이어에게 알려 주세요. 유료 결과를 잃었거나 마지막 채팅 답변이 삭제되거나 다시 작성되면 게임을 이어 가지 못할 수 있습니다. 플레이어가 페이지를 새로 고친 뒤 따로 저장해 둔 게임을 불러오거나 새 게임을 시작하면 같은 대화에서 계속할 수 있습니다. 멈춘 게임의 자동 저장으로는 이어 갈 수 없으니 가끔 다른 칸에 저장하도록 안내하세요. 게임이 더 진행되지 않는 상태라면 페이지를 연 뒤 2분 안에 해야 하며, 그 뒤에는 `load()`와 `startNew()`가 거부되므로 한 번 더 새로 고친 뒤 바로 불러오도록 안내하세요. 계속할 수 있는 게임에는 이 시간 제한이 없습니다. 아직 결과를 기다리는 중이라면 먼저 다시 시도하게 해 주세요.
+| `err.code` | 원인과 해결 |
+|---|---|
+| `BUSY` | 이전 단계가 아직 실행 중이에요. 실행하는 동안에는 버튼을 비활성화하세요. |
+| `not_ready` | 저장을 불러오지도, 새 판을 시작하지도 않았어요. `restore()`나 `startNew()`를 먼저 끝내세요. |
+| `invalid_plan` | 없는 단계 이름이거나 단계 수가 1~16을 벗어났어요. |
+| `capability_missing` | 이 카드나 대화에서는 AI나 저장을 쓸 수 없어요. `err.data.capability`를 확인하세요. |
+| `save_unavailable`, `save_over_budget` | 저장을 읽거나 쓸 수 없거나, 이번 판의 데이터가 너무 커요. 너무 큰 경우에는 필요 없는 저장을 지우라고 플레이어에게 안내하세요. |
+| `conversation_changed` | 플레이어가 대화를 바꿔서 이 단계는 취소돼요. |
+| `newer_progress` | 1.9.12부터예요. 다른 탭에 더 최신 진행 상황이 있어서 이 단계는 전달되지 않았어요. 플레이어에게 페이지를 새로고침해 달라고 안내하세요. |
+| `unsaved_progress` | 저장한 뒤의 진행 상황을 다시 이을 수 없어요. 플레이어가 버튼을 누르면 `game.save.continueFromSave()`를 호출하게 하세요. |
+| `slots_full`, `slot_busy`, `slot_unreadable` | 저장 칸이 가득 찼거나, 그 칸에 아직 확정되지 않은 결과가 있거나, 그 칸을 읽을 수 없어요. |
+
+`game.locked`에 값이 있으면 플레이어에게 페이지를 새로고침해 달라고 안내하세요. 이런 안내를 직접 만들고 싶지 않다면 `community/game-barrier`, `community/game-turn-ux`를 설치하세요.
+
+설치할 때 `conflicting sources for game-core` 메시지가 나오면 카드에 이미 공식 버전이 있다는 뜻이에요. 카드는 바뀌지 않았고 그대로 쓸 수 있어요. 둘 중 하나만 남길 수 있어요.
+
+## 제한과 자주 묻는 질문
+
+**새로고침하면 왜 몇 단계가 사라지거나 처음으로 돌아가나요?**
+플레이어의 동작 뒤에 `game.save.checkpoint()` 함수를 호출하지 않아서예요. 조작이 잦은 게임은 매번 저장하지 말고, 손이 약 2초 멈추면 한 번, 계속 움직이는 동안에는 약 10초에 한 번 저장하세요. 플랫폼에서 분당 저장 횟수를 제한하기 때문이에요. 또 페이지를 열 때 먼저 `await game.save.restore()` 함수를 호출하고, `false` 값이 돌아올 때만 새 게임을 시작하세요.
+
+**같은 기록을 다시 재생했는데 결과가 왜 다른가요?**
+규칙 안에서 `Math.random()`이나 현재 시각을 썼기 때문이에요. 랜덤은 `ctx.rng`로 바꾸고, 시각은 명령의 인수로 넘기세요.
+
+**숨긴 정보를 AI가 볼 수 있나요?**
+AI는 `vars`가 돌려주는 내용만 보니, 거기에 정답을 넣지 마세요. 단계의 인수 자체가 비밀이면 `replay: 'none'`도 추가하세요.
+
+**게임의 `id`를 바꾸면 이전 저장은 어떻게 되나요?**
+다른 게임이 되어서 읽을 수 없어요. 규칙이나 상태 형식만 바꾼다면 `id` 값은 그대로 두고, `saveVersion`을 올리고 `migrate`를 제공하세요.
+
+**저장이 사라졌는데 대화 기록에서 다시 이을 수 있나요?**
+가능할 수도 있어요. AI 턴의 기록만으로 진행 상황을 빠짐없이 계산해 낼 수 있어야 해요. 마지막 AI 턴 이후에 실행한 명령과 `replay: 'none'`을 지정한 단계는 기록에 없어요.
+
+**저장 칸은 몇 개인가요?**
+카드마다 10칸이고, 한 칸에 한 판이 들어가요. `saveAs()`는 사본을 저장해서 이후의 턴이 사본을 바꾸지 않아요. `load()`는 이 대화에서 진행 중인 판을 교체해요.

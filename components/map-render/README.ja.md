@@ -12,12 +12,29 @@
 
 ## インストール
 
-すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/map-render --dir my-game
 hearthroom media manifest my-game
 ```
+
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
@@ -91,6 +108,8 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
 **表示されるもの**：色の違う 3 つの地域が表示されます。どれかをタップすると、下にその名前が出ます。ドラッグで移動でき、ホイールや 2 本指で拡大縮小もできます。
 
 ## API
@@ -117,7 +136,7 @@ hearthroom game preview my-game --serve
 | メンバー | 説明 |
 |---|---|
 | `fit('all' または地域 ID の配列)` | ちょうど見える位置にカメラを動かします。 |
-| `zoom(倍率, x?, y?)` | 拡大縮小します。1 より小さいと拡大です。 |
+| `zoom(倍率, x?, y?)` | 拡大縮小します。`zoom(0.5)` は 2 倍に拡大し、`zoom(2)` は半分に縮小します。 |
 | `getCamera()`、`setCamera({ x, y, w })` | カメラの位置を読み書きします。 |
 | `pick(x, y)` | その位置がどの地域かを調べ、ID の配列を返します。 |
 | `render()` | 描き直します。色を変えたあとは自分で呼びます。 |

@@ -1,233 +1,300 @@
-# 多 AI 独立记忆
+# 多 AI 各自记忆
 
-这个组件（`community/multi-context-table`）让你把好几位 AI 角色放到同一张桌上轮流发言和行动，而且每个人只知道自己该知道的事。不管是狼人杀的狼队夜聊、拍卖会的底价、谈判桌上的私下条件，还是宫斗剧里的暗线盘算，都不会串戏，也不会漏给其他座位看到；对局结束后，还能逐席摊开每位 AI 当下的记忆和想法做复盘。
+让多位 AI 坐在同一桌，各自只记得自己看到、听到的事。你把每件事记下来并标明谁看得到，轮到某一位时，它只会收到上次之后、自己看得到的新内容。这样卧底不会说出不该知道的事，对局变长也不用每次重新发送全部记录。
 
-在底层，每位 AI 角色各自绑定独立的对话 context（`history: "append"`）和按局次隔开的 `instanceKey`，轮到它时只会收到自己频道白名单内的新事件。整张桌子的状态都是纯 JSON，可直接存进 `official/game-core` 的游戏状态并在命令的 `apply(draft)` 里原地更新，完整支持存档还原与回放。这个组件不含画面，也不会发起外部网络请求。
+它只管谁知道什么，发言顺序和胜负由你的游戏规则决定。
 
-**什么时候用**：只要卡片里有两位以上 AI 角色需要各自保有秘密、分阵营私聊、轮流决策或局末复盘，就安装这个组件；可搭配 `official/game-core`、`community/game-turn-ux` 与 `community/ai-player-roster` 使用。如果整张卡所有信息都公开、或只有单一共用 AI 对话，就不需要安装。
+**什么时候用**：狼人杀、卧底、谈判桌这类各有秘密的多人游戏。只有一位 AI，或大家看到的都一样时不需要。
 
-![使用 community/multi-context-table 让各席 AI 接收公开事件并各自保留独立私密记忆](media/cover.webp)
+![同一桌的两位 AI 看到不同的记录，只有 AI 1 知道秘密](media/cover.webp)
 
-*使用 `community/multi-context-table` 让各席 AI 接收公开事件并各自保留独立私密记忆*
+*同一桌的两位 AI 看到不同的记录，只有 AI 1 知道秘密*
 
 ## 安装
+
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-安装时会一并带入 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 取个短键名（例如 `table`）。
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。示例里还有 `contexts/` 的文件或 `card.json` 的工具时，也要一起放进来。
+
+三个文件放好后，更新素材清单再打开预览。之后 `assets/` 里的文件有增减或修改，也要重做这一步：
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+出现 `Cannot read properties of undefined (reading 'url')`，就是素材清单还没更新。开场白露出 `⟦hearthroom-game-launch⟧` 时，先看 `rules.json` 有没有 `game-launch` 那条，再更新素材清单。检查现有的卡片用 `hearthroom card check`；`game check` 只适用于 `game init` 建的卡。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
-```js
-const {
-  createTableState,
-  attachTable,
-  defineTableStep,
-  deriveRunId,
-  validateSeatTarget,
-  assertAllStepsIsolated,
-} = await import(url('table'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const def = {
-  id: 'werewolf-demo',
-  saveVersion: 1,
-  requires: ['contexts', 'cardTools', 'saves'],
-  initial(seed) {
-    const table = createTableState({
-      runId: deriveRunId(seed, 1),
-      seats: [
-        { seatId: 'seat_1', isHuman: true, channels: ['public'], label: '你' },
-        { seatId: 'seat_2', isHuman: false, contextId: 'ai_1', channels: ['public', 'private:seat_2'], label: '预言家' },
-        { seatId: 'seat_5', isHuman: false, contextId: 'ai_4', channels: ['public', 'wolves', 'private:seat_5'], label: '狼人' },
-      ],
-    });
-    return { round: 1, matchNo: 1, seed, table };
-  },
-  project(state) {
-    return attachTable(state.table).publicView();
-  },
-  commands: {
-    begin_turn: {
-      description: 'Bind the acting AI seat before running its step',
-      schema: { type: 'object', required: ['actor'], additionalProperties: false, properties: { actor: { type: 'string' } } },
-      sources: ['system'],
-      apply(draft, args) {
-        attachTable(draft.table).beginSeatTurn(args.actor);
-        return [{ type: 'turn:bound', actor: args.actor }];
-      },
-    },
-    night_act: {
-      description: 'Record the active AI seat night decision',
-      schema: { type: 'object', required: ['target'], additionalProperties: false, properties: { target: { type: ['string', 'null'] }, privateNote: { type: 'string' } } },
-      sources: ['model'],
-      apply(draft, args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.requireActiveSeat();
-        const allowed = t.getAliveSeats().map((s) => s.seatId);
-        const checked = validateSeatTarget(args.target, allowed, {
-          selfSeatId: actor,
-          excludeSelf: true,
-          rng: ctx.rng,
-        });
-        if (args.privateNote) {
-          t.pushThought(actor, { round: draft.round, phase: 'night', text: args.privateNote, target: checked.target });
-        }
-        t.endSeatTurn({ advanceCursor: true });
-        return [{ type: 'night:acted', seatId: actor }];
-      },
-    },
-    night_fallback: {
-      description: 'Fallback on failed AI turn without advancing the cursor',
-      schema: { type: 'object', additionalProperties: false, properties: {} },
-      sources: ['system'],
-      apply(draft, _args, ctx) {
-        const t = attachTable(draft.table);
-        const actor = t.getActiveSeat();
-        if (actor) {
-          validateSeatTarget(null, t.getAliveSeats().map((s) => s.seatId), { selfSeatId: actor, excludeSelf: true, rng: ctx.rng });
-        }
-        t.endSeatTurn({ advanceCursor: false });
-        return [{ type: 'night:fallback', seatId: actor }];
-      },
-    },
-  },
-  steps: {
-    wolf_night: defineTableStep({
-      context: 'ai_4',
-      tool: 'night_act',
-      purpose: 'wolf_night',
-      extraVars: (state) => ({ round: state.round }),
-      fallback: () => ({ name: 'night_fallback', args: {} }),
-    }),
-  },
-};
+**1. 新建一张卡，并安装组件。**
 
-assertAllStepsIsolated(def.steps);
-
-// 搭配 community/game-turn-ux 执行回合：
-game.dispatch('begin_turn', { actor: 'seat_5' }, { source: 'system' });
-const table = attachTable(game.state.table);
-await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/multi-context-table --dir my-game
 ```
 
-## 输入方式与提示缓存
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
 
-- **增量（默认，`input: 'delta'`）**：context 设 `history: "append"`，每次只发这席还没看过的事件，平台保留这席自己的历史。
-- **快照（`input: 'snapshot'`）**：context 设 `history: "none"`，每次发这席本局看得到的完整记录。座位要用好几种工具（夜间行动、发言、投票）时建议用这个：平台每次只带当步的工具，增量历史在换工具时就接不上缓存。
-
-- **卡片流（`input: 'channel'`，1.4.0，搭配 `official/game-core` 1.3.0）**：桌子把事件记进这段对话的卡片流，每个 AI 席的记忆都放在平台上：存档里没有整局的副本，桌子不做摘要也不丢弃，读取存档就能让每一席回到那个时间点。见[卡片流](#卡片流)。
-
-快照输入由组件排成 `brief`（整局不变：身份、人设、规则）、`chronicle`（可见事件，只往后加）、`now`（每回合变的：任务、存活席位、`unseen` 新事件数）。平台发送前会把输入的键名排序，这三个顶层键刚好依序排列，作者的键都包在里面，不会挤到前面；同一席下一次请求的开头与上一次相同，支持提示缓存的线路就按缓存价计费。旧事件被淘汰时，记录开头每 24 条才移动一次，`now.olderOmitted` 会标示。作者不需要另外设置。
-
-```js
-steps[`speak_${ctx}`] = defineTableStep({
-  context: ctx, tool: 'day_speak', purpose: 'An AI seat speaks', input: 'snapshot',
-  brief: (s, _input, { seatId }) => ({ role: s.roles[seatId], persona: s.personas[seatId] }),
-  now: (s) => ({ task: 'speak', day: s.day }),
-});
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
 ```
 
-## 卡片流
+这个示例有两位 AI，要多准备几个文件。
 
-用 `createTableState({ runId, seats, channel: true })` 创建桌子，并在游戏定义里加上 `channel: tableChannel()`。每次 AI 调用前，`game-core` 会把流里还没有的事件写进去；存档、读取、开新局与删除时，则分别固定、还原、清空或释放这段流。宿主没有卡片流时（`sdk.capabilities().channels` 为 false），该步骤会退回 `withoutChannel`（默认 `'delta'`）。
+新建 `my-game/contexts/ai-1.json`；再复制一份叫 `ai-2.json`，把里面的 `ai-1` 改成 `ai-2`、`AI 1` 改成 `AI 2`。每位 AI 要有自己的文件，`history` 要是 `append`，它才会记得自己之前的回合：
 
-- 每个 AI 席都要有自己的 `contextId`（一席一份声明，不可是 `public`），并在读取与开新局之间保持同一个 instance。流式桌最多容纳 16 个 AI 席。
-- 写入当下所有 AI 席都看得到的事件，audience 是 `["public"]`；其他事件则带上看得到它的 AI 席的 context id。所以每席的声明是 `history: { from: "channel", select: { audience: ["public", "<its id>"] }, render: "{{text}}" }`，搭配 `assembly: "platform"`，不要加 `fold`。
-- 每条事件的文字是 `row`（默认 `defaultChronicleRow`）生成的一行 JSON，或 `row` 返回的字符串，并截断在 2,048 字节。
-- `table.pushBrief(seatId, brief)` 以一条私有事件把这席本局的身份与人设交给它；brief 不会被淘汰，所以全新的流会再收到一次。
-- `resetRun` 开始下一局，流也跟着重新开始。读取存档时，请按示例在定义中加上 `branch`：宿主没有卡片流时，`rotate: !channels` 仍会让各席换上新的 instance。
-- 桌子自己的 `events` 仍用来画界面和判规则（`publicView`、`getVotes`），照 `limits` 运作；它们不再是各席的记忆。它们仍会经过桌子发出：在下一次 AI 调用前就被淘汰的事件不会进到流里，文字也会截断在 `maxTextChars`（默认 240）。请设置 `limits`，让两次 AI 调用之间的整回合都放得下，例如玩家发言 500 字时用 `{ maxTextChars: 600, maxStateBytes: 48000 }`。
-- 平台不会压缩流历史：某席的历史超出 `contextBudget` 时，会在扣费前被拒绝（`game-core` 会把该行标成 `reason: 'context_full'`）。请按最长的一局设置 `contextBudget`。
-```js
-const definition = {
-  // ...
-  initial: (seed) => ({ table: createTableState({ runId: deriveRunId(seed), seats, channel: true }) }),
-  channel: tableChannel({ row: (e) => `D${e.round} ${e.phase} ${e.from}: ${e.text}` }),
-  branch: (state, { execution, channels }) => {
-    attachTable(state.table).branchRun(deriveRunId(execution), { rotate: !channels });
-    return state;
-  },
-  steps: {
-    speak_ai_1: defineTableStep({ seatId: 's3', context: 'ai_1', tool: 'day_speak', purpose: 'speak',
-      input: 'channel', now: (s) => ({ task: 'speak', day: s.day }) }),
-  },
-};
+```json
+{ "id": "ai-1", "name": "AI 1", "preset": "contexts/table.preset.json", "history": "append", "assembly": "platform", "playerLore": "deny", "playerPersona": "omit", "tools": ["speak"] }
 ```
+
+新建 `my-game/contexts/table.preset.json`，两位 AI 共用这份指示：
+
+```json
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "You are one player at a table. The input is JSON: delta lists what you have heard since your last turn. Answer in character by calling speak once, with one or two sentences in the language of the other players." },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [{ "character_id": 0, "order": [{ "identifier": "main", "enabled": true }, { "identifier": "chatHistory", "enabled": true }, { "identifier": "input", "enabled": true }] }]
+  },
+  "selection": { "profileId": 0 }
+}
+```
+
+把下面这个工具放进 `my-game/card.json` 的 `tools` 数组，接在原有的 `collect` 后面：
+
+```json
+{
+  "name": "speak",
+  "description": "Say one or two sentences to the table.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 200
+      }
+    }
+  }
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTableState, attachTable, defineTableStep, deriveRunId } = await use('multi-context-table');
+
+  const speak = {
+    type: 'object', additionalProperties: false, required: ['text'],
+    properties: { text: { type: 'string', maxLength: 200 } },
+  };
+  const seatStep = (seatId, context) => defineTableStep({ seatId, context, tool: 'speak', purpose: 'speak' });
+
+  const game = createGame({
+    id: 'table-demo',
+    saveVersion: 1,
+    initial(seed) {
+      const state = {
+        table: createTableState({
+          runId: deriveRunId(seed, 1),
+          seats: [
+            { seatId: 's1', isHuman: true, label: '你', channels: ['public'] },
+            { seatId: 's2', isHuman: false, contextId: 'ai-1', label: 'AI 1', channels: ['public', 'secret'] },
+            { seatId: 's3', isHuman: false, contextId: 'ai-2', label: 'AI 2', channels: ['public'] },
+          ],
+        }),
+      };
+      attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'secret', speaker: 'system', text: '只有你知道：钥匙在花盆底下。' });
+      return state;
+    },
+    commands: {
+      say: {
+        description: 'The player speaks to the whole table',
+        sources: ['player'],
+        schema: speak,
+        apply(state, { text }) {
+          attachTable(state.table).pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: 's1', text });
+          return [{ type: 'table:said' }];
+        },
+      },
+      turnOf: {
+        description: 'Give the turn to one AI seat',
+        sources: ['system'],
+        schema: { type: 'object', additionalProperties: false, required: ['seat'], properties: { seat: { type: 'string' } } },
+        apply(state, { seat }) {
+          attachTable(state.table).beginSeatTurn(seat);
+          return [{ type: 'table:turn' }];
+        },
+      },
+      speak: {
+        description: 'The AI seat whose turn it is speaks',
+        sources: ['model'],
+        schema: speak,
+        apply(state, { text }) {
+          const table = attachTable(state.table);
+          table.pushEvent({ round: 1, phase: 'day', channel: 'public', speaker: table.requireActiveSeat(), text });
+          table.endSeatTurn({ advanceCursor: true });
+          return [{ type: 'table:said' }];
+        },
+      },
+    },
+    steps: { speak_s2: seatStep('s2', 'ai-1'), speak_s3: seatStep('s3', 'ai-2') },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<ul></ul><button data-seat="s2">AI 1</button> <button data-seat="s3">AI 2</button><h3>他们各自听到什么</h3><p id="s2"></p><p id="s3"></p>';
+  const $ = (q) => root.querySelector(q);
+
+  const draw = () => {
+    const table = attachTable(game.state.table);
+    $('ul').replaceChildren(...table.publicView().events.map((event) => {
+      const line = document.createElement('li');
+      line.textContent = `${event.speaker}: ${event.text}`;
+      return line;
+    }));
+    for (const seat of ['s2', 's3']) {
+      $('#' + seat).textContent = `${table.getSeat(seat).label}: ${table.getPrivateTranscript(seat).map((event) => event.text).join(' / ')}`;
+    }
+  };
+  game.on('state:change', draw);
+
+  for (const button of root.querySelectorAll('button')) {
+    button.onclick = async () => {
+      const { seat } = button.dataset;
+      game.dispatch('turnOf', { seat }, { source: 'system' });
+      await game.turn.run([attachTable(game.state.table).buildTurnStep(seat, { step: 'speak_' + seat })]);
+    };
+  }
+
+  if (!(await game.save.restore())) {
+    game.save.startNew();
+    game.dispatch('say', { text: '大家早，昨晚有人听到声音吗？' });
+  }
+  draw();
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
+
+**会看到什么**：最上面是大家都看得到的发言，接着是两个按钮。按“AI 1”或“AI 2”，那一位就会发言。下方“他们各自听到什么”里，AI 1 的记录多了一句钥匙的秘密，AI 2 没有。这一区是为了让你看清楚差别，正式游戏不要显示。预览里的 AI 是模拟的，发言固定是“preview”，不花积分。
 
 ## API
 
-### 创建与挂载状态
+### 创建
 
 | 函数 | 说明 |
 |---|---|
-| `createTableState({ runId, seats, limits?, channel? })` | 创建纯 JSON 的 `TableState`，可直接放在 `game-core` 的 `initial(seed)`；`channel: true` 表示记进卡片流 |
-| `attachTable(tableState)` | 直接挂载到已有 `TableState` 或命令 `apply(draft)` 的可变草稿上操作 |
-| `createMultiContextTable(configOrState)` | 传入配置创建独立实例，或传入已有 `TableState` 直接挂载 |
-| `restoreMultiContextTable(snapshot)` | 深拷贝并校验已存档的 `TableSnapshot`（检查座位、游标与私密频道名单），返回新的操作对象 |
+| `createTableState({ runId, seats, limits })` | 创建一桌的数据，放进 `game-core` 的开局状态。每个座位有 `seatId`、`isHuman`、`label`、`channels`，AI 座位另外要有 `contextId`。 |
+| `attachTable(state.table)` | 获取操作这一桌的对象。每个动作里都要重新获取。 |
+| `defineTableStep({ seatId, context, tool, purpose, … })` | 创建这个座位的 AI 步骤，放进 `steps`。 |
+| `deriveRunId(seed, matchNo)` | 生成这一局的编号。不要自己写死，否则新的一局会接到旧记忆。 |
 
-### 回合桌方法
+### 记录与发言
 
 | 成员 | 说明 |
 |---|---|
-| `pushEvent(event)` | 写入事件（`round`、`phase`、`channel`、`speaker`、`text`，选填 `kind`、`target`、`visibleTo`、`action`），并在写入时锁定可见席位 |
-| `pushBrief(seatId, brief)` | 流式桌：这席本局的私有 brief（对象或字符串，最多 2,048 字节），不会被淘汰 |
-| `channelOutbox(afterSeq, { row?, at? })` | 流式桌：桌上 seq 在 `afterSeq` 之后的事件，转成 `sdk.channel.append` 的事件，并附 `seqs`、`ids`、`through` 与 `tail`；`stale` 表示桌子已不再持有 `at` 所指的那一行（另一局或状态被替换）。`game-core` 通过 `tableChannel()` 调用它 |
-| `pushThought(seatId, { round, phase, text, target?, action? })` | 写入只属于 `seatId` 的每夜盘算（锁定 `private:<seatId>`），永不进入其他座位的增量或复盘 |
-| `recordVote({ round, phase?, voter, target, text?, privateReason? })` | 写入公开投票（`voter -> target`，弃票为 `null`；目标是否存活请先用 `validateSeatTarget` 校验），并可附带只给投票者本人看的私密理由 |
-| `getVotes(round?)` | 获取指定轮次（省略则取全部轮次）的公开投票列表 `[{ seq, round, phase, voter, target, text }]` |
-| `getVisibleDelta(seatId)` | 获取 `seatId` 自上次游标后新增的可见事件（已出局座位返回空数组） |
-| `recordTurnCursor(seatId, lastSeenSeq, { source })` | 单调推进 `seatId` 的已读游标并限制在可见范围内；`source` 为必填，仅在 `source === 'model'` 时推进 |
-| `beginSeatTurn(seatId)`、`getActiveSeat()`、`requireActiveSeat()`、`endSeatTurn({ advanceCursor? })`、`advanceCursor(seatId)` | 在状态中绑定当前行动的 AI 席位，避免模型工具冒用其他座位，仅在模型回合提交时推进游标（回退时传 `advanceCursor: false`）；当前席在回合内淘汰自己或未绑定即进入回退时，`endSeatTurn` 平稳收尾不抛错 |
-| `buildVars(seatId, extra?)` | 组装纯 JSON 的 `vars`（含 `seatId`、`runId`、`instanceKey`、`alive`、`aliveSeats`、`cursor`、`lastSeenSeq`、`evictedThroughSeq`、`deltaTruncated`、`delta` 与卡片传入的 `extra`），自动拦截作者私密字段与不安全原型键 |
-| `buildSeatInput(seatId, { brief?, now?, row?, chronicleStep? })` | 组装快照输入 `{ brief, chronicle, now }`：`chronicle` 是这席可见的事件（出局席到出局为止，`row` 可自定义每条的字段），`now` 附 `alive`、`aliveSeats`、`unseen`；同样拦截作者私密字段 |
-| `buildTurnStep(seatId, { step, input?, actorLabel? })` | 生成符合 `community/game-turn-ux` 与 `game.turn.run` 的 `{ step, input?, instance, actorLabel }`；传入人类席或已出局席会直接报错 |
-| `getPrivateTranscript(seatId, opts?)` | 按时间顺序返回 `seatId` 可见的对局记录（出局席保留至出局为止），供局末记忆复盘（`opts`：`privateOnly`、`kinds`、`round`、`phase`） |
-| `publicView()` | 返回只含公开事件、公开投票与座位存活状态的只读投影，供界面与 `game-core` 的 `project(state)` 使用，不暴露私密频道或每夜盘算 |
-| `eliminateSeat(seatId)` | 将座位标记为出局：停止接收后续增量且不能执行回合，复盘记录保留至出局前 |
-| `setSeatChannels(seatId, channels)` | 更新 `seatId` 后续事件的频道白名单（不会回溯放宽已有事件） |
-| `resetRun(newRunId, newSeats?)` | 以全新 `runId` 开新局，清空事件与游标并全面替换各 AI 席的 `instanceKey`（流式桌会保留原有的 instance） |
-| `branchRun(newRunId, { rotate? })` | 读取存档后用新的 `runId` 接着同一局：保留事件，每个 AI 席位换新的 `instanceKey`、游标归零，让席位重新收到它看得到的事件，不会带到被读取替换掉的那几回合。在 game-core 的 `definition.branch` 里调用。流式桌只采用新的 `runId`（各席跟着流走），除非传 `rotate: true`；从 game-core 的 `branch` 传入 `rotate: !channels` |
-| `snapshot()`、`restore(snapshot)` | 导出或还原深拷贝的纯 JSON 快照 |
-| `getSeat(seatId)`、`getSeats()`、`getAliveSeats()`、`getInstanceKey(seatId)`、`getCursor(seatId)`、`getRunId()`、`getEvictedThroughSeq()`、`validateSeatTarget(...)` | 只读查询与绑定当前桌存活席位的目标校验 |
+| `pushEvent({ round, phase, channel, speaker, text })` | 记下一件事。有这个频道的座位看得到；`visibleTo` 可以直接指定座位。 |
+| `pushThought(seatId, { round, phase, text })` | 记下只有这个座位知道的想法。 |
+| `recordVote({ round, voter, target, privateReason })`、`getVotes(round)` | 记下、读取公开投票，`target` 是 `null` 表示弃票。 |
+| `beginSeatTurn(seatId)` | 轮到这个 AI 座位。 |
+| `requireActiveSeat()` | 在 AI 用的动作里获取现在是谁，不要相信 AI 自己报的座位。 |
+| `endSeatTurn({ advanceCursor: true })` | 这一轮完成，下次只给它更新的内容。用备用结果时传 `false`。 |
+| `buildTurnStep(seatId, { step, input })` | 生成给 `game.turn.run` 的步骤。 |
 
-### 独立辅助函数
+### 读取与管理
 
-| 导出 | 说明 |
+| 成员 | 说明 |
 |---|---|
-| `tableChannel({ selectTable?, row? })` | 流式桌用的 `game-core` `definition.channel` |
-| `defineTableStep(options)` | 创建 `game-core` 的 `StepDef`（`input: 'snapshot'` 时改传 `brief`、`now`，`vars` 由 `buildSeatInput` 生成；`input: 'channel'` 时 `vars` 是 `now` 加上 `seatId`、`alive`、`aliveSeats`，宿主没有卡片流时改用 `withoutChannel`），强制锁定 `channel: 'context'` 与 `replay: 'none'`，并将 `vars` 与 `fallback` 接到 `TableState`（单步省略 `seatId` 时读取 `activeSeat`，多步 `game.turn.plan([stepA, stepB])` 请每步显式传 `seatId`；`fallback` 遇未绑定席位时降级不抛错） |
-| `deriveRunId(seed, matchNo?)` | 按 `seed` 与局数生成固定的 `runId`，避免新局重名 |
-| `redactTableState(tableState)` | `attachTable(tableState).publicView()` 的独立快捷方式 |
-| `validateSeatTarget(target, allowedSeatIds, options?)` | 校验目标是否合法（存活、非自己、在允许列表内），无效或超时时按 `ctx.rng`（或弃票、第一个合法席位）选出固定结果 |
-| `seatsFromRoster(rosterState, { runId?, channelsForSeat? })` | 将 `community/ai-player-roster` 的 `getState()` 转为 `TableSeatConfig[]`（跳过空位、不复制 `promptVars`） |
-| `assertContextConfig(contextDecl, stepDef?)`、`assertAllStepsIsolated(steps)` | 在测试中校验 context 声明的 `history`（增量步骤要 `'append'`、快照步骤要 `'none'`、流式步骤要选取 `public` 与该席），且 `def.steps` 每个步骤均设 `replay: 'none'` |
-| `makeInstanceKey(runId, seatId)`、`channelInstanceKey(contextId)`、`DEFAULT_LIMITS`、`FORBIDDEN_VAR_KEYS`、`TABLE_STATE_VERSION`、`CHANNEL_PUBLIC_TAG`、`CHANNEL_TEXT_MAX_BYTES`、`CHANNEL_APPEND_MAX` | 防碰撞 `instanceKey` 生成器（符合 `^[A-Za-z0-9_-]{1,64}$`）与常量 |
+| `publicView()` | 只有公开发言、投票和座位状态，画面用这个。 |
+| `getPrivateTranscript(seatId)` | 某个座位知道的全部，赛后回顾用。 |
+| `getSeats()`、`getAliveSeats()`、`validateSeatTarget(…)` | 读取座位，检查 AI 选的对象能不能选。 |
+| `eliminateSeat(seatId)`、`setSeatChannels(seatId, channels)` | 出局；改变之后看得到的频道。 |
+| `resetRun(runId)`、`branchRun(runId)` | 开新的一局；加载存档后换新编号接着玩。 |
+| `snapshot()`、`restore(data)` | 导出、还原。放在 `game-core` 状态里时不用自己做。 |
 
-### 状态大小限制
+搭配 `community/ai-player-roster` 时，用 `seatsFromRoster(roster)` 直接生成座位。
 
-为了让存档稳定落在 `official/game-core` 的 64 KiB 空间内，`TableState` 内置条数与字节数限制（可在 `createTableState` 通过 `limits` 调整）：
+`limits` 可以调整保留的量：`maxEvents`（120）、`maxStateBytes`（32768）、`maxTextChars`（240）、`maxThoughtChars`（160）。超过时从最旧的开始移除，太长的文字会截断。
 
-| 参数 | 默认值 | 行为 |
-|---|---|---|
-| `maxEvents` | `120` | 超过时按先进先出移除最旧事件，`seq` 持续单调递增并更新 `evictedThroughSeq` |
-| `maxStateBytes` | `32768` | 限制 `TableState` 的 UTF-8 JSON 字节数，超过时按先进先出移除最旧事件并在 `buildVars` 标记 `deltaTruncated` |
-| `maxTextChars` | `240` | 超长事件文本截断并补 `…`，不切断 emoji 等代理字符对 |
-| `maxThoughtChars` | `160` | 超长私密盘算文本截断并补 `…` |
-| `maxMetaBytes` | `512` | 超过字节数的 `action.meta` 直接拒绝写入（`phase`、`kind`、`action.kind` 限 48 字符、`seat.label` 限 64 字符，非空 `target` 必须是已知 `seatId`） |
+直播式的共用记录（`tableChannel`、`pushBrief`、`channelOutbox`）、测试用的检查函数和其他选项，见[开发说明](https://github.com/hearthroom/components-community/blob/main/components/multi-context-table/AGENTS.md)（英文）。
 
-## 常见问题
+## 错误处理
 
-**中途扩大某席的频道权限，会看到更早之前的私密消息吗？**
-不会。每条事件在 `pushEvent` 写入时就已冻结可见席位名单，事后调用 `setSeatChannels` 只影响之后的新事件。
+用法不对时会直接抛错，动作里抛出的错会让这个动作不生效：
 
-**局末记忆复盘或回放封包会暴露私密身份、每夜盘算或卡片的世界书（Lorebook）与提示词吗？**
-只要把私密内容留在回合桌内就不会：界面与 `project(state)` 只传 `publicView()`，私密目标与盘算不放进公开命令事件或公开状态，且 `def.steps` 全部设为 `replay: 'none'`（可用 `assertAllStepsIsolated` 校验）。`buildVars` 也会主动拒绝作者私密字段（完整列表见 `FORBIDDEN_VAR_KEYS`）。
+| 消息 | 原因与处理 |
+|---|---|
+| `seats must list at least one seat` | 没有座位。 |
+| `seat … needs boolean isHuman` | 每个座位都要写 `isHuman: true` 或 `false`。 |
+| `no active seat turn in progress — call beginSeatTurn(seatId)…` | 没有先调用 `beginSeatTurn`。 |
+| `human seat "…" does not run an AI turn` | 真人座位不能叫 AI 发言。 |
+| `eliminated seat "…" cannot begin an AI turn` | 这个座位已经出局。 |
+| `StepDef must set replay: "none"…` | 步骤请用 `defineTableStep` 创建。 |
 
-**开新局或回退存档时怎么避免 AI 残留旧记忆？**
-开局用 `deriveRunId(seed, matchNo)` 生成 `runId`，开新局调用 `resetRun(nextRunId)` 即可让所有 AI 席换上防碰撞的新 `instanceKey`。如果卡片支持回退已有存档，`official/game-core` 不会在回退时自动截断 `history: "append"` 的对话历史，请为各 AI 席调用 `sdk.context.truncate`，或通过 `resetRun` 换新 `runId`（单个 context 声明最多 64 个实例）。
+**更新旧卡时出现 `conflicting sources for game-core`**：1.5.1 以前的版本用的是社区版核心，和现在的不能并存。依次执行下面三行就好。在这之前卡片没有被改动，照常能用。
 
-**AI 座位用 `history: "append"` 会不会一开局就卡住新手玩家的余额？**
-不会。每个座位开局以及历史尚未接近整理记忆门槛前，平台准入只看该次请求本身的花费，不会多留整理记忆的额度，只有注册赠点的新玩家也能正常进行 AI 回合。历史累积到接近整理门槛时，准入才会按该座位声明的 `contextBudget` 与当前历史长度计入相应的整理成本，结算一律按实际用量扣费。短局桌游建议为各座位设置贴合需求的 `contextBudget`（例如 `12000`–`16000`，不必沿用默认 `64000`），能让整理回合的准入门槛更轻。
+```sh
+hearthroom component remove community/multi-context-table --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/multi-context-table --dir my-game
+```
+
+## 限制与常见问题
+
+**AI 还是说出了不该知道的事？**
+先用 `getPrivateTranscript(seatId)` 看它到底收到什么。常见原因是频道给错，或把秘密写进共用的指示里。
+
+**每位 AI 都要有自己的文件吗？**
+对，`contexts/` 里每位一份。指示可以共用同一份 preset。
+
+**玩家看得到秘密吗？**
+画面只用 `publicView()` 就不会显示。但整份状态在玩家的浏览器里，懂技术的人找得到，不要放一旦被看到就会坏事的内容。
+
+**对局很长时，AI 会忘记开头吗？**
+这里只保留最近的 120 件事，但 AI 自己的对话记录还在。重要的事可以在新的一天再记一次。

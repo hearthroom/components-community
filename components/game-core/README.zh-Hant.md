@@ -1,127 +1,246 @@
-# 遊戲規則與存檔核心
+# 遊戲規則與存檔
 
-這個組件（`community/game-core`）負責遊戲卡的規則與存檔。你寫好開局狀態和每個動作的規則（例如撿一枚代幣、結束回合），核心會檢查每次操作合不合法、更新 JSON 狀態，再通知畫面重畫。AI 想走一步棋時，也必須經過同一套規則，不能亂改分數。
+遊戲卡的規則與存檔。你寫好開局狀態和每個動作的規則，它負責檢查動作合不合法、更新狀態、通知畫面重畫，並把進度存在這段對話裡。玩家按按鈕和 AI 走一步，走的是同一套規則，所以 AI 不能亂改分數。
 
-它同時幫你把進度自動存在這段對話裡：玩家重新整理、換聊天再回來、倒帶對話時，進度都對得上。花積分的 AI 步驟支援先報價再確認，斷線也不會重複扣。
+它不畫畫面。畫面用一般網頁元素寫，或搭配 `community/engine-phaser`（2D）、`community/engine-three`（3D）。
 
-**什麼時候用**：只要你的遊戲卡有程式規則、分數、存檔，或需要讓按鈕、鍵盤和 AI 共用同一套操作檢查，就裝這個組件。其他四個官方組件都會自動帶上它。如果你的卡只靠 AI 文字推進、沒有程式規則（例如純文字冒險），就不需要裝。
+目前這個社群版不能和依賴 `official/game-core` 的組件裝在同一張卡，多數組件都屬於這一類。要搭配其他組件，請用新卡內附的官方版；只想單獨試用社群版的最新功能時，才換成這一個。
 
-![由 community/game-core 統一管理的操作檢查、對話存檔與重播流程](media/cover.webp)
+**什麼時候用**：有分數、回合、勝負、存檔，或要讓 AI 依規則行動的卡片。只靠 AI 寫文字推進、沒有程式規則的卡片不需要。
 
-*由 `community/game-core` 統一管理的操作檢查、對話存檔與重播流程*
+![玩家和 AI 用同一套規則撿金幣，重新打開頁面後進度還在](media/cover.webp)
+
+*玩家和 AI 用同一套規則撿金幣，重新打開頁面後進度還在*
 
 ## 安裝
 
-先登入能存取組件目錄的帳號，從卡片資料夾的上一層執行（把 `my-game` 換成你的資料夾名）：
+用 `hearthroom game init` 建的新卡已經內附官方版，不用另外安裝。要換成社群版，先移除官方版再安裝：
 
 ```sh
+hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
-hearthroom component verify my-game
+hearthroom media manifest my-game
 ```
 
-CLI 會把安裝版本和目錄記在 `hearthroom.lock.json`，把這份檔案和卡片留在一起，其他人就能裝到同一個版本。
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。範例裡還有 `contexts/` 的檔案或 `card.json` 的工具時，也要一起放進來。
+
+三個檔案放好後，更新素材清單再打開預覽。之後 `assets/` 裡的檔案有增減或修改，也要重做這一步：
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+出現 `Cannot read properties of undefined (reading 'url')`，就是素材清單還沒更新。開場白露出 `⟦hearthroom-game-launch⟧` 時，先看 `rules.json` 有沒有 `game-launch` 那條，再更新素材清單。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
-下面範例需要 Node.js 24 或更新版本。存成 `my-game/demo-counter.mjs`，在本機用空物件代替 SDK，就能直接跑通計數規則：
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-```js
-import { readFile } from 'node:fs/promises';
-
-const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
-const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
-const core = components.find(({ id }) => id === 'community/game-core');
-if (!core) throw new Error('Install community/game-core first.');
-
-const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
-const game = createGame({
-  id: 'demo-counter',
-  saveVersion: 1,
-  initial: () => ({ tokens: 0 }),
-  commands: {
-    collect: {
-      description: 'Collect one token',
-      schema: { type: 'object', additionalProperties: false },
-      apply(state) {
-        state.tokens += 1;
-        return [{ type: 'token:collected' }];
-      },
-    },
-  },
-}, {}, { seed: 'counter-demo' });
-
-const move = game.dispatch('collect', {});
-if (!move.ok) throw new Error(move.error);
-console.log(game.state.tokens); // 1
-```
-
-執行後，終端機會印出 `1`：
+**1. 建一張新卡，並安裝組件。**
 
 ```sh
-node my-game/demo-counter.mjs
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component remove official/game-core --dir my-game
+hearthroom component add community/game-core --dir my-game
 ```
 
-### 接到卡片畫面
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
 
-卡片正式啟動時，環境會提供 `sdk`，建卡流程會產生素材網址清單 `assetManifest`，一起傳進 `createGame(definition, sdk, { assetManifest })` 即可（參考 [港口卡啟動範例](../../cards/harbor/launch.mjs)）。
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-用 `game.on('state:change', () => render(game.state))` 讓畫面跟著狀態更新。如果遊戲有存檔，先等 `await game.save.restore()` 回傳 `true` 再開放操作；玩家確認開新局時呼叫 `game.save.startNew(undefined, { replace: true })`，同樣等回傳 `true` 再開放。開了 `{ slots: true }` 時，玩家按的開新局改用 `await game.slots.startNew()`；`game.save.startNew()` 只留給開頁沒有存檔時，卡片自動開的那一局。
+`contexts/starter.json` 和 `card.json` 裡的 `collect` 工具是建卡時就有的。做自己的遊戲時，工具名稱要和動作名稱一樣。
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const game = createGame({
+    id: 'token-demo',
+    saveVersion: 1,
+    initial: () => ({ tokens: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one token',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.tokens < 5 ? null : 'Round complete'),
+        apply(state) {
+          state.tokens += 1;
+          return [{ type: 'token:collected' }];
+        },
+      },
+    },
+    steps: {
+      aiCollect: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ tokens: state.tokens }) },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p id="count"></p><button id="me">撿一枚</button> <button id="ai">請 AI 撿一枚</button><p id="note"></p>';
+  const $ = (id) => root.querySelector('#' + id);
+
+  const draw = () => {
+    $('count').textContent = game.state.tokens + ' / 5';
+    $('me').disabled = $('ai').disabled = game.state.tokens >= 5;
+  };
+  game.on('state:change', draw);
+
+  $('me').onclick = () => {
+    const move = game.dispatch('collect', {});
+    if (move.ok) game.save.checkpoint();
+    $('note').textContent = move.ok ? '' : move.error;
+  };
+  $('ai').onclick = async () => {
+    $('ai').disabled = true;
+    try {
+      const { rows } = await game.turn.run([{ step: 'aiCollect' }]);
+      $('note').textContent = rows[0].status === 'applied' ? 'AI 撿了一枚' : 'AI 這一步沒有完成';
+    } catch (err) {
+      $('note').textContent = 'AI 這一步沒有完成 (' + err.code + ')';
+    }
+    draw();
+  };
+
+  if (!(await game.save.restore())) game.save.startNew();
+  draw();
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
+
+**會看到什麼**：「0 / 5」和兩顆按鈕。按「撿一枚」數字加一；按「請 AI 撿一枚」，AI 也照同一條規則加一，下方出現「AI 撿了一枚」。到 5 之後兩顆按鈕都停用。重新整理後數字還在。預覽裡的 AI 是模擬的，不花積分。
 
 ## API
 
 ### `createGame(definition, sdk, options)`
 
-建立遊戲實例，綁定規則定義、環境 SDK 與素材清單。
+`definition` 是遊戲的規則：
 
-| 參數 | 必填 | 說明 |
+| 欄位 | 必填 | 說明 |
 |---|---|---|
-| `definition` | 是 | 遊戲定義物件，包含 `id`、`saveVersion`、`initial()` 與 `commands` |
-| `sdk` | 是 | 遊戲環境提供的 SDK 物件；本機單獨測試規則時可傳 `{}` |
-| `options` | 否 | 額外設定，例如本機重播用的 `{ seed }` 或正式啟動用的 `{ assetManifest }`；`{ slots: true }` 改用存檔格（見下方），`{ slots: { label(state) } }` 另外替存檔取名。`{ slots: { max: 8 } }` 讓遊戲少用一些存檔鍵，不用滿 10 把（見常見問題）。 |
+| `id` | 是 | 遊戲代號。存檔跟著它，發布後不要改。 |
+| `saveVersion` | 是 | 存檔版本，正整數。狀態的格式改了就加一，並提供 `migrate`。 |
+| `initial(seed)` | 是 | 回傳開局狀態。狀態只能放可以轉成 JSON 的東西。 |
+| `commands` | 是 | 動作。每個動作有 `description`、`schema`（參數格式）、`sources`（誰能用：`player`、`model`、`system`）、選填的 `validate(state, args)`（回傳字串就是拒絕的原因），以及 `apply(state, args, ctx)`。 |
+| `steps` | 否 | AI 回合的步驟：`version`、`channel`、`context`、`tool`、`vars(state, input)`，選填 `fallback`。 |
+| `derive(state)`、`project(state)` | 否 | 算出不用存的值；決定哪些內容可以公開。 |
 
-### 常用方法與屬性
+`apply` 直接修改收到的 `state`，並且一定要回傳事件陣列，沒有事件就回傳 `[]`。隨機請用 `ctx.rng`，不要用 `Math.random()`，重播才會得到同樣的結果。
+
+`options`：`assetManifest` 是素材清單；`seed` 固定隨機種子；`slots: true` 開啟多格存檔，`slots: { label, max }` 可以替存檔取名、限制格數（1 到 10）。
+
+### 遊戲進行
 
 | 成員 | 說明 |
 |---|---|
-| `game.dispatch(name, args)` | 驗證並執行一個動作，回傳執行結果（`{ ok, error }`） |
-| `game.state` | 讀取目前的遊戲狀態（JSON 物件） |
-| `game.on('state:change', fn)` | 狀態變更或還原後觸發回呼，用來更新畫面 |
-| `game.log()`、`game.replay(log)`、`hashState(state)` | 匯出操作紀錄、從相同起點重播並比對狀態雜湊，方便排查 bug |
-| `game.turn.run(steps)` | 玩家按下行動後直接執行 AI 回合；不向玩家顯示預估或上限積分，實際花費由平台卡片操作紀錄顯示 |
-| `game.turn.resume({ manual: true })` | 付費回合送出結果不明時，等玩家點擊核對後繼續確認狀態 |
-| `game.turn.stop()` | 給卡片自己的停止鍵用：停掉送出中的呼叫，照已用量扣點，後面不再送出。有預設動作的步驟會照預設動作走完，其他步驟可用 `game.turn.retry()` 從停下的地方繼續。沒有呼叫在跑時回傳 `false`。`ai.call` 沒收到結果、以 `unknown` 結束時，在遊戲狀態沒變的情況下再呼叫一次同樣的內容，就會拿回第一次的結果，不會重複扣點 |
-| `game.save.continueFromSave()` | 回合丟出 `unsaved_progress`（存檔之後的付費回合無法重播，例如 `replay: 'none'` 的步驟）時，從存檔接著玩；之後再跑一次該回合 |
-| `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 讀取目前對話的存檔、開新局，或主動存下一個檢查點 |
-| `game.assets.url(key)`、`game.assets.preload(group)` | 從素材清單查詢網址，或預先載入一整組素材 |
-| `game.locked` | 進度因發現較新存檔或無法核對而鎖定時的狀態 |
-| `TURN_ERROR_CODES` | `game.turn.run()` 丟出的錯誤代碼（`err.code`）；`err.sent === false` 代表這次呼叫沒有送到模型 |
-| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 開了 `{ slots: true }` 才有：列出存檔格、把正在玩的局另存成副本、把存檔載入這段對話的自動存檔、開新局、刪除一格（`'legacy'` 刪除 1.x 存檔）、計算 10 格的用量 |
-| `definition.channel` | 開了 `{ slots: true }` 且主機有卡片串流時：AI 席透過平台記憶，存檔、載入與開新局都會帶著記憶一起走（見常見問題） |
+| `game.state` | 目前的狀態，只拿來讀。 |
+| `game.dispatch(name, args)` | 執行一個動作，回傳 `{ ok, error }`。 |
+| `game.on(event, fn)` | 監聽事件，回傳取消函式。`state:change` 在狀態改變或讀檔後發出；動作回傳的事件也用這個收。 |
+| `game.locked` | 進度被鎖住的原因，沒鎖是空值。 |
+| `game.log()`、`game.replay(log)`、`hashState(state)` | 匯出動作紀錄、重播、比對狀態，找問題用。 |
 
-更多整合細節見 [整合指南](./AGENTS.md) 與 [TypeScript 型別](../../contracts/game.d.ts)。
+### AI 回合
 
-## 常見問題
+| 成員 | 說明 |
+|---|---|
+| `await game.turn.run([{ step, input }])` | 執行 1 到 16 個步驟，回傳 `{ rows, charged }`。每一列的 `status` 是 `applied`（完成）、`fallback`（改用備用結果）、`failed`、`stopped` 或 `unknown`（結果還不確定）。 |
+| `game.turn.stop()` | 停止正在跑的 AI，已產生的部分照用量扣積分。 |
+| `game.turn.retryable()`、`game.turn.retry()` | 查看並重做失敗的步驟，已完成的不會重做。 |
+| `game.turn.pending()`、`game.turn.resume({ manual: true })` | 查看還沒確定結果的步驟，並在玩家按下按鈕時核對。 |
 
-**為什麼用同一份紀錄重播，結果跟原本不一樣？**
-狀態和動作參數都必須能序列化成 JSON；規則裡如果需要亂數，改用 `ctx.rng` 而不是 `Math.random()`，重播才會得到完全相同的結果。
+### 存檔與素材
 
-**付費 AI 回合需要什麼條件？送出結果不明時怎麼辦？**
-付費回合需要可寫入的存檔、已核對的目前對話進度，以及該步驟所需的 SDK 功能。如果送出後結果不明，先保留尚未確認的狀態，等玩家手動按核對再呼叫 `game.turn.resume({ manual: true })`。
+| 成員 | 說明 |
+|---|---|
+| `await game.save.restore()` | 讀取這段對話的存檔，讀到回傳 `true`。 |
+| `game.save.startNew(seed?, { replace })` | 開新局。自己做的「開新局」按鈕請傳 `replace: true`，才會取代已有的存檔。 |
+| `await game.save.checkpoint()` | 存檔，回傳 `{ ok, reason }`。AI 回合會自己存；玩家自己的動作不會，要在過關、結束回合這類時機呼叫。 |
+| `await game.save.restorable()` | 能不能從對話紀錄把遊戲接回來：`true`、`false`，不確定時是 `null`。1.9.12 起才有，官方版 1.9.11 還沒有。是 `true` 才顯示還原按鈕，按下時呼叫 `game.save.restore(undefined, { manual: true })`。 |
+| `game.save.continueFromSave()` | 出現 `unsaved_progress` 時，改從存檔接著玩。 |
+| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 多格存檔：列出、另存、載入、開新局、刪除、用量。要開啟 `slots`。 |
+| `game.assets.url(key)`、`game.assets.preload(group)` | 取得素材網址、預先載入一組素材。 |
 
-**遊戲裡有不想讓 AI 看到的隱藏資訊怎麼辦？**
-不要把機密或隱藏資料放進模型輸入。含隱藏資訊的步驟可以設 `replay: 'none'`，並只傳入模型當下需要知道的欄位。
+存檔格、多位 AI 的記憶與斷線後的核對，細節在[開發說明](https://github.com/hearthroom/components-community/blob/main/components/game-core/AGENTS.md)（英文）。
 
-**`game.locked` 上鎖時，畫面該怎麼處理？**
-這表示核心偵測到較新的存檔進度，或目前無法核對進度。請用文字提示玩家重新整理網頁，或離開後再重新進入這張卡片。
+## 錯誤處理
 
-**組件本身包含遊戲畫面嗎？**
-不包含。畫面可以直接用一般網頁元素（HTML/DOM）寫，也可以搭配 `official/engine-phaser`（2D）或 `official/engine-three`（3D）。
+動作不合規則時不會丟錯，`game.dispatch` 會回傳 `{ ok: false, error }`：
 
-**卡片換成另一個遊戲，舊存檔會怎樣？**
-存檔跟著定義裡的遊戲 `id`。換成 `id` 不同的遊戲後，舊遊戲的存檔會被略過，新遊戲第一次存檔時覆蓋。想讓玩家保留進度，請沿用同一個 `id`，並提高 `saveVersion`、提供 `migrate`。
+| `error` | 原因與處理 |
+|---|---|
+| `Unknown command` | 動作名稱打錯，或沒有寫在 `commands`。 |
+| `Command source is unavailable` | `sources` 沒有列出這個來源，例如 AI 用的動作少了 `model`。 |
+| `Command arguments do not match the schema` | 參數不符合 `schema`。 |
+| 你在 `validate` 寫的字串 | 規則不允許，可以直接顯示給玩家。 |
+| `Command must return an array of typed events`、`Expected a JSON value` | `apply` 沒有回傳事件陣列，或狀態裡放了不能轉成 JSON 的東西。 |
 
-**AI 席的歷史不放在存檔裡，要怎麼記得？（1.3.0）**
-遊戲定義加上 `channel`（桌遊用 `community/multi-context-table` 1.4.0 的 `tableChannel()`），並開啟 `{ slots: true }`。每次 AI 呼叫前，核心會把遊戲後來記錄的內容寫進這段對話的卡片串流，各席的 context 從串流讀自己的那一份。`saveAs` 會在副本中固定這段串流；`load` 讓每一席回到該存檔（來自別段對話的存檔，或固定點已被擠掉的存檔，各席會從遊戲自己的紀錄重新開始）；開新局會得到空的串流；刪除或覆寫存檔會一併釋放它的固定點，所以沒有任何存檔指向的內容不會被保留。某席的歷史超出模型能容納的範圍時，會在扣費前被拒絕，並標示 `row.reason === 'context_full'`。主機沒有串流時，一切照舊。
+`game.turn.run`、`retry` 失敗時會丟錯，用 `err.code` 判斷。`err.sent === false` 表示這一步沒有送到 AI。
 
-**存檔格怎麼運作？**
-用 `createGame(definition, sdk, { slots: true })`。每段對話玩一格，就是它的自動存檔，每回合都寫入。`game.slots.saveAs()` 把這局複製到另一格，之後的回合不會改動它；`game.slots.load(key)` 把存檔複製回這段對話的自動存檔，存檔本身不變，可以在任何對話重複載入。每格壓縮存放，一格一局，每張卡 10 格。1.x 的舊存檔在清單裡是一列，玩家可以刪除，不能接著玩。不開這個選項時行為完全不變。`game-turn-ux` 的 `renderSlots` 提供現成的存檔面板。`{ slots: { label: (state) => '第 2 天晚上' } }` 每次存檔時依遊戲狀態取名，自動存檔和從它另存的存檔都顯示這個名字，不顯示回合數。`{ slots: { max: 8 } }` 讓這張卡用到 8 把存檔鍵後就不再新增存檔格，卡片自己用的鍵也算在內；`usage()` 和「已滿」都照這個數字，已經有的存檔照樣能用。設在 8 以下，存檔全滿時頁面在呼叫途中消失，回來仍有位置接回那次結果。已發布的卡要調低時，請先告訴玩家。付費結果遺失，或最後一則對話回覆被刪除、重寫時，遊戲可能無法繼續：玩家重新整理頁面後，讀取另存的存檔或開新局，就能在同一段對話接著玩。停住的那一局，自動存檔無法接著玩，請提醒玩家不時另存一份。遊戲已經走不下去時，這要在頁面打開後兩分鐘內做；超過時 `load()` 和 `startNew()` 會拒絕，請玩家再重新整理一次，然後馬上讀檔。還能玩的遊戲沒有這個時間限制。還在等結果時，請玩家先按重試。
+| `err.code` | 原因與處理 |
+|---|---|
+| `BUSY` | 上一步還在跑。執行中先停用按鈕。 |
+| `not_ready` | 還沒讀檔或開新局。先完成 `restore()` 或 `startNew()`。 |
+| `invalid_plan` | 步驟名稱不存在，或數量不在 1 到 16 之間。 |
+| `capability_missing` | 這張卡或這段對話不能用 AI 或存檔，看 `err.data.capability`。 |
+| `save_unavailable`、`save_over_budget` | 存檔讀寫不了，或這一局太大。後者請玩家刪掉不要的存檔。 |
+| `conversation_changed` | 玩家換了對話，這一步作廢。 |
+| `newer_progress` | 1.9.12 起。另一個分頁有更新的進度，這一步沒有送出。請玩家重新整理。 |
+| `unsaved_progress` | 存檔之後的進度接不回來。讓玩家按按鈕呼叫 `game.save.continueFromSave()`。 |
+| `slots_full`、`slot_busy`、`slot_unreadable` | 存檔格滿了、那一格還有結果沒確定、那一格讀不出來。 |
+
+`game.locked` 有值時，請玩家重新整理頁面。不想自己做這些提示，可以裝 `community/game-barrier` 和 `community/game-turn-ux`。
+
+安裝時出現 `conflicting sources for game-core`，表示卡片裡已經有官方版。卡片沒有被改動，照常能用；兩個只能留一個。
+
+## 限制與常見問題
+
+**重新整理後，為什麼少了幾步，或回到開局？**
+玩家的動作之後沒有呼叫 `game.save.checkpoint()`。操作很頻繁的遊戲不要每次都存，停手約 2 秒存一次，一直在動就約 10 秒存一次，因為平台限制每分鐘的寫入次數。另外，開頁時要先 `await game.save.restore()`，回傳 `false` 才開新局。
+
+**同一份紀錄重播，結果為什麼不一樣？**
+規則裡用了 `Math.random()` 或現在時間。隨機改用 `ctx.rng`，時間改由動作參數傳入。
+
+**隱藏資訊會不會被 AI 看到？**
+AI 只會看到 `vars` 回傳的內容，不要把答案放進去。步驟的參數本身就是祕密時，再加上 `replay: 'none'`。
+
+**換了遊戲 `id`，舊存檔會怎樣？**
+讀不到，等於另一個遊戲。只是改規則或狀態格式，請保留 `id`，提高 `saveVersion` 並提供 `migrate`。
+
+**存檔不見了，還能從對話紀錄接回來嗎？**
+有機會。進度要能完整從 AI 回合的紀錄推算出來才行；最後一次 AI 回合之後才做的動作，以及設了 `replay: 'none'` 的步驟，不在紀錄裡。
+
+**多格存檔可以存幾格？**
+每張卡 10 格，一格一局。`saveAs()` 存的是副本，之後的回合不會改到它；`load()` 會取代這段對話正在玩的那一局。

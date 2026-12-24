@@ -1,127 +1,246 @@
-# ゲームルールとセーブコア
+# ゲームルールとセーブ
 
-このコンポーネント（`community/game-core`）は、ゲームカードのルールとセーブをまとめて管理します。初期状態と各アクションのルール（例：トークンを拾う、ターンを終える）を定義すると、コアが操作の妥当性を検証して JSON 状態を更新し、画面へ再描画を通知します。AI が手を打つときも同じルールを通るため、スコアを勝手に書き換えることはできません。
+ゲームカードのルールとセーブを受け持ちます。開始時の状態とコマンドごとのルールを書くと、コマンドが有効かを確かめ、状態を更新し、画面に再描画を知らせ、進行状況をこの会話に保存します。プレイヤーがボタンを押すときも AI が一手を打つときも同じルールを通るので、AI が勝手に点数を変えることはできません。
 
-進行状況はその会話に自動で保存されます。ページの再読み込み、会話の切り替え、巻き戻しをしても状態が食い違いません。AI ターンはプレイヤーの操作でそのまま実行でき、事前の見積もりや上限表示は不要です。通信が切れても二重課金を防ぎ、実際の消費はプラットフォームの操作履歴に表示されます。
+画面は描きません。画面は普通の Web 要素で作るか、`community/engine-phaser`（2D）や `community/engine-three`（3D）と組み合わせてください。
 
-**使いどころ**：コードでルールやスコア、セーブを管理したいゲームカード全般で使います。他の公式コンポーネント 4 つも自動でこれを同梱します。AI の文章だけで進むテキストアドベンチャーのように、コードのルールが不要なカードには要りません。
+現在、このコミュニティ版は `official/game-core` に依存するコンポーネントと同じカードに入れられません。多くのコンポーネントがこれに当たります。ほかのコンポーネントと組み合わせるときは、新しいカードに付いている公式版を使ってください。コミュニティ版の最新機能を単独で試したいときだけ、こちらに切り替えます。
 
-![community/game-core が管理するルール検証・会話セーブ同期・リプレイの仕組み](media/cover.webp)
+**使いどころ**：点数、ターン、勝ち負け、セーブがあるカードや、AI をルールに沿って動かしたいカードに向いています。AI の文章だけで進み、プログラムのルールがないカードには不要です。
 
-*`community/game-core` が管理するルール検証・会話セーブ同期・リプレイの仕組み*
+![プレイヤーと AI が同じルールでコインを拾い、ページを開き直しても進み具合が残っている](media/cover.webp)
+
+*プレイヤーと AI が同じルールでコインを拾い、ページを開き直しても進み具合が残っている*
 
 ## インストール
 
-コンポーネントカタログにアクセスできるアカウントでログインし、カードフォルダの 1 つ上の階層で実行します（`my-game` は自分のフォルダ名に置き換えてください）。
+`hearthroom game init` で作った新しいカードには公式版が最初から入っているので、インストールは不要です。コミュニティ版に切り替えるときは、先に公式版を削除してからインストールします。
 
 ```sh
+hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
-hearthroom component verify my-game
+hearthroom media manifest my-game
 ```
 
-CLI がバージョンと配置先を `hearthroom.lock.json` に記録します。このファイルをカードと一緒に残しておくと、他の人とも同じバージョンで揃えられます。
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
-Node.js 24 以上が必要です。下のコードを `my-game/demo-counter.mjs` として保存すると、SDK の代わりに空オブジェクトを渡して手元でカウントルールを試せます。
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-```js
-import { readFile } from 'node:fs/promises';
-
-const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
-const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
-const core = components.find(({ id }) => id === 'community/game-core');
-if (!core) throw new Error('Install community/game-core first.');
-
-const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
-const game = createGame({
-  id: 'demo-counter',
-  saveVersion: 1,
-  initial: () => ({ tokens: 0 }),
-  commands: {
-    collect: {
-      description: 'Collect one token',
-      schema: { type: 'object', additionalProperties: false },
-      apply(state) {
-        state.tokens += 1;
-        return [{ type: 'token:collected' }];
-      },
-    },
-  },
-}, {}, { seed: 'counter-demo' });
-
-const move = game.dispatch('collect', {});
-if (!move.ok) throw new Error(move.error);
-console.log(game.state.tokens); // 1
-```
-
-実行するとターミナルに `1` と表示されます。
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
 ```sh
-node my-game/demo-counter.mjs
+hearthroom game init my-game --engine dom --language ja
+hearthroom component remove official/game-core --dir my-game
+hearthroom component add community/game-core --dir my-game
 ```
 
-### カード画面への接続
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
 
-実際の起動時は、環境から渡される `sdk` と生成済みの素材マニフェスト `assetManifest` を `createGame(definition, sdk, { assetManifest })` に渡します（[港カードの起動サンプル](../../cards/harbor/launch.mjs) を参照）。
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-`game.on('state:change', () => render(game.state))` で状態変更や復元に合わせて画面を更新します。セーブを使う場合は `await game.save.restore()` が `true` を返してから操作を受け付けてください。プレイヤーが新規開始を選んだら `game.save.startNew(undefined, { replace: true })` を呼び、同じく `true` を確認してから操作を解放します。`{ slots: true }` のときは、このボタンで `await game.slots.startNew()` を呼びます。`game.save.startNew()` は、セーブがない状態で開いたときにカードが自動で始めるゲームにだけ使ってください。
+`contexts/starter.json` と `card.json` の `collect` ツールは、カード作成時から入っています。自分のゲームを作るときは、ツール名をコマンド名と同じにしてください。
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const game = createGame({
+    id: 'token-demo',
+    saveVersion: 1,
+    initial: () => ({ tokens: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one token',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.tokens < 5 ? null : 'Round complete'),
+        apply(state) {
+          state.tokens += 1;
+          return [{ type: 'token:collected' }];
+        },
+      },
+    },
+    steps: {
+      aiCollect: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ tokens: state.tokens }) },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p id="count"></p><button id="me">1 枚拾う</button> <button id="ai">AI に 1 枚拾ってもらう</button><p id="note"></p>';
+  const $ = (id) => root.querySelector('#' + id);
+
+  const draw = () => {
+    $('count').textContent = game.state.tokens + ' / 5';
+    $('me').disabled = $('ai').disabled = game.state.tokens >= 5;
+  };
+  game.on('state:change', draw);
+
+  $('me').onclick = () => {
+    const move = game.dispatch('collect', {});
+    if (move.ok) game.save.checkpoint();
+    $('note').textContent = move.ok ? '' : move.error;
+  };
+  $('ai').onclick = async () => {
+    $('ai').disabled = true;
+    try {
+      const { rows } = await game.turn.run([{ step: 'aiCollect' }]);
+      $('note').textContent = rows[0].status === 'applied' ? 'AI が 1 枚拾いました' : 'AI の手は完了しませんでした';
+    } catch (err) {
+      $('note').textContent = 'AI の手は完了しませんでした (' + err.code + ')';
+    }
+    draw();
+  };
+
+  if (!(await game.save.restore())) game.save.startNew();
+  draw();
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
+
+**表示されるもの**：「0 / 5」と 2 つのボタンが表示されます。「1 枚拾う」を押すと数字が 1 増えます。「AI に 1 枚拾ってもらう」を押すと AI も同じルールで 1 増やし、下に「AI が 1 枚拾いました」と表示されます。5 になると両方のボタンが無効になります。再読み込みしても数字は残ります。プレビューの AI は模擬なので、ポイントは使いません。
 
 ## API
 
 ### `createGame(definition, sdk, options)`
 
-ルール定義、環境 SDK、素材マニフェストを紐づけてゲームインスタンスを作成します。
+`definition` はゲームのルールです。
 
-| パラメータ | 必須 | 説明 |
+| 項目 | 必須 | 説明 |
 |---|---|---|
-| `definition` | はい | `id`、`saveVersion`、`initial()`、`commands` を含むゲーム定義オブジェクト |
-| `sdk` | はい | ゲーム環境が提供する SDK オブジェクト。手元でルールだけ試すときは `{}` を渡せます |
-| `options` | いいえ | 手元リプレイ用の `{ seed }` や本番起動用の `{ assetManifest }` などの追加設定。`{ slots: true }` でセーブ枠を使います（下記）。`{ slots: { label(state) } }` ならセーブに名前も付けます。`{ slots: { max: 8 } }` で、使うセーブキーを 10 個より少なくできます（FAQ を参照）。 |
+| `id` | はい | ゲームの識別名です。セーブはこれに結び付くので、公開後は変えないでください。 |
+| `saveVersion` | はい | セーブのバージョンで、正の整数です。状態の形式を変えたら 1 増やし、`migrate` を用意します。 |
+| `initial(seed)` | はい | 開始時の状態を返します。状態に入れられるのは JSON に変換できるものだけです。 |
+| `commands` | はい | コマンドです。それぞれに `description`、`schema`（引数の形式）、`sources`（使える人：`player`、`model`、`system`）、省略できる `validate(state, args)`（文字列を返すと拒否の理由になります）、`apply(state, args, ctx)` があります。 |
+| `steps` | いいえ | AI のターンのステップです。`version`、`channel`、`context`、`tool`、`vars(state, input)`、省略できる `fallback` を指定します。 |
+| `derive(state)`、`project(state)` | いいえ | 保存しなくてよい値を計算します。公開してよい内容を決めます。 |
 
-### 主なメソッドとプロパティ
+`apply` は受け取った `state` を直接書き換え、必ずイベントの配列を返します。イベントがないときは `[]` を返してください。乱数には `Math.random()` ではなく `ctx.rng` を使います。そうするとリプレイで同じ結果になります。
+
+`options`：`assetManifest` は素材リストです。`seed` で乱数のシードを固定します。`slots: true` で複数のセーブ枠が有効になり、`slots: { label, max }` でセーブに名前を付け、枠の数を制限できます（1〜10）。
+
+### ゲームの進行
 
 | メンバー | 説明 |
 |---|---|
-| `game.dispatch(name, args)` | 操作を検証して実行し、結果（`{ ok, error }`）を返します |
-| `game.state` | 現在のゲーム状態（JSON オブジェクト） |
-| `game.on('state:change', fn)` | 状態の変更や復元後にコールバックを呼び、画面を更新します |
-| `game.log()`、`game.replay(log)`、`hashState(state)` | 操作ログの取得、同じ起点からのリプレイ、状態ハッシュの比較でバグを追えます |
-| `game.turn.run(steps)` | プレイヤーの操作で AI ターンを直接実行します。見積もりや上限は表示せず、実際の消費はプラットフォームの操作履歴に表示されます |
-| `game.turn.resume({ manual: true })` | 有料ターンの送信結果が不明なとき、プレイヤーの確認操作を受けて状態を再照合します |
-| `game.turn.stop()` | カード独自の停止ボタン用。送信中の呼び出しを止め、使った分だけ課金し、以後は何も送りません。既定の動作があるステップはその動作で終わり、それ以外は `game.turn.retry()` で止めたステップから再開できます。実行中の呼び出しがなければ `false` を返します。`ai.call` の応答が届かず `unknown` になったときは、ゲームの状態を変えずに同じ呼び出しをもう一度行うと、最初の結果を受け取れます。二重には課金されません |
-| `game.save.continueFromSave()` | ターンが `unsaved_progress` を投げたとき（セーブ以降の有料ターンを再生できない。例：`replay: 'none'` のステップ）、セーブから続けます。その後ターンをもう一度実行します |
-| `game.save.restore()`、`game.save.startNew()`、`game.save.checkpoint()` | 現在の会話のセーブ読み込み、新規開始、チェックポイント保存を行います |
-| `game.assets.url(key)`、`game.assets.preload(group)` | 素材マニフェストから URL を取得、またはグループ単位で先読みします |
-| `game.locked` | より新しい進行が見つかった、または照合できないためロックされた状態を示します |
-| `TURN_ERROR_CODES` | `game.turn.run()` が投げるエラーのコード（`err.code`）。`err.sent === false` はモデルに届いていないことを表します |
-| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | `{ slots: true }` のときだけ使えます。セーブ枠の一覧、プレイ中のゲームのコピー保存、セーブをこの会話のオートセーブへロード、新しいゲーム、枠の削除（`'legacy'` で 1.x のセーブを削除）、10 枠の使用数 |
-| `definition.channel` | `{ slots: true }` で、ホストにカードストリームがあるとき：AI 席はプラットフォーム経由で記憶し、セーブ・ロード・新規ゲームで記憶もゲームと一緒に移ります（FAQ 参照） |
+| `game.state` | 現在の状態です。読み取りにだけ使います。 |
+| `game.dispatch(name, args)` | コマンドを 1 つ実行し、`{ ok, error }` を返します。 |
+| `game.on(event, fn)` | イベントを受け取り、解除用の関数を返します。`state:change` は状態が変わったときやセーブを読み込んだあとに発生します。コマンドが返したイベントもこれで受け取ります。 |
+| `game.locked` | 進行状況がロックされた理由です。ロックされていなければ空の値です。 |
+| `game.log()`、`game.replay(log)`、`hashState(state)` | コマンドの記録の書き出し、リプレイ、状態の比較です。不具合を調べるときに使います。 |
 
-詳しい組み込み方は [統合ガイド](./AGENTS.md) と [TypeScript 型定義](../../contracts/game.d.ts) を参照してください。
+### AI のターン
 
-## よくある質問
+| メンバー | 説明 |
+|---|---|
+| `await game.turn.run([{ step, input }])` | 1〜16 個のステップを実行し、`{ rows, charged }` を返します。各行の `status` は `applied`（完了）、`fallback`（予備の結果に切り替えた）、`failed`、`stopped`、`unknown`（結果がまだ確定していない）のいずれかです。 |
+| `game.turn.stop()` | 実行中の AI を止めます。生成済みの分は使用量に応じてポイントが消費されます。 |
+| `game.turn.retryable()`、`game.turn.retry()` | 失敗したステップを確認してやり直します。完了したステップはやり直しません。 |
+| `game.turn.pending()`、`game.turn.resume({ manual: true })` | 結果がまだ確定していないステップを確認し、プレイヤーがボタンを押したときに照合します。 |
 
-**同じログをリプレイしたのに結果が一致しないときは？**
-状態とコマンド引数は JSON 化できる値にしてください。乱数が必要な処理では `Math.random()` ではなく `ctx.rng` を使うと、リプレイでも同じ結果になります。
+### セーブと素材
 
-**有料 AI ターンの条件は？送信結果が不明なときはどうしますか？**
-書き込み可能なセーブ、照合済みの現在進行、およびそのステップに必要な SDK 機能が揃っている必要があります。結果が不明な場合は未確定状態のまま保持し、プレイヤーが確認操作をしたときに `game.turn.resume({ manual: true })` を呼んでください。
+| メンバー | 説明 |
+|---|---|
+| `await game.save.restore()` | この会話のセーブを読み込みます。読み込めたら `true` を返します。 |
+| `game.save.startNew(seed?, { replace })` | 新しいゲームを始めます。自分で作る「新しいゲーム」ボタンでは `replace: true` を渡してください。そうすると既存のセーブが置き換わります。 |
+| `await game.save.checkpoint()` | 保存して `{ ok, reason }` を返します。AI のターンは自動で保存されますが、プレイヤー自身の操作は保存されません。ステージクリアやターン終了などのタイミングで呼んでください。 |
+| `await game.save.restorable()` | 会話履歴からゲームをつなぎ直せるかを返します。`true` か `false` で、確かでないときは `null` です。1.9.12 からの機能で、公式版の 1.9.11 にはまだありません。`true` のときだけ復元ボタンを表示し、押されたら `game.save.restore(undefined, { manual: true })` を呼んでください。 |
+| `game.save.continueFromSave()` | `unsaved_progress` が出たときに、セーブの時点から続けます。 |
+| `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 複数のセーブ枠を扱います。一覧、別の枠に保存、読み込み、新規開始、削除、使用量の確認です。`slots` を有効にする必要があります。 |
+| `game.assets.url(key)`、`game.assets.preload(group)` | 素材の URL を取得します。素材のグループを先に読み込みます。 |
 
-**AI に見られたくない隠し情報を扱うには？**
-秘密情報はモデル入力に入れないでください。隠し情報を含むステップには `replay: 'none'` を指定し、AI に知らせてよい項目だけを渡します。
+セーブ枠、複数の AI の記憶、通信が切れたあとの照合について詳しくは、[開発メモ](https://github.com/hearthroom/components-community/blob/main/components/game-core/AGENTS.md)（英語）を読んでください。
 
-**`game.locked` がロックされたら画面はどう表示しますか？**
-より新しいセーブが見つかったか、進行を照合できない状態です。ページを再読み込みするか、一度離れてから入り直すようテキストで案内してください。
+## エラー処理
 
-**このコンポーネント自体に描画機能はありますか？**
-ありません。画面は通常の HTML/DOM で組むか、`official/engine-phaser`（2D）や `official/engine-three`（3D）と組み合わせて作ります。
+ルールに合わないコマンドはエラーを投げません。`game.dispatch` が `{ ok: false, error }` を返します。
 
-**カードのゲームを別のものに差し替えたら、古いセーブはどうなりますか？**
-セーブは定義のゲーム `id` に紐づきます。`id` が違うゲームに差し替えると、古いゲームのセーブは無視され、新しいゲームの最初のセーブで上書きされます。進行状況を引き継ぎたい場合は同じ `id` のまま、`saveVersion` を上げて `migrate` を用意してください。
+| `error` | 原因と対処 |
+|---|---|
+| `Unknown command` | コマンド名が間違っているか、`commands` に書かれていません。 |
+| `Command source is unavailable` | `sources` にこの呼び出し元がありません。たとえば AI 用のコマンドに `model` がない場合です。 |
+| `Command arguments do not match the schema` | 引数が `schema` に合っていません。 |
+| `validate` に書いた文字列 | ルールで認められていません。そのままプレイヤーに表示できます。 |
+| `Command must return an array of typed events`、`Expected a JSON value` | `apply` がイベントの配列を返していないか、状態に JSON に変換できないものが入っています。 |
 
-**セーブに履歴が入らなくても、AI 席はどうやって覚えていますか？（1.3.0）**
-定義に `channel` を渡し（テーブルゲームなら `community/multi-context-table` 1.4.0 の `tableChannel()`）、`{ slots: true }` を使います。AI を呼ぶ前に、コアはゲームがその後に記録した内容を会話のカードストリームへ書き込み、各席の context は自分の分をそこから読みます。`saveAs` はコピーにストリームを固定し、`load` は全席をそのセーブに戻します（別の会話のセーブや、固定が押し出されたセーブでは、席はゲーム自身の記録から新しく始まります）。新規ゲームは空のストリームから始まり、セーブの削除や上書きではその固定が外れるため、どのセーブからも指されないデータは残りません。席の履歴がモデルに収まらなくなると、課金の前に拒否され、`row.reason === 'context_full'` になります。ストリームのないホストでは何も変わりません。
+`game.turn.run` と `retry` は失敗するとエラーを投げます。`err.code` で判別してください。`err.sent === false` は、そのステップが AI に送られていないことを示します。
 
-**セーブ枠はどう動きますか？**
-`createGame(definition, sdk, { slots: true })` を使います。会話ごとに 1 枠（オートセーブ）でプレイし、毎ターン書き込みます。`game.slots.saveAs()` はそのゲームを別の枠にコピーし、以降のターンでは変わりません。`game.slots.load(key)` はセーブをこの会話のオートセーブにコピーするので、セーブ自体はそのまま残り、どの会話からでも何度でもロードできます。各枠は圧縮され、1 枠 1 ゲーム、カードごとに 10 枠です。1.x の旧セーブは一覧の 1 行として表示され、削除はできますが続きからは遊べません。オプションを付けなければ動作は変わりません。`game-turn-ux` の `renderSlots` で既製のセーブ画面を表示できます。`{ slots: { label: (state) => '2 日目・夜' } }` を渡すと保存のたびにゲームの状態から名前を付け、オートセーブとそこから保存したセーブにはターン数ではなくその名前が出ます。`{ slots: { max: 8 } }` にすると、カードが使うセーブキーが 8 個になった時点で新しい枠を増やしません。カード自身のキーも数えます。`usage()` と満杯の判定もこの数に従い、すでにある枠はそのまま使えます。8 以下なら、枠がすべて埋まっていて呼び出し中にページが閉じても、結果を受け取り直す場所が残ります。公開済みのカードで減らすときは、先にプレイヤーへ知らせてください。有料の結果が失われた場合や、最後のチャット返信が削除・書き直しされた場合、ゲームを続けられないことがあります。プレイヤーがページを再読み込みし、別に保存したセーブをロードするか新しいゲームを始めれば、同じ会話で続けられます。止まったゲームのオートセーブからは続けられないので、ときどき別の枠に保存するよう案内してください。ゲームが先へ進めなくなっている場合、これはページを開いてから 2 分以内に行う必要があります。過ぎると `load()` と `startNew()` は拒否されるので、もう一度再読み込みしてすぐにロードするよう案内してください。続けられるゲームにこの時間制限はありません。結果を待っている間は、先に再試行してもらってください。
+| `err.code` | 原因と対処 |
+|---|---|
+| `BUSY` | 前のステップがまだ実行中です。実行中はボタンを無効にしてください。 |
+| `not_ready` | セーブの読み込みも新規開始もしていません。先に `restore()` か `startNew()` を済ませます。 |
+| `invalid_plan` | ステップ名が存在しないか、数が 1〜16 の範囲外です。 |
+| `capability_missing` | このカードか会話では AI やセーブを使えません。`err.data.capability` を確認してください。 |
+| `save_unavailable`、`save_over_budget` | セーブの読み書きができないか、このゲームのデータが大きすぎます。後者の場合は、不要なセーブを削除するようプレイヤーに案内してください。 |
+| `conversation_changed` | プレイヤーが会話を切り替えたため、このステップは無効です。 |
+| `newer_progress` | 1.9.12 からです。別のタブにより新しい進行状況があるため、このステップは送られていません。ページを再読み込みするようプレイヤーに案内してください。 |
+| `unsaved_progress` | セーブより後の進行状況をつなぎ直せません。プレイヤーがボタンを押すと `game.save.continueFromSave()` を呼ぶようにしてください。 |
+| `slots_full`、`slot_busy`、`slot_unreadable` | セーブ枠がいっぱいか、その枠に結果が確定していないものがあるか、その枠を読み込めません。 |
+
+`game.locked` に値があるときは、ページを再読み込みするようプレイヤーに案内してください。こうした案内を自分で作りたくない場合は、`community/game-barrier` と `community/game-turn-ux` を入れます。
+
+インストール時に `conflicting sources for game-core` が表示されたら、カードにはすでに公式版が入っています。カードは変更されていないので、そのまま使えます。残せるのはどちらか一方です。
+
+## 制限とよくある質問
+
+**再読み込みすると、いくつかの操作が消えていたり、最初に戻ったりするのはなぜですか？**
+プレイヤーの操作のあとに `game.save.checkpoint()` を呼んでいないためです。操作が多いゲームでは毎回保存せず、手が約 2 秒止まったら 1 回、操作が続く間は約 10 秒に 1 回保存してください。1 分あたりの書き込み回数に制限があるためです。また、ページを開いたときに先に `await game.save.restore()` を呼び、`false` が返った場合だけ新しいゲームを始めてください。
+
+**同じ記録をリプレイしたのに結果が違うのはなぜですか？**
+ルールの中で `Math.random()` か現在時刻を使っています。乱数は `ctx.rng` に変え、時刻はコマンドの引数で渡してください。
+
+**隠している情報が AI に見えることはありますか？**
+AI に見えるのは `vars` が返す内容だけなので、そこに答えを入れないでください。ステップの引数そのものが秘密の場合は、`replay: 'none'` も付けます。
+
+**ゲームの `id` を変えると、以前のセーブはどうなりますか？**
+別のゲームとして扱われるため、読み込めません。ルールや状態の形式を変えるだけなら、`id` はそのままにして `saveVersion` を上げ、`migrate` を用意してください。
+
+**セーブがなくなっても、会話履歴からつなぎ直せますか？**
+できる場合があります。AI のターンの記録から進行状況をすべて導き出せることが条件です。最後の AI のターンより後に実行したコマンドと、`replay: 'none'` を指定したステップは、記録に残りません。
+
+**複数のセーブ枠はいくつまで使えますか？**
+カードごとに 10 枠で、1 枠に 1 ゲームです。`saveAs()` はコピーを保存するので、その後のターンで書き換わりません。`load()` はこの会話でプレイ中のゲームを置き換えます。

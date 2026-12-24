@@ -31,7 +31,7 @@ const PRIVATE_VOICE_LEAK_MARKERS = [
 ];
 
 test('exports five distinct standard templates matching platform defaults', () => {
-  assert.equal(CONTEXT_KIT_VERSION, '1.0.2');
+  assert.equal(CONTEXT_KIT_VERSION, '1.0.3');
   assert.equal(PRESET_SCHEMA_VERSION, 'hearthroom.st-preset.v1');
   assert.deepEqual([...TEMPLATE_IDS], ['seat-speaker', 'npc-chat', 'judge', 'narrator', 'compute']);
   assert.deepEqual([...VALID_VOICES], ['dialogue', 'narrative', 'none']);

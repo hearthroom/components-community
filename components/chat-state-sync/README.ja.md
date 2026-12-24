@@ -12,12 +12,29 @@
 
 ## インストール
 
-すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+いまあるカードに加えるときは、まずコンポーネントを入れます。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/chat-state-sync --dir my-game
 hearthroom media manifest my-game
 ```
+
+次に 3 つのファイルを設定します。カードごとに一度だけで、ほかのコンポーネントを足すときにやり直す必要はありません。
+
+1. `rules.json`：ない場合は、最小サンプルの内容をそのまま使います。すでにある場合は、`game-launch` のルールを `rules` に足し、`pageMode` を `sandbox` にします。`classic` だったときは、変更後に元のスタイルを確認してください。
+2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
+3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
+
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
+
+`hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 
 ## 最小サンプル
 
@@ -63,7 +80,7 @@ export async function start({ sdk, use }) {
     onWarn: (info) => console.warn(info.code),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   const root = sdk.stage.el();
   root.innerHTML = '<p></p><button style="min-height:44px">ダメージ −4</button>';
   const [view, button] = root.children;
@@ -91,7 +108,7 @@ hp: 1
 [/status]
 ```
 
-キャラクター設定で、毎回の返信にこのブロックを付けるよう AI に指示してください。
+`my-game/definition.md` で、毎回の返信にこのブロックを付けるよう AI に指示してください。
 
 **4. 素材リストを更新して、プレビューを開きます。**
 
@@ -99,6 +116,8 @@ hp: 1
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+ターミナルに表示された URL を開くと画面が見られます。Ctrl-C でプレビューを終了します。
 
 **表示されるもの**：「体力」「気分」の値と `ready` が 1 行で表示されます。「ダメージ −4」を押すと体力が 16 になります。実際の会話で巻き戻すと、体力も一緒に戻ります。
 

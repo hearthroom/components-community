@@ -1,26 +1,20 @@
 {
-  "id": "community/beat-pager",
-  "version": "1.0.2",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "en": "Line-by-line dialogue box",
-    "ja": "一文ずつ進む会話ボックス",
-    "ko": "한 문장씩 보는 대화창",
-    "zh-Hans": "逐句对话框",
-    "zh-Hant": "逐句對話框"
-  },
-  "summary": {
-    "en": "Splits AI replies into short lines that players tap through one at a time.",
-    "ja": "AI の返信を短く区切り、タップするたびに次のセリフへ進みます。",
-    "ko": "AI 답변을 짧게 나눠서, 플레이어가 누를 때마다 다음 대사를 보여줘요.",
-    "zh-Hans": "把 AI 回复拆成一句一句，玩家点一下看下一句。",
-    "zh-Hant": "把 AI 回覆拆成一句一句，玩家點一下看下一句。"
-  },
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 24471,
+      "sha256": "733a787f8bfaee694159b516c49bef1db536e0ede59c00777af03a12cd7094cb",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/beat-pager",
   "keywords": [
     "adv",
     "visual-novel",
@@ -35,17 +29,8 @@
     "串流閱讀",
     "打字機"
   ],
-  "rating": "G",
-  "cover": "media/cover.webp",
-  "screenshots": [
-    "media/cover.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {}
-  },
-  "entry": "dist/index.mjs",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -53,14 +38,29 @@
     "tools": [],
     "variables": null
   },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
   "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 24477,
-      "sha256": "b914e906c421efc5901bd3f160106f6f7edbe3c1dec7104e3600c8d3bf7f8f10",
-      "license": "MIT"
-    }
-  ]
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Splits AI replies into short lines that players tap through one at a time.",
+    "ja": "AI の返信を短く区切り、タップするたびに次のセリフへ進みます。",
+    "ko": "AI 답변을 짧게 나눠서, 플레이어가 누를 때마다 다음 대사를 보여줘요.",
+    "zh-Hans": "把 AI 回复拆成一句一句，玩家点一下看下一句。",
+    "zh-Hant": "把 AI 回覆拆成一句一句，玩家點一下看下一句。"
+  },
+  "title": {
+    "en": "Line-by-line dialogue box",
+    "ja": "一文ずつ進む会話ボックス",
+    "ko": "한 문장씩 보는 대화창",
+    "zh-Hans": "逐句对话框",
+    "zh-Hant": "逐句對話框"
+  },
+  "version": "1.0.3"
 }

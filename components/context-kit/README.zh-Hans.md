@@ -12,7 +12,7 @@
 
 ## 安装
 
-已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/context-kit --dir my-game

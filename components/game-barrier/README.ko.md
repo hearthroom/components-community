@@ -1,125 +1,189 @@
-# 전체 화면 게임 복귀와 안내
+# 뒤로 가기와 오류 안내
 
-전체 화면 게임을 열면 대화 페이지 전체가 덮이면서 사이트의 기본 뒤로 가기 버튼도 가려져요. 이 컴포넌트(`community/game-barrier`)는 전체 화면 게임에 꼭 필요한 다섯 가지 화면을 미리 제공해요. 대화로 돌아가는 버튼, 게임을 닫은 뒤 나타나는 “게임으로” 입구, AI 턴이 끝나지 않았을 때의 안내, 저장 데이터가 없을 때의 복원 선택, 필요한 AI 기능을 쓸 수 없을 때의 안내 화면이에요.
+전체 화면 게임은 대화 페이지 전체를 덮어서 사이트의 뒤로 가기 버튼도 보이지 않아요. 이 컴포넌트는 플레이어에게 필요한 것을 채워 줘요. 대화로 돌아가는 버튼, 닫은 뒤에 게임으로 다시 들어가는 ‘게임으로’ 입구, AI가 끝내지 못했을 때의 안내, 저장 데이터를 못 찾았을 때의 선택지예요. 다섯 가지 언어가 모두 들어 있고, 색은 대화 페이지를 따라가요.
 
-모든 화면은 번체 중국어, 간체 중국어, 영어, 일본어, 한국어 5개 언어를 기본 지원하며, 색상은 대부분 대화 페이지의 테마와 라이트/다크 모드에 맞춰 자동으로 바뀌어요.
+게임 규칙은 다루지 않고, AI가 생각하는 동안의 진행 표시도 보여주지 않아요.
 
-**언제 쓰나요**: `official/game-core`로 만들고 전체 화면으로 열리는 게임 카드라면 함께 설치하는 걸 권장해요. 대화 메시지 안에 작은 카드로만 표시되는 게임에는 필요 없어요.
+**언제 쓰나요**: 전체 화면으로 펼쳐지는 게임 카드에 알맞아요. 메시지 안에 작은 카드만 보여주고 전체 화면으로 펼치지 않는 카드에는 필요 없어요.
+
+![전체 화면 게임을 닫은 뒤 입력창 위에 나타나는 ‘게임으로’ 입구](media/back-to-game.webp)
+
+*전체 화면 게임을 닫은 뒤 입력창 위에 나타나는 ‘게임으로’ 입구*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/game-barrier --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `official/game-core`도 자동으로 함께 들어가요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `barrier`)을 붙여 두면 코드에서 불러오기 편해요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const { createBarrier } = await import(url('barrier'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const barrier = createBarrier({
-  sdk, game, root,                          // root: position이 지정된 게임 화면 컨테이너
-  mount: () => adapter.mount(host, game),   // 플레이어가 “게임으로”를 누르면 다시 호출돼요
-  unmount: () => adapter.unmount(),
-  onNewGame: () => startNewGame(),          // 이 함수를 넘겨야 대화 기록 복원이 활성화돼요
-});
-header.prepend(barrier.closeButton({ onClose: saveDraft }));
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-await game.save.restore();
-await barrier.whenPlayable();               // 대화가 읽기 전용이거나 추가 AI 호출이 꺼져 있으면 여기서 대기해요
-await adapter.mount(host, game);
-barrier.mounted();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/game-barrier --dir my-game
 ```
 
-`createBarrier`는 `game.save.restore()`와 `game.turn.resume()`보다 먼저 호출하세요. 페이지를 새로고침했을 때 이전 AI 턴이 아직 진행 중이어도 안내 화면이 바로 이어받을 수 있어요.
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
 
-## 플레이어가 보게 되는 화면
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-| 상황 | 표시되는 화면 |
-|---|---|
-| 필요한 AI 기능을 쓸 수 없을 때(카드가 비공개·제한·이용 불가 상태가 된 이전 대화를 열었거나 추가 AI 호출이 일시 중단된 경우 등) | 전체 화면 안내 패널(대화로 돌아가기 버튼 포함) |
-| AI 턴이 실패했거나 결과가 불확실할 때 | “게임으로” 버튼이 있는 대화상자. 미전송이 확정되고 `onRetry`를 넘겼다면 “다시 시도”도 표시 |
-| 이 대화에 저장 데이터가 없을 때 | “대화 기록에서 복원” 또는 “새로 시작” 선택 |
-| 대화 기록에 이전 진행이 남아 있을 수 있을 때 | 게임을 방해하지 않는 복원 안내 바를 화면 상단에 표시 |
-| 전체 화면 게임을 닫았을 때 | 입력창 위에 “게임으로” 입구 표시 |
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
 
-모든 전체 화면 안내 패널의 왼쪽 위에는 대화로 돌아가기 버튼이 자동으로 붙어요. 안내 패널이 게임을 덮고 있는 동안 카드 자체의 닫기 버튼은 잠시 숨겨져요.
+```js
+export async function start({ sdk, manifest, url, use }) {
+  const { createGame } = await use('game-core');
+  const { createBarrier } = await use('game-barrier');
+  const { default: definition } = await import(url('game/definition.mjs'));
+  const game = createGame(definition, sdk, { assetManifest: manifest });
 
-![게임 속 AI를 쓸 수 없을 때 표시되는 “지금은 못 해요” 안내 화면](media/cant-play.webp)
+  sdk.stage.open('full');
+  const stage = sdk.stage.el();
+  const root = document.createElement('div');
+  root.style.cssText = 'position:relative;height:100dvh;padding:12px';
+  stage.replaceChildren(root);
 
-*게임 속 AI를 쓸 수 없을 때 표시되는 “지금은 못 해요” 안내 화면*
+  const view = document.createElement('div');
+  view.innerHTML = '<p></p><button style="min-height:44px">모으기</button>';
+  const [count, button] = view.children;
+  const draw = () => {
+    count.textContent = game.state.count + ' / 5';
+    button.disabled = game.state.count === 5;
+  };
+  button.onclick = () => {
+    if (game.dispatch('collect', {}).ok) game.save.checkpoint();
+  };
+  game.on('state:change', draw);
 
-![AI 턴이 끝나지 않았을 때 뜨는 “끝내지 못했어요” 대화상자(“다시 시도”와 “게임으로” 버튼)](media/not-finished.webp)
+  const barrier = createBarrier({
+    sdk,
+    game,
+    root,
+    mount: () => { root.append(view); draw(); },
+    unmount: () => view.remove(),
+    onNewGame: () => game.save.startNew(undefined, { replace: true }),
+  });
+  root.append(barrier.closeButton());
 
-*AI 턴이 끝나지 않았을 때 뜨는 “끝내지 못했어요” 대화상자(“다시 시도”와 “게임으로” 버튼)*
+  if (!(await game.save.restore())) game.save.startNew();
+  await barrier.whenPlayable();
+  root.append(view);
+  draw();
+  barrier.mounted();
+}
+```
 
-![저장 데이터가 없을 때 “대화 기록에서 복원” 또는 “새 판 시작”을 고르는 화면](media/restore.webp)
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
 
-*저장 데이터가 없을 때 “대화 기록에서 복원” 또는 “새 판 시작”을 고르는 화면*
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
 
-![화면 상단에 표시되는 “이전 진행 상황이 있어요” 복원 안내 바](media/restore-strip.webp)
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
 
-*화면 상단에 표시되는 “이전 진행 상황이 있어요” 복원 안내 바*
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
 
-![전체 화면 게임을 닫은 뒤 입력창 위에 나타나는 “게임으로” 입구](media/back-to-game.webp)
-
-*전체 화면 게임을 닫은 뒤 입력창 위에 나타나는 “게임으로” 입구*
+**보이는 화면:** 왼쪽 위에 뒤로 가기 버튼이 있고, 아래에 ‘0 / 5’와 ‘모으기’가 보여요. 뒤로 가기 버튼을 누르면 대화로 돌아가고 입력창 위에 ‘게임으로’ 버튼이 나타나요. 누르면 이어서 할 수 있어요.
 
 ## API
 
 ### `createBarrier(options)`
 
-안내 UI 컨트롤러를 만들고 게임 상태와 연결해요.
-
-| 매개변수 | 필수 | 설명 |
+| 옵션 | 필수 | 설명 |
 |---|---|---|
-| `sdk` | 예 | 게임 환경에서 전달하는 SDK 객체 |
-| `game` | 예 | `official/game-core`로 만든 게임 인스턴스 |
-| `root` | 예 | position이 설정된 게임 화면 컨테이너. 안내 패널이 이 위에 덮여요 |
-| `mount()` | 예 | 게임 화면을 띄우는 함수. “게임으로”로 돌아올 때 다시 호출돼요 |
-| `unmount()` | 예 | 게임 화면을 정리하고 내리는 함수 |
-| `onNewGame()` | 아니오 | 이 대화에서 새 게임을 시작하는 함수. 코어가 거부하면 `false`를 반환하세요. 전달하면 대화 기록 복원이 켜져요 |
-| `onRetry()` | 아니오 | AI 턴이 미전송으로 확정됐을 때 대화상자에 “다시 시도” 버튼을 추가해요 |
-| `needs` | 아니오 | 게임이 필요로 하는 기능 목록. 기본값은 `['contexts']`이며 추가 AI 호출을 쓰지 않으면 `[]`를 넘기세요 |
-| `canRestore()` | 아니오 | 카드 자체의 복원 가능 여부 확인. `false`를 반환하면 복원 안내를 보류해요 |
-| `onStripChange(height)` | 아니오 | 상단 복원 안내 바가 나타나거나 사라질 때 높이를 전달받아요 |
-| `text` | 아니오 | 내보낸 `BARRIER_TEXT` 상수의 문구를 원하는 대로 덮어써요 |
-| `errorPrefix` | 아니오 | 각 패널에 표시하는 짧은 오류 코드 접두사(기본 `HR`, 코드는 `community/game-turn-ux`와 같아요. 예: `HR-NO-CREDITS`) |
+| `sdk`, `game` | 예 | 플랫폼 인터페이스와 `game-core`로 만든 게임이에요. |
+| `root` | 예 | 게임 화면의 바깥 요소예요. 안내 화면이 이 위를 덮어요. `position: relative`나 `absolute`를 지정하세요. |
+| `mount()`, `unmount()` | 예 | 게임 화면을 올리고 치워요. 플레이어가 ‘게임으로’를 눌러 돌아오면 `mount()`를 다시 호출해요. |
+| `onNewGame()` | 아니요 | 새 판을 시작해요. 이 함수를 넘겨야 저장 데이터를 못 찾았을 때 ‘대화 기록에서 복원’과 ‘새 판 시작’이 나타나요. 시작할 수 없으면 `false`를 돌려주세요. |
+| `onRetry()` | 아니요 | 일반 대화의 AI 답변이 전달되지 않은 것이 확실할 때 ‘다시 시도’ 버튼이 추가돼요. |
+| `needs` | 아니요 | 게임에 꼭 필요한 기능이에요. 기본값은 `['contexts']`예요. 일반 대화만 쓰고 AI를 따로 호출하지 않는 카드는 `[]` 값을 넘기세요. |
+| `canRestore()` | 아니요 | `false`를 돌려주면 복원 선택지를 잠시 보여주지 않아요. |
+| `onStripChange(height)` | 아니요 | 위쪽의 복원 띠가 나타나거나 사라질 때 호출돼요. `height`는 띠의 높이예요. |
+| `text` | 아니요 | `BARRIER_TEXT`의 문구를 덮어써요. |
+| `errorPrefix` | 아니요 | 오류 코드의 앞부분이에요. 기본값은 `HR`이에요. |
 
-### 반환 객체 멤버
+### 반환되는 객체
 
 | 멤버 | 설명 |
 |---|---|
-| `whenPlayable()` | `needs`의 기능이 모두 준비될 때까지 기다려요. 첫 로드 시 대화 기록 복원 확인도 최대 약 3초까지 함께 기다려요 |
-| `mounted()` | 게임 화면이 올라왔음을 컴포넌트에 알려요 |
-| `closeButton({ className, onClose })` | 대화로 돌아가는 버튼을 반환해요. 클릭하면 `onClose`를 실행한 뒤 전체 화면을 닫고 `unmount()`를 호출해요 |
-| `offerRestore()` | 복원 / 새로 시작 대화상자를 직접 열어요 |
-| `offerHistoryRestore()` | 상단 복원 안내 바를 직접 표시해요 |
-| `blocked` | 현재 전체 화면 안내 패널이 게임을 덮고 있는지 여부 |
-| `restoreOffered` | 현재 복원 안내가 표시 중인지 여부 |
+| `closeButton({ className, onClose })` | 대화로 돌아가는 버튼이에요. 누르면 `onClose`를 먼저 실행한 다음 게임을 치워요. |
+| `await whenPlayable()` | 플레이할 수 있을 때까지 기다렸다가 진행해요. 플레이할 수 없으면 여기서 멈추고 안내를 보여줘요. |
+| `mounted()` | 게임 화면을 올렸다고 컴포넌트에 알려요. |
+| `offerRestore()`, `offerHistoryRestore()` | 복원 창을 직접 열거나, 위쪽의 복원 띠를 보여줘요. |
+| `blocked`, `restoreOffered` | 지금 안내 화면이 게임을 덮고 있는지, 복원할지 묻고 있는지를 알려줘요. |
 
-## 자주 묻는 질문
+순서가 중요해요. `createBarrier`는 `game.save.restore()`보다 먼저 호출해야 새로고침한 뒤에 끝나지 않은 단계를 이어받을 수 있어요.
 
-**안내 패널 위치가 어긋나거나 화면을 꽉 채우지 않아요.**
-`root`로 넘긴 요소에 CSS `position: relative` 또는 `position: absolute`가 설정돼 있는지 확인해 보세요. 안내 패널은 `root`를 기준으로 배치돼요.
+## 오류 처리
 
-**상단 복원 안내 바가 게임 헤더를 가려요.**
-`root`에 CSS 변수 `--hr-game-strip-top`(예: 헤더 높이)을 지정하면 헤더 아래쪽부터 표시돼요.
+다음 상황은 컴포넌트가 처리하니 화면을 직접 만들지 않아도 돼요.
 
-**게임을 닫았는데 입력창 위에 “게임으로”가 안 떠요.**
-`sdk.stage.close()`를 직접 호출하면 `stage:close` 이벤트가 발생하지 않아 컴포넌트가 닫힘을 알지 못해요. `barrier.closeButton()`을 쓰면 닫기와 정리가 함께 처리돼요.
+| 상황 | 플레이어에게 보이는 것 |
+|---|---|
+| 이 카드나 대화에서는 AI를 호출할 수 없어요 | 전체 화면 안내와 대화로 돌아가는 버튼이에요. `whenPlayable()`은 계속 기다려요. |
+| 일반 대화의 AI 답변이 실패했거나 결과가 확실하지 않아요 | 포인트가 차감됐는지에 대한 설명과 ‘게임으로’ 버튼이에요. 전달되지 않은 것이 확실하고 `onRetry`를 넘겼다면 ‘다시 시도’ 버튼도 나와요. |
+| 이 대화의 저장 데이터를 찾지 못해요 | ‘대화 기록에서 복원’과 ‘새 판 시작’이 나와요. `game-core` 1.9.12 이상에서는 다시 이을 수 있는지 먼저 확인한 뒤에 복원 버튼을 보여줘요. `onNewGame`을 넘겨야 나와요. |
+| 대화 기록에 이전 진행 상황이 있을 수 있어요 | 위쪽에 안내 띠가 나타나요. 게임은 끊기지 않아요. |
 
-**`onNewGame`을 넘겼는데 “저장 없음” 화면을 따로 만들어야 하나요?**
-아니요. `onNewGame`을 넘기면 복원 흐름은 이 컴포넌트가 맡아요. 카드 쪽에서 별도의 “저장 없음” 패널을 띄우거나 백그라운드에서 자동 복원하지 마세요.
+모든 안내에는 `HR-NO-CREDITS` 같은 짧은 코드가 붙어요. 플레이어가 문제를 알릴 때 함께 적을 수 있어요.
 
-**추가 AI 호출(`contexts`)이 실패해도 안내 대화상자가 뜨나요?**
-아니요. 대화상자는 일반 대화로 진행되는 AI 턴만 다뤄요. 추가 AI 호출 결과는 카드 자체 상태 표시줄에 보여 주고, 무료라고 표기하는 건 차감이 0으로 확정됐을 때만 하세요.
+다음 두 가지는 직접 처리해야 해요.
 
-**코어가 `newer_progress`나 `progress_unverified`를 반환하면 어떻게 하나요?**
-진행이 잠긴 상태라 컴포넌트가 복원 안내를 자동으로 거둬들여요. 카드에서는 새로고침 버튼을 넣지 말고, 페이지를 새로고침해 달라는 일반 텍스트만 보여 주세요.
+- `game.locked`에 값이 있으면, 페이지를 새로고침해 달라고 글로 안내하세요.
+- 게임 단계에서 AI 호출이 실패해도(`game.turn.run`의 결과가 `applied`가 아닐 때) 안내 화면은 뜨지 않아요. 화면에 직접 표시하거나 `community/game-turn-ux`를 함께 쓰세요.
 
-**페이지의 다른 스타일에 영향을 주나요?**
-`document.head`에 전역 스타일시트 `#hr-game-barrier-css` 하나만 추가해요. 색상은 대부분 대화 페이지 테마 변수에서 읽어와요.
+## 제한과 자주 묻는 질문
+
+**안내 화면의 위치가 이상하거나 화면을 다 덮지 않나요?**
+`root`에 `position: relative`나 `absolute`가 있는지, 높이가 게임 화면 전체인지 확인하세요.
+
+**게임을 닫았는데 ‘게임으로’가 나타나지 않나요?**
+`sdk.stage.close()`로 닫았기 때문이에요. 대신 `closeButton()`을 쓰세요. 화면을 정리하고 입구를 올려 줘요.
+
+**복원 띠가 게임 위쪽의 제목을 가리나요?**
+`root`에 CSS 변수 `--hr-game-strip-top`을 설정하고, 값을 제목의 높이로 하세요.
+
+**‘대화 기록에서 복원’이 왜 나타나지 않나요?**
+이 대화의 기록만으로는 전체 진행 상황을 계산해 낼 수 없기 때문이에요. 모든 AI 단계에 `replay: 'none'`을 지정한 게임(예: `community/multi-context-table`을 쓰는 게임)에서는 나타나지 않아요.
+
+**`onNewGame`을 넘겨도 ‘저장 없음’ 화면을 직접 만들어야 하나요?**
+아니요. 뒤에서 자동으로 복원하지도 마세요. 컴포넌트가 보여주는 선택지와 충돌해요.

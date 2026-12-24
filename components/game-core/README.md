@@ -1,127 +1,246 @@
-# Game rules and save core
+# Game rules and saves
 
-This component (`community/game-core`) manages your game card's rules and saves. You define the starting state and each allowed action (such as picking up a token or ending a turn). The core validates every move, updates the JSON state, and notifies your UI to redraw. When the AI makes a move, it goes through the same rules and cannot alter scores directly.
+Rules and saves for game cards. You write the opening state and a rule for each command; it checks that a command is allowed, updates the state, tells the screen to redraw and saves progress in this chat. A player pressing a button and the AI taking a move go through the same rules, so the AI cannot change the score however it likes.
 
-Progress is saved automatically to the current chat, so reloading, switching chats, or rewinding keeps the game state in sync. Paid AI turns support cost quotes and confirmation before running, and won't double-charge if the connection drops.
+It does not draw the screen. Build the screen with ordinary web elements, or pair it with `community/engine-phaser` (2D) or `community/engine-three` (3D).
 
-**When to use it**: Add this component whenever your game card has programmatic rules, scores, saves, or needs buttons, keyboard controls, and AI moves to share the same validation. The other four official components install it automatically. Skip it for pure text adventures with no coded rules.
+For now, this community version cannot be installed on the same card as components that depend on `official/game-core`, and most components do. To combine it with other components, use the official version that comes with a new card. Switch to this one only to try the newest features of the community version on their own.
 
-![Rule validation, chat save sync, and deterministic replay managed by community/game-core.](media/cover.webp)
+**When to use it**: Cards with scores, turns, winning and losing, saves, or an AI that has to follow the rules. A card that moves forward only through AI writing, with no rules in code, does not need it.
 
-*Rule validation, chat save sync, and deterministic replay managed by `community/game-core`.*
+![The player and the AI collect coins under the same rules, and the progress is still there after reopening the page](media/cover.webp)
+
+*The player and the AI collect coins under the same rules, and the progress is still there after reopening the page*
 
 ## Install
 
-Sign in with an account that can access the component catalog, then run these commands from the parent folder of your card (replace `my-game` with your folder name):
+A new card made with `hearthroom game init` already includes the official version, so there is nothing to install. To switch to the community version, remove the official one first, then install:
 
 ```sh
+hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
-hearthroom component verify my-game
+hearthroom media manifest my-game
 ```
 
-The CLI records the installed version and path in `hearthroom.lock.json`. Keep this file with your card so everyone gets the exact same version.
+Then connect three files. You do this once per card, not once per component.
+
+1. `rules.json`: if the card has none, use the whole file from the minimal example. If it has one, add the `game-launch` rule to `rules` and set `pageMode` to `sandbox`. If it was `classic`, check your existing styles afterwards.
+2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
+3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
+
+When the files are in place, refresh the asset list and open the preview. Do this again whenever you add, change or remove a file under `assets/`:
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+The error `Cannot read properties of undefined (reading 'url')` means the asset list has not been refreshed. If the opening shows `⟦hearthroom-game-launch⟧`, first make sure `rules.json` has the `game-launch` rule, then refresh the asset list. Check an existing card with `hearthroom card check`; `game check` is only for cards made with `game init`.
+
+New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
 ## Minimal example
 
-Requires Node.js 24 or later. Save the script below as `my-game/demo-counter.mjs` to test a simple counter rule locally using an empty object in place of the SDK:
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-```js
-import { readFile } from 'node:fs/promises';
-
-const lockUrl = new URL('./hearthroom.lock.json', import.meta.url);
-const { components } = JSON.parse(await readFile(lockUrl, 'utf8'));
-const core = components.find(({ id }) => id === 'community/game-core');
-if (!core) throw new Error('Install community/game-core first.');
-
-const { createGame } = await import(new URL(`${core.dir}/dist/index.mjs`, import.meta.url));
-const game = createGame({
-  id: 'demo-counter',
-  saveVersion: 1,
-  initial: () => ({ tokens: 0 }),
-  commands: {
-    collect: {
-      description: 'Collect one token',
-      schema: { type: 'object', additionalProperties: false },
-      apply(state) {
-        state.tokens += 1;
-        return [{ type: 'token:collected' }];
-      },
-    },
-  },
-}, {}, { seed: 'counter-demo' });
-
-const move = game.dispatch('collect', {});
-if (!move.ok) throw new Error(move.error);
-console.log(game.state.tokens); // 1
-```
-
-Run it and you will see `1` in your terminal:
+**1. Create a card and install the component.**
 
 ```sh
-node my-game/demo-counter.mjs
+hearthroom game init my-game --engine dom --language en
+hearthroom component remove official/game-core --dir my-game
+hearthroom component add community/game-core --dir my-game
 ```
 
-### Wiring it to your UI
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
 
-When your card launches in the app, pass the provided `sdk` and your generated `assetManifest` into `createGame(definition, sdk, { assetManifest })` (see the [Harbor launch example](../../cards/harbor/launch.mjs)).
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
 
-Subscribe to `game.on('state:change', () => render(game.state))` to keep your screen up to date. If your game uses saves, wait until `await game.save.restore()` returns `true` before enabling input. When the player chooses to start a new run, call `game.save.startNew(undefined, { replace: true })` and enable input once it returns `true`. With `{ slots: true }`, that button calls `await game.slots.startNew()` instead; keep `game.save.startNew()` for the game your card starts by itself when it opens without a save.
+`contexts/starter.json` and the `collect` tool in `card.json` are already there when a card is created. In your own game, give the tool the same name as the command.
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const game = createGame({
+    id: 'token-demo',
+    saveVersion: 1,
+    initial: () => ({ tokens: 0 }),
+    commands: {
+      collect: {
+        description: 'Collect one token',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.tokens < 5 ? null : 'Round complete'),
+        apply(state) {
+          state.tokens += 1;
+          return [{ type: 'token:collected' }];
+        },
+      },
+    },
+    steps: {
+      aiCollect: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ tokens: state.tokens }) },
+    },
+  }, sdk, { assetManifest: manifest });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p id="count"></p><button id="me">Collect one</button> <button id="ai">Ask AI to collect one</button><p id="note"></p>';
+  const $ = (id) => root.querySelector('#' + id);
+
+  const draw = () => {
+    $('count').textContent = game.state.tokens + ' / 5';
+    $('me').disabled = $('ai').disabled = game.state.tokens >= 5;
+  };
+  game.on('state:change', draw);
+
+  $('me').onclick = () => {
+    const move = game.dispatch('collect', {});
+    if (move.ok) game.save.checkpoint();
+    $('note').textContent = move.ok ? '' : move.error;
+  };
+  $('ai').onclick = async () => {
+    $('ai').disabled = true;
+    try {
+      const { rows } = await game.turn.run([{ step: 'aiCollect' }]);
+      $('note').textContent = rows[0].status === 'applied' ? 'AI collected one' : 'The AI move did not finish';
+    } catch (err) {
+      $('note').textContent = 'The AI move did not finish (' + err.code + ')';
+    }
+    draw();
+  };
+
+  if (!(await game.save.restore())) game.save.startNew();
+  draw();
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+Open the address printed in the terminal. Press Ctrl-C to stop the preview.
+
+**What you see:** “0 / 5” and two buttons. Press “Collect one” and the number goes up by one. Press “Ask AI to collect one” and the AI adds one under the same rule, with “AI collected one” shown below. At 5, both buttons are disabled. The number is still there after a reload. The AI in the preview is simulated and uses no credits.
 
 ## API
 
 ### `createGame(definition, sdk, options)`
 
-Creates a game instance bound to your rule definition, environment SDK, and asset manifest.
+`definition` holds the rules of the game:
 
-| Parameter | Required | Description |
+| Field | Required | Description |
 |---|---|---|
-| `definition` | Yes | Your game spec containing `id`, `saveVersion`, `initial()`, and `commands` |
-| `sdk` | Yes | The SDK provided by the game environment; pass `{}` for local rule tests |
-| `options` | No | Extra settings such as `{ seed }` for local replay or `{ assetManifest }` at runtime. `{ slots: true }` keeps each game in a save slot (see the FAQ); `{ slots: { label(state) } }` also names it. `{ slots: { max: 8 } }` lets the game use fewer than the card's 10 save keys (see the FAQ). |
+| `id` | Yes | The game ID. Saves are tied to it, so do not change it after publishing. |
+| `saveVersion` | Yes | The save version, a positive integer. When the shape of the state changes, add one and provide `migrate`. |
+| `initial(seed)` | Yes | Returns the opening state. The state may hold only things that can be turned into JSON. |
+| `commands` | Yes | The commands. Each has a `description`, a `schema` (the shape of its arguments), `sources` (who may use it: `player`, `model`, `system`), an optional `validate(state, args)` (a returned string is the reason for refusal) and `apply(state, args, ctx)`. |
+| `steps` | No | The steps of an AI turn: `version`, `channel`, `context`, `tool`, `vars(state, input)` and an optional `fallback`. |
+| `derive(state)`, `project(state)` | No | Work out values that need not be saved; decide what may be made public. |
 
-### Common methods and properties
+`apply` changes the `state` it receives directly and must always return an array of events. When there are none, return `[]`. For randomness use `ctx.rng`, not `Math.random()`, so a replay gives the same result.
+
+`options`: `assetManifest` is the asset list; `seed` fixes the random seed; `slots: true` turns on multiple save slots, and `slots: { label, max }` names saves and limits the number of slots (1 to 10).
+
+### Running the game
 
 | Member | Description |
 |---|---|
-| `game.dispatch(name, args)` | Validates and applies a command, returning `{ ok, error }` |
-| `game.state` | Current game state as a JSON object |
-| `game.on('state:change', fn)` | Runs your callback after a move or restore so you can re-render |
-| `game.log()`, `game.replay(log)`, `hashState(state)` | Export action logs, replay from the same start, and compare state hashes to debug issues |
-| `game.turn.run(steps)` | Runs AI steps directly when the player acts; do not display pre-turn estimates or caps—actual charges are shown in the platform card operation records |
-| `game.turn.resume({ manual: true })` | Rechecks a paid turn whose delivery outcome was uncertain after the player clicks to verify |
-| `game.turn.stop()` | For a stop button of your own: stops the call on its way, which is charged for what it used, and sends nothing after it. A step with a default move plays that move; otherwise `game.turn.retry()` goes on from the stopped step. Returns `false` when nothing is under way. If an `ai.call` ends as `unknown` (the answer was lost), make the same call again with the game unchanged: it brings the first answer back and is not charged twice |
-| `game.save.continueFromSave()` | After a turn throws `unsaved_progress` (paid turns after the save cannot be replayed, for example `replay: 'none'` steps), goes on from the save; run the turn again afterwards |
-| `game.save.restore()`, `game.save.startNew()`, `game.save.checkpoint()` | Load the current chat's save, start a fresh run, or write a checkpoint |
-| `game.assets.url(key)`, `game.assets.preload(group)` | Look up an asset URL from the manifest or preload a group of assets |
-| `game.locked` | Indicates the core locked progress due to a newer save or unverified state |
-| `TURN_ERROR_CODES` | Codes on errors `game.turn.run()` throws (`err.code`); `err.sent === false` means the call never reached the model |
-| `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | With `{ slots: true }`: list the save slots, save a copy of the game being played, load a save into this chat's autosave, start over, delete a slot (`'legacy'` deletes 1.x saves), count the 10 slots |
-| `definition.channel` | With `{ slots: true }` on a host that has the card stream: AI seats remember through the platform, and saves, loads and new games move their memory with the game (see the FAQ) |
+| `game.state` | The current state. Read it only. |
+| `game.dispatch(name, args)` | Runs a command and returns `{ ok, error }`. |
+| `game.on(event, fn)` | Listens for an event and returns a function that stops listening. `state:change` fires after the state changes or a save is loaded. Events returned by commands arrive the same way. |
+| `game.locked` | Why progress is locked, or an empty value when it is not. |
+| `game.log()`, `game.replay(log)`, `hashState(state)` | Export the command log, replay it and compare states, for tracking down problems. |
 
-For full integration details, see the [Integration guide](./AGENTS.md) and [TypeScript types](../../contracts/game.d.ts).
+### AI turns
 
-## FAQ
+| Member | Description |
+|---|---|
+| `await game.turn.run([{ step, input }])` | Runs 1 to 16 steps and returns `{ rows, charged }`. The `status` of each row is `applied` (done), `fallback` (the fallback result was used instead), `failed`, `stopped` or `unknown` (the result is not known yet). |
+| `game.turn.stop()` | Stops the AI while it is running. What was already generated is charged in credits by usage. |
+| `game.turn.retryable()`, `game.turn.retry()` | Check for failed steps and run them again. Finished steps are not repeated. |
+| `game.turn.pending()`, `game.turn.resume({ manual: true })` | Check for steps whose result is not known yet, and verify them when the player presses a button. |
 
-**Why does replaying the same log produce a different result?**
-All state and command arguments must be JSON-serializable. Whenever a rule needs randomness, use `ctx.rng` instead of `Math.random()` so replays stay deterministic.
+### Saves and assets
 
-**What does a paid AI turn require, and what if the result is uncertain?**
-Paid turns require writable saves, verified progress for the current chat, and the SDK features used by that step. If delivery is uncertain, keep the unconfirmed state and call `game.turn.resume({ manual: true })` when the player asks to recheck.
+| Member | Description |
+|---|---|
+| `await game.save.restore()` | Loads the save of this chat. Returns `true` when one is loaded. |
+| `game.save.startNew(seed?, { replace })` | Starts a new game. From your own “New game” button, pass `replace: true` so that it replaces the existing save. |
+| `await game.save.checkpoint()` | Saves and returns `{ ok, reason }`. AI turns save by themselves; the player’s own actions don’t, so call it at moments such as clearing a stage or ending a turn. |
+| `await game.save.restorable()` | Whether the game can be picked up again from the chat history: `true`, `false`, or `null` when it is not certain. Available from 1.9.12; the official version 1.9.11 does not have it yet. Show a restore button only when it is `true`, and call `game.save.restore(undefined, { manual: true })` when it is pressed. |
+| `game.save.continueFromSave()` | When `unsaved_progress` appears, continues from the save instead. |
+| `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | Multiple save slots: list, save a copy, load, start new, delete and check usage. `slots` must be on. |
+| `game.assets.url(key)`, `game.assets.preload(group)` | Get the URL of an asset, or load a group of assets ahead of time. |
 
-**How do I keep hidden game information out of the AI's context?**
-Leave secrets out of model inputs. For steps involving hidden data, set `replay: 'none'` and pass only the fields the AI is supposed to know.
+For details on save slots, the memory of multiple AIs and verification after a dropped connection, see the [development notes](https://github.com/hearthroom/components-community/blob/main/components/game-core/AGENTS.md) (in English).
 
-**What should the UI do when `game.locked` is set?**
-This means the core detected newer progress or could not verify the save. Ask the player in plain text to reload the page, or leave and reopen the card.
+## Errors
 
-**Does this component render any visuals?**
-No. Build your UI with plain HTML/DOM, or pair it with `official/engine-phaser` (2D) or `official/engine-three` (3D).
+A command that breaks the rules does not throw. `game.dispatch` returns `{ ok: false, error }`:
 
-**What happens to old saves if I replace my card's game?**
-Saves belong to the game `id` in your definition. If you give the card a game with a different `id`, saves from the old game are ignored and the new game's first save overwrites them. Keep the same `id` (and raise `saveVersion` with `migrate`) when you want players to keep their progress.
+| `error` | Cause and fix |
+|---|---|
+| `Unknown command` | The command name is misspelled or is not in `commands`. |
+| `Command source is unavailable` | `sources` does not list this source, for example a command for the AI without `model`. |
+| `Command arguments do not match the schema` | The arguments do not match `schema`. |
+| The string you wrote in `validate` | The rules do not allow it. You can show it to the player as it is. |
+| `Command must return an array of typed events`, `Expected a JSON value` | `apply` did not return an array of events, or the state holds something that cannot be turned into JSON. |
 
-**How do AI seats remember without the save holding their history? (1.3.0)**
-Give the definition `channel` (for a table game, `tableChannel()` from `community/multi-context-table` 1.4.0) and use `{ slots: true }`. Before each AI call the core writes what the game recorded since into the conversation's card stream, and each seat's context reads its part from there. `saveAs` pins the stream in the copy, `load` brings every seat back to that save (a save from another chat, or one whose pin was pushed out, starts the seats fresh from the game's own record), a new game starts an empty stream, and deleting or overwriting a save drops its pin, so nothing no save points at is kept. A seat whose history no longer fits its model is refused before anything is charged, with `row.reason === 'context_full'`. On a host without the stream nothing changes.
+`game.turn.run` and `retry` throw when they fail. Tell the cases apart with `err.code`. `err.sent === false` means this step never reached the AI.
 
-**How do save slots work?**
-Pass `createGame(definition, sdk, { slots: true })`. Each chat plays one slot, its autosave, written every turn. `game.slots.saveAs()` copies that game into another slot that later turns never change; `game.slots.load(key)` copies a save back into this chat's autosave, so the save can be loaded again, from any chat. Saves are compressed, one game per slot, 10 slots per card. Old 1.x saves are listed as one row the player can delete; they cannot be continued. Without the option nothing changes. `game-turn-ux` draws a ready-made panel with `renderSlots`. `{ slots: { label: (state) => 'Day 2, night' } }` names the game from its state at every save, so the autosave and the copies made from it read that and not a turn number. `{ slots: { max: 8 } }` stops taking new slots once the card uses 8 save keys, its own keys included; `usage()` and the full state follow it, and slots already there stay usable. Up to 8 leaves room to take a call back when its page goes away with every slot taken. Tell players before you lower it on a published card. If a paid result was lost, or the last chat reply was deleted or rewritten, a game may refuse to go on: the player reloads the page, then loads another save or starts a new game, and plays on in the same chat. The autosave of the game that stopped cannot be continued, so suggest saving a copy now and then. A game that cannot go on can be replaced this way for two minutes after the page opens; past that, `load()` and `startNew()` are refused, so ask the player to reload once more and load right away. A game that can go on has no such limit. While a result is still awaited, the player retries first.
+| `err.code` | Cause and fix |
+|---|---|
+| `BUSY` | The previous step is still running. Disable the buttons while it runs. |
+| `not_ready` | No save has been loaded and no new game started. Finish `restore()` or `startNew()` first. |
+| `invalid_plan` | The step name does not exist, or the number of steps is not between 1 and 16. |
+| `capability_missing` | This card or chat cannot use AI or saves. Check `err.data.capability`. |
+| `save_unavailable`, `save_over_budget` | The save cannot be read or written, or this game is too large. In the second case, ask the player to delete saves they no longer need. |
+| `conversation_changed` | The player switched chats, so this step is discarded. |
+| `newer_progress` | From 1.9.12. Another tab has newer progress, so this step was not sent. Ask the player to reload the page. |
+| `unsaved_progress` | The progress made after the save cannot be picked up again. Let the player press a button that calls `game.save.continueFromSave()`. |
+| `slots_full`, `slot_busy`, `slot_unreadable` | The save slots are full, that slot still has a result that is not settled, or that slot cannot be read. |
+
+When `game.locked` has a value, ask the player to reload the page. If you would rather not build these messages yourself, install `community/game-barrier` and `community/game-turn-ux`.
+
+If `conflicting sources for game-core` appears during installation, the card already has the official version. The card has not been changed and works as before. Only one of the two can be kept.
+
+## Limits and FAQ
+
+**Why are some steps missing after a reload, or why is the game back at the start?**
+`game.save.checkpoint()` wasn’t called after the player’s actions. In games with frequent input, don’t save every time: save after about 2 seconds of inactivity, or about every 10 seconds while input keeps coming, because the platform limits writes per minute. Also, `await game.save.restore()` when the page opens, and start a new game only if it returns `false`.
+
+**Why does replaying the same log give a different result?**
+The rules use `Math.random()` or the current time. Use `ctx.rng` for randomness, and pass the time in as a command argument.
+
+**Can the AI see hidden information?**
+The AI sees only what `vars` returns, so do not put the answer there. When the arguments of a step are themselves secret, also add `replay: 'none'`.
+
+**What happens to old saves if I change the game `id`?**
+They cannot be read, because it counts as a different game. If you only change the rules or the shape of the state, keep `id`, raise `saveVersion` and provide `migrate`.
+
+**If the save is gone, can the game be picked up again from the chat history?**
+Sometimes. The progress has to be fully worked out from the records of the AI turns. Commands made after the last AI turn, and steps set to `replay: 'none'`, are not in those records.
+
+**How many save slots are there?**
+10 per card, one game per slot. `saveAs()` stores a copy that later turns do not change. `load()` replaces the game being played in this chat.

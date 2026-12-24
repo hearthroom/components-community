@@ -12,12 +12,29 @@
 
 ## 安装
 
-已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
+要加进现有的卡片，先安装组件，它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/map-render --dir my-game
 hearthroom media manifest my-game
 ```
+
+接着设置三个文件。每张卡片只要做一次，之后再装别的组件不用重做。
+
+1. `rules.json`：没有这个文件，就用最小示例里的整份内容；已经有的话，把 `game-launch` 那条加进 `rules`，并把 `pageMode` 设为 `sandbox`。原来是 `classic` 的话，改完要再看一遍原有的样式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有备选开场白时，每一条都要加。
+3. `assets/game/main.mjs`：放你的代码，写法照最小示例。示例里还有 `contexts/` 的文件或 `card.json` 的工具时，也要一起放进来。
+
+三个文件放好后，更新素材清单再打开预览。之后 `assets/` 里的文件有增减或修改，也要重做这一步：
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+出现 `Cannot read properties of undefined (reading 'url')`，就是素材清单还没更新。开场白露出 `⟦hearthroom-game-launch⟧` 时，先看 `rules.json` 有没有 `game-launch` 那条，再更新素材清单。检查现有的卡片用 `hearthroom card check`；`game check` 只适用于 `game init` 建的卡。
+
+还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
 ## 最小示例
 
@@ -91,6 +108,8 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
+打开终端里显示的网址就能看到画面，按 Ctrl-C 结束预览。
+
 **会看到什么**：三块不同颜色的地区。点其中一块，下方显示它的名字；可以拖动，也可以用滚轮或双指缩放。
 
 ## API
@@ -117,7 +136,7 @@ hearthroom game preview my-game --serve
 | 成员 | 说明 |
 |---|---|
 | `fit('all' 或地区代号数组)` | 把镜头移到刚好看得到。 |
-| `zoom(倍率, x?, y?)` | 缩放，小于 1 是放大。 |
+| `zoom(倍率, x?, y?)` | 缩放。`zoom(0.5)` 放大到两倍，`zoom(2)` 缩小成一半。 |
 | `getCamera()`、`setCamera({ x, y, w })` | 读写镜头位置。 |
 | `pick(x, y)` | 这个位置是哪个地区，返回代号数组。 |
 | `render()` | 重画一次。颜色改变后要自己调用。 |

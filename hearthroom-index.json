@@ -3,7 +3,7 @@
   "components": [
     {
       "id": "community/adv-kit",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -26,7 +26,7 @@
     },
     {
       "id": "community/ai-judge",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -49,7 +49,7 @@
     },
     {
       "id": "community/ai-narrator",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -72,7 +72,7 @@
     },
     {
       "id": "community/ai-player-roster",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -95,7 +95,7 @@
     },
     {
       "id": "community/beat-pager",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -132,7 +132,7 @@
     },
     {
       "id": "community/chat-check-roll",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -169,7 +169,7 @@
     },
     {
       "id": "community/chat-state-sync",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -204,7 +204,7 @@
     },
     {
       "id": "community/context-kit",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -301,7 +301,7 @@
     },
     {
       "id": "community/engine-phaser",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "kind": "engine-adapter",
       "engine": "phaser",
       "title": {
@@ -324,7 +324,7 @@
     },
     {
       "id": "community/engine-three",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "kind": "engine-adapter",
       "engine": "three",
       "title": {
@@ -347,7 +347,7 @@
     },
     {
       "id": "community/game-barrier",
-      "version": "1.3.2",
+      "version": "1.3.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -370,7 +370,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.9.13",
+      "version": "1.9.14",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -393,7 +393,7 @@
     },
     {
       "id": "community/game-flow-shell",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -431,7 +431,7 @@
     },
     {
       "id": "community/game-fsm",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -468,7 +468,7 @@
     },
     {
       "id": "community/game-hud-kit",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -491,7 +491,7 @@
     },
     {
       "id": "community/game-juice",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -536,7 +536,7 @@
     },
     {
       "id": "community/game-rng-kit",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -573,7 +573,7 @@
     },
     {
       "id": "community/game-turn-ux",
-      "version": "1.13.4",
+      "version": "1.13.5",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -596,7 +596,7 @@
     },
     {
       "id": "community/map-render",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -619,7 +619,7 @@
     },
     {
       "id": "community/multi-context-table",
-      "version": "1.5.2",
+      "version": "1.5.3",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -642,7 +642,7 @@
     },
     {
       "id": "community/particle-fx",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -687,7 +687,7 @@
     },
     {
       "id": "community/rpg-sheet-kit",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -710,7 +710,7 @@
     },
     {
       "id": "community/sfx-synth",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -753,7 +753,7 @@
     },
     {
       "id": "community/template-harbor",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "kind": "template",
       "engine": "none",
       "title": {
@@ -776,7 +776,7 @@
     },
     {
       "id": "community/virtual-input",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -799,7 +799,7 @@
     },
     {
       "id": "community/wait-stage",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {

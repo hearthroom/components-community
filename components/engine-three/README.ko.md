@@ -1,101 +1,222 @@
-# Three.js 3D 씬 엔진
+# Three.js 3D 엔진
 
-이 컴포넌트(`community/engine-three`)를 쓰면 웹에서 가장 널리 쓰이는 3D 그래픽 라이브러리인 Three.js로 전체 화면 3D 씬을 만들 수 있어요. 점수, 규칙, 저장은 `official/game-core`가 맡고, Three.js는 상태에 맞춰 도형과 이미지 텍스처 오브젝트를 배치하며 클릭을 조작 명령으로 바꿔요. 렌더러, 카메라, 클릭 선택, GPU 리소스 정리를 알아서 관리하며, 브라우저가 WebGL 컨텍스트를 잃어도 자동으로 복구해요.
+Three.js 라이브러리로 카드 안에 3D 장면을 그려요. Three.js는 이미 들어 있어서 따로 내려받지 않아도 돼요. 캔버스 크기, 프레임마다 하는 갱신, 물체 누르기, 탭이 백그라운드로 가면 일시 정지하기, 나갈 때 리소스 해제하기는 이 컴포넌트가 처리해요.
 
-`dist/index.mjs` 하나에 Three.js r187과 연동 래퍼가 함께 묶여 있어요. 바로 플레이할 수 있는 항구 예제 화면(`dist/templates/harbor.mjs`에서 `harborScene`과 항구 게임 정의를 내보냄, 자세한 내용은 `community/template-harbor` 참고)도 들어 있어요.
+장면에 무엇을 둘지, 카메라를 어떻게 놓을지는 직접 작성한 코드가 정해요. glTF, FBX 같은 3D 모델 파일은 불러올 수 없고, 카메라를 돌리는 기능도 없어요.
 
-**언제 쓰나요**: 도형과 이미지 텍스처로 꾸미는 3D 보드, 지도, 작은 씬에 잘 맞아요. 2D 게임은 `community/engine-phaser`를 쓰세요. 외부 3D 모델 파일 불러오기는 아직 지원하지 않으니 캐릭터 모델이 필요하면 2D 이미지나 텍스처 평면을 활용하세요.
+**언제 쓰나요**: 입체 장면이 필요한 전체 화면 게임에 알맞아요. 2D 화면만 필요하면 `community/engine-phaser` 쪽이 더 가벼워요. 3D 모델을 가져오거나 완전한 게임 편집기가 필요하면 `community/engine-godot` 컴포넌트를 쓰세요.
 
-![community/engine-three로 렌더링한 3D 항구 예제 화면](media/harbor-3d.webp)
+![engine-three 컴포넌트로 만든 항구 미니게임. 배, 화물 상자, 등대가 있어요](media/harbor-3d.webp)
 
-*`community/engine-three`로 렌더링한 3D 항구 예제 화면*
+*engine-three 컴포넌트로 만든 항구 미니게임. 배, 화물 상자, 등대가 있어요*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `official/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-three@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `engine/three`)을 붙여 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const { THREE, createThreeAdapter } = await import(url('engine/three'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const scene = {
-  async create(ctx) {
-    ctx.camera.position.set(0, 8, 8);
-    ctx.camera.lookAt(0, 0, 0);
-    ctx.scene.add(new THREE.HemisphereLight(0xffffff, 0x335577, 2));
-    const map = await ctx.texture('crate');            // 에셋 매니페스트의 키 이름
-    if (!ctx.active()) return;                         // 불러오는 도중 플레이어가 나감
-    ctx.box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map }));
-    ctx.scene.add(ctx.box);
-  },
-  pick(ctx, hits) { if (hits.length) ctx.dispatch('open', {}); },
-  onEvents(ctx, events) { for (const e of events) if (e.type === 'box:opened') ctx.box.rotation.y += 1; },
-};
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-sdk.stage.open('full');
-const adapter = createThreeAdapter({ THREE, sdk, scene });
-await adapter.mount(sdk.stage.el(), game);
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/engine-three --dir my-game
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `official/game-core`의 `createGame`으로 만든 인스턴스예요.
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { THREE, createThreeAdapter } = await use('engine-three');
+
+  const game = createGame({
+    id: 'three-demo',
+    saveVersion: 1,
+    initial: () => ({ turns: 0 }),
+    commands: {
+      spin: {
+        description: 'Turn the box',
+        schema: { type: 'object', additionalProperties: false },
+        apply(state) {
+          state.turns += 1;
+          return [{ type: 'box:spun' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  let box;
+  const scene = {
+    create(ctx) {
+      ctx.scene.background = new THREE.Color('#1b2238');
+      ctx.scene.add(new THREE.HemisphereLight('#ffffff', '#445577', 3));
+      ctx.camera.position.set(4, 4, 8);
+      ctx.camera.lookAt(0, 0, 0);
+      box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: '#ff6b8f' }));
+      box.rotation.y = game.state.turns * Math.PI / 4;
+      ctx.scene.add(box);
+    },
+    pick(ctx, hits) {
+      if (hits.length && ctx.dispatch('spin', {}).ok) game.save.checkpoint();
+    },
+    update(ctx, dt) {
+      const target = game.state.turns * Math.PI / 4;
+      box.rotation.y += (target - box.rotation.y) * Math.min(1, dt * 8);
+    },
+  };
+
+  sdk.stage.open('full');
+  const view = document.createElement('div');
+  view.style.height = '100dvh';
+  sdk.stage.el().append(view);
+  await createThreeAdapter({ THREE, sdk, scene }).mount(view, game);
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. `manifest`는 에셋 목록이고, `game-core`에 넘겨요. `game-core`는 새 카드를 만들 때 이미 설치돼 있어요.
+
+`create` 함수에서 조명, 카메라, 물체를 배치해요. 플레이어가 화면을 누르면 `pick` 함수가 호출되고, `update` 함수는 프레임마다 호출돼서 애니메이션에 써요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 짙은 파란색 배경에 분홍색 상자가 하나 보여요. 누르면 45도 돌아가요. 새로고침해도 마지막 각도 그대로예요.
 
 ## API
 
-### `createThreeAdapter(options)`
+### `createThreeAdapter({ THREE, sdk, scene, options })`
 
-씬 정의와 환경 SDK를 연결한 Three.js 컨트롤러를 만들어요.
-
-| 매개변수 | 필수 | 설명 |
-|---|---|---|
-| `THREE` | 예 | `engine/three`에서 불러온 Three.js 객체 |
-| `sdk` | 예 | 게임 환경에서 제공하는 SDK 객체 |
-| `scene` | 예 | 씬 라이프사이클 콜백 객체(아래 표 참고) |
-| `options` | 아니오 | `options.renderer`는 `WebGLRenderer`로 전달되고, `options.fov`는 카메라 시야각(기본값 `50`)을 설정해요 |
-
-### `scene` 콜백
-
-| 함수 | 호출 시점 |
+| 옵션 | 설명 |
 |---|---|
-| `create(ctx)` | 필수. `ctx.game.state`에 맞춰 3D 씬을 구성해요 |
-| `update(ctx, dt)` | 매 프레임 실행되며 `dt`는 이전 프레임과의 초 단위 간격(최대 `0.1`)이에요 |
-| `onEvents(ctx, events)` | 명령 실행으로 발생한 이벤트 목록을 받아요 |
-| `rebuild(ctx, state)` | 불러오기, 되감기, 대화 전환 후 복원될 때 실행돼요. 생략하면 씬을 비우고 `create`를 다시 호출해요 |
-| `pick(ctx, hits, event)` | 클릭 시 레이캐스트 적중 결과와 함께 호출돼요. 여기서 조작 명령을 보내세요 |
-| `key(ctx, event)` | 캔버스에 포커스가 있을 때 키를 누르면 호출돼요 |
-| `resize(ctx, width, height)` | 화면 크기가 바뀔 때 호출돼요(CSS 픽셀) |
-| `dispose(ctx)` | 정리 직전에 직접 만든 리소스를 해제할 때 호출돼요 |
+| `THREE` | 필수예요. 이 컴포넌트가 내보내는 것을 쓰세요. |
+| `scene` | 필수예요. 직접 만드는 장면이고, 아래 표를 보세요. |
+| `sdk` | 넘겨 두면 플레이어가 화면을 닫을 때 장면을 자동으로 정리해요. |
+| `options.fov` | 카메라 시야각이에요. 기본값은 50도예요. |
+| `options.renderer` | Three.js 렌더러에 넘기는 설정이에요. 예: `{ alpha: true }` |
 
-`ctx`에는 `THREE`, `scene`, `camera`, `renderer`, `game`, `adapter`, `dispatch(name, args)`, `url(key)`, `texture(key)`(같은 이미지 텍스처는 한 번만 로드), `audio(key)`(코어가 미리 불러온 오디오 디코딩), `active()`(이번 마운트가 끝나면 `false` 반환)가 들어 있어요.
+`scene`에서는 `create`만 필수예요.
 
-### 반환 객체 멤버
-
-| 메서드 | 설명 |
+| 함수 | 호출되는 때 |
 |---|---|
-| `mount(el, game)` | 지정한 컨테이너 요소 `el` 안에서 Three.js를 시작해요 |
-| `unmount()` | Three.js를 종료하고 GPU 리소스를 해제해요 |
-| `pause()`, `resume()` | 렌더링 루프와 오디오를 멈추거나 재개해요 |
-| `resize()` | 캔버스 크기를 현재 컨테이너에 맞춰 즉시 조정해요 |
-| `setMuted(on)` | 음소거를 전환해요 |
+| `create(ctx)` | 시작할 때 장면을 만들어요. `async` 함수여도 돼요. |
+| `update(ctx, dt)` | 프레임마다 호출돼요. `dt` 값은 이전 프레임부터 지난 초이고, 최대 0.1이에요. |
+| `pick(ctx, hits, event)` | 플레이어가 화면을 눌렀을 때예요. `hits` 값은 누른 결과로 가까운 순서이고, 물체는 `hits[0].object`에 있어요. 빈 곳을 누르면 빈 배열이에요. |
+| `onEvents(ctx, events)` | 게임 상태가 바뀌면 이번에 일어난 이벤트를 받아요. |
+| `resize(ctx, width, height)` | 화면 크기가 바뀔 때예요. 시작할 때도 한 번 호출돼요. |
+| `key(ctx, event)` | 캔버스에 포커스가 있을 때 키를 누르면 호출돼요. |
+| `rebuild(ctx, state)` | 저장을 불러오거나 그리기가 중단됐다가 복구된 뒤예요. 작성하지 않으면 장면을 비우고 `create` 함수를 다시 호출해요. |
+| `dispose(ctx)` | 끝날 때 직접 만든 것을 해제해요. |
 
-## 자주 묻는 질문
+`ctx` 객체에 들어 있는 것은 다음과 같아요.
 
-**씬 안에서 `game.state`를 직접 바꿔도 되나요?**
-직접 바꾸지 말고 `ctx.dispatch(name, args)`로 명령을 보내세요. 상태를 직접 건드리면 리플레이 결과와 화면이 달라질 수 있어요.
+| 멤버 | 설명 |
+|---|---|
+| `scene`, `camera`, `renderer`, `THREE` | Three.js의 장면, 카메라, 렌더러예요. |
+| `game`, `dispatch(name, args)` | 게임, 그리고 플레이어의 행동을 보내는 함수예요. |
+| `await texture(key)` | 이미지를 텍스처로 불러와요. `key` 값은 에셋 목록에 있는 이름이에요. |
+| `await audio(key)`, `listener` | 효과음을 불러와요. 재생할 때는 `new THREE.Audio(ctx.listener).setBuffer(buffer).play()` 코드를 써요. |
+| `url(key)`, `active()` | 에셋 주소, 그리고 이 장면이 아직 있는지예요. |
 
-**텍스처를 비동기로 불러오는 도중에 플레이어가 나가면 어떻게 하나요?**
-`await` 다음에는 `if (!ctx.active()) return;`으로 마운트가 살아 있는지 확인한 뒤 씬을 다루세요.
+반환되는 객체는 다음과 같아요.
 
-**모바일 3D 씬의 성능 기준은 어떻게 되나요?**
-드로잉 버퍼는 최대 240만 픽셀, 기기 픽셀 비율은 최대 2로 제한돼요. 모바일에 맞게 가볍게 구성하세요(항구 예제는 드로 콜 24회, 삼각형 2만 개 이하로 유지해요).
+| 멤버 | 설명 |
+|---|---|
+| `await mount(element, game)` | 시작해요. 요소에는 높이가 있어야 해요. |
+| `unmount()` | 끝내고 리소스를 해제해요. 그 뒤에 `mount` 함수를 다시 호출할 수 있어요. |
+| `pause()`, `resume()` | 화면 갱신을 일시 정지하고 다시 시작해요. 소리는 멈추지 않아요. |
+| `setMuted(on)`, `muted` | 음소거예요. |
+| `resize()`, `renderer` | 크기를 바로 다시 재는 함수와 현재 렌더러예요. |
 
-**게임을 닫거나 WebGL 컨텍스트가 끊기면 리소스가 자동으로 정리되나요?**
-네. 페이지가 숨겨지거나 WebGL 컨텍스트가 끊기면 자동으로 일시 정지하고, 복구되면 씬을 다시 만들어요. `stage:close`와 `dispose` 시 지오메트리, 머티리얼, 텍스처, 렌더러를 모두 해제해요.
+항구 장면 템플릿도 `dist/templates/harbor.mjs` 파일로 함께 들어 있어요. `use('engine-three', 'dist/templates/harbor.mjs')` 코드로 불러오면 `harborScene` 함수를 내보내요.
 
-**직접 만든 닫기 버튼으로 닫았더니 정리가 안 돼요.**
-`sdk.stage.close()`를 직접 호출하면 `stage:close` 이벤트가 전달되지 않아요. `community/game-barrier`의 닫기 버튼을 쓰고, 레이아웃이 바뀔 때는 `adapter.resize()`를 호출하세요.
+## 오류 처리
+
+| 메시지 또는 증상 | 원인과 해결 |
+|---|---|
+| `createThreeAdapter: THREE is required` | `THREE` 객체를 넘기지 않았어요. |
+| `createThreeAdapter: scene.create is required` | 장면에 `create` 함수가 없어요. |
+| `Error creating WebGL context` | 플레이어의 기기가 3D를 표시하지 못해요. `mount`에서 난 오류를 잡고 대신 글로 안내하세요. |
+| `Scene closed` | 이미지나 소리를 다 불러오기 전에 플레이어가 나갔어요. 오류를 잡기만 하면 되고, 따로 처리할 것은 없어요. |
+| 이미지 불러오기 실패 | `ctx.texture()` 함수가 오류를 내고, 잡지 않으면 장면 전체가 열리지 않아요. `try`로 잡고 단색으로 바꾸세요. |
+| 화면이 온통 검정 | 조명이 없거나 카메라가 아직 원점에 있어요. 조명을 추가하고 `ctx.camera.position` 값을 설정하세요. |
+
+`ctx.dispatch()` 함수는 오류를 내지 않아요. 행동을 쓸 수 없으면 `{ ok: false, error }` 값을 돌려줘요.
+
+**예전 카드를 업데이트할 때 `conflicting sources for game-core` 메시지가 나오면**: 1.0.3 이하 버전은 커뮤니티 버전 코어를 써서 지금의 코어와 함께 설치할 수 없어요. 아래 세 줄을 순서대로 실행하면 돼요. 실행하기 전까지는 카드가 바뀌지 않아 그대로 쓸 수 있어요.
+
+```sh
+hearthroom component remove community/engine-three --dir my-game
+hearthroom component remove community/game-core --dir my-game
+hearthroom component add community/engine-three --dir my-game
+```
+
+## 제한과 자주 묻는 질문
+
+**3D 모델 파일을 불러올 수 있나요?**
+아니요. 이미지와 소리를 불러오는 기능만 있어요. `THREE`에 내장된 도형을 조합하거나 Godot 엔진을 쓰세요.
+
+**보이지 않는 물체가 왜 눌리나요?**
+Three.js는 숨긴 물체도 함께 계산해요. `pick` 함수에서 `hit.object.visible` 값을 먼저 확인하세요.
+
+**자동으로 해제되는 것은 무엇인가요?**
+장면에 남아 있는 도형, 재질, 텍스처와 `ctx.texture()`로 불러온 이미지예요. 이미 장면에서 뺀 물체, 배경 텍스처, 재생 중인 소리는 `dispose`에서 직접 처리해야 해요.
+
+**휴대전화에는 너무 무겁지 않나요?**
+해상도는 최대 2배이고 화면 전체는 240만 픽셀을 넘지 않게 자동으로 낮춰요. 화면에 변화가 없어도 계속 다시 그리니, 물체를 너무 많이 두지 마세요.
+
+**`game-core` 없이 써도 되나요?**
+네. `on` 함수가 있는 객체를 넘기면 시작할 수 있어요: `mount(element, { on: () => () => {} })`. `ctx.texture`, `ctx.audio`, `ctx.url`, `ctx.dispatch`를 쓰려면 `assets`와 `dispatch`도 넣어야 해요.
+
+**플레이어가 화면을 닫은 뒤에는 어떻게 다시 돌아오나요?**
+장면은 이미 정리됐으니 돌아오는 입구를 직접 만들어야 해요. 스테이지를 다시 열고 `mount` 함수를 한 번 더 호출하세요. `community/game-barrier` 컴포넌트에는 바로 쓸 수 있는 ‘게임으로’ 버튼이 있어요.

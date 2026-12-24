@@ -1,154 +1,260 @@
 # AI 回合狀態條
 
-這個組件（`community/game-turn-ux`）把 AI 回合的各種狀態（思考中、輸入未完成、冷卻倒數、積分不足、模型不支援工具、需核對進度、進度鎖定與執行失敗）整理成一條固定放在內容區最上方的狀態條。待命（`ready`）時完全隱藏；出現時只用一句話告訴玩家現在發生了什麼，並自動附上對應操作按鈕（狀態不明時顯示「核對進度」、可重試失敗顯示「重試」、有換模型入口時顯示「換模型」，傳入 `onSkip` 時一併顯示「跳過」）。
+用 `game-core` 做的遊戲裡，AI 行動時顯示一行狀態：誰在思考、還要等幾秒、為什麼失敗，以及重試和換模型的按鈕。沒事的時候它會隱藏。
 
-狀態條不顯示金額或試算，實際花費以畫面上方的「紀錄」為準。五種語言（繁、簡、英、日、韓）皆已內建，配色自動跟隨對話頁主題。
+它也會處理失敗：暫時的問題先自動重試，頁面重新打開時核對上次沒收到結果的回合，不會重複扣積分。AI 要做什麼、輪到誰，由你的遊戲決定。
 
-**什麼時候用**：適合有 AI 步驟、需要把執行中、冷卻倒數與失敗結果清楚呈現給玩家的遊戲卡。搭配 `official/game-core` 使用；如果卡片完全沒有 AI 呼叫步驟，就不需要裝。
+**什麼時候用**：用 `official/game-core` 跑 AI 回合的遊戲。等待時想顯示短句和小互動，用 `community/wait-stage`。遊戲裡沒有 AI 回合就不需要它。
 
-![使用 community/game-turn-ux 在內容區上方呈現的 AI 回合狀態條](media/preview.webp)
+![用 game-turn-ux 顯示的三種狀態：思考中、倒數、失敗後可以重試或換模型](media/cover.webp)
 
-*使用 `community/game-turn-ux` 在內容區上方呈現的 AI 回合狀態條*
+*用 game-turn-ux 顯示的三種狀態：思考中、倒數、失敗後可以重試或換模型*
 
 ## 安裝
+
+要加進現有的卡片，先安裝組件，它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/game-turn-ux --dir my-game
 hearthroom media manifest my-game
 ```
 
-安裝時會一併帶上 `official/game-core`。跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `turn-ux`）。
+接著設定三個檔案。每張卡片只要做一次，之後再裝別的組件不用重做。
+
+1. `rules.json`：沒有這個檔案，就用最小範例裡的整份內容；已經有的話，把 `game-launch` 那條加進 `rules`，並把 `pageMode` 設成 `sandbox`。原本是 `classic` 的話，改完要再看一次原有的樣式。
+2. `welcome.md`：加一行 `⟦hearthroom-game-launch⟧`，玩家看不到它。有備選開場白時，每一則都要加。
+3. `assets/game/main.mjs`：放你的程式，寫法照最小範例。範例裡還有 `contexts/` 的檔案或 `card.json` 的工具時，也要一起放進來。
+
+三個檔案放好後，更新素材清單再打開預覽。之後 `assets/` 裡的檔案有增減或修改，也要重做這一步：
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+出現 `Cannot read properties of undefined (reading 'url')`，就是素材清單還沒更新。開場白露出 `⟦hearthroom-game-launch⟧` 時，先看 `rules.json` 有沒有 `game-launch` 那條，再更新素材清單。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
+
+還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 
 ## 最小範例
 
-```js
-const { createTurnUx } = await import(url('turn-ux'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const turnUx = createTurnUx({
-  game,
-  sdk,
-  barrier: true,                                      // 與 community/game-barrier 並用時避免重複顯示鎖定條
-  onStatusChange: (state) => {
-    playButton.disabled = ['running', 'needs_reconcile', 'locked', 'rate_limited'].includes(state.status);
-  },
-  onSwitchModel: () => roster.pickModel(currentSeatId), // 選填：只換失敗那一席的模型
-  onSkip: () => playRulebookFallback(currentSeatId),    // 選填：不傳就不顯示「跳過」鍵
-});
+**1. 建一張新卡，並安裝組件。**
 
-const removeBanner = turnUx.renderBanner(document.querySelector('#content'));
-
-playButton.onclick = async () => {
-  await turnUx.execute(steps).catch(() => {});
-};
-
-// 離開時清理：removeBanner(); turnUx.dispose();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/game-turn-ux --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createTurnUx } = await use('game-turn-ux');
+
+  const game = createGame({
+    id: 'turn-demo',
+    saveVersion: 1,
+    initial: () => ({ coins: 10 }),
+    commands: {
+      collect: {
+        description: 'Take one coin',
+        sources: ['player', 'model'],
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.coins > 0 ? null : 'No coins left'),
+        apply(state) {
+          state.coins -= 1;
+          return [{ type: 'coin:taken' }];
+        },
+      },
+    },
+    steps: {
+      slime: { version: 1, channel: 'context', context: 'starter', tool: 'collect', vars: (state) => ({ coins: state.coins }) },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><button style="min-height:44px"></button>';
+  const [slot, button] = root.children;
+
+  const render = () => {
+    button.textContent = `拿一枚金幣 · 還剩 ${game.state.coins}`;
+    button.disabled = ux.getState().status !== 'ready' || game.state.coins === 0;
+  };
+  const ux = createTurnUx({ game, sdk, onStatusChange: () => queueMicrotask(render) });
+  ux.renderBanner(slot);
+  game.on('state:change', render);
+  render();
+
+  button.onclick = async () => {
+    if (game.dispatch('collect', {}).ok) await game.save.checkpoint();
+    if (game.state.coins > 0) await ux.execute([{ step: 'slime', actorLabel: '史萊姆' }]);
+  };
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。`manifest` 是素材清單，交給 `game-core` 使用。`game-core` 在建新卡時就已經裝好。
+
+`steps` 登記 AI 可以做的一步：`context` 是 `my-game/contexts/` 裡的 AI 設定檔，`tool` 是它要呼叫的指令，`vars` 是給它看的資料。範例用的 `starter` 和 `collect` 是建新卡時就有的；換成自己的指令時，`card.json` 的 `tools` 和 AI 設定檔的 `tools` 也要寫上同樣的名稱。
+
+AI 回合一定要用 `ux.execute()` 執行。直接呼叫 `game.turn.run()`，狀態列不會有反應。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+打開終端機印出的網址就能看到畫面，按 Ctrl-C 結束預覽。
+
+**會看到什麼**：一顆按鈕，寫著還剩 10 枚。按一下，你拿一枚，AI 也拿一枚，剩 8 枚。本機預覽的假 AI 回得太快，看不到「思考中」；預覽指令改成 `hearthroom game preview my-game --serve --mode limited-run`，就會看到倒數和自動重試。
 
 ## API
 
 ### `createTurnUx(options)`
 
-建立回合狀態控制器並回傳凍結物件。
-
-| 參數 | 必填 | 預設值 | 說明 |
-|---|---|---|---|
-| `game` | 是 | — | `official/game-core` 建立的遊戲實例 |
-| `sdk` | 否 | `null` | 用來自動偵測玩家語系 |
-| `barrier` | 否 | `false` | 與 `community/game-barrier` 並用時設為 `true`，開頁鎖定與核對交給 `game-barrier` |
-| `onStatusChange(state)` | 否 | — | 狀態切換時呼叫，用來同步停用或啟用卡片主按鈕 |
-| `onSwitchModel(state)` | 否 | — | 玩家按下「換模型」時呼叫（例如直接接 `community/ai-player-roster` 的 `roster.pickModel(seatId)`） |
-| `onSkip(state)` | 否 | — | 失敗狀態的「跳過」鍵回調；未提供時不顯示「跳過」。回傳 `false` 可保留失敗提示 |
-| `onOpenSlots()` | 否 | — | 使用存檔格時：只剩一格或沒有空格，狀態列會在回合之間提示一次，附「查看存檔」按鈕呼叫這個函式；在這裡打開存檔面板。存檔格全滿而停住的回合也會給同一顆按鈕 |
-| `autoRetry` | 否 | `2` | AI 步驟失敗時先自動重試的次數（間隔 1 秒、3 秒）；也可傳 `{ attempts, delaysMs }`，`0` 關閉。積分不足、模型不支援工具、被拒絕的步驟不會自動重試 |
-| `autoCheck` | 否 | `true` | 頁面打開、切回前景或恢復連線時，若有一步等著核對，狀態條會自己核對，並把那一回合接著走完；不會替卡片開始下一回合。設為 `false` 則由玩家自己按。連線不穩時會再試約一分鐘（`state.rejoining`），還不行才留按鈕。需要 game-core 1.9.8 |
-| `dismissible` | 否 | `true` | 自動推進的牌桌卡可設為 `false` 隱藏關閉鈕 |
-| `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `TURN_TEXT` 裡的任一字串 |
-| `errorPrefix` | 否 | `'HR'` | 錯誤代碼的前綴，例如 `'WG'` 會顯示 `WG-SAVE-FULL` |
-
-### 回傳物件與其他匯出
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `game` | 必填 | `createGame` 建立的遊戲。 |
+| `sdk` | 無 | 用來讀玩家的語言。沒給時介面是英文。 |
+| `onStatusChange(state)` | 無 | 狀態改變時呼叫，倒數時每秒一次。用來停用操作按鈕。 |
+| `onSwitchModel(state)` | 無 | 給了才有「換模型」按鈕。裡面可以呼叫 `community/ai-player-roster` 的 `pickModel()`。 |
+| `onSkip(state)` | 無 | 給了才有「跳過」按鈕。在裡面讓遊戲繼續，例如由程式替 AI 走一步。回傳 `false` 會保留失敗訊息。 |
+| `onOpenSlots()` | 無 | 給了才有「查看存檔」按鈕，遊戲使用多個存檔格時用。 |
+| `autoRetry` | 見右 | 自動重試：`{ attempts: 2, toolFailures: 0, delaysMs: [1000, 3000] }`。`attempts` 是連線這類問題的次數，最多 5；`toolFailures` 是 AI 沒照規則行動時的次數。`false` 是全部關閉。 |
+| `autoCheck` | `true` | 打開頁面、切回分頁或恢復連線時，自動核對沒收到結果的回合。 |
+| `barrier` | `false` | 同時使用 `community/game-barrier` 時設 `true`，由它顯示進度鎖定和主對話的失敗。沒有裝就不要開，否則這些狀況不會顯示。 |
+| `dismissible` | `true` | 失敗訊息能不能關掉。 |
+| `locale`、`copy`、`slotsCopy` | 玩家的語言 | 介面語言與文字。 |
+| `errorPrefix` | `'HR'` | 錯誤代碼的開頭，大寫英文字母開頭，可含數字，最多 8 個字元。不合規定時會用 `HR`。 |
+| `seatModel(state)` | 無 | 回傳這位 AI 的模型名稱，寫進錯誤報告。 |
 
 | 成員 | 說明 |
 |---|---|
-| `renderBanner(container)` | 把狀態條插入 `container` 最上方並回傳移除函式 |
-| `renderSlots(container, { onClose, label })` | 遊戲用 `{ slots: true }` 建立時：把存檔面板（清單、另存、載入、開新局、刪除，取代或刪除前先確認）畫進 `container`，回傳移除函式 |
-| `execute(steps)` | 執行一輪 AI 步驟，依進度與結果自動切換狀態條；若 `game.turn.run` 拋錯，會先更新狀態條再把錯誤往外拋 |
-| `stop()` | 給卡片自己的停止鍵用（需要 game-core 1.7.0 以上）：停掉送出中的呼叫、自動重試前的等待和倒數。結清前狀態條顯示「停止中…」。玩家操作前不會再送；除非預設動作已把那一步走完，狀態條會顯示「重試」。沒有東西在進行時回傳 `false` |
-| `retry()` | 呼叫 `game.turn.retry()` 在同一回合安全重試失敗步驟 |
-| `switchModel()` | 執行 `onSwitchModel(state)` 或開啟平台模型選單 |
-| `skip()` | 於失敗狀態呼叫 `onSkip(state)`；除非回傳 `false`，執行後自動收起失敗條 |
-| `recheck()` | 只在結果不明的步驟有效（`state.canRecheck`）。遊戲還保留著的那一步會被確認；保留的失敗回合會改顯示「重試」。其他情況，狀態條回到 `ready`，由卡片照常開始下一回合，game-core 送出前會先核對座位。結果不明的步驟不提供「跳過」 |
-| `reconcile()` | 連線核對上一輪尚未確認的進度（玩家按下「核對進度」時呼叫；狀態條也會自己做，見 `autoCheck`）。確認後，同一回合後面確定沒送出的步驟會接著進行，照常計費；只要有一步無法確定，就停下並顯示「重試」 |
-| `refresh()` | 依本機遊戲狀態重算目前狀態條，不主動發網路請求 |
-| `setInvalid(message?)`、`clearInvalid()` | 顯示或清除卡片自訂的輸入未完成提示 |
-| `dismiss()` | 關閉目前的失敗提示，回到 `ready` |
-| `getState()`、`getRunLog()` | 讀取目前狀態物件或本次執行紀錄 |
-| `dispose()` | 停止倒數計時器並移除事件監聽 |
-| `reportText()` | 目前失敗的錯誤報告文字（沒有失敗時是空字串），可放進卡片自己的回報表單 |
-| `createTurnUxCore`、`STATUSES`、`chargeOf`、`TURN_TEXT`、`turnLocale`、`TURN_ERRORS`、`errorCode`、`VERSION` | 無介面核心與輔助工具 |
+| `renderBanner(element)` | 把狀態列放在這個元素最上方，回傳移除用的函式。 |
+| `await execute(steps)` | 執行 AI 回合，例如 `[{ step: 'slime', actorLabel: '史萊姆' }]`，可以連續好幾步。目前不能執行時回傳 `null`。 |
+| `getState()` | 目前狀態，見下表。 |
+| `await retry()`、`stop()` | 重試、停止正在跑的回合。 |
+| `await switchModel()`、`await skip()`、`dismiss()` | 等同按下對應的按鈕。 |
+| `await reconcile()`、`await recheck()`、`await continueFromSave()`、`refresh()` | 核對未確認的回合、重新檢查進度、從存檔接著玩、重新讀取狀態。 |
+| `setInvalid(message)`、`clearInvalid()` | 顯示、清除「內容還不完整」這類提示。 |
+| `renderSlots(element, { onClose, label })` | 畫出存檔面板。遊戲要用 `{ slots: true }` 建立。 |
+| `reportText()`、`getRunLog()` | 錯誤報告的文字、這次執行了哪些步驟。 |
+| `text`、`slotsText`、`locale` | 目前語言的文字。 |
+| `dispose()` | 停用。畫面要另外用 `renderBanner` 回傳的函式移除。 |
 
-## 錯誤代碼
+`getState().status`：
 
-失敗時狀態條會多一行「錯誤代碼 HR-…」，點開是錯誤詳情與「複製錯誤報告」。報告只有代碼、失敗的步驟與座位標籤、平台回的代碼、例外訊息（截短）、對話模型名稱、元件版本與時間，不含遊戲狀態、輸入或模型回覆。`errorPrefix` 可把 `HR` 換成自己的前綴（A–Z、0–9，最多 8 個字）。`community/game-barrier` 的面板用同一套代碼。狀態條顯示失敗時，`getState().error` 是 `{ key, code, step, actorLabel, raw, reason, sent, name, message, attempts }`。
+| 值 | 意思 |
+|---|---|
+| `ready` | 可以行動。 |
+| `running` | AI 正在行動。 |
+| `rate_limited` | 呼叫太頻繁，正在倒數。 |
+| `invalid_input` | 顯示你用 `setInvalid()` 給的提示。 |
+| `insufficient` | 積分不足。 |
+| `tool_unsupported` | 目前的模型不能用卡片工具，要換模型。 |
+| `needs_reconcile` | 上一步還不知道結果，按「重試」會先核對。 |
+| `locked` | 進度已經在別的頁面更新，要重新整理。 |
+| `failed_uncharged`、`failed_charged` | 失敗。前者沒有扣積分；後者有扣，或還不確定有沒有扣。 |
 
-| 代碼 | 意思 | 重試鈕 |
-|---|---|---|
-| `HR-SAVE-FULL` | 這局的存檔放不下下一步 | 無 |
-| `HR-SAVE-WRITE` | 送出前存檔沒寫進去（限頻、網路） | 有 |
-| `HR-SLOTS-FULL` | 存檔格都用完了 | 有，另附「查看存檔」；刪掉一格後自動再試一次 |
-| `HR-SLOT-BUSY` | 這一格還有一步在等結算 | 無 |
-| `HR-SLOT-UNREADABLE` | 這一格讀不出來（損壞，或是較新版本存的） | 無 |
-| `HR-SAVE-OFF` | 存檔功能沒有載入 | 有 |
-| `HR-AI-OFF` | AI 功能（contexts）沒有載入 | 有 |
-| `HR-NOT-READY` | 遊戲還沒載入或要先處理未完成的回合 | 有 |
-| `HR-BUSY` | 另一個回合或還原正在進行 | 有 |
-| `HR-SWITCHED` | 玩家在送出前切換了對話 | 無 |
-| `HR-NOT-SENT` | 其他送出前就停下的原因 | 有 |
-| `HR-NO-CREDITS` | 積分不足 | 有 |
-| `HR-STEP-COST` | 這一步超過卡片設定的單步積分 | 無 |
-| `HR-CHATS-FULL` | 這段對話的 AI 角色或紀錄已滿 | 有 |
-| `HR-CONTEXT-FULL` | AI 席位的紀錄超過所選模型能讀的長度（事件流歷史） | 沒有；有「換模型」，以及「查看存檔」可開新局 |
-| `HR-RATE` | 呼叫太頻繁，倒數後重試 | 有 |
-| `HR-MODEL-TOOLS` | 目前模型不支援工具 | 有 |
-| `HR-AI-UNAVAILABLE` | 平台找不到或停用了這個 AI 角色 | 有 |
-| `HR-CONFLICT` | 這一步和平台上的紀錄對不上 | 有 |
-| `HR-EXPIRED` | 這一輪的組合已關閉或過期 | 有 |
-| `HR-SIGNED-OUT` | 登入失效 | 無 |
-| `HR-MSG-NOT-SENT` | 主對話那一步沒有送出 | 有 |
-| `HR-AI-NO-MOVE` | 模型沒有呼叫指定的工具 | 有 |
-| `HR-AI-BAD-MOVE` | 工具名稱、參數或規則檢查不通過 | 有 |
-| `HR-AI-TOO-LONG` | 輸出超過長度被截斷 | 有 |
-| `HR-AI-FAILED` | 呼叫結束時沒有收到任何內容（平台沒有說是不是逾時） | 有 |
-| `HR-LINE-DOWN` | AI 模型的線路暫時不能用，沒有收到任何內容；「換模型」會排在最前面 | 有 |
-| `HR-AI-CUT-OFF` | 已經收到一部分內容，呼叫中途中斷 | 有 |
-| `HR-AI-STOPPED` | 呼叫被停止：玩家在 AI 呼叫面板按了停止，或對話回溯、分支時由平台停止；不會自動再送 | 有 |
-| `HR-AI-BLOCKED` | 內容規範擋下回應 | 有 |
-| `HR-NO-RECORD` | 平台沒有這一步的紀錄（無法證明已送出） | 有 |
-| `HR-NETWORK` | 伺服器沒有回應；重試會先確認這一步，沒有完成才重新送出 | 有 |
-| `HR-UNKNOWN` | 送出了，但結果未知 | 有 |
-| `HR-CARD-UPDATED` | 卡片在失敗後改了這一步 | 無 |
-| `HR-CARD-ERROR` | 卡片送出的計畫或參數不被接受 | 無 |
-| `HR-NEWER-SAVE` | 別的頁面有更新的進度 | 無 |
-| `HR-SAVE-UNCHECKED` | 暫時無法確認進度 | 無 |
-| `HR-SLOT-CHANGED` | 讀取之後，另一個頁面存過這一格 | 無 |
-| `HR-UNSAVED` | 上次存檔之後的付費回合接不回來 | 無，改為「從存檔接著玩」 |
-| `HR-OTHER` | 沒列在表上的代碼（報告裡附原始代碼） | 有 |
+`createTurnUxCore(options)` 是沒有畫面的版本。另外匯出 `STATUSES`、`TURN_ERRORS`、`TURN_TEXT`、`SLOT_TEXT`、`VERSION`，以及 `chargeOf`、`stepChargeOf`、`isToolFailure`、`turnLocale`、`errorCode`、`slotRows`、`slotFailure`。
 
-## 常見問題
+## 錯誤處理
 
-**載入頁面時，狀態條會自動連網核對未完成的回合嗎？**
-離開頁面時還有一步在等回覆，就會。核對本身不計費；那一步若已完成，同一回合還沒送出的步驟會接著進行，照常計費。結果仍不明、有一步失敗或被停止、下一步是主聊天訊息，同一個瀏覽器有別的分頁正在跑這一回合，或這一回合是在別的裝置開始的，會留給玩家決定。`autoCheck: false` 可關閉。
+AI 失敗、積分不足或呼叫太頻繁時，`execute()` 不會丟錯，請看 `getState()`。遊戲設定不對或連線中斷時，它會先更新狀態列，再丟出錯誤，請用 `try` 接住。
 
-**和 `community/game-barrier` 同時裝的時候，兩條提示會重疊嗎？**
-不會。建立時傳入 `barrier: true` 就不會重複顯示鎖定與開頁核對；只要放狀態條的容器在 `game-barrier` 的 `root` 裡面，提示條出現時狀態條就會自動讓位到下方。
+| 訊息 | 原因與處理 |
+|---|---|
+| `game-turn-ux: game with turn.run and turn.pending is required` | 沒有傳 `game`，或傳錯東西。 |
+| `renderSlots needs a game created with { slots: true }` | 遊戲沒有開啟多個存檔格。 |
 
-**失敗提示會自動消失嗎？**
-不會。失敗訊息會留在狀態條上，直到玩家按右側關閉按鈕，或開始下一次操作才回到 `ready`。
+失敗時狀態列會附上錯誤代碼，玩家可以複製錯誤報告給你。報告裡沒有遊戲內容和 AI 的回覆。
 
-**玩家按下「跳過」時，狀態條會自己幫 AI 代打嗎？**
-不會。組件不會自己決定怎麼代打；沒傳 `onSkip` 時不會顯示「跳過」鍵，傳入 `onSkip` 後由卡片自己執行規則代打或略過這一步。
+**存檔**
 
-**為什麼狀態條裡不顯示花了多少積分？**
-實際花費統一由畫面上方的「紀錄」呈現，狀態條只在確定沒有扣積分時說明未扣積分，已扣或未確認時則引導玩家查看上方「紀錄」。
+| 代碼 | 意思 |
+|---|---|
+| `HR-SAVE-FULL` | 這局的存檔放不下下一步。 |
+| `HR-SAVE-WRITE` | 送出前存檔沒有寫進去。 |
+| `HR-SAVE-OFF` | 存檔功能沒有載入。 |
+| `HR-SAVE-UNCHECKED` | 暫時無法確認進度。 |
+| `HR-NEWER-SAVE` | 別的頁面有更新的進度。 |
+| `HR-UNSAVED` | 上次存檔之後的回合接不回來，可以從存檔接著玩。 |
+| `HR-SLOTS-FULL` | 存檔格都用完了。 |
+| `HR-SLOT-BUSY`、`HR-SLOT-UNREADABLE`、`HR-SLOT-CHANGED` | 這一格還有一步在等結果、讀不出來、被別的頁面改過。 |
 
-**AI 失敗時會自動重試嗎？**
-會。上游錯誤、逾時、網路中斷或模型修正後仍沒叫對工具時，狀態條先顯示「第 1 次重試中…」並自動重試，預設最多 2 次，都失敗才顯示「重試」「換模型」「跳過」。重試沿用 `game.turn.retry()`，已套用的結果不會重複套用，每次重試照實際用量計費。`autoRetry: 0` 可關閉。玩家按停止的呼叫不會自動重試。修正途中按的停止，game-core 1.6.0 起才認得。
+**送出之前**
+
+| 代碼 | 意思 |
+|---|---|
+| `HR-NOT-SENT` | 還沒送出就停下。最常見的是 `steps` 裡沒有這個步驟。 |
+| `HR-NOT-READY`、`HR-BUSY` | 遊戲還沒載入完，或另一個回合正在跑。 |
+| `HR-SWITCHED` | 玩家在送出前切換了對話。 |
+| `HR-NO-CREDITS`、`HR-STEP-COST` | 積分不足、超過卡片設定的單步上限。 |
+| `HR-RATE` | 呼叫太頻繁。 |
+| `HR-SIGNED-OUT` | 登入已失效。 |
+| `HR-MODEL-TOOLS` | 目前的模型不能用卡片工具，換過模型才會出現「重試」。 |
+| `HR-AI-OFF`、`HR-AI-UNAVAILABLE` | 額外的 AI 呼叫沒有開啟、找不到這個 AI 設定。 |
+| `HR-CHATS-FULL`、`HR-CONTEXT-FULL` | AI 的對話紀錄滿了、超過模型能讀的長度。 |
+| `HR-MSG-NOT-SENT` | 主對話的那一步沒有送出。 |
+
+**AI 的回覆**
+
+| 代碼 | 意思 |
+|---|---|
+| `HR-AI-NO-MOVE` | AI 沒有呼叫指定的指令。 |
+| `HR-AI-BAD-MOVE` | AI 呼叫的內容不符合規則。 |
+| `HR-AI-TOO-LONG`、`HR-AI-CUT-OFF` | 回覆太長被截斷、中途斷掉。 |
+| `HR-AI-FAILED`、`HR-LINE-DOWN` | 沒有收到任何內容、模型暫時不能用。 |
+| `HR-AI-STOPPED` | 玩家停止了，或對話被回溯。 |
+| `HR-AI-BLOCKED` | 內容規範擋下了回覆。 |
+
+**結果不明與其他**
+
+| 代碼 | 意思 |
+|---|---|
+| `HR-NETWORK`、`HR-UNKNOWN`、`HR-NO-RECORD` | 沒有收到結果。重試會先核對，沒完成才重新送出。 |
+| `HR-CONFLICT`、`HR-EXPIRED` | 和平台上的紀錄對不上、這一輪已經過期。 |
+| `HR-CARD-UPDATED`、`HR-CARD-ERROR` | 卡片改過這一步、卡片送出的內容不被接受。 |
+| `HR-OTHER` | 其他問題，報告裡有原始代碼。 |
+
+## 限制與常見問題
+
+**AI 沒照規則行動時，會自動重試嗎？**
+`game-core` 會先請它修正一次。還是不行就停下來，讓玩家決定。想自動再試，設定 `autoRetry: { toolFailures: 1 }`，每次都會照用量扣積分。
+
+**沒有看到「換模型」按鈕？**
+要提供 `onSwitchModel`。失敗訊息裡提到換模型時也是一樣。
+
+**AI 失敗了，狀態列卻沒有顯示？**
+步驟有寫 `fallback` 時，會直接改走它，不當成失敗。另外確認是用 `ux.execute()` 執行，也沒有誤開 `barrier`。
+
+**關掉失敗訊息後，為什麼又出現？**
+那一步還沒解決，重新整理或讀檔後會再顯示。重試、跳過，或讓遊戲繼續就會消失。
+
+**怎麼讓遊戲自動一直進行？**
+每次 `execute()` 之後看 `getState().status`，是 `'ready'` 才開始下一回合。倒數和自動重試時不要再呼叫。

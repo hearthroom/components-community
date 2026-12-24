@@ -37,7 +37,7 @@ function detectReducedMotion(opt) {
 export function createBeatPagerCore(options = {}) {
   const parserOpts = options.parser || {};
   const streamBuffer = typeof options.streamBuffer === 'number' && options.streamBuffer >= 0 ? options.streamBuffer : 1;
-  const charsPerSecond = typeof options.charsPerSecond === 'number' && options.charsPerSecond > 0 ? options.charsPerSecond : 36;
+  const charsPerSecond = typeof options.charsPerSecond === 'number' && options.charsPerSecond > 0 ? options.charsPerSecond : 72;
   const autoPlayDelayMs = typeof options.autoPlayDelayMs === 'number' && options.autoPlayDelayMs >= 0 ? options.autoPlayDelayMs : 1400;
   const setTimer = options.setTimer || ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = options.clearTimer || ((id) => clearTimeout(id));
@@ -171,14 +171,17 @@ export function createBeatPagerCore(options = {}) {
         if (typeof options.onBeat === 'function') options.onBeat(beat, meta);
         notifyState();
         const tickMs = 28;
-        const stepChars = Math.max(1, Math.ceil((charsPerSecond * tickMs) / 1000));
+        // Count ticks instead of adding a rounded step: a whole step per tick made every
+        // speed up to 35 look like 36, and 36 look like 71.
+        let ticks = 0;
         let cursor = 0;
         typeTimer = setIv(() => {
           if (disposed) {
             stopTyping();
             return;
           }
-          cursor = Math.min(full.length, cursor + stepChars);
+          ticks += 1;
+          cursor = Math.min(full.length, Math.floor((ticks * tickMs * charsPerSecond) / 1000));
           visibleText = full.slice(0, cursor);
           if (typeof options.onTypeTick === 'function') options.onTypeTick(visibleText, full, beat);
           if (cursor >= full.length) {

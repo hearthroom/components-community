@@ -1,98 +1,202 @@
-# 터치·키보드 조작
+# 터치 조이스틱과 키
 
-이 컴포넌트(`community/virtual-input`)는 하나의 동작 정의로 모바일 터치와 PC 키보드·마우스 입력을 함께 처리해요. 이동 스틱, 액션 버튼, 스와이프, 포인터 동작을 선언하면 모바일에는 가상 조이스틱과 버튼을, PC에는 접을 수 있는 키 안내 카드를 띄우고, 조작 설정 화면(방식 전환, 플로팅·고정 스틱, 주로 쓰는 손, 키 변경과 충돌 맞바꾸기)까지 제공해요.
+설정 하나로 휴대폰 터치와 컴퓨터 키보드·마우스를 모두 지원해요. 휴대폰에는 조이스틱과 버튼이 나오고, 컴퓨터에서는 키로 조작하며 키 안내가 보여요. 플레이어가 직접 키를 바꿀 수도 있어요. 프로그램은 ‘지금 어느 쪽으로 움직이는지, 가속을 눌렀는지’만 물으면 되고, 플레이어가 어떤 기기를 쓰는지는 신경 쓰지 않아도 돼요.
 
-모든 UI 문구는 5개 언어(번체·간체·영·일·한)를 기본 내장하며 색상은 대화 페이지 테마에 자동으로 맞춰져요.
+**언제 쓰나요**: 이동, 점프, 사격처럼 실시간 조작이 필요한 게임에 알맞아요. 메뉴와 버튼만 있는 카드에는 필요 없어요.
 
-**언제 쓰나요**: 모바일과 PC에서 모두 플레이하며 조이스틱, 액션 버튼, 키보드 단축키가 필요한 액션·실시간·보드게임 카드에 잘 맞아요. 일반 버튼 클릭만으로 끝나는 게임에는 필요 없어요.
+![같은 게임: 휴대폰에서는 조이스틱과 버튼, 컴퓨터에서는 키 안내](media/cover.webp)
 
-![community/virtual-input으로 표시한 가상 조이스틱과 터치 액션 버튼](media/preview.webp)
-
-*`community/virtual-input`으로 표시한 가상 조이스틱과 터치 액션 버튼*
+*같은 게임: 휴대폰에서는 조이스틱과 버튼, 컴퓨터에서는 키 안내*
 
 ## 설치
+
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/virtual-input --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core`에 의존하지 않아요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `virtual-input`)을 붙여 두세요.
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
-```js
-const { createVirtualInput } = await import(url('virtual-input'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const input = createVirtualInput({
-  container: document.querySelector('#stage'),
-  storageKey: 'my-game-controls',
-  sdk,
-  actions: {
-    move: {
-      type: 'axis2d', label: '이동', touch: 'joystick',
-      keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
-      altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
-    },
-    fire: { type: 'button', label: '발사', touch: { kind: 'button', slot: 'primary' }, keys: ['Space'] },
-  },
-});
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-// 게임 루프에서 읽기:
-const { x, y } = input.axis('move');
-if (input.pressed('fire')) shoot();
-
-// 조작 설정 열기(보통 상단 바 설정 버튼에 연결):
-settingsButton.onclick = () => input.openSettings();
-// 나갈 때 정리: input.destroy();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/virtual-input --dir my-game
 ```
+
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createVirtualInput } = await use('virtual-input');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = `
+    <div id="field" style="position:relative;height:100dvh;overflow:hidden;background:#1b2440">
+      <button id="keys" style="position:absolute;top:12px;right:12px;min-height:44px">조작 설정</button>
+      <div id="ship" style="position:absolute;left:50%;top:40%;font-size:32px">▲</div>
+    </div>`;
+  const field = root.querySelector('#field');
+  const ship = root.querySelector('#ship');
+
+  const input = createVirtualInput({
+    container: field,
+    storageKey: 'my-game-controls',
+    sdk,
+    actions: {
+      move: {
+        type: 'axis2d', label: '이동', touch: 'joystick',
+        keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
+        altKeys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
+      },
+      boost: { type: 'button', label: '가속', keys: ['Space'], touch: { kind: 'button', slot: 'primary' } },
+    },
+  });
+  root.querySelector('#keys').onclick = () => input.openSettings();
+
+  let x = 0;
+  let y = 0;
+  let frame = 0;
+  const step = () => {
+    const speed = input.pressed('boost') ? 6 : 3;
+    const move = input.axis('move');
+    x += move.x * speed;
+    y += move.y * speed;
+    ship.style.transform = `translate(${x}px, ${y}px)`;
+    frame = requestAnimationFrame(step);
+  };
+  step();
+
+  sdk.on('dispose', () => {
+    cancelAnimationFrame(frame);
+    input.destroy();
+  });
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
+
+**보이는 화면:** 화면 가운데에 삼각형이 있어요. 휴대폰에서는 왼쪽 아래 조이스틱으로 움직이고, ‘가속’ 버튼을 누르고 있으면 빨라져요. 컴퓨터에서는 WASD나 방향키로 움직이고 스페이스 바를 누르고 있으면 가속하며, 구석에 키 안내가 보여요. ‘조작 설정’ 버튼을 누르면 키를 바꿀 수 있어요.
 
 ## API
 
 ### `createVirtualInput(options)`
 
-입력 레이어를 만들고 터치 컨트롤과 키 안내 카드를 붙인 뒤 제어 객체를 반환해요. `container`나 `storageKey`가 빠지면 `TypeError`를 던져요.
+| 옵션 | 필수 | 설명 |
+|---|---|---|
+| `container` | 예 | 게임 화면 요소이며, 조이스틱과 버튼이 이 안에 놓여요. `position: relative`를 설정해야 해요. |
+| `storageKey` | 예 | 플레이어가 바꾼 키를 저장하는 이름이에요. 게임마다 다르게 쓰세요. |
+| `actions` | 예 | 게임의 동작이에요. 아래 표를 보세요. |
+| `touchLayout` | 아니요 | 터치 배치예요: `joystickMode`(`floating`은 손가락을 따라가고 `fixed`는 고정), `handedness`(`left-stick`, `right-stick`), `radiusPx`(52), `deadzone`(0.14), `safeBottomPx`(16). |
+| `showKeyHints` | 아니요 | 컴퓨터에서 키 안내를 보여줄지 정해요. 기본값은 보여주기예요. |
+| `sdk`, `locale`, `copy` | 아니요 | 화면 언어와 문구예요. `sdk` 값을 주면 플레이어의 언어를 써요. |
+| `storage` | 아니요 | 직접 만든 저장 방식 `{ get, set }`이에요. 기본값은 브라우저에 저장하기예요. |
 
-| 매개변수 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `container` | 예 | — | 터치 UI, 키 안내, 설정 화면이 붙을 게임 컨테이너 요소 |
-| `storageKey` | 예 | — | 플레이어의 키 변경과 터치 설정을 저장할 키 이름 |
-| `actions` | 예 | — | 동작 정의: `axis2d`(`keys` 각 방향은 단일 키 코드 문자열, 보조 키는 `altKeys`), `button`(`keys`는 배열이며 `mouse: 'left' \| 'right'`와 `hint: { group?, hidden? }` 지원), `swipe4`, `pointer2d` |
-| `touchLayout` | 아니오 | `{}` | 터치 레이아웃 옵션: `joystickMode`(`'floating' \| 'fixed'`), `handedness`(`'left-stick' \| 'right-stick'`), `radiusPx`(`52`), `deadzone`(`0.14`), `safeBottomPx` |
-| `showKeyHints` | 아니오 | `true` | 키보드 모드에서 오른쪽 아래 키 안내 카드 표시 여부 |
-| `sdk` | 아니오 | `null` | 선택. 플레이어 언어 감지에 사용 |
-| `locale`, `copy` | 아니오 | 자동 감지 | 언어 지정 또는 `VIRTUAL_INPUT_TEXT` 문구 일부 덮어쓰기 |
-| `storage` | 아니오 | `localStorage` | 사용자 지정 `{ get(key), set(key, value) }` 저장소 |
+### 동작 종류
 
-### 반환 객체와 기타 내보내기
+모든 동작에는 `type`, `label` 값이 있어야 해요.
+
+| `type` | 용도 | 설정 |
+|---|---|---|
+| `axis2d` | 이동 | `keys: { up, down, left, right }`에 키 코드를 하나씩 넣고, 두 번째 묶음은 `altKeys`에 넣어요. `touch: 'joystick'`. |
+| `button` | 한 번 누르거나 길게 누르기 | `keys` 값은 키 코드 배열이에요. `mouse: 'left'` 또는 `'right'`, `touch: { kind: 'button', slot: 'primary' }`. |
+| `pointer2d` | 조준, 위치 선택 | 키를 설정하지 않아도 돼요. |
+| `swipe4` | 상하좌우로 밀기 | `on('swipe', …)` 호출로 받아요. |
+
+키 코드는 `KeyW`, `Space`, `ArrowUp` 같은 브라우저의 `KeyboardEvent.code` 값이에요.
+
+### 반환되는 객체
 
 | 멤버 | 설명 |
 |---|---|
-| `scheme` | 현재 활성 입력 방식(`'touch'` 또는 `'kbm'`) |
-| `axis(name)` | `axis2d` 동작의 현재 `{ x, y }` 값 |
-| `pressed(name)` | `button` 동작이 현재 눌려 있는지 여부 |
-| `pointer(name)` | `pointer2d` 동작의 `{ x, y, nx, ny, down }` 값 |
-| `on(event, cb)` | `'action'`, `'axis'`, `'swipe'`, `'scheme:change'`, `'bindings:change'`, `'settings'` 구독(해제 함수 반환) |
-| `openSettings()`, `closeSettings()` | 조작 설정 화면 열기·닫기(열려 있는 동안 게임 입력 일시 정지) |
-| `resetBindings()` | 모든 키를 기본값으로 복원 |
-| `setEnabled(on)` | 전체 입력 활성화 또는 일시 정지 |
-| `showMonitor(on)`, `subscribeDebug(cb)` | 한 줄 디버그 바 표시 또는 실시간 입력 스냅샷 구독 |
-| `destroy()` | 모든 리스너와 생성한 DOM 제거 |
-| `createInputCore`, `keyLabel`, `shapeStick`, `isTextTarget`, `VIRTUAL_INPUT_TEXT`, `inputLocale` | UI 없는 코어와 보조 함수 |
+| `axis(name)` | 이동 방향 `{ x, y }`이며 각각 -1에서 1 사이예요. 아래쪽이 양수예요. |
+| `pressed(name)` | 버튼을 누르고 있는지 알려줘요. |
+| `pointer(name)` | 포인터 위치 `{ x, y, nx, ny, down }`이에요. `nx`, `ny` 값은 0에서 1 사이의 비율이에요. |
+| `scheme` | 플레이어가 지금 `touch`, `kbm` 중 어느 쪽을 쓰는지 알려줘요. |
+| `on(event, fn)` | `action`, `axis`, `swipe`, `scheme:change`, `bindings:change`, `settings` 이벤트를 듣고, 해제 함수를 돌려줘요. |
+| `openSettings()`, `closeSettings()` | 조작 설정을 열고 닫아요. 열려 있는 동안 게임은 조작을 받지 않아요. |
+| `resetBindings()` | 기본 키로 되돌려요. |
+| `setEnabled(on)` | 스토리를 재생할 때처럼 모든 조작을 잠시 멈추거나 다시 켜요. |
+| `showMonitor(on)`, `subscribeDebug(fn)` | 현재 입력값을 보여줘요. 디버깅용이에요. |
+| `destroy()` | 모든 요소와 이벤트 감시를 제거해요. |
 
-## 자주 묻는 질문
+화면이 없는 `createInputCore`와 `keyLabel`, `shapeStick`, `isTextTarget`, `inputLocale`, `VIRTUAL_INPUT_TEXT`도 따로 내보내요.
 
-**AZERTY 등 비 QWERTY 키보드에서도 키캡이 W / A / S / D로 표시되나요?**
-물리 키 위치(`KeyboardEvent.code`)를 기준으로 바인딩하며, 키캡 표기는 QWERTY 기준으로 통일해 배열이 달라도 같은 손가락 위치로 조작할 수 있게 해요.
+## 오류 처리
 
-**게임패드나 포인터 잠금(Pointer Lock)을 지원하나요?**
-지원하지 않아요. 게임 환경에서 제공하지 않는 API이므로 터치, 키보드, 일반 포인터만 처리해요.
+설정이 잘못되면 `createVirtualInput` 함수에서 `TypeError`가 발생해요.
 
-**입력창에 글자를 치는 동안 단축키가 눌리지 않나요?**
-텍스트 입력창에 포커스가 들어가면 단일 키 동작이 자동으로 멈추고, 포커스가 빠져나오면 다시 동작해요.
+| 메시지 | 원인과 해결 |
+|---|---|
+| `container must be an element` | 요소가 아직 페이지에 없거나 선택자가 틀렸어요. |
+| `storageKey is required` | `storageKey` 값을 넣지 않았어요. |
+| `actions must name at least one action` | `actions` 객체가 비어 있어요. |
+| `action "…" needs a type and a label` | 이 동작에 `label` 값이 없어요. |
+| `action "…" keys need up, down, left and right` | `axis2d`의 네 방향을 모두 적고, 쓰지 않는 방향에는 `null` 값을 넣으세요. |
+| `action "…" keys must be a list of key codes` | `button`의 `keys` 값은 `['Space']` 같은 배열이어야 해요. |
 
-**터치 조작 없이 키보드 단축키만 쓰는 카드에서는 어떻게 되나요?**
-`actions`에 `touch` 필드가 하나도 없으면 터치 UI는 전혀 그려지지 않아요.
+브라우저에 저장할 수 없어도 오류는 나지 않고, 새로고침하면 기본 키로 돌아갈 뿐이에요.
 
-**고정 조이스틱이나 오른쪽 스틱 배치 시 왼쪽 아래 상태 캡슐과 겹치지 않나요?**
-겹치지 않아요. 고정 스틱이나 오른손 전환으로 조작 버튼이 왼쪽 아래에 놓이면 컴포넌트가 하단 여백을 자동으로 144px 이상 올려 피하게 해요.
+## 제한과 자주 묻는 질문
+
+**조이스틱이 화면 밖으로 나가거나 위치가 이상해요.**
+`container` 요소에 `position: relative`가 없거나 높이가 없어요.
+
+**매 프레임마다 읽어야 하나요?**
+이동이나 길게 누르기 같은 조작은 그래요. 게임 루프에서 `axis()`, `pressed()` 값을 읽으세요. 한 번 눌렀는지만 알면 될 때는 `on('action', …)` 호출을 쓰세요.
+
+**플레이어가 입력창에 글을 칠 때 캐릭터가 움직이나요?**
+아니요. 입력창에 포커스가 있으면 키 입력은 게임 조작으로 치지 않아요.
+
+**게임패드를 지원하나요?**
+지금은 지원하지 않아요.

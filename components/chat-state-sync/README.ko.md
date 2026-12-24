@@ -12,12 +12,29 @@
 
 ## 설치
 
-이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+이미 있는 카드에 넣으려면 먼저 컴포넌트를 설치하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/chat-state-sync --dir my-game
 hearthroom media manifest my-game
 ```
+
+그다음 파일 세 개를 설정하세요. 카드마다 한 번만 하면 되고, 다른 컴포넌트를 추가할 때 다시 할 필요는 없어요.
+
+1. `rules.json`: 파일이 없으면 최소 예제의 내용을 그대로 쓰세요. 이미 있으면 `game-launch` 규칙을 `rules`에 추가하고 `pageMode`를 `sandbox`로 바꾸세요. 원래 `classic`이었다면 바꾼 뒤 기존 스타일을 확인하세요.
+2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
+3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
+
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+
+아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
 ## 최소 예제
 
@@ -63,7 +80,7 @@ export async function start({ sdk, use }) {
     onWarn: (info) => console.warn(info.code),
   });
 
-  sdk.stage.open('full');
+  sdk.stage.open('content');
   const root = sdk.stage.el();
   root.innerHTML = '<p></p><button style="min-height:44px">피해 −4</button>';
   const [view, button] = root.children;
@@ -91,7 +108,7 @@ hp: 1
 [/status]
 ```
 
-캐릭터 설정에서 AI에게 답변마다 이 블록을 붙이라고 알려 주세요.
+`my-game/definition.md`에서 AI에게 답변마다 이 블록을 붙이라고 알려 주세요.
 
 **4. 에셋 목록을 갱신하고 미리보기를 여세요.**
 
@@ -99,6 +116,8 @@ hp: 1
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
+
+터미널에 표시된 주소를 열면 화면이 보여요. Ctrl-C를 누르면 미리보기가 끝나요.
 
 **보이는 화면:** 체력, 기분, `ready`가 한 줄로 보여요. “피해 −4” 버튼을 누르면 체력이 16이 돼요. 실제 대화에서 되돌리면 체력도 함께 돌아가요.
 
