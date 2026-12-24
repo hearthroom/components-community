@@ -17,6 +17,20 @@ components written by Starcandy Soft and licensed by them under MIT
 (Copyright (c) 2026 Starcandy Soft). No card content, characters, artwork,
 music, story text or map data from their games is included.
 
+world-map-1850 is the exception for map data. Its division into regions,
+ownership, names, city list, terrain painting and code come from Starcandy
+Soft's own work and are licensed by them under MIT (Copyright (c) 2026
+Starcandy Soft). They are built on data that nobody needs permission to use,
+and in which we claim no rights:
+
+- Natural Earth 5.1.2, public domain: coastlines, region outlines, rivers and
+  lakes. https://www.naturalearthdata.com/about/terms-of-use/
+- NOAA National Centers for Environmental Information, ETOPO 2022, CC0 1.0:
+  terrain. https://doi.org/10.25921/fd45-gt74
+
+The map is not for navigation, and no accuracy is promised. Historical sources
+are listed in components/world-map-1850/SOURCES.md.
+
 Third-party software distributed in this repository:
 
 - engine-phaser/dist/phaser.esm.min.js: Phaser 4.3.0, MIT,

@@ -34,3 +34,4 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [template-harbor](components/template-harbor/README.md) | Hearthroom team, looking for an owner |
 | [virtual-input](components/virtual-input/README.md) | Hearthroom team, looking for an owner |
 | [wait-stage](components/wait-stage/README.md) | Hearthroom team, looking for an owner |
+| [world-map-1850](components/world-map-1850/README.md) | Hearthroom team, looking for an owner |
