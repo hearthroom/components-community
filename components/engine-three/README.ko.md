@@ -1,6 +1,6 @@
 # Three.js 3D 씬 엔진
 
-이 컴포넌트(`community/engine-three`)를 쓰면 웹에서 가장 널리 쓰이는 3D 그래픽 라이브러리인 Three.js로 전체 화면 3D 씬을 만들 수 있어요. 점수, 규칙, 저장은 `community/game-core`가 맡고, Three.js는 상태에 맞춰 도형과 이미지 텍스처 오브젝트를 배치하며 클릭을 조작 명령으로 바꿔요. 렌더러, 카메라, 클릭 선택, GPU 리소스 정리를 알아서 관리하며, 브라우저가 WebGL 컨텍스트를 잃어도 자동으로 복구해요.
+이 컴포넌트(`community/engine-three`)를 쓰면 웹에서 가장 널리 쓰이는 3D 그래픽 라이브러리인 Three.js로 전체 화면 3D 씬을 만들 수 있어요. 점수, 규칙, 저장은 `official/game-core`가 맡고, Three.js는 상태에 맞춰 도형과 이미지 텍스처 오브젝트를 배치하며 클릭을 조작 명령으로 바꿔요. 렌더러, 카메라, 클릭 선택, GPU 리소스 정리를 알아서 관리하며, 브라우저가 WebGL 컨텍스트를 잃어도 자동으로 복구해요.
 
 `dist/index.mjs` 하나에 Three.js r187과 연동 래퍼가 함께 묶여 있어요. 바로 플레이할 수 있는 항구 예제 화면(`dist/templates/harbor.mjs`에서 `harborScene`과 항구 게임 정의를 내보냄, 자세한 내용은 `community/template-harbor` 참고)도 들어 있어요.
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `community/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-three@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `engine/three`)을 붙여 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
+설치하면 `official/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-three@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `engine/three`)을 붙여 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
 
 ## 최소 예제
 
@@ -43,7 +43,7 @@ const adapter = createThreeAdapter({ THREE, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `community/game-core`의 `createGame`으로 만든 인스턴스예요.
+`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `official/game-core`의 `createGame`으로 만든 인스턴스예요.
 
 ## API
 

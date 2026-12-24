@@ -1,6 +1,6 @@
 # Phaser 2D 遊戲引擎
 
-這個組件（`community/engine-phaser`）讓你用 Phaser（一套常見的 2D 網頁遊戲引擎）畫全頁遊戲畫面。分數、規則和存檔交給 `community/game-core`，Phaser 只負責把狀態畫出來、把玩家點擊轉成動作。畫面縮放、切到背景暫停、手機首次點擊解鎖音效和離開時清理，都由這個組件代管。
+這個組件（`community/engine-phaser`）讓你用 Phaser（一套常見的 2D 網頁遊戲引擎）畫全頁遊戲畫面。分數、規則和存檔交給 `official/game-core`，Phaser 只負責把狀態畫出來、把玩家點擊轉成動作。畫面縮放、切到背景暫停、手機首次點擊解鎖音效和離開時清理，都由這個組件代管。
 
 組件內含 Phaser 4.3.0 本體、銜接層，以及一份可以直接玩的港口範本畫面（`dist/templates/harbor.mjs`，匯出 `harborScene` 與港口遊戲定義，詳見 `community/template-harbor`）。
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-安裝時會自動帶上 `community/game-core`。檔案會放在 `assets/components/community/engine-phaser@<版本>/`。素材清單預設用路徑當鍵名，建議幫兩個主檔改短鍵名，例如把 `dist/phaser.esm.min.js` 叫 `engine/phaser`、`dist/index.mjs` 叫 `engine/adapter`，以後升級組件就不必改程式碼。
+安裝時會自動帶上 `official/game-core`。檔案會放在 `assets/components/community/engine-phaser@<版本>/`。素材清單預設用路徑當鍵名，建議幫兩個主檔改短鍵名，例如把 `dist/phaser.esm.min.js` 叫 `engine/phaser`、`dist/index.mjs` 叫 `engine/adapter`，以後升級組件就不必改程式碼。
 
 ## 最小範例
 
@@ -42,7 +42,7 @@ const adapter = createPhaserAdapter({ Phaser, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` 從卡片的素材清單取得網址，`game` 是 `community/game-core` 的 `createGame` 建立的實例。
+`url(key)` 從卡片的素材清單取得網址，`game` 是 `official/game-core` 的 `createGame` 建立的實例。
 
 ## API
 

@@ -1,6 +1,6 @@
 # Three.js 3D 场景引擎
 
-这个组件（`community/engine-three`）让你用 Three.js（网页上最常见的 3D 绘图库）做全页 3D 游戏场景。分数、规则和存档由 `community/game-core` 管理，Three.js 负责按状态搭出方块、平面和图片贴图对象，并把玩家点击转成动作。渲染器、镜头、点击选取判定和显卡资源释放都由这个组件代管，浏览器丢失 WebGL 环境时也会自动重建。
+这个组件（`community/engine-three`）让你用 Three.js（网页上最常见的 3D 绘图库）做全页 3D 游戏场景。分数、规则和存档由 `official/game-core` 管理，Three.js 负责按状态搭出方块、平面和图片贴图对象，并把玩家点击转成动作。渲染器、镜头、点击选取判定和显卡资源释放都由这个组件代管，浏览器丢失 WebGL 环境时也会自动重建。
 
 `dist/index.mjs` 已把 Three.js r187 和衔接层打包成单个模块，另附一份可以直接玩的港口模板画面（`dist/templates/harbor.mjs`，导出 `harborScene` 和港口游戏定义，详见 `community/template-harbor`）。
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-three --dir my-game
 hearthroom media manifest my-game
 ```
 
-安装时会自动带上 `community/game-core`。文件放在 `assets/components/community/engine-three@<版本>/`。在素材清单里给 `dist/index.mjs` 起个短键名（例如 `engine/three`），以后升级组件就不必改代码。
+安装时会自动带上 `official/game-core`。文件放在 `assets/components/community/engine-three@<版本>/`。在素材清单里给 `dist/index.mjs` 起个短键名（例如 `engine/three`），以后升级组件就不必改代码。
 
 ## 最小示例
 
@@ -43,7 +43,7 @@ const adapter = createThreeAdapter({ THREE, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` 从卡片的素材清单获取地址，`game` 是 `community/game-core` 的 `createGame` 创建的实例。
+`url(key)` 从卡片的素材清单获取地址，`game` 是 `official/game-core` 的 `createGame` 创建的实例。
 
 ## API
 

@@ -1,7 +1,7 @@
 # Godot 4 game engine (`community/engine-godot`)
 
 `dist/index.mjs` exports `createGodotAdapter`, `createGodotBridge`, `createGodotUrlRouter`, and `computeCanvasMetrics`.
-It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `community/game-core` inside Hearthroom's sandbox stage.
+It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `official/game-core` inside Hearthroom's sandbox stage.
 
 ## Usage
 
