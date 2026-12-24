@@ -863,6 +863,29 @@
       "rating": "PG15",
       "license": "MIT",
       "dir": "cards/wolf6"
+    },
+    {
+      "id": "community/world-map-1850",
+      "version": "1.0.0",
+      "kind": "ui",
+      "engine": "none",
+      "title": {
+        "en": "World map of 1850",
+        "ja": "1850年の世界地図",
+        "ko": "1850년 세계 지도",
+        "zh-Hans": "1850 年世界地图",
+        "zh-Hant": "1850 年世界地圖"
+      },
+      "summary": {
+        "en": "Puts the world of 1850 in a card: players drag, zoom and tap regions, and land can change hands.",
+        "ja": "1850年の世界地図をカードに置けます。ドラッグ・拡大縮小・地域の選択ができ、領土の持ち主も変えられます。",
+        "ko": "1850년 세계 지도를 카드에 넣어요. 끌고, 확대하고, 지역을 고를 수 있고 영토의 주인도 바꿀 수 있어요.",
+        "zh-Hans": "放上一张 1850 年的世界地图，玩家可以拖动、缩放、点击地区，领土也能换主人。",
+        "zh-Hant": "放上一張 1850 年的世界地圖，玩家可以拖曳、縮放、點選地區，領土也能換主人。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/world-map-1850"
     }
   ]
 }
