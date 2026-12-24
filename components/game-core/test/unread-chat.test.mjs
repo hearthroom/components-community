@@ -478,3 +478,29 @@ test('many seats on a slow line: earlier() goes on for as long as answers come',
   t.mock.timers.reset();
   assert.deepEqual([found, asked >= 12], ['none', true]);
 });
+
+for (const [group, name] of [['context', 'list'], ['context', 'instances'], ['history', 'list'], ['archive', 'list']]) for (const reload of [true, false]) test(`the platform stops answering after a call was sent (${group}.${name}), ${reload ? 'reloaded' : 'same page'}: it is paid once, nothing locks, and its result is there`, async (t) => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const read = tab.sdk[group][name], before = game.state.value, ops = p.ops.size;
+  let mute = false;
+  tab.sdk[group][name] = (...args) => (mute ? new Promise(() => {}) : read(...args));
+  const { call, result } = await p.running(tab, game);
+  mute = true;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  call.settle(4);
+  let out = null;
+  void result.then((x) => { out = x; });
+  for (let s = 0; s < 240 && !out; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+  t.mock.timers.reset();
+  assert.notEqual(out, null, 'the turn ends');
+  mute = false;
+  tab.hang = false;
+  assert.deepEqual([p.ops.size - ops, game.locked], [1, null]);
+  // Reloaded, or played on in the same page: the unfinished turn is taken up, and the next one is played.
+  let now = game;
+  if (reload) { tab.close(); now = await p.play(p.open()); }
+  if (now.state.value === before) await now.turn.resume({ manual: true });
+  assert.deepEqual([now.state.value, now.locked, p.ops.size - ops], [before + 4, null, 1]);
+  assert.deepEqual([(await now.turn.run(step)).rows[0].status, p.ops.size - ops], ['applied', 2]);
+});
