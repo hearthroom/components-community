@@ -318,13 +318,19 @@ contexts declare history from the card stream remember through the platform.
   is kept in the slot and made before the next call.
 - After a move the platform lists only the calls on the line it moved to. The game reads the
   seats' records right after its own move, and hg-channel keeps which calls it left behind
-  (left): those no longer lock the game when they are not listed (1.9.1; before it, the
+  (left, gaps): those no longer lock the game when they are not listed (1.9.1; before it, the
   first turn after a load, a new game or a next match in the same chat ended in
   progress_unverified, or was charged once without its answer, and a reload did not help).
   Any other call that goes means another page has moved the stream: this page locks instead of
   playing over it. If the records cannot be read right after a load or a new game, the next
   turn locks uncharged and a reload plays on. A game that an older version left locked plays on
   after a reload; one that was charged offers game.save.continueFromSave().
+  - Fixed in 1.9.16: a save played on more than one way, then loaded where a seat has newer calls than
+    on the way just left, locked the next turn (progress_unverified) after every reload. Nothing was
+    charged or lost, and such a save plays on once the card has 1.9.16.
+    Known limitation: a save written by an earlier version is read once for such gaps when it is first
+    opened; a call that another page took away from the middle, under a newer one the save knows, is
+    not noticed that once.
 - A refused call with LIMIT_REACHED while the state feeds the stream has
   row.reason 'context_full': the seat's history no longer fits its model. This
   holds at plan, at run and at a confirmed run's own quote (run(plan,
