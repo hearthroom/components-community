@@ -1,6 +1,6 @@
 {
   "id": "community/context-kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "core",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "AI Character & Context Kit",
-    "ja": "AIキャラ・サブ会話キット",
-    "ko": "AI 캐릭터·서브 대화 키트",
-    "zh-Hans": "AI 角色与子对话生成器",
-    "zh-Hant": "AI 角色與子對話產生器"
+    "en": "AI role config generator",
+    "ja": "AI 役割の設定ジェネレーター",
+    "ko": "AI 역할 설정 생성기",
+    "zh-Hans": "AI 角色设定生成器",
+    "zh-Hant": "AI 角色設定產生器"
   },
   "summary": {
-    "en": "One-line generator for natural-speaking AI seats, 1-on-1 NPCs, judges, narrators, and pure-JSON compute sub-contexts. Ships five cache-friendly templates wired to platform voice guides plus static lint guards.",
-    "ja": "自然なセリフで話す AI 座席、1対1 NPC、審判、ナレーター、純JSON計算のサブコンテキストを1行で生成します。キャッシュ最適化済みの5種テンプレートと静的チェックを同梱。",
-    "ko": "자연스럽게 말하는 AI 좌석, 1:1 NPC, 심판, 내레이터, 순수 JSON 연산 서브 컨텍스트를 한 줄로 생성합니다. 캐시 친화적인 5종 템플릿과 정적 안전 검사를 함께 제공합니다.",
-    "zh-Hans": "一行生成会说人话的 AI 桌游座位、1对1 NPC、裁判、旁白与纯 JSON 运算子对话。内置五种高缓存命中模板与静态防呆检查，自动对接平台 voice 文风，不泄露私有提示词。",
-    "zh-Hant": "一行生成會說人話的 AI 桌遊座位、1對1 NPC、裁判、旁白與純 JSON 運算子對話。內建五種高快取命中範本與靜態防呆檢查，自動對接平台 voice 文風，不洩漏私有提示詞。"
+    "en": "Generates config files for separate AI roles: NPCs, judges, narrators and more.",
+    "ja": "NPC・審判・ナレーターなど、独立した AI の設定ファイルをひな形から作ります。",
+    "ko": "NPC, 심판, 내레이터처럼 따로 움직이는 AI의 설정 파일을 템플릿으로 만들어요.",
+    "zh-Hans": "从模板生成 NPC、裁判、旁白等独立 AI 角色的配置文件。",
+    "zh-Hant": "從範本產生 NPC、裁判、旁白等獨立 AI 角色的設定檔。"
   },
   "keywords": [
     "context",

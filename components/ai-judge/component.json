@@ -1,6 +1,6 @@
 {
   "id": "community/ai-judge",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "kind": "core",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "AI Judge & Scoring",
-    "ja": "AI 審判・採点",
-    "ko": "AI 심판·채점",
-    "zh-Hans": "AI 当裁判与评分",
-    "zh-Hant": "AI 當裁判與評分"
+    "en": "AI scoring and judging",
+    "ja": "AI 採点と判定",
+    "ko": "AI 채점과 판정",
+    "zh-Hans": "AI 评分与裁判",
+    "zh-Hant": "AI 評分與裁判"
   },
   "summary": {
-    "en": "AI judge for free-text scoring, persuasion checks, spell creativity, and secret-truth QA (like lateral-thinking puzzles). Computes weighted totals in code and keeps secrets server-side.",
-    "ja": "ウミガメのスープのような是非推理、自由入力の採点、説得判定や呪文の独創性評価に使える AI 審判です。合計点はコード側で計算し、真相はサーバー側だけに留めます。",
-    "ko": "바다거북 수프 추리, 자유 입력 채점, 설득 판정, 주문 창의력 평가에 쓰는 AI 심판이에요. 총점은 코드에서 직접 계산하고 정답은 서버 쪽에만 보관해요.",
-    "zh-Hans": "AI 当裁判：做海龟汤是非推理、自由打字评分、嘴炮说服过关与咒语创意判定。总分由程序计算防作弊，谜底只留服务器端不外泄。",
-    "zh-Hant": "AI 當裁判：做海龜湯是非推理、自由打字評分、嘴砲說服過關與咒語創意判定。總分由程式計算防作弊，謎底只留伺服器端不外洩。"
+    "en": "AI scores or judges what players type, while your code works out the total.",
+    "ja": "プレイヤーが入力した文章を AI が採点・判定し、合計点はプログラムが計算します。",
+    "ko": "플레이어가 쓴 글을 AI가 채점하거나 판정하고, 총점은 프로그램이 계산해요.",
+    "zh-Hans": "让 AI 给玩家输入的内容评分或判断对错，总分由程序计算。",
+    "zh-Hant": "讓 AI 替玩家輸入的內容評分或判斷對錯，總分由程式計算。"
   },
   "rating": "G",
   "cover": "media/cover.webp",

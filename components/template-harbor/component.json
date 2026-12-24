@@ -1,6 +1,6 @@
 {
   "id": "community/template-harbor",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "kind": "template",
   "engine": "none",
   "license": "MIT",
@@ -11,15 +11,15 @@
     "zh-Hant": "港口小遊戲範本",
     "en": "Harbor mini-game template",
     "zh-Hans": "港口小游戏模板",
-    "ja": "港ミニゲームテンプレート",
+    "ja": "港ミニゲームのひな形",
     "ko": "항구 미니게임 템플릿"
   },
   "summary": {
-    "zh-Hant": "開船賣貨的完整小遊戲，示範規則、存檔與 AI 決定天氣，適合當第一張遊戲卡的起點。",
-    "en": "A complete cargo-sailing mini-game showing rules, saves, and AI-driven weather. Good starting point for your first game card.",
-    "zh-Hans": "开船卖货的完整小游戏，演示规则、存档和 AI 决定天气，适合作为第一张游戏卡的起点。",
-    "ja": "船で荷物を運んで売るミニゲーム一式です。ルール、セーブ、AI が天気を決める仕組みを試せて、最初のゲームカードの土台にそのまま使えます。",
-    "ko": "배로 화물을 실어 파는 완성된 미니게임이에요. 규칙, 저장, AI 날씨 결정을 한눈에 볼 수 있어 첫 게임 카드의 출발점으로 좋아요."
+    "zh-Hant": "開船賣貨的完整小遊戲，示範規則、存檔與 AI 決定天氣。",
+    "en": "A complete cargo-boat game showing rules, saves and weather set by AI.",
+    "zh-Hans": "开船卖货的完整小游戏，演示规则、存档与 AI 决定天气。",
+    "ja": "船で荷物を売るミニゲーム一式です。ルール・セーブ・AI が決める天気の実例になります。",
+    "ko": "배로 화물을 파는 완성된 미니게임이에요. 규칙, 저장, AI가 정하는 날씨를 보여줘요."
   },
   "rating": "G",
   "cover": "media/forecast.webp",

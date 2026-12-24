@@ -1,6 +1,6 @@
 {
   "id": "community/sfx-synth",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "library",
   "engine": "none",
   "license": "MIT",
@@ -8,18 +8,18 @@
     "hearthroom"
   ],
   "title": {
-    "en": "Procedural SFX Synth",
-    "ja": "パラメトリック効果音シンセ",
-    "ko": "파라미터 효과음 엔진",
-    "zh-Hans": "参数音效引擎",
-    "zh-Hant": "參數音效引擎"
+    "en": "Sound effect synth",
+    "ja": "効果音シンセ",
+    "ko": "효과음 합성기",
+    "zh-Hans": "音效合成器",
+    "zh-Hant": "音效合成器"
   },
   "summary": {
-    "en": "Zero-asset procedural sfx and sfxr-style Web Audio synthesizer with 32 game presets and deterministic text-to-sfx prompts.",
-    "ja": "音声ファイル不要で 32 種のゲーム効果音とテキストからの即時生成をこなす Web Audio パラメトリック効果音（sfxr）シンセです。",
-    "ko": "오디오 파일 없이 32가지 게임 효과음 프리셋과 텍스트 기반 즉석 효과음 생성을 제공하는 Web Audio 파라미터 효과음(sfxr) 엔진이에요.",
-    "zh-Hans": "零音频文件的参数音效（sfxr）与 Web Audio 实时合成器，内置 32 组游戏预设与中英文文字描述生成音效。",
-    "zh-Hant": "零音檔的參數音效（sfxr）與 Web Audio 即時合成器，內建 32 組遊戲預設與中英文文字描述生成音效。"
+    "en": "Plays sound effects with no audio files: 32 built in, or describe your own.",
+    "ja": "音声ファイルなしで効果音を鳴らせます。32 種類を内蔵し、言葉からも作れます。",
+    "ko": "소리 파일 없이 효과음을 재생해요. 32가지가 들어 있고, 글로 설명해 만들 수도 있어요.",
+    "zh-Hans": "不用音频文件就能播放音效，内置 32 种，也能用文字描述生成。",
+    "zh-Hant": "不用音檔就能播放音效，內建 32 種，也能用文字描述生成。"
   },
   "keywords": [
     "音效",

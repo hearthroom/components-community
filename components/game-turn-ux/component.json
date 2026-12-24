@@ -37,18 +37,18 @@
     "media/preview.webp"
   ],
   "summary": {
-    "zh-Hant": "自動把 AI 思考中、冷卻倒數、進度核對與失敗結果轉成單行狀態條，五語內建。",
-    "en": "Turns AI thinking, cooldown countdowns, progress checks, and failures into a single status bar, in five languages.",
-    "zh-Hans": "自动把 AI 思考中、冷却倒计时、进度核对和失败结果转成单行状态条，内置五种语言。",
-    "ja": "AI の思考中、待機カウントダウン、進行確認、失敗案内を 1 行の状態バーで自動表示します。5 言語対応。",
-    "ko": "AI 생각 중, 대기 카운트다운, 진행 확인, 실패 안내를 한 줄 상태 표시줄로 자동 표시해요. 5개 언어 지원."
+    "zh-Hant": "用一行狀態條顯示 AI 思考中、冷卻倒數與失敗原因。",
+    "en": "One line that shows when AI is thinking or cooling down, or why it failed.",
+    "zh-Hans": "用一行状态条显示 AI 思考中、冷却倒数与失败原因。",
+    "ja": "AI の思考中・待ち時間・失敗の理由を 1 行で表示します。",
+    "ko": "AI가 생각 중인지, 얼마나 기다려야 하는지, 왜 실패했는지 한 줄로 보여줘요."
   },
   "title": {
     "zh-Hant": "AI 回合狀態條",
     "en": "AI turn status bar",
     "zh-Hans": "AI 回合状态条",
-    "ja": "AI ターン状態バー",
-    "ko": "AI 턴 상태 표시줄"
+    "ja": "AI ターンの状態バー",
+    "ko": "AI 턴 상태 바"
   },
-  "version": "1.13.3"
+  "version": "1.13.4"
 }
