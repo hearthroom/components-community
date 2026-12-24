@@ -1,132 +1,153 @@
-# AI Character & Context Kit
+# AI role config generator
 
-This component (`community/context-kit`) generates sub-context files (`contexts/<id>.json` and `contexts/<id>.preset.json`) for game cards in one function call. A sub-context is an extra AI role—such as an AI tabletop seat, a 1-on-1 NPC, a judge, a narrator, or a JSON calculator—that runs alongside the main chat. Each template configures the platform `voice` guide (built-in speaking style rules applied on the server without exposing private prompt text), keeps the static prompt prefix stable for prompt caching, and runs static checks before push.
+Generates settings files for the separate AI roles in a card, such as an NPC, a judge, a narrator or an AI that only does calculations. Pick a template and fill in a name and persona to get the two JSON files the platform needs, with common mistakes checked.
 
-The package is pure ES2022 with zero external dependencies, zero DOM requirements, and zero network calls, so it runs in both Node build scripts and browser card code.
+It runs on your computer to produce files. It does not call the AI, and it does not need to run inside the card.
 
-**When to use it**: Add this component whenever your game card declares one or more AI sub-contexts under `contexts/`—tabletop AI seats (paired with `official/multi-context-table`), 1-on-1 NPCs, AI judges (paired with `community/ai-judge`), live narrators (paired with `community/ai-narrator`), or pure-JSON compute steps. Skip it if your card only uses the default `main` chat and has no `contexts/` folder.
+**When to use it**: Your card needs an AI besides the main chat and you do not want to write the settings files from scratch. A card that only uses the main chat does not need it.
 
-![Overview of the five standard sub-context templates provided by community/context-kit: seat-speaker, npc-chat, judge, narrator, and compute.](media/cover.webp)
+![The five context-kit templates: seat speaker, NPC chat, judge, narrator and compute](media/cover.webp)
 
-*Overview of the five standard sub-context templates provided by `community/context-kit`: `seat-speaker`, `npc-chat`, `judge`, `narrator`, and `compute`.*
+*The five context-kit templates: seat speaker, NPC chat, judge, narrator and compute*
 
 ## Install
 
+Run this for a card you already have. Components it depends on are installed with it.
+
 ```sh
 hearthroom component add community/context-kit --dir my-game
+hearthroom media manifest my-game
 ```
-
-This component has no other component dependencies. Files land under `assets/components/community/context-kit@<version>/` and are recorded in `hearthroom.lock.json`. Import `dist/index.mjs` from a Node build script to generate and verify your `contexts/` files.
 
 ## Minimal example
 
-```js
-import { mkdirSync, writeFileSync } from 'node:fs';
-import {
-  createContext,
-  assertContextSafe,
-} from './assets/components/community/context-kit@1.0.0/dist/index.mjs';
+These three steps start from an empty folder and produce the settings files for one NPC. You need Node.js 24 or later. No credits are used.
 
-const npc = createContext({
+**1. Create a card and install the component.**
+
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/context-kit --dir my-game
+```
+
+**2. Create `my-game/make-contexts.mjs` with this code.**
+
+```js
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const here = (path) => new URL(path, import.meta.url);
+const { components } = JSON.parse(await readFile(here('./hearthroom.lock.json'), 'utf8'));
+const kit = components.find(({ id }) => id === 'community/context-kit');
+const { createContext, assertContextSafe } = await import(here(`./${kit.dir}/dist/index.mjs`));
+
+const keeper = createContext({
   template: 'npc-chat',
   id: 'tavern_keeper',
   name: 'Tavern Keeper',
-  persona: 'Sharp-tongued midnight tavern keeper who teases regulars yet pours an extra half-cup of hot tea.',
+  persona: 'A woman who runs a late-night tavern. She has a sharp tongue and a soft heart, and speaks briefly.',
+  locale: 'en',
 });
+assertContextSafe(keeper, { failOnWarn: true });
 
-// Fail fast in build or CI if any error or warning is found
-assertContextSafe(npc, { failOnWarn: true });
-
-mkdirSync('contexts', { recursive: true });
-for (const [filePath, content] of Object.entries(npc.files)) {
-  writeFileSync(filePath, content, 'utf8');
+await mkdir(here('./contexts/'), { recursive: true });
+for (const [path, text] of Object.entries(keeper.files)) {
+  await writeFile(here(`./${path}`), text);
+  console.log(path);
 }
 ```
 
-Then call `sdk.context.run('tavern_keeper', { message: 'Rough night—got anything warm?' })` from your card. The platform injects the matching language's `dialogue` voice guide into the static prefix automatically.
+`hearthroom.lock.json` is created when you install a component. The code finds the component location in it, so updating the component does not change your code.
+
+**3. Run it, then check the card.**
+
+```sh
+node my-game/make-contexts.mjs
+hearthroom media manifest my-game
+hearthroom game check my-game
+```
+
+**What you see:** the terminal lists `contexts/tavern_keeper.json` and `contexts/tavern_keeper.preset.json`, and the check result is `Game checks passed.`. After that, talk to her from your card code with `sdk.context.run('tavern_keeper', { message: 'Hello' })`. That step uses credits.
 
 ## API
 
 ### `createContext(options)`
 
-Generates a sub-context declaration, a server-side preset, ready-to-write file strings, and static lint warnings.
-
-| Parameter | Required | Description |
+| Option | Default | Description |
 |---|---|---|
-| `template` | Yes | One of `'seat-speaker'`, `'npc-chat'`, `'judge'`, `'narrator'`, or `'compute'` |
-| `id` | Yes | Unique context ID matching `^[A-Za-z0-9_-]{1,64}$` (`'main'` is reserved) |
-| `name` | Yes | Display name (1–100 single-line characters) |
-| `rules` | No | Game rules, win conditions, or server-only hidden truths placed in the static prefix |
-| `persona` | No | Character personality, speaking quirks, or role background |
-| `tools` | No | Up to 32 unique tool IDs that this context may call |
-| `voice` | No | Overrides the template's `'dialogue'`, `'narrative'`, or `'none'` voice mode |
-| `history` | No | `'none'`, `'append'`, or `'window'`; setting `'append'` raises default `contextBudget` to at least `16000` |
-| `thinking` | No | `'off'` (default across all templates) or `'default'` |
-| `maxOutputTokens` | No | Output token cap; defaults depend on the template |
-| `contextBudget` | No | Total prompt token budget (`1`–`2000000`) |
-| `stream`, `visible` | No | Overrides streaming output and visibility defaults |
-| `playerPersona`, `playerLore` | No | `'include'` / `'omit'` for player persona; `'deny'` / `'allow'` for player lore |
-| `voiceSlot` | No | Set `true` (`'after-persona'`) or `'before-rules'` / `'after-rules'` / `'after-persona'` / `'end'` to insert `{{voiceSlot}}` explicitly |
-| `input`, `include`, `worldbooks`, `model`, `maxChargePerCall` | No | Optional declaration fields validated against server schema rules |
-| `outputConstraints`, `locale`, `preset` | No | Extra output rules, skeleton language (`'zh'` / `'en'`), or a custom preset object |
+| `template` | Required | The template; see the table below. |
+| `id` | Required | The ID: English letters, digits, `_` or `-`, up to 64 characters. It cannot be `main`. |
+| `name` | Required | The name players see, up to 100 characters. |
+| `persona`, `rules` | Built into the template | Persona and rules. |
+| `outputConstraints` | None | Extra requirements for the output. |
+| `locale` | `'auto'` | Language of the built-in text: `'zh-Hant'`, `'zh-Hans'` or `'en'`. Automatic detection never picks Simplified Chinese, so set it yourself for a Simplified Chinese card. |
+| `history` | By template | `'none'` makes each call independent, `'append'` remembers earlier messages, `'window'` remembers only recent ones. |
+| `voice` | By template | Which writing voice the platform adds: `'dialogue'`, `'narrative'` or `'none'`. |
+| `voiceSlot` | `false` | Sets where the voice text goes: `'before-rules'`, `'after-rules'`, `'after-persona'` or `'end'`. |
+| `thinking` | `'off'` | Whether the model thinks first. `'default'` follows the model default. |
+| `playerPersona`, `playerLore` | By template, `'deny'` | Whether it can see the player persona and lorebook. |
+| `stream`, `visible` | By template | Whether text shows as it is generated, and whether players can see this conversation. |
+| `contextBudget`, `maxOutputTokens`, `maxChargePerCall` | By template | Limits on length and on the cost of one call. |
+| `tools`, `worldbooks`, `include`, `model`, `input` | None | Available tools and lorebooks, reading other conversations, choosing a model, input format. |
+| `preset` | Generated | Use your own prompt instead. When you pass it, `rules` and `persona` are not written into it. |
 
-### Returned object
+| Template | Use | Remembers history | Visible to players | Reply length limit |
+|---|---|---|---|---|
+| `seat-speaker` | An AI in a tabletop seat that says a line or two at a time | No | No | 240 |
+| `npc-chat` | An NPC that remembers what was said before | Yes | Yes | 360 |
+| `judge` | Judging and scoring | No | No | 320 |
+| `narrator` | Narration and match reports | No | Yes | 900 |
+| `compute` | Returns data only, no role-play | No | No | 256 |
 
-| Member | Description |
-|---|---|
-| `id`, `template` | Validated context ID and template ID |
-| `declarationPath`, `presetPath` | Relative paths (`contexts/<id>.json` and `contexts/<id>.preset.json`) |
-| `declaration`, `preset` | Plain JSON objects ready for inspection or serialization |
-| `files` | Map of `{ [relativePath]: jsonString }` ready for `writeFileSync` |
-| `warnings` | Static lint findings from `lintContext` |
+Returns `files` (paths mapped to file contents), `declaration`, `preset`, `warnings` and more.
 
-### Five standard templates
-
-| Template | Use case | `voice` | `history` | `thinking` | `stream` | `playerPersona` | Default `maxOutputTokens` |
-|---|---|---|---|---|---|---|---|
-| `seat-speaker` | Tabletop AI seats, werewolf debates, roulette banter | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `240` (`160–320`) |
-| `npc-chat` | Shopkeepers, companions, or suspects with multi-turn memory | `'dialogue'` | `'append'` | `'off'` | `true` | `'include'` | `360` (`240–512`) |
-| `judge` | AI judges, sharp verdicts, mystery hosts (`community/ai-judge`) | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `320` (`240–400`) |
-| `narrator` | ADV/TRPG narration, scene transitions, live casters (`community/ai-narrator`) | `'narrative'` | `'none'` | `'off'` | `true` | `'include'` | `900` (`600–1500`) |
-| `compute` | Pure-JSON settlement, numeric checks, tool routers | `'none'` | `'none'` | `'off'` | `false` | `'omit'` | `256` (`128–512`) |
-
-### Batch and inspection helpers
+### Other functions
 
 | Function | Description |
 |---|---|
-| `createContexts(items)` | Generates 1–32 contexts in one call, rejecting duplicate IDs or output paths; returns `{ contexts, files, warnings }` |
-| `formatContextBundle(result)` | Produces `{ files, summary }` for build scripts and CLI logs |
-| `getTemplateSpec(templateId)` | Returns the frozen default spec for one template |
-| `listTemplates()` | Returns all five template specs in order |
+| `createContexts([options, …])` | Generates up to 32 at once and returns `{ contexts, files, warnings }`. |
+| `assertContextSafe(context, { failOnWarn })` | Throws an error if the check fails. Good to run before writing the files. |
+| `lintContext(context)` | The same check, but only returns the list of problems. |
+| `formatContextBundle(result)` | Arranges the result into files plus a summary. |
+| `getTemplateSpec(id)`, `listTemplates()` | Show the template defaults. |
 
-### `lintContext(target)` and `assertContextSafe(target, options?)`
+Constants such as `TEMPLATE_IDS`, `WARNING_CODES` and `KNOWN_PRESET_MACROS` are exported too.
 
-`lintContext` checks either a `createContext` result or a hand-authored `{ declaration, preset }` pair and returns an array of `{ code, severity, field, message }`. `assertContextSafe(target, { failOnWarn = false })` throws on any `error` finding (and on `warn` findings when `failOnWarn: true`).
+## Errors
 
-| Code | Severity | What it catches |
-|---|---|---|
-| `thinking-budget-risk` | `warn` | `maxOutputTokens <= 300` while `thinking !== 'off'`, which can starve output and truncate tool JSON |
-| `hardcoded-seat-address` | `warn` | Hardcoded English labels like `Seat 1` or `Player A` that leak into non-English speech |
-| `writing-style-slot-conflict` | `warn` | `{{writingStyleSlot}}` inside a sub-context preset, which bypasses sub-context `voice` injection |
-| `unknown-preset-macro` | `error` | Unsupported or misplaced `{{...}}` macros that the server preset compiler rejects |
-| `append-budget-low` | `warn` | `history: 'append'` with `contextBudget < 8000` |
-| `voice-slot-with-none` | `warn` | `{{voiceSlot}}` placed in a preset while `voice` is `'none'` |
-| `cooling-analysis-phrase` | `warn` | Analytical or "stay objective" wording fighting `voice: 'dialogue'` |
-| `dynamic-state-in-static-prompt` | `warn` | Template expressions like `${turn}` inside the static prefix, breaking prompt caching |
+Wrong options throw a `TypeError`. The message starts with `context-kit:`:
 
-## FAQ
+| Message | Cause and fix |
+|---|---|
+| `unknown template "…"` | The template name is misspelled. |
+| `id must match …`, `id cannot be "main"` | The ID breaks the rules. |
+| `name must be 1..100 characters` | The name is empty or too long. |
+| `maxOutputTokens (…) cannot exceed contextBudget (…)` | The reply length is larger than the total length. |
+| `duplicate context id "…"` | Two IDs are the same when generating several at once. |
 
-**Do I need to put `{{voiceSlot}}` or `{{writingStyleSlot}}` in my preset?**
-No. Default skeletons omit both macros so the platform injects `voice` in the cache-stable static prefix before chat history. Only pass `voiceSlot` if you want to pin the voice guide to a specific spot inside `main`. Never put `{{writingStyleSlot}}` in a sub-context preset.
+`assertContextSafe` throws `unsafe context configuration`, followed by codes:
 
-**When should I use `history: 'append'` vs `history: 'none'`?**
-Use `history: 'append'` when an NPC or tabletop seat needs its own multi-turn memory—`createContext` automatically ensures `contextBudget >= 16000`. If the AI only needs the last few public turns, keep `history: 'none'` and pass a compact `recent` array in `input` for lower cost and steadier replies.
+| Code | Meaning |
+|---|---|
+| `unknown-preset-macro` | The prompt contains a `{{…}}` that the platform does not recognize. |
+| `thinking-budget-risk` | The reply length is short but thinking is on, so it may stop before finishing. |
+| `hardcoded-seat-address` | A seat number such as "Player 2" is written in, and the AI may say it aloud. |
+| `voice-slot-with-none`, `writing-style-slot-conflict` | The voice settings contradict each other. |
+| `append-budget-low` | It should remember history, but the length is not enough. |
+| `cooling-analysis-phrase` | The prompt for a talking character contains words like "objectively and calmly", which makes it sound like a report. |
+| `dynamic-state-in-static-prompt` | The prompt still contains an unreplaced `${…}`. |
 
-**Can players read my hidden puzzle answers from `contexts/<id>.preset.json`?**
-No. Files under `contexts/` stay on the server and are never shipped to the browser or `game.state`. Keep hidden truths in `rules` inside the preset rather than in client-side code.
+A misspelled option name raises no error and is simply ignored.
 
-**Does this component ship private platform voice text?**
-No. The platform owns spoken delivery, anti-robotic phrasing, natural addressing, and JSON-safe formatting. Your preset only needs game rules, win conditions, character persona, and tool constraints.
+## Limits and FAQ
 
-**How does it pair with `official/multi-context-table`, `community/ai-judge`, and `community/ai-narrator`?**
-Use `seat-speaker` with `history: 'append'` (or `buildSeatContextOptions` from `official/multi-context-table`), `judge` (or `buildJudgeContextOptions` from `community/ai-judge`), and `narrator` with no `tools` for `community/ai-narrator`.
+**Does `createContext` stop when it finds a problem?**
+No, it only adds it to `warnings`. To block it, call `assertContextSafe(context, { failOnWarn: true })`. Without that option, only `unknown-preset-macro` is blocked.
+
+**How do I check many generated at once?**
+Check them one by one: `result.contexts.forEach((item) => assertContextSafe(item, { failOnWarn: true }))`. Passing the whole result in does not check the contents.
+
+**Can I edit the object after generating it?**
+Edits do not carry over to `files` and are not checked again. Change the options and generate again.
+
+**Can I put secrets in `rules`?**
+`rules` goes into the prompt. The AI can see it, so it may say it. Leave out anything the AI does not need to know.

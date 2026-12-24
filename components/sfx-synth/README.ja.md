@@ -1,100 +1,154 @@
-# パラメトリック効果音シンセ
+# 効果音シンセ
 
-このコンポーネント（`community/sfx-synth`）は、約 20 KB の単一バンドルで 32 種の即戦力ゲーム効果音とテキストからの効果音生成機能を提供します。音声ファイル、WASM、ネットワーク通信はすべて不要です。ブラウザ標準のリアルタイム音声合成機能（Web Audio）上でアタック音、音程インターバル、共鳴フィルター、パルス／ノイズ波形を重ね合わせ、クリック、打撃、コイン、カードめくり、スタンプ、爆発などをダウンロード待ちなしで鳴らせます。
+効果音をプログラムで作るので、音声ファイルは要りません。クリックやコインから爆発まで 32 種類を内蔵しています。文章で説明することもでき、たとえば「wet slime hit by a wooden stick」（濡れたスライムを木の棒で叩く）と書くと、一番近い内蔵の効果音を選び、材質や形容詞に合わせて調整します。
 
-合成処理はすべて表示層のローカルで完結し、独立した乱数を使うため、`official/game-core` の `ctx.rng` や `game.state` には一切触れません。
+作れるのは短い効果音だけです。BGM はなく、自分の音声ファイルも再生できません。
 
-**使いどころ**：ボタン操作、攻撃ヒット、アイテム取得、カードめくり、ダイスロール、魔法、スタンプ、木槌、警告音など、即座に鳴らす効果音に向いています。場面の緊張感や AI の待機状態に合わせて変化する持続的な BGM には、`official/adaptive-music` を使ってください（1 つの `AudioContext` を共有して併用できます）。
+**使いどころ**：ボタン、打撃、得点などの短い効果音に使います。音楽、声、録音した音が必要な場合は、自分の音声ファイルを使ってください。
 
-![community/sfx-synth の内蔵効果音プリセット試聴パネルとリアルタイム合成波形](media/preview.webp)
+![sfx-synth で作った効果音の試聴ページ。ボタンごとに違う音が鳴ります](media/cover.webp)
 
-*`community/sfx-synth` の内蔵効果音プリセット試聴パネルとリアルタイム合成波形*
+*sfx-synth で作った効果音の試聴ページ。ボタンごとに違う音が鳴ります*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/sfx-synth --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core` への依存はありません。2 行目を実行したあと、素材マニフェストで `dist/index.mjs` に短いキー名（`sfx-synth` など）を付けてください。
-
 ## 最小サンプル
 
-```js
-const { createSfxSynth } = await import(url('sfx-synth'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const sfx = createSfxSynth({ volume: 0.85 });
-stage.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-sfx.define('slimeHit', sfx.describe('wet slime hit with wooden stick', 'v1'));
-
-game.on('coin', () => sfx.play('coin', { vary: 0.08 }));
-game.on('hit', () => sfx.play('slimeHit', { vary: 0.14 }));
-sdk.on('dispose', () => sfx.destroy());
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/sfx-synth --dir my-game
 ```
 
-### `official/adaptive-music` と `AudioContext` を共有する
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
 
 ```js
-const ctx = new AudioContext();
-const music = new SoundEngine(ctx, score, { wasmUrl, workletUrl });
-const sfx = createSfxSynth({ audioContext: ctx, destination: music.g.sfx });
-// sfx.destroy() は自身のノードだけを切り離し、共有 AudioContext は開いたまま残します。
+export async function start({ sdk, use }) {
+  const { createSfxSynth, describe } = await use('sfx-synth');
+  const sfx = createSfxSynth();
+
+  const sounds = {
+    'コイン': 'coin',
+    'ドアを開ける': 'door',
+    'スライムを叩く': describe('wet slime hit by a wooden stick'),
+  };
+
+  sdk.stage.open('full');
+  for (const [label, sound] of Object.entries(sounds)) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.style.cssText = 'min-height:44px;margin:8px';
+    button.onclick = async () => {
+      await sfx.unlock();
+      sfx.play(sound);
+    };
+    sdk.stage.el().append(button);
+  }
+}
 ```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。ブラウザーの決まりで、プレイヤーが画面を操作するまで音は出せません。そのためクリックの中で `await sfx.unlock()` を実行してから再生します。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：3 つのボタンがあり、押すとそれぞれ違う効果音が鳴ります。3 つ目の音は文章の説明から作っています。
 
 ## API
 
 ### `createSfxSynth(options)`
 
-シンセサイザーのインスタンスを作成します。
+オプションはすべて省略できます。
 
-| パラメータ | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `audioContext` | いいえ | 必要時に自動作成 | 他の音声エンジンと共有する Web Audio の `AudioContext` |
-| `destination` | いいえ | `ctx.destination` | 合成した音声の出力先 `AudioNode` |
-| `volume` | いいえ | `0.8` | マスター音量（`0`〜`1`） |
-| `muted` | いいえ | `false` | 初期ミュート状態 |
-| `maxVoices` | いいえ | `8` | 同時発音数の上限（超過時は古いボイスから回収します） |
-
-### 戻り値のメンバーと単体エクスポート
-
-| メンバー／エクスポート | 説明 |
-|---|---|
-| `sfx.unlock()` | 一時停止状態の `AudioContext` を再開します。タップ・クリック・キー操作の中で呼んでください |
-| `sfx.play(nameOrPatch, options?)` | プリセット名、登録名、または `SfxPatch` を再生します（`options`：`volume` `0`〜`2`、`pitch` `0.25`〜`4`、`pan` `-1`〜`1`、`vary` `0`〜`0.3`、`cooldownMs` 既定 `30`） |
-| `sfx.define(name, patch)` | カスタム音色に名前を付けて登録・上書きし、遅延なしで再生できるようにします |
-| `sfx.setVolume(v)`、`sfx.setMuted(on)` | 全体音量（`0`〜`1`）とミュート状態を更新します（`sfx.volume`、`sfx.muted` で参照可） |
-| `sfx.activeVoices` | 現在発音中のボイス数（上限 `maxVoices`） |
-| `sfx.destroy()` | 発音を止めてノードを解放します（内部で作成した `AudioContext` のみ閉じます） |
-| `preset(name, seed?)` | 内蔵プリセットの複製 `SfxPatch` を返します。`seed` を渡すと再現可能な微調整が加わります（`sfx.preset` も同機能） |
-| `describe(prompt, seed?)` | 短い英語・中国語テキストからローカル規則で `SfxPatch` を生成します。AI コストはかかりません（`sfx.describe` も同機能） |
-| `mutate(patch, amount?, seed?)` | 元のパッチを変えずに、指定幅（`0`〜`1`、既定 `0.15`）で変化させた複製を返します（`sfx.mutate` も同機能） |
-| `PRESET_NAMES` | 全 32 種の内蔵プリセット名を収めた読み取り専用配列 |
-
-### 内蔵プリセット一覧（32 種）
-
-| カテゴリ | プリセット名 | 主な用途 |
+| オプション | 既定 | 説明 |
 |---|---|---|
-| UI・フィードバック | `click`、`hover`、`confirm`、`cancel`、`error`、`alert`、`typewriter` | ボタン操作、カーソル移動、決定、キャンセル、無効操作、警告、会話の文字送り音 |
-| 戦闘・アクション | `hit`、`crit`、`hurt`、`slash`、`laser`、`explosion`、`shield`、`whoosh` | 通常打撃、クリティカル、被ダメージ、斬撃、レーザー、爆発、ガード、回避ダッシュ |
-| 報酬・進行 | `coin`、`pickup`、`powerup`、`heal`、`unlock`、`levelUp`、`victory`、`gameover` | コイン、アイテム取得、強化、回復、手がかり解放、レベルアップ、勝利、ゲームオーバー |
-| 移動・環境・魔法 | `jump`、`step`、`splash`、`magic`、`door` | ジャンプ、足音（`{ vary: 0.15 }` 併用推奨）、水しぶき、魔法詠唱、扉や宝箱の開閉 |
-| ボード・カード・審判 | `cardFlip`、`diceRoll`、`stamp`、`gavel` | カードめくり、ダイスロール、検問スタンプ、オークションや裁判の木槌 |
+| `volume` | `0.8` | 音量です。0〜1。 |
+| `muted` | `false` | 最初から消音にするかどうかです。 |
+| `maxVoices` | `8` | 同時に鳴らせる音の数です。1〜32。超えると一番古い音がフェードアウトします。 |
+| `audioContext`、`destination` | 自動で作成 | 自分の音声システムにつなぐ場合だけ使います。`audioContext` だけを渡してもかまいません。`destination` を渡すときは、それが属する `audioContext` も一緒に渡します。 |
 
-## よくある質問
+| メンバー | 説明 |
+|---|---|
+| `await unlock()` | ブラウザーで音を出せるようにします。プレイヤーがクリックしたときに呼びます。 |
+| `play(sound, { volume, pitch, pan, vary, cooldownMs })` | 再生します。`sound` は名前か音色です。`pitch` は音の高さの倍率、`pan` は左右の位置（-1〜1）、`vary` は毎回少し変化させる量（0〜0.3）、`cooldownMs` は同じ音が続けて重なるのを防ぎます。 |
+| `define(name, sound)` | 自分の音色を登録し、後から名前で再生します。 |
+| `setVolume(value)`、`setMuted(on)` | 音量の調整と消音です。 |
+| `volume`、`muted`、`activeVoices` | 今の音量、消音かどうか、再生中の数です。 |
+| `destroy()` | 使用を終了します。 |
 
-**プレイヤーが最初にタップする前に `sfx.play()` を呼んでも音が鳴らないのはなぜですか？**
-ブラウザの自動再生制限により、ユーザー操作があるまで Web Audio は待機状態になります。`pointerdown` や `keydown` の中で `sfx.unlock()` を呼んでください。アンロック前の呼び出しは例外を投げずにスキップされます。
+### 音色を作る
 
-**`describe()` で文字から効果音を作ると AI 呼び出しやポイント消費が発生しますか？**
-発生しません。`describe()` はローカルで完結する決定論的な音響パラメータ変換で、通信もポイント消費もゼロです。
+次の 3 つの関数は音色を返します。`play()` か `define()` に渡します。
 
-**`official/adaptive-music` と `AudioContext` を共有しているとき、`sfx.destroy()` で BGM も止まってしまいますか？**
-止まりません。外部から `audioContext` を渡した場合、`sfx.destroy()` は自身のノードだけを切り離し、共有コンテキストは開いたまま維持します。
+| 関数 | 説明 |
+|---|---|
+| `describe(text, seed?)` | 文章で説明して作ります。中国語と英語に対応しています。同じ文章なら毎回同じ結果で、`seed` を足すと別の変化になります。 |
+| `preset(name, seed?)` | 内蔵の音色を取り出します。`seed` を足すと少し変化します。 |
+| `mutate(sound, amount?, seed?)` | 音色を微調整します。`amount` は 0〜1、既定は 0.15 です。 |
 
-**足音や文字送り、連撃の効果音が機械的に聞こえたり音割れしたりするのを防ぐには？**
-`sfx.play()` に `{ vary: 0.08 }`〜`{ vary: 0.15 }` を渡すとピッチや音色に自然な揺らぎが入ります。また既定の `cooldownMs: 30` と `maxVoices: 8` により同フレームの重なりによる音割れも抑えられます。
+### 内蔵の効果音
 
-**32 種のプリセットをローカルでまとめて試聴できますか？**
-リポジトリルートでローカル静的サーバーを起動し、ブラウザで `components/sfx-synth/demo/audition.html` を開くと、全プリセットの再生や `vary`・`describe()` の試聴ができます。
+名前は `PRESET_NAMES` からも取得できます。
+
+| 種類 | 名前 |
+|---|---|
+| 操作画面 | `click`、`hover`、`confirm`、`cancel`、`error`、`alert`、`typewriter` |
+| 戦闘 | `hit`、`crit`、`hurt`、`slash`、`laser`、`explosion`、`shield`、`whoosh` |
+| 報酬と結末 | `coin`、`pickup`、`powerup`、`heal`、`unlock`、`levelUp`、`victory`、`gameover` |
+| 動作と物 | `jump`、`step`、`splash`、`magic`、`door`、`cardFlip`、`diceRoll`、`stamp`、`gavel` |
+
+## エラー処理
+
+| メッセージや状況 | 原因と対処 |
+|---|---|
+| `Unknown sound: …`、`Unknown preset: …` | 名前が間違っているか、`define()` で登録していません。 |
+| `Invalid sound target` | `play()` に名前でも音色でもないものを渡しています。 |
+| `Bad name`、`Bad patch`、`Bad layer` | `define()` の名前が空か、音色の形式が違います。 |
+| 音が出ない | `unlock()` していない、消音している、音量が 0、ブラウザーが対応していない、のいずれかです。この場合はエラーになりません。 |
+
+## 制限とよくある質問
+
+**最初に押したときに音が出ません。**
+`unlock()` には少し時間がかかります。`await` してから `play()` を呼んでください。
+
+**`describe` は AI を呼び出しますか？**
+呼び出しません。プレイヤーの端末でキーワードを照合するので、ポイントは使いません。どのキーワードにも当てはまらない場合も音は出ますが、説明とは関係のない音になります。
+
+**再生中の音は止められますか？**
+1 つだけを止めることはできません。`setMuted(true)` で全部を消音できます。どの音も短いので、自然に終わります。
+
+**ゲームの出来事とはどうつなぎますか？**
+`game-core` を使う場合は、`game.on('state:change', …)` の中で出来事の名前に応じて `play()` を呼びます。画面の効果も一緒に出したい場合は、`community/game-juice` に渡します。

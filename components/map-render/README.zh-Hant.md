@@ -1,113 +1,188 @@
-# 互動地區地圖
+# 互動地圖
 
-這個組件（`community/map-render`）在 `<canvas>` 上畫出可互動的地區地圖（國家、省份、行政區或房間）。玩家可以用手指拖曳、雙指或滾輪縮放、點選地區，在電腦上還能用滑鼠懸停預覽。地區形狀、含意和配色由卡片決定；鏡頭、觸控滑鼠操作、點擊命中判定和分幀繪製（避免頁面卡頓）都由組件代管。
+在 `<canvas>` 上畫一張地圖，玩家可以拖曳、縮放、點選地區。每個地區是什麼形狀、什麼顏色由你提供；想要精細的地形，也可以在底下鋪自己的底圖。
 
-需要更細緻的畫面時，可以鋪上經過驗證的手繪底圖（放大時自動載入更清晰的分塊圖磚與河流湖泊），也能把同一陣營的多個地區合併畫出外框，並計算不互相重疊的名稱標籤位置。
+它不附地圖資料，也不會替你寫上地名，但有函式幫你算地名放哪裡最清楚。
 
-**什麼時候用**：適合策略、領土爭奪、旅行或區域探索類卡片，尤其是需要流暢手機操作的地圖。如果是格子地圖或角色精靈圖遊戲，改用 `official/engine-phaser` 或 `official/engine-three`；只需要一張靜態圖片時，直接用 `<img>` 更簡單。
+**什麼時候用**：勢力圖、城鎮地圖、選關地圖這類要點選地區的畫面。只有幾個固定按鈕的場景圖，用一般網頁按鈕就好。要會動的角色和碰撞，用 `official/engine-phaser`。
 
-![使用 community/map-render 繪製的勢力著色、選取外框與地區標籤互動地圖](media/preview.webp)
+![用 map-render 畫的勢力地圖，選中的地區有外框](media/cover.webp)
 
-*使用 `community/map-render` 繪製的勢力著色、選取外框與地區標籤互動地圖*
+*用 map-render 畫的勢力地圖，選中的地區有外框*
 
 ## 安裝
+
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/map-render --dir my-game
 hearthroom media manifest my-game
 ```
 
-這個組件不依賴 `official/game-core`，可以單獨使用，也能搭配任何遊戲狀態。跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `map-render`），方便在程式裡引用。
-
 ## 最小範例
 
-```js
-const { createMap, regionLayer, createLOD } = await import(url('map-render'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-// 地區資料也可用 ensureResource() 載入並驗證
-const data = await (await fetch(url('regions'))).json();
-// data = { viewBox: [0, 0, 1000, 600], regions: [{ id: 'north', path: 'M0,0L500,0L500,300L0,300Z' }, ...] }
+**1. 建一張新卡，並安裝組件。**
 
-const owner = { north: 'red' };                       // 卡片狀態，例如來自 game-core
-const colours = { red: '#c0392b', blue: '#2e86c1' };
-
-const map = createMap({
-  canvas: document.querySelector('#map'),
-  data,
-  lod: createLOD([{ enter: 2, leave: 1.6 }]),
-  layers: [regionLayer({ fill: (r) => colours[owner[r.id]] ?? null, stroke: '#333' })],
-  onPick: (ids) => { if (ids[0]) showRegionPanel(ids[0]); },
-});
-// 之後更新：owner.north = 'blue'; map.render();   離開時清理：map.destroy();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/map-render --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createMap, regionLayer } = await use('map-render');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<canvas style="display:block;width:100%;height:60vh;touch-action:none"></canvas><p>點一個地區</p>';
+  const [canvas, note] = root.children;
+
+  const names = { north: '霜岩堡', west: '碧林原', east: '金砂岬' };
+  const colors = { north: '#4a7fc1', west: '#2f9d77', east: '#d9793a' };
+
+  createMap({
+    canvas,
+    background: '#14233c',
+    data: {
+      viewBox: [0, 0, 200, 120],
+      regions: [
+        { id: 'north', path: 'M20,10L180,10L150,50L50,50Z' },
+        { id: 'west', path: 'M50,50L100,50L100,110L20,110Z' },
+        { id: 'east', path: 'M100,50L150,50L180,110L100,110Z' },
+      ],
+    },
+    layers: [regionLayer({ fill: (region) => colors[region.id], stroke: '#fff', width: 1.5 })],
+    onPick: (ids) => { note.textContent = names[ids[0]] ?? '點一個地區'; },
+  });
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。`viewBox` 是整張圖的範圍，`path` 是地區的外框，寫成 `Mx,yLx,y…Z`：座標用逗號隔開，每一點前面都要有 `L`，字母和數字之間不能有空格。兩個相鄰地區用同樣的座標，邊界就會接得剛好。
+
+`<canvas>` 一定要設定寬高，還要加 `touch-action:none`，手機上才能拖曳。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：三塊不同顏色的地區。點其中一塊，下方顯示它的名字；可以拖曳，也可以用滾輪或雙指縮放。
 
 ## API
 
 ### `createMap(options)`
 
-建立畫布地圖、掛上觸控與滑鼠監聽，並以分幀方式建立幾何索引。缺少 `canvas`、`data.viewBox` 或 `data.regions` 會拋出 `TypeError`。
-
-| 參數 | 必填 | 預設值 | 說明 |
-|---|---|---|---|
-| `canvas` | 是 | — | 目標 `<canvas>` 元素，會自動量測其 CSS 尺寸 |
-| `data` | 是 | — | `{ viewBox: [x,y,w,h], regions: [{ id, path, label? }], reference?, adjacency? }`；開啟 `boundaries` 時才需要 `adjacency` |
-| `assetUrl` | 否 | — | `(key, purpose) => string`，載入手繪底圖時必填，未傳時忽略 `artwork` |
-| `artwork` | 否 | `null` | 手繪底圖設定 `{ descriptor: { key, sha256 }, layout: { bases, scales }, limits?, water? }` |
-| `layers` | 否 | `['artwork', 'water']` | 繪製順序，可放 `'artwork'`、`'water'` 或自訂 `{ draw(view) }` 圖層；`draw` 回傳 `false` 會延續到下一幀 |
-| `background` | 否 | `'#e7e2d6'` | 畫布底色 |
-| `insets` | 否 | 全為 `0` | `() => { top, right, bottom, left }`，卡片介面遮住的 CSS 像素留白 |
-| `lod` | 否 | 層級 `0` | `(zoom, previous) => level`，建議傳入 `createLOD()` 的回傳值 |
-| `zoomRange` | 否 | `[0.5, 30]` | 相對於全圖顯示倍率的最小與最大縮放範圍 |
-| `fitPadding` | 否 | `1.35` | 呼叫 `fit()` 時的邊界留白係數 |
-| `initialView` | 否 | `'all'` | 初始視角，可傳 `'all'` 或地區 ID 陣列 |
-| `maxDpr` | 否 | `2` | 裝置像素比上限 |
-| `maxPixels` | 否 | 底圖模式 180 萬／否則無上限 | 畫布像素預算上限 |
-| `boundaries` | 否 | `false` | 設為 `true` 時建立群組外框索引，供 `view.boundaries` 使用 |
-| `onPick` | 否 | — | `(ids, { x, y }) => void`，單擊地區或標記點時觸發 |
-| `onHover` | 否 | — | `(ids, { x, y } \| null) => void`，滑鼠停駐 300 ms 觸發，移開時帶入 `([], null)` |
-
-### 回傳物件與圖層 `view`
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `canvas` | 必填 | 要畫在哪個 `<canvas>`。 |
+| `data` | 必填 | `{ viewBox: [x, y, 寬, 高], regions: [{ id, path, label }] }`。`label` 是地名建議位置，選填。 |
+| `layers` | 只有底圖 | 要畫的圖層，由下到上。地區上色用 `regionLayer()`，也可以放 `{ draw(view) }` 自己畫。 |
+| `onPick(ids, { x, y })` | 無 | 玩家點地圖。點到空白時 `ids` 是空陣列。 |
+| `onHover(ids, point)` | 無 | 滑鼠停在地區上。 |
+| `background` | `'#e7e2d6'` | 地區以外的底色。 |
+| `initialView` | `'all'` | 一開始看哪裡，可以給一組地區代號。 |
+| `zoomRange` | `[0.5, 30]` | 能縮放的範圍，1 是整張圖剛好放滿。 |
+| `fitPadding` | `1.35` | 對準某幾個地區時的留白。 |
+| `insets()` | 0 | 四邊被其他介面蓋住多少，回傳 `{ top, right, bottom, left }`。 |
+| `lod(zoom, previous)` | 固定 0 | 依縮放決定細節等級，用 `createLOD()` 建立。 |
+| `boundaries` | `false` | 要畫一群地區的共同外框時設 `true`。 |
+| `artwork`、`assetUrl` | 無 | 自備的底圖與圖磚。 |
+| `maxDpr`、`maxPixels` | `2`、不限（有底圖時約 180 萬像素） | 限制畫布解析度，手機跑不動時調低。 |
 
 | 成員 | 說明 |
 |---|---|
-| `setCamera(c)`、`getCamera()` | 設定或讀取目前鏡頭位置與縮放 |
-| `fit(target)` | 把視角對準 `'all'` 或指定地區 ID 陣列；手動呼叫後會停止自動重設視角 |
-| `zoom(factor, x?, y?)` | 縮放鏡頭，`factor < 1` 為放大 |
-| `resize(size?)` | 重新量測或指定畫布尺寸 |
-| `pick(x, y)` | 查詢指定畫布座標命中的 ID 陣列 |
-| `render()` | 請求重繪畫面 |
-| `getState()` | 讀取目前鏡頭、尺寸、DPR、層級、幾何就緒狀態與底圖狀態 |
-| `destroy()` | 移除監聽並釋放資源 |
+| `fit('all' 或地區代號陣列)` | 把鏡頭移到剛好看得到。 |
+| `zoom(倍率, x?, y?)` | 縮放，小於 1 是放大。 |
+| `getCamera()`、`setCamera({ x, y, w })` | 讀寫鏡頭位置。 |
+| `pick(x, y)` | 這個位置是哪個地區，回傳代號陣列。 |
+| `render()` | 重畫一次。顏色改變後要自己呼叫。 |
+| `resize({ width, height })` | 指定尺寸。平常會自動跟著元素大小。 |
+| `getState()`、`destroy()` | 目前狀態、移除監聽。 |
 
-傳給自訂圖層 `draw(view)` 的 `view` 提供：`ctx`、`camera`、`scale`、`dpr`、`width`、`height`、`viewport`、`lod`、`frame`、`artwork`（底圖是否已繪製）、`regions`、`paths`、`boxes`、`boundaries`、`visible(id)`、`toScreen([x, y])`、`world()`、`screen()`、`clipBounds()`，以及 `hit(id, x, y)`（登記半徑 22 CSS px 的可點擊標記點，優先於地區命中）。
+### `regionLayer(options)`
 
-### 常用輔助函式與常數
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `fill(region, view)` | 無 | 回傳這個地區的顏色，不回傳就不畫。 |
+| `stroke`、`width` | 無、`0.55` | 外框顏色與粗細。 |
+| `blend` | 半透明疊色 | 有底圖時怎麼混合，`null` 是完全蓋住。 |
 
-| 匯出 | 說明 |
+### 自己畫的圖層
+
+`draw(view)` 收到：`ctx`、`camera`、`scale`、`width`、`height`、`lod`、`regions`、`paths`、`boundaries`，以及這些函式：
+
+| 函式 | 說明 |
 |---|---|
-| `regionLayer(options)` | 建立地區著色與描邊圖層；`fill(region, view)` 回傳顏色或 `null`（略過）。鋪在底圖上預設用 `multiply`（透明度 `0.64`），傳 `blend: null` 可不透明覆蓋 |
-| `createLOD(steps)` | 依升序 `{ enter, leave }` 門檻建立縮放細節層級函式 |
-| `createLabelLayout(options)` | 計算可見群組的標籤擺放位置（放領地內或拉最長 33 px 引線）；只做計算，由卡片繪製 |
-| `createTextMeasure(ctx, font)` | 量測文字寬高並快取；回傳 `(text, size)`，傳進 `place()` 的 `measure` 時包成 `(s) => m(name, s)` |
-| `createBoundaries(options)` | 依鄰接表把同群組相鄰地區合併為單一外框路徑 |
-| `ensureResource(identity, options)`、`sameResource(a, b)` | 依素材鍵載入並驗證地區 JSON（檢查身分與 SHA-256，上限 1 MiB，並發呼叫共用下載） |
-| `createCoordinateTransform(metadata, { proj })` | 搭配注入的投影引擎在經緯度與地圖座標之間換算 |
-| `ringsOf`、`pointInRing`、`regionContains`、`crossesBox` | 地區多邊形與線段幾何工具 |
-| `DEFAULT_WATER_STYLE`、`DEFAULT_LIMITS`、`DEFAULT_LABEL_THRESHOLD` | 預設水系樣式、底圖預算上限與標籤門檻常數 |
+| `view.toScreen([x, y])` | 地圖座標換成畫面位置。 |
+| `view.screen()`、`view.world()` | 切換成用畫面或地圖座標畫。 |
+| `view.visible(id)` | 這個地區現在看不看得到。 |
+| `view.hit(id, x, y)` | 登記一個可以點的標記，半徑 22 像素。 |
+| `view.boundaries.update(groupOf).outline(id)` | 取得一群地區的外框，是一組 `{ path }`，逐一用 `ctx.stroke(path)` 畫出來。要先開 `boundaries`。 |
 
-## 常見問題
+### 其他函式
 
-**地區形狀可以使用曲線（貝茲曲線或圓弧）嗎？**
-不行。`path` 字串只解析絕對座標的 `M`／`L` 直線指令與 `Z` 閉合，座標以逗號分隔（`x,y`）。曲線雖然能被畫出來，但點選命中、標籤擺放和群組外框計算都會出錯。
+| 函式 | 說明 |
+|---|---|
+| `createLOD([{ enter, leave }])` | 建立 `lod` 選項。 |
+| `createLabelLayout(options?)` | 算地名放哪裡：先 `prepare()`，再對每一組呼叫 `place()`。放不下時會說明原因。 |
+| `createTextMeasure(ctx, font)` | 量文字大小給上面用。`font` 是函式，例如 `(size) => size + 'px sans-serif'`。 |
+| `createBoundaries(options?)` | 單獨計算共同外框。 |
+| `ringsOf`、`pointInRing`、`regionContains`、`crossesBox` | 幾何計算。 |
+| `createCoordinateTransform(meta, { proj })` | 經緯度換成地圖座標，要自備 `mproj`。 |
+| `ensureResource(identity, options)`、`sameResource(a, b)` | 下載並核對大型地圖資料。 |
 
-**為什麼地圖剛載入時是空白的？**
-為了避免阻塞頁面，幾何索引與繪製每次以約 6 ms 分幀進行。在所有地區完成索引、字型載入完成且畫布尺寸大於 0 之前，地圖會先保持空白。
+底圖相關還有 `createArtwork`、`validateManifest`、`selectTiles`、`unpackHydro`、`viewportFor`，以及預設值 `DEFAULT_LIMITS`、`DEFAULT_LABEL_THRESHOLD`、`DEFAULT_WATER_STYLE`。
 
-**手繪底圖載入失敗會讓整個地圖無法使用嗎？**
-不會。底圖清單、主底圖或圖磚發生雜湊不符、尺寸錯誤或網路失敗時，組件不會拋出例外；`getState().artwork.status` 會變為 `'unavailable'`，向量地區仍會正常繪製。
+## 錯誤處理
 
-**手繪底圖與圖磚有哪些記憶體限制？**
-預設最多保留 6 張圖磚（核心 512 px 加 2 px 邊界）、清單上限 96 KiB、初始載入上限 1.5 MB、單組圖磚上限 1 MB、畫布像素上限 180 萬（超過會自動降低 DPR）。鏡頭靜止 90 ms 後才會逐張抓取圖磚。
+| 情況 | 原因與處理 |
+|---|---|
+| `createMap: canvas and data { viewBox, regions } are required` | 少了畫布、範圍或地區。先確認 `<canvas>` 已經在頁面上。 |
+| 地區沒有出現 | `path` 的座標用了空格而不是逗號，或沒有任何圖層替它上色。 |
+| 看得到卻點不到 | `path` 省略了 `L`、字母後面多了空格，或用了 `H`、`V`、小寫字母。改成每一點都寫 `Lx,y`。 |
+| `getState().artwork.status` 是 `'unavailable'` | 底圖清單或第一張底圖載入失敗。地區照常顯示，可以點。 |
+| `ensureResource` 丟出 `MAP_MISMATCH`、`MAP_NETWORK`、`MAP_STALE` | 內容與登記的不符、下載失敗、載完時已經不需要。 |
 
-**為什麼雙擊放大時，`onPick` 也會觸發一次？**
-300 ms 內的雙擊會放大畫面，但第一下點擊當下就會送出 `onPick`。另外，透過 `view.hit()` 登記的標記點在每次重繪時都會清空，需要在圖層繪製時重新登記。
+`draw` 和 `fill` 裡的錯誤會直接往外丟，那一次就不會畫完。
+
+## 限制與常見問題
+
+**可以用曲線嗎？**
+不行，只能用直線。先在繪圖軟體把曲線轉成多一點的折線。
+
+**手機轉成橫的，為什麼沒有重新對準？**
+它只在第一次自動對準，之後保留玩家看的位置。想重新看全圖，在轉向時呼叫 `fit('all')`。
+
+**傳了 `layers`，底圖就不見了？**
+`layers` 會整個取代預設。要底圖就寫成 `['artwork', 'water', regionLayer(…)]`。
+
+**底圖有大小限制嗎？**
+一次最多用 6 張圖磚，清單、底圖、水面和圖磚加起來 1.5 MB 以內，其中圖磚 1 MB 以內。超過就不顯示底圖。
+
+**離開時要做什麼？**
+呼叫 `destroy()`。

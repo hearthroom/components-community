@@ -1,138 +1,151 @@
-# Game juice and feel
+# Hit and impact effects
 
-This component (`community/game-juice`) turns plain score changes and collisions into tactile visual feedback: trauma-based screen shake, hitstop (a brief freeze of a few dozen milliseconds on impact that makes hits feel weighty), hit flashes, pooled floating numbers, elastic button punches, and tweens. It works across DOM, Canvas 2D, Phaser, and Three.js without external image assets, and its 15 named presets pair directly with `community/sfx-synth` and `community/particle-fx` so visuals and sound land on the exact same frame.
+Makes hits, pickups and level clears feel stronger: screen shake, a brief pause on impact, a flash of light, floating numbers and a bouncing button. Give it a name, such as `crit`, and the whole set of effects plays at once.
 
-All effects run strictly in the presentation layer. They never read `official/game-core`'s `ctx.rng` or mutate `game.state`, and reduced-motion preferences are honored automatically.
+It makes no sound and draws no particles. To play those along with it, pass in `community/sfx-synth` and `community/particle-fx`.
 
-**When to use it**: Choose this whenever a DOM, Canvas, Phaser, or Three.js game needs screen shake, hitstop, hit flash, floating damage or score text, or elastic button feedback. For physics simulation and world camera follow, use `official/engine-phaser` or `official/engine-three`. For full-screen story transitions, use `community/adv-kit`; for sound synthesis itself, pair with `community/sfx-synth`.
+**When to use it**: Games with hits, scoring or leveling up, on a web page, in Phaser or in Three.js. A text-only card does not need it.
 
-![Screen shake, hit flash, and floating damage numbers driven by community/game-juice.](media/preview.webp)
+![A critical hit played with game-juice: flash, floating number and scale-up](media/cover.webp)
 
-*Screen shake, hit flash, and floating damage numbers driven by `community/game-juice`.*
+*A critical hit played with game-juice: flash, floating number and scale-up*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/game-juice --dir my-game
 hearthroom media manifest my-game
 ```
 
-This component has no dependency on `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `game-juice`) in your asset manifest.
-
 ## Minimal example
 
-```js
-const { createJuice } = await import(url('game-juice'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const juice = createJuice({
-  container: playArea,  // mounts the pooled floating-text layer
-  shakeTarget: host,    // optional DOM element for applyShake()
-  sfx,                  // optional community/sfx-synth instance
-  particles: fx,        // optional community/particle-fx instance
-});
+**1. Create a card and install the component.**
 
-// Trigger shake, flash, floating text, particles, and sound on the same frame:
-juice.cue('pickup', { x: 180, y: 220, text: '+30', punchTarget: scoreEl });
-juice.cue('hurt', { x: 180, y: 220, text: 'BUMP', flashTarget: playArea });
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/game-juice --dir my-game
 ```
 
-### Wiring into each renderer
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
 
 ```js
-// 1. DOM game (autoLoop sleeps automatically when idle)
-const domJuice = createJuice({ container: root, shakeTarget: boardEl, autoLoop: true, sfx });
-domJuice.cue('stamp', { x: 160, y: 120, text: 'APPROVED', punchTarget: stampBtn });
+export async function start({ sdk, use }) {
+  const { createJuice } = await use('game-juice');
 
-// 2. Canvas 2D loop
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-ctx.save();
-ctx.translate(off.x, off.y);
-ctx.rotate((off.angleDeg * Math.PI) / 180);
-drawScene(dt);
-ctx.restore();
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;display:grid;place-items:center;background:#1d2438">'
+    + '<button style="width:160px;height:160px;border-radius:24px;font-size:24px">Hit</button></div>';
+  const field = root.firstChild;
+  const target = field.firstChild;
 
-// 3. Phaser scene update(time, delta)
-const dt = juice.step(delta);
-const off = juice.shakeOffset();
-this.cameras.main.setScroll(off.x, off.y);
-this.cameras.main.setRotation((off.angleDeg * Math.PI) / 180);
-fx.step(dt);
-
-// 4. Three.js tick(rawDtMs)
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-camera.position.set(baseX + off.x * 0.02, baseY + off.y * 0.02, baseZ);
-camera.rotation.z = (off.angleDeg * Math.PI) / 180;
-fx.step(dt);
+  const juice = createJuice({ container: field, shakeTarget: field, autoLoop: true });
+  target.onclick = () => juice.cue('crit', {
+    text: '-42',
+    x: field.clientWidth / 2,
+    y: field.clientHeight / 2 - 100,
+    flashTarget: target,
+    punchTarget: target,
+  });
+}
 ```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. `autoLoop: true` lets it run the animation itself. If you already have a game loop, leave it out and call `juice.step(ms)` every frame.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** A large button in the middle of a dark area. Press it and the screen shakes, the button flashes and grows, and “-42” floats up above it.
 
 ## API
 
 ### `createJuice(options)`
 
-Creates a presentation feedback controller.
+All options can be left out.
 
-| Parameter | Required | Default | Description |
-|---|---|---|---|
-| `container` | No | `null` | Element where the pooled floating-text overlay mounts |
-| `shakeTarget` | No | `null` | Default DOM element transformed by `applyShake()` |
-| `reducedMotion` | No | `'auto'` | `'auto'` follows `prefers-reduced-motion: reduce`, or pass a boolean |
-| `maxShakePx`, `maxShakeDeg` | No | `14`, `2.5` | Peak translation (px) and rotation (deg) at maximum trauma |
-| `maxHitstopMs` | No | `250` | Maximum duration (ms) for a single hitstop freeze |
-| `maxFloatingTexts` | No | `40` | Fixed DOM node pool size for floating text |
-| `autoLoop` | No | `false` | Runs an internal `requestAnimationFrame` loop that sleeps when no effect is active |
-| `sfx`, `particles` | No | `null` | Optional `community/sfx-synth` and `community/particle-fx` instances fired by `cue()` |
-| `onCue(preset, payload)` | No | — | Observer callback invoked whenever `cue()` runs |
+| Option | Default | Description |
+|---|---|---|
+| `container` | None | Floating text goes inside this element, which needs a width and height. Without it there is no floating text. |
+| `shakeTarget` | None | The element to shake. |
+| `autoLoop` | `false` | Runs the animation itself. With `false`, call `step()` every frame, or the effects stay frozen on screen. |
+| `sfx`, `particles` | None | Objects made by `sfx-synth` and `particle-fx`. |
+| `reducedMotion` | `'auto'` | When the player has reduced motion on, there is no shake and no pause, and the other effects are gentler. |
+| `maxShakePx`, `maxShakeDeg`, `shakeDecay` | `14`, `2.5`, `2.6` | The largest shake distance and angle, and how fast it settles. |
+| `maxHitstopMs`, `maxFloatingTexts` | `250`, `40` | The longest pause and the most floating texts at once. |
+| `onCue(cue)` | None | Called each time an effect plays, with `{ preset, sfx, particle, … }`. |
 
-### Returned object
-
-| Method | Description |
+| Member | Description |
 |---|---|
-| `step(rawDtMs)` | Advances shake, flashes, floating text, punches, and tweens, returning visual `dt` (`0` during hitstop) |
-| `cue(preset, overrides?)` | Triggers a named feel preset along with its paired `sfx-synth` cue and `particle-fx` burst |
-| `impact(options)` | Triggers a custom combination of shake, hitstop, flash, floating text, and punch in one call |
-| `shake(trauma, { dirX?, dirY?, decay? })`, `shakeOffset()`, `applyShake(el?)` | Adds trauma (`0`–`1`), reads current `{ x, y, angleDeg, trauma }`, or applies CSS transform to `el` |
-| `hitstop(durationMs)` | Freezes visual `dt` up to `maxHitstopMs` with rolling-window anti-deadlock protection |
-| `setTimeScale(scale, durationMs?)` | Scales visual `dt` within `[0.05, 4]` and restores to `1` on real time |
-| `flash(target, { color?, durationMs?, opacity? })` | Flashes a DOM element or drives a `(ratio) => void` callback |
-| `floatingText({ text, x, y, preset?, color?, scale?, durationMs? })` | Spawns plain-text (`textContent`) floating numbers (`preset`: `'damage'`, `'crit'`, `'heal'`, `'coin'`, `'combo'`, `'info'`) |
-| `punch(target, { scale?, durationMs?, ease? })` | Applies an elastic scale bounce to an element or `(scale) => void` callback |
-| `tween({ from, to, durationMs, ease?, onUpdate, onDone?, ignoreHitstop? })` | Runs a value tween (`'linear'`, `'outCubic'`, `'inOutQuad'`, `'outBack'`, `'outElastic'`, `'outBounce'`) |
-| `setSfx(sfx)`, `setParticles(fx)`, `setReducedMotion(on)`, `clear()`, `destroy()` | Updates linked engines, clears active effects, or tears down DOM nodes and loops |
+| `cue(name, options?)` | Plays a whole set of effects, see below. |
+| `impact(options)` | Set the strength of each effect yourself. |
+| `shake(amount)`, `hitstop(ms)`, `setTimeScale(scale, ms?)` | Shake (0 to 1), pause, slow down or speed up. |
+| `flash(element, { color, durationMs, opacity })`, `punch(element, { scale, durationMs })` | Flash and bounce. You can also pass a function and apply the value to a game object yourself. |
+| `floatingText({ text, x, y, preset })` | Floating text. The styles are `damage`, `crit`, `heal`, `coin`, `combo` and `info`. |
+| `tween({ from, to, durationMs, ease, onUpdate, onDone })` | Changes a value gradually. |
+| `step(ms)` | Advances one frame and returns how far the screen animation should advance, which is 0 during a pause. |
+| `shakeOffset()`, `applyShake(element?)` | The current shake offset, and applying it to an element. |
+| `setSfx`, `setParticles`, `setReducedMotion`, `clear()`, `destroy()` | Change settings, clear the effects, remove it. |
 
-### Named presets and CSS variables
+### What `cue()` needs
 
-| Preset | Default visual feel | Paired `sfx-synth` | Paired `particle-fx` |
-|---|---|---|---|
-| `hit` | Medium shake, 55 ms hitstop, white flash | `hit` | `spark` |
-| `crit` | Heavy shake, 95 ms hitstop, gold flash | `crit` | `hitRing` |
-| `hurt` | Strong shake, 75 ms hitstop, red flash | `hurt` | `hitRing` |
-| `pickup` | Light shake, gold flash, coin pop | `pickup` | `coinShower` |
-| `comboUp` | Celebratory shake, 36 ms hitstop, cyan flash, 1.55x punch | `levelUp` | `comboBurst` |
-| `powerup` | Crisp shake, 40 ms hitstop, cyan flash | `powerup` | `spark` |
-| `explode` | Peak shake, 85 ms hitstop, amber flash | `explosion` | `explosion` |
-| `heal` | Soft green flash, heal pop | `heal` | `heal` |
-| `slash` | Snappy shake, 45 ms hitstop, white flash | `slash` | `slash` |
-| `stamp` | Firm thud shake, 35 ms hitstop | `stamp` | `dust` |
-| `levelUp` | Celebratory shake, gold flash | `levelUp` | `confetti` |
-| `victory` | Light shake, gold flash | `victory` | `confetti` |
-| `gameover` | Heavy shake, 110 ms hitstop, red flash | `gameover` | `smoke` |
-| `click` | Elastic 1.12x punch | `click` | — |
-| `reject` | Quick shake, soft red flash | `cancel` | `dust` |
+| Effect you want | What to pass |
+|---|---|
+| Shake | `shakeTarget` at creation |
+| Flash | `flashTarget` |
+| Scale-up | `punchTarget` |
+| Floating text | `text`, `x`, `y`, and `container` at creation |
+| Particles | `x`, `y`, and `particles` at creation |
+| Sound | `sfx` at creation |
 
-Floating numbers can be restyled via CSS custom properties (`JUICE_CSS_VARS`): `--hr-juice-font`, `--hr-juice-stroke`, `--hr-juice-damage`, `--hr-juice-crit`, `--hr-juice-heal`, `--hr-juice-coin`, `--hr-juice-combo`, and `--hr-juice-info`. Also exported: `JUICE_PRESETS`, `FLOATING_TEXT_PRESETS`, and `EASINGS`.
+Built-in names: `hit`, `crit`, `hurt`, `slash`, `explode`, `pickup`, `comboUp`, `powerup`, `heal`, `levelUp`, `victory`, `gameover`, `stamp`, `click`, `reject`. Of these, `heal` and `click` do not shake.
 
-## FAQ
+It also exports `JUICE_PRESETS`, `JUICE_PRESET_NAMES`, `FLOATING_TEXT_PRESETS`, `EASINGS`, `JUICE_CSS_VARS`.
 
-**Can I pass the `dt` returned by `juice.step(rawDtMs)` into my `official/game-core` rules?**
-No. Use `juice.step(rawDtMs)` only for visual animations and particle rendering. Fixed-tick game rules must stay on raw time so action logs replay identically regardless of hitstop or reduced-motion settings.
+## Errors
 
-**If both `game-juice` and `particle-fx` hold my `sfx` instance, will `juice.cue()` play sound twice?**
-No. When `juice.cue()` triggers a paired particle burst, it passes `{ sfx: false }` to `particles.burst` so the sound cue fires once on that frame.
+| Situation | Cause and fix |
+|---|---|
+| `Unknown game-juice preset: …` | The name passed to `cue()` is mistyped. `JUICE_PRESET_NAMES` lists the valid names. |
+| Floating text hangs in place and the button stays enlarged | `autoLoop` is off and `step()` is not being called every frame. |
+| One effect is missing | Something from the table above was not passed. This raises no error. |
 
-**Can rapid multi-hit combos freeze the screen permanently through repeated `hitstop` calls?**
-No. Each freeze is clamped to `maxHitstopMs` (`250` ms by default), and a rolling one-second budget limits cumulative freeze time so rapid hits never deadlock the loop.
+## Limits and FAQ
 
-**What happens when a player enables reduced motion on their device?**
-With `reducedMotion: 'auto'`, screen shake and hitstop turn off and flashes soften automatically, while readable floating numbers and audio cues continue to work.
+**How do I freeze the picture on a hit?**
+Advance the screen animation with the time `step()` returns. It returns 0 during a pause, so the picture freezes. Do not use this time for game rules, or a `game-core` replay will give different results.
+
+**Can the pause be longer?**
+A single pause is at most 250 ms, about 360 ms in any one second. Any longer and the game looks frozen.
+
+**How do I use it in Phaser or Three.js?**
+Pass a function to `flash` and `punch` and apply the value it receives to your object. Read the shake with `shakeOffset()` and add it to the camera position.
+
+**What should I do when leaving?**
+Call `destroy()`. The `sfx` and `particles` you passed in are yours to clean up separately.

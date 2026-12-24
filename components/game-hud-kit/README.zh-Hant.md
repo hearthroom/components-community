@@ -1,132 +1,140 @@
-# 遊戲頂欄與組件抽屜
+# 遊戲頂欄
 
-這個組件（`community/game-hud-kit`）幫全版遊戲卡做出自己的頂欄：返回鍵、遊戲標題、可選的控制設定與音效按鈕，以及一個「組件」按鈕。按下後打開抽屜，列出這張卡用到的官方組件；每列都有一鍵複製的安裝指令與組件頁連結，玩家如果也是作者，就能把剛玩到的功能直接拿去用。另外還提供回合狀態列的位置、場上單行引導條與短暫的階段橫幅。
+全頁遊戲上方的一條頂欄：遊戲名稱、目前階段、設定、音效，以及「組件」按鈕，打開後列出這張卡用了哪些組件。另外可以顯示操作提示和階段橫幅。
 
-所有介面文字內建繁體中文、簡體中文、英文、日文、韓文五種語言，配色跟隨對話頁主題，深淺色都適用。
+它不顯示分數或血量，也不會播放聲音；按下音效按鈕時，它通知你的程式去靜音。
 
-**什麼時候用**：適合全版遊戲卡，特別是值得把組件介紹給其他作者的示範卡與範本卡。卡片已經自己畫頂欄，或只在對話裡運作、不開全版畫面時，就不需要裝。
+**什麼時候用**：想要統一頂欄的全頁遊戲。標題、暫停和結算畫面用 `community/game-flow-shell`。
 
-![使用 community/game-hud-kit 呈現的全版遊戲頂欄與組件抽屜](media/preview.webp)
+![用 game-hud-kit 顯示的遊戲頂欄與打開的組件清單](media/cover.webp)
 
-*使用 `community/game-hud-kit` 呈現的全版遊戲頂欄與組件抽屜*
+*用 game-hud-kit 顯示的遊戲頂欄與打開的組件清單*
 
 ## 安裝
+
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/game-hud-kit --dir my-game
 hearthroom media manifest my-game
 ```
 
-需要 `community/game-barrier`（頂欄的返回鍵就是它的關閉鍵）。跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `game-hud-kit`）。
-
 ## 最小範例
 
-```js
-const { createGameHud } = await import(url('game-hud-kit'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const hud = createGameHud({
-  container: root,          // 卡片在舞台內的根元素
-  barrier,                  // 來自 community/game-barrier
-  sdk,
-  field: playArea,          // 引導條與橫幅疊在這個元素上
-  title: '星港操縱場',
-  components: [
-    { id: 'community/virtual-input', name: '虛擬輸入', role: '一套動作表同時驅動搖桿、衝刺鍵與改鍵。' },
-    { id: 'official/game-core', name: '遊戲核心', role: '記錄輸入，局末重播軌跡。' },
-  ],
-  settingsAction: { onClick: () => input.openSettings() },
-  audio: { muted: false, onToggle: (muted) => adapter.setMuted(muted) },
-});
+**1. 建一張新卡，並安裝組件。**
 
-hud.showTip('按 WASD 移動飛船，吃掉前方核心', { autoHideMs: 0 });
-// 玩家第一次操作時：
-hud.playerActed();
-// 抽屜開著時暫停遊戲迴圈：
-if (hud.drawerOpen) return;
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/game-hud-kit --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createGameHud } = await use('game-hud-kit');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+
+  const hud = createGameHud({
+    container: root,
+    sdk,
+    title: '星港操縱場',
+    audio: { muted: false, onToggle: (muted) => console.log(muted) },
+    components: [
+      { id: 'community/game-hud-kit', name: '遊戲頂欄', role: '這條頂欄與組件清單。' },
+    ],
+  });
+  hud.setPhase('第 1 波');
+  hud.showTip('按右上角的「組件」看看', { autoHideMs: 0 });
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：上方是頂欄，寫著遊戲名稱和「第 1 波」，下面有一則提示。按「組件」打開清單，每一項都能複製安裝指令。
 
 ## API
 
 ### `createGameHud(options)`
 
-在 `container` 頂端插入頂欄與狀態列位置，回傳控制物件。缺少 `container` 時丟出 `TypeError`。
-
-| 參數 | 必填 | 預設 | 說明 |
-|---|---|---|---|
-| `container` | 是 | — | 卡片根元素；頂欄與 `statusSlot` 放在最上方，抽屜蓋住整個元素 |
-| `title` | 否 | `''` | 頂欄顯示的遊戲標題 |
-| `components` | 否 | `[]` | `[{ id, name, role, installCmd? }]`：目錄 ID，加上玩家語言的名稱與一句話說明它在這張卡負責什麼 |
-| `barrier` | 否 | — | `community/game-barrier` 的控制物件；它的關閉鍵會成為頂欄的返回鍵 |
-| `field` | 否 | `container` | 遊戲場地元素；引導條與橫幅疊在它上面 |
-| `settingsAction` | 否 | — | `{ onClick, label? }`：顯示 ⚙ 按鈕，通常用來開控制設定 |
-| `audio` | 否 | — | `{ muted, onToggle(muted) }`：顯示音效按鈕 |
-| `drawerToggle` | 否 | — | `{ label, checked, onChange(on) }`：抽屜最上方的一個開關 |
-| `header` | 否 | `true` | `false` 不畫頂欄；自己放 `barrier.closeButton()` 與呼叫 `openComponentsDrawer()` 的按鈕 |
-| `buttons` | 否 | `{}` | `{ settings?, sound?, components? }`：設 `false` 隱藏該鍵（返回鍵不能隱藏） |
-| `icons` | 否 | `{}` | `{ settings?, sound?, muted?, components? }`：SVG 字串或元素，取代內建圖示 |
-| `sdk`、`locale`、`copy` | 否 | 自動偵測 | 語言來源、指定語言，或覆寫 `HUD_TEXT` 裡任何字串 |
-| `hostname` | 否 | `location.hostname` | 組件頁與指南連結用的網站 |
-
-### 回傳物件與其他匯出
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `container` | 必填 | 頂欄放在最上方，組件清單會蓋滿它，所以要有高度。 |
+| `title` | 空白 | 遊戲名稱。 |
+| `components` | `[]` | 組件清單：`{ id, name, role }`，由你填寫。`id` 要寫完整，例如 `community/game-hud-kit`。 |
+| `barrier` | 無 | `community/game-barrier` 的 `createBarrier()` 建立的物件。給了才有返回鍵。 |
+| `field` | 同 `container` | 提示和橫幅顯示在哪個元素裡。 |
+| `settingsAction` | 無 | `{ onClick, label }`，給了才有設定按鈕。 |
+| `audio` | 無 | `{ muted, onToggle(muted) }`，給了才有音效按鈕。 |
+| `drawerToggle` | 無 | 清單最上方的一個開關：`{ label, checked, onChange }`。 |
+| `header`、`buttons` | 全部顯示 | `header` 設成 `false` 隱藏整條；`buttons` 用 `{ sound: false }` 隱藏某一顆。 |
+| `icons` | 內建 | 換圖示，可以是 SVG 文字或元素。 |
+| `sdk`、`locale`、`copy` | 玩家的語言 | 介面語言與文字。`sdk` 和 `locale` 都沒給時是英文。 |
 
 | 成員 | 說明 |
 |---|---|
-| `statusSlot` | 頂欄下方的空元素，放回合狀態列（`community/game-turn-ux`） |
-| `setTitle(text)`、`setPhase(text)` | 改標題，或在標題後顯示短短的階段名 |
-| `setMuted(on)` | 更新音效按鈕，不觸發 `onToggle` |
-| `showTip(text, { autoHideMs?, dismissOnAction?, inline?, host? })` | 場上顯示一條引導（預設 5 秒，`0` 表示不自動收）；`inline` 改放在 `host` 最上方 |
-| `hideTip()`、`playerActed()` | 收起引導；`playerActed` 會收起，除非顯示時帶 `dismissOnAction: false` |
-| `showBanner(text, subtitle?, ms?)` | 置中的階段橫幅，顯示 `ms` 毫秒（預設 1200）；減少動態時改為靜態淡出 |
-| `openComponentsDrawer()`、`closeComponentsDrawer()`、`drawerOpen` | 開關抽屜，或查詢抽屜是否蓋著遊戲 |
-| `destroy()` | 移除它加上的所有元素與監聽 |
-| `HUD_CSS_VARS`、`headerButtons`、`iconSource`、`HUD_BUTTONS` | 主題變數名稱，以及 `buttons`、`icons` 背後的工具 |
-| `siteOf`、`componentUrl`、`guideUrl`、`drawerItems`、`installCommand`、`copyText`、`HUD_TEXT`、`hudLocale` | 抽屜使用的連結產生器與工具 |
+| `setTitle(text)`、`setPhase(text)` | 改名稱、改階段，空白就隱藏階段。 |
+| `setMuted(on)` | 更新音效按鈕的樣子。 |
+| `showTip(text, { autoHideMs, dismissOnAction, inline, host })` | 顯示提示，一次一則，最多兩行。預設 5 秒收起，0 是不自動收。 |
+| `hideTip()`、`playerActed()` | 收起提示。玩家有動作時呼叫 `playerActed()`，提示會自己收起來。 |
+| `showBanner(text, subtitle?, ms?)` | 顯示橫幅，預設 1.2 秒。 |
+| `openComponentsDrawer()`、`closeComponentsDrawer()`、`drawerOpen` | 打開、關閉清單，以及現在有沒有打開。 |
+| `statusSlot` | 頂欄下方的空位，可以放自己的狀態列，例如 `community/game-turn-ux`。 |
+| `destroy()` | 移除。 |
 
-### 自訂外觀與按鈕
+另外匯出 `installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale`，以及 `HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（可以改的顏色變數，例如 `--hr-hud-bg`）。
 
-用 CSS 自訂屬性改組件的外觀。變數照頁面層疊讀取，所以卡片可以在自己的深淺色選擇器底下各設一組值。
+## 錯誤處理
 
-```css
-/* Set on the card root or any ancestor; anything left unset follows the chat theme. */
-.my-game {
-  --hr-hud-bg: #10192b;        /* header background */
-  --hr-hud-fg: #f4f1e8;        /* header text and icons */
-  --hr-hud-muted: #9aa6bd;     /* phase text, muted sound button */
-  --hr-hud-border: #2b3954;    /* header line and button borders */
-  --hr-hud-surface: #18233a;   /* header buttons */
-  --hr-hud-accent: #ffb547;    /* focus rings, drawer links and switch */
-  --hr-hud-font: "Noto Sans TC", system-ui, sans-serif;
-  --hr-hud-radius: 8px;        /* header buttons */
-  --hr-hud-height: 48px;       /* keep 44px or more for touch */
-}
-```
+| 訊息或情況 | 原因與處理 |
+|---|---|
+| `createGameHud needs a container` | 容器不存在。 |
+| `Component ids look like official/<name>` | 某個組件的 `id` 沒有寫 `official/` 或 `community/`。這個錯誤在按下「組件」時才會出現，請先自己按一次。 |
+| `components must be an array` | `components` 不是陣列。同樣在按下「組件」時才會出現。 |
+| 複製失敗 | 不丟錯，畫面會改成可以選取的文字。 |
 
-用 `buttons` 關掉任一右側按鈕，或用 `icons` 換掉圖示（`settings`、`sound`、`muted`、`components`）。返回鍵屬於 `community/game-barrier`，只要頂欄顯示就一定保留。設 `header: false` 時不畫頂欄，狀態列位置、引導條、橫幅與抽屜照常可用。
+## 限制與常見問題
 
-```js
-createGameHud({
-  container: root, barrier, sdk, title, components,
-  audio: { muted: false, onToggle },
-  buttons: { sound: false },                       // hide one right-hand button
-  icons: { components: '<svg viewBox="0 0 18 18">…</svg>' },  // SVG markup or an element
-});
+**為什麼沒有返回鍵？**
+返回鍵由 `community/game-barrier` 提供。安裝這個組件時會一起裝好，建立後把它傳給 `barrier`。
 
-// No header at all: place your own entry points.
-const hud = createGameHud({ container: root, sdk, components, header: false });
-myBar.append(barrier.closeButton());
-myMenuItem.onclick = () => hud.openComponentsDrawer();
-```
+**清單會自動找出卡片裝了哪些組件嗎？**
+不會，請自己填 `components`。
 
-## 常見問題
+**清單打開時，遊戲會停嗎？**
+不會。在遊戲迴圈裡檢查 `hud.drawerOpen`。
 
-**頂欄為什麼沒有模型、點數或錄製按鈕？**
-卡片上方的宿主控制列已經顯示這些資訊。頂欄再放一份，玩家會看到兩個可能不一致的地方。
-
-**組件連結會開到哪裡？**
-開到卡片目前所在網站的組件頁，並依玩家語言切換。在本機預覽時改開公開網站。
-
-**剪貼簿被擋時會怎樣？**
-該列會改顯示唯讀欄位，裡面是已選取的安裝指令，玩家可以手動複製。
-
-**抽屜開著時，Esc 會傳到遊戲嗎？**
-不會。Esc 先關掉抽屜並在這裡停住，輸入層裡綁在 Esc 的動作不會同時觸發。同一目標上的監聽照加入順序執行，所以請先建立頂欄再建立輸入組件，或在自己的 Esc 處理裡先檢查 `hud.drawerOpen`。
+**可以中途換語言嗎？**
+要先 `destroy()`，再用新的 `locale` 建立一次。

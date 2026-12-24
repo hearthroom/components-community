@@ -1,119 +1,161 @@
-# 標題、暫停、結算與載入畫面
+# 標題與結算畫面
 
-這個組件（`community/game-flow-shell`）替遊戲卡補齊四個常見覆蓋層畫面：素材載入進度條、標題開局頁（開始、繼續存檔、難度與玩法說明）、暫停選單（繼續、重新開始確認、設定、存檔碼匯出與匯入），以及勝負結算戰報（評級、數據卡與一鍵複製純文字戰績）。覆蓋層開啟時會自動把背景設為不可操作（`inert`）、關閉時還原鍵盤焦點，並自動跟隨深淺色主題、手機桌機版面與五種語言。
+小遊戲都會用到的四種畫面：標題、暫停、結算和載入。按鈕、難度選擇、玩法說明、匯出匯入存檔碼、複製戰績都已經做好。
 
-**什麼時候用**：適合幾乎所有需要開局、暫停、結算或載入畫面的遊戲卡，省去重複撰寫彈層與無障礙焦點管理的樣板碼。遊玩中的 44px 頂欄與組件抽屜改用 `community/game-hud-kit`；系統級回對話與能力擋板改用 `community/game-barrier`；純回合階段與冷卻邏輯改用 `community/game-fsm`。
+它只負責畫面。遊戲怎麼玩、怎麼計分、什麼時候暫停，由你的程式決定。
 
-![使用 community/game-flow-shell 顯示的《燈塔守衛戰》標題開局畫面](media/flow-shell-preview.webp)
+**什麼時候用**：有開局和結局的全頁遊戲。要在遊戲中顯示頂欄，搭配 `community/game-hud-kit`。純聊天的卡片不需要它。
 
-*使用 `community/game-flow-shell` 顯示的《燈塔守衛戰》標題開局畫面*
+![用 game-flow-shell 顯示的遊戲標題畫面，有難度、玩法與開始按鈕](media/cover.webp)
+
+*用 game-flow-shell 顯示的遊戲標題畫面，有難度、玩法與開始按鈕*
 
 ## 安裝
+
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/game-flow-shell --dir my-game
 hearthroom media manifest my-game
 ```
 
-檔案會放在 `assets/components/community/game-flow-shell@<版本>/`。素材清單預設用路徑當鍵名，建議幫 `dist/index.mjs` 取一個短鍵名（例如 `game-flow-shell`），以後升級組件就不必改程式碼。
-
 ## 最小範例
 
-```js
-const { createFlowShell } = await import(url('game-flow-shell'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const shell = createFlowShell({
-  container: stageRoot,
-  game, // 可選：自動對接 game.save 繼續／匯出匯入與 game.assets.preload
-  sdk,  // 可選：自動讀取玩家語系
-  title: '港灣戰術',
-  subtitle: '在船體歸零前擊退 3 波敵軍',
-  rules: [
-    '輪到你時選擇一個技能出手',
-    '強力技能施放後會進入回合冷卻',
-    '擊退全部敵軍即可過關',
-  ],
-  difficulties: [
-    { id: 'normal', label: '普通' },
-    { id: 'hard', label: '困難' },
-  ],
-  onStart({ mode, difficulty }) {
-    if (mode === 'new') startNewMatch(difficulty);
-    renderGame();
-  },
-  onRestart() {
-    startNewMatch(shell.difficulty);
-    renderGame();
-  },
-  onPauseChange(paused) {
-    setAudioPaused(paused);
-  },
-  onSaveImport() {
-    renderGame();
-  },
-});
+**1. 建一張新卡，並安裝組件。**
 
-game.on('state:change', () => renderGame()); // 存檔還原、匯入存檔碼與指令執行後同步重繪
-
-await shell.loadAssetGroup('boot', { tips: ['提示：舉盾可以吸收下一回合敵人的重擊。'] });
-shell.showTitle();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/game-flow-shell --dir my-game
 ```
 
-`url(key)` 從卡片的素材清單取得網址，`game` 是 `official/game-core` 的 `createGame` 建立的實例（可選）。
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createFlowShell } = await use('game-flow-shell');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p></p><button data-act="pause" style="min-height:44px">暫停</button> <button data-act="end" style="min-height:44px">結束這局</button>';
+  const score = root.querySelector('p');
+
+  let points = 0;
+  const play = () => {
+    points = Math.ceil(Math.random() * 100);
+    score.textContent = `分數 ${points}`;
+  };
+
+  const shell = createFlowShell({
+    container: root,
+    sdk,
+    title: '燈塔守衛戰',
+    subtitle: '守到天亮',
+    rules: ['每回合可以行動兩次。'],
+    onStart: play,
+    onRestart: play,
+  });
+
+  root.querySelector('[data-act=pause]').onclick = () => shell.openPause();
+  root.querySelector('[data-act=end]').onclick = () => shell.showResult({
+    outcome: 'victory',
+    stats: [{ label: '分數', value: points }],
+  });
+  shell.showTitle();
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：標題畫面。按「開始遊戲」會出現一個分數，按「暫停」打開暫停選單，按「結束這局」顯示結算，可以再玩一次。
 
 ## API
 
 ### `createFlowShell(options)`
 
-在指定容器內建立分層覆蓋層骨架，並回傳凍結的控制物件。
-
-| 參數 | 必填 | 說明 |
+| 選項 | 預設 | 說明 |
 |---|---|---|
-| `container` | 是 | 覆蓋層掛載的容器元素，組件會掛上 `.hr-flow-root` 與絕對定位遮罩層 |
-| `onStart` | 是 | 點「開始遊戲」「開新的一局」或「繼續遊戲」後執行的回呼，收到 `{ mode: 'new' \| 'continue', difficulty? }` |
-| `onRestart` | 是 | 點暫停頁「確認重新開始」或結算頁「再玩一次」後執行的回呼 |
-| `title` | 否 | 顯示於標題頁與暫停／結算副標處的遊戲名稱 |
-| `subtitle` | 否 | 標題頁副標 |
-| `rules` | 否 | 玩法說明字串陣列（最多顯示 3 條），同時出現在標題頁與暫停頁的玩法摺疊區 |
-| `difficulties` | 否 | 難度選項陣列 `[{ id, label }]`，支援鍵盤左右鍵切換 |
-| `defaultDifficulty` | 否 | 預設難度 `id`（未填時取陣列第一項） |
-| `game` | 否 | `official/game-core` 實例，用來偵測存檔槽、自動還原、存檔碼匯出匯入與預載素材群組 |
-| `sdk` | 否 | 遊戲環境 SDK，未手動指定 `locale` 時自動讀取 `sdk.user.get().locale` |
-| `locale` | 否 | 介面語言（`zh-Hant`、`zh-Hans`、`en`、`ja`、`ko`） |
-| `onPauseChange` | 否 | 暫停狀態變更時對稱觸發 `(paused: boolean) => void` |
-| `onOpenSettings` | 否 | 提供時會在標題頁與暫停頁顯示「設定」按鈕，點擊前自動解除 `.hr-vi` 的 `inert` |
-| `onSaveImport` | 否 | 暫停選單成功呼叫 `game.save.import()` 後觸發的回呼，方便重繪或清理計時器 |
-| `canContinue`、`autoRestore`、`confirmRestart`、`showSaveTransfer`、`showBackToTitle`、`copy` | 否 | 控制繼續按鈕顯示、是否自動呼叫 `save.restore()`、重開二次確認、存檔碼面板、回標題按鈕與自訂文案覆寫 |
+| `container` | 必填 | 畫面會蓋滿這個元素，它要有高度。 |
+| `onStart({ mode, difficulty })` | 必填 | 玩家按開始。`mode` 是 `'new'` 或 `'continue'`。完成後畫面自動關閉。 |
+| `onRestart()` | 必填 | 玩家按重新開始或再玩一次。 |
+| `title`、`subtitle` | 空白 | 遊戲名稱與副標。 |
+| `rules` | `[]` | 玩法說明，最多顯示三條。 |
+| `difficulties`、`defaultDifficulty` | 無、第一個 | 難度：`[{ id, label }]`。 |
+| `game` | 無 | `game-core` 的遊戲。給了才有「繼續遊戲」和存檔碼。 |
+| `sdk`、`locale`、`copy` | 玩家的語言 | 介面語言與文字。`sdk` 和 `locale` 都沒給時是英文。 |
+| `canContinue` | 看有沒有存檔 | 自己決定要不要顯示「繼續遊戲」。 |
+| `autoRestore` | `true` | 按「繼續遊戲」時先讀取存檔。 |
+| `confirmRestart` | `true` | 重新開始前先問一次。 |
+| `showSaveTransfer`、`showBackToTitle` | `true` | 要不要有存檔碼、回到標題。 |
+| `onPauseChange(paused)` | 無 | 暫停選單打開或關閉。 |
+| `onOpenSettings()` | 無 | 給了才會有設定按鈕。 |
+| `onSaveImport()` | 無 | 匯入存檔碼之後。 |
 
-### 回傳物件的成員
-
-| 方法／屬性 | 說明 |
+| 成員 | 說明 |
 |---|---|
-| `showLoading({ tip?, progress? })` | 顯示或更新載入進度條（`progress` 為 `0..100`，省略時為不定進度條） |
-| `loadAssetGroup(group, { tips?, tipIntervalMs?, loader?, onLoaded?, waitForRetry? })` | 預載 `game.assets.preload(group)` 或自訂 `loader`，支援輪播提示與失敗重試 |
-| `showTitle()` | 打開標題頁；偵測到 `game.save.slots()` 有存檔時自動顯示「繼續遊戲」與「開新的一局」 |
-| `openPause()`、`closePause()` | 開關暫停選單，支援 `Escape` 或點擊遮罩關閉 |
-| `showResult({ outcome, headline?, grade?, stats, summary?, shareText? })` | 顯示 `victory`、`defeat` 或 `complete` 結算戰報，支援評級、數據卡與一鍵複製戰績 |
-| `hideAll()` | 關閉覆蓋層、解除背景 `inert` 並還原焦點 |
-| `setGame(nextGame)` | 開新局或切換難度重建 `game` 實例時更新綁定，不需銷毀重建 `shell` |
-| `setLocale(locale)` | 即時切換五種介面語言並重繪當前畫面 |
-| `screen`、`paused`、`difficulty` | 唯讀屬性，分別為目前畫面（`'none' \| 'loading' \| 'title' \| 'pause' \| 'result'`）、是否暫停、已選難度 |
-| `destroy()` | 移除覆蓋層節點、鍵盤監聽與所有計時器 |
+| `showTitle()` | 顯示標題。 |
+| `openPause()`、`closePause()` | 打開、關閉暫停選單。 |
+| `showResult({ outcome, headline, grade, stats, summary, shareText })` | 顯示結算。`outcome` 必填：`'victory'`、`'defeat'`、`'complete'`。`stats` 是 `[{ label, value }]`，有 `shareText` 才有複製按鈕。 |
+| `showLoading({ tip, progress })` | 顯示載入，`progress` 是 0 到 100，`null` 表示不知道進度。 |
+| `await loadAssetGroup(group, options?)` | 載入一組素材並顯示進度。選項有 `tips`、`tipIntervalMs`、`loader(report)`、`onLoaded()`、`waitForRetry`。 |
+| `hideAll()` | 關掉畫面。 |
+| `setGame(game)`、`setLocale(locale)` | 換遊戲、換語言。 |
+| `screen`、`paused`、`difficulty` | 目前是哪個畫面、有沒有暫停、選了哪個難度。 |
+| `destroy()` | 移除。 |
 
-### 樣式變數與工具匯出
+另外匯出小工具 `normalizeProgress`、`sanitizeOutcome`、`hasAvailableSave`、`formatResultStats`、`copyPlainText`、`flowLocale`，以及 `FLOW_TEXT`、`OUTCOMES`、`FLOW_CSS_VARS`（可以改的顏色變數）。
 
-可在卡片根節點覆寫 `FLOW_CSS_VARS` 中的 12 個 CSS 變數（`--hr-flow-bg`、`--hr-flow-backdrop`、`--hr-flow-surface`、`--hr-flow-fg`、`--hr-flow-muted`、`--hr-flow-border`、`--hr-flow-accent`、`--hr-flow-accent-fg`、`--hr-flow-danger`、`--hr-flow-font`、`--hr-flow-radius`、`--hr-flow-top-offset`）；未設定時自動跟隨沙盒 `--chat-*` 深淺色。模組另匯出 `FLOW_TEXT`、`OUTCOMES`、`flowLocale`、`normalizeProgress`、`sanitizeOutcome`、`hasAvailableSave`、`formatResultStats`、`copyPlainText`。
+## 錯誤處理
 
-## 常見問題
+| 訊息或情況 | 原因與處理 |
+|---|---|
+| `createFlowShell requires a container element` | 容器不存在，先確認它已經在頁面上。 |
+| `createFlowShell requires an onStart callback`、`… onRestart callback` | 少了必填的函式。 |
+| `showResult outcome must be one of victory, defeat, complete` | `outcome` 打錯。 |
+| `loadAssetGroup` 失敗 | 畫面會有「重新載入」，但你的 `await` 會立刻丟錯。加上 `waitForRetry: true`，就會等玩家重試成功再往下走。 |
+| `onStart`、`onRestart` 丟錯 | 不會往外丟，畫面顯示「這項操作沒有完成，請再試一次。」 |
 
-**在 `onStart` 或 `onRestart` 裡換了新的 `createGame` 實例，需要銷毀重建 `shell` 嗎？**
-不要銷毀重建，直接呼叫 `shell.setGame(nextGame)`。在 `onStart` 內重建並重呼 `showTitle()` 會把新開的對局鎖回標題頁。
+存檔碼不對、找不到存檔時，畫面會直接告訴玩家。
 
-**為什麼暫停選單匯入存檔顯示成功，背景畫面卻沒變？**
-`game.save.import()` 會更新記憶體狀態並發出 `state:change` 事件，請在初始化時訂閱 `game.on('state:change', render)`，或把重繪邏輯傳進 `onSaveImport`。
+## 限制與常見問題
 
-**會和頂欄、系統擋板或虛擬搖桿的 `Escape` 鍵衝突嗎？**
-不會。覆蓋層樣式放在 `@layer hr-comp`、`z-index: 18`（低於 `game-barrier` 的 20 與 `game-hud-kit` 抽屜的 30），按 `Escape` 時會自動禮讓已開啟的上層彈層；搭配 `community/virtual-input` 時，傳入 `onPauseChange: (paused) => input.setEnabled(!paused)` 與 `onOpenSettings: () => input.openSettings()` 即可無縫共存。
+**暫停選單打開了，遊戲還在跑？**
+在 `onPauseChange` 裡停下你的遊戲。標題和結算打開時不會呼叫它，請一併檢查 `shell.screen !== 'none'`。
 
-**結算畫面裡的 `summary` 會把 AI 回傳的文字當成 HTML 執行嗎？**
-不會。所有規則、數據與戰報摘要都只透過 `textContent` 寫入，也不會讀寫 `ctx.rng` 或修改 `game.state`。
+**按 Esc 可以打開暫停嗎？**
+Esc 只會關掉暫停選單。要用按鍵打開，請自己監聽並呼叫 `openPause()`。
+
+**在 `onStart` 裡載入素材，畫面沒有關掉？**
+顯示過載入畫面後就不會自動關閉，載完請呼叫 `hideAll()`。
+
+**畫面沒有出現？**
+容器沒有高度，或直接用了 `sdk.stage.el()`。在它裡面多放一層元素並設定高度，像範例那樣。

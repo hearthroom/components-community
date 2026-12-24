@@ -1,100 +1,154 @@
-# 参数音效引擎
+# 音效合成器
 
-这个组件（`community/sfx-synth`）为游戏卡提供 32 组即用互动音效与中英文文字描述合成器。整个文件约 20 KB，不需要准备任何音频文件、不加载 WASM，也不发起网络请求；直接通过浏览器内置的实时声音合成接口（Web Audio）叠加打击瞬态、音程与共振滤波器，让点击、命中、捡金币、翻牌、盖章与爆炸零等待发声。
+用程序生成音效，不需要音频文件。内置 32 种，从点击、金币到爆炸；也可以用文字描述，例如“湿润史莱姆被木棒打到”，它会选出最接近的内置音效，再按材质和形容词调整。
 
-所有合成都在表现层本地运算并使用独立随机流，不会读写 `official/game-core` 的 `ctx.rng` 与 `game.state`。
+它只做短音效，没有背景音乐，也不能播放你自己的音频文件。
 
-**什么时候用**：适合即时互动音效反馈，例如按钮点击、战斗命中、拾取道具、翻牌、掷骰、施法、盖章、落槌与警报。如果需要会随剧情张力或等待 AI 回复自动变化的持续背景配乐，改用 `official/adaptive-music`（两者可共用同一个 `AudioContext`）。
+**什么时候用**：按钮、打击、得分这类短音效。需要音乐、人声或录好的声音时，请用自己的音频文件。
 
-![community/sfx-synth 内置预设音效试听面板与实时合成波形](media/preview.webp)
+![用 sfx-synth 制作的音效试听页，每个按钮是一种音效](media/cover.webp)
 
-*`community/sfx-synth` 内置预设音效试听面板与实时合成波形*
+*用 sfx-synth 制作的音效试听页，每个按钮是一种音效*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/sfx-synth --dir my-game
 hearthroom media manifest my-game
 ```
 
-这个组件不依赖 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `sfx-synth`）。
-
 ## 最小示例
 
-```js
-const { createSfxSynth } = await import(url('sfx-synth'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const sfx = createSfxSynth({ volume: 0.85 });
-stage.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+**1. 新建一张卡，并安装组件。**
 
-sfx.define('slimeHit', sfx.describe('湿润史莱姆被木棒打到', 'v1'));
-
-game.on('coin', () => sfx.play('coin', { vary: 0.08 }));
-game.on('hit', () => sfx.play('slimeHit', { vary: 0.14 }));
-sdk.on('dispose', () => sfx.destroy());
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/sfx-synth --dir my-game
 ```
 
-### 与 `official/adaptive-music` 共用 `AudioContext`
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
 
 ```js
-const ctx = new AudioContext();
-const music = new SoundEngine(ctx, score, { wasmUrl, workletUrl });
-const sfx = createSfxSynth({ audioContext: ctx, destination: music.g.sfx });
-// sfx.destroy() 只会断开自己的节点，不会关闭外部传入的共用 AudioContext。
+export async function start({ sdk, use }) {
+  const { createSfxSynth, describe } = await use('sfx-synth');
+  const sfx = createSfxSynth();
+
+  const sounds = {
+    '金币': 'coin',
+    '开门': 'door',
+    '打史莱姆': describe('湿润史莱姆被木棒打到'),
+  };
+
+  sdk.stage.open('full');
+  for (const [label, sound] of Object.entries(sounds)) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.style.cssText = 'min-height:44px;margin:8px';
+    button.onclick = async () => {
+      await sfx.unlock();
+      sfx.play(sound);
+    };
+    sdk.stage.el().append(button);
+  }
+}
 ```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。浏览器规定要等玩家点过画面才能出声，所以在点击里先 `await sfx.unlock()`，再播放。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：三个按钮，按下去各播一种音效。第三个的声音是用文字描述生成的。
 
 ## API
 
 ### `createSfxSynth(options)`
 
-创建音效合成器实例。
+所有选项都可以不填。
 
-| 参数 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `audioContext` | 否 | 按需创建 | 传入已有 Web Audio `AudioContext`，可与背景配乐共用 |
-| `destination` | 否 | `ctx.destination` | 合成声部输出的目标 `AudioNode` |
-| `volume` | 否 | `0.8` | 总输出音量（`0`–`1`） |
-| `muted` | 否 | `false` | 初始静音状态 |
-| `maxVoices` | 否 | `8` | 同时发声的声部上限，超过时自动回收最旧声部 |
-
-### 返回对象与独立导出
-
-| 成员 / 导出 | 说明 |
-|---|---|
-| `sfx.unlock()` | 解锁暂停中的 `AudioContext`，请放在玩家点击或按键手势里调用 |
-| `sfx.play(nameOrPatch, options?)` | 播放预设名、自定义名称或 `SfxPatch`（`options`：`volume` `0`–`2`、`pitch` `0.25`–`4`、`pan` `-1`–`1`、`vary` `0`–`0.3`、`cooldownMs` 默认 `30`） |
-| `sfx.define(name, patch)` | 注册或覆盖具名自定义音色，供游玩时零延迟调用 |
-| `sfx.setVolume(v)`、`sfx.setMuted(on)` | 调整总音量（`0`–`1`）或静音状态；可由 `sfx.volume` 与 `sfx.muted` 读取 |
-| `sfx.activeVoices` | 当前正在发声的声部数量（不超过 `maxVoices`） |
-| `sfx.destroy()` | 停止所有声部并释放节点（仅关闭内部自建的 `AudioContext`） |
-| `preset(name, seed?)` | 获取内置预设的独立副本，传入 `seed` 可生成可重现的微调变体（亦挂于 `sfx.preset`） |
-| `describe(prompt, seed?)` | 本地中英文规则解析器，将短句描述转成 `SfxPatch`，零 AI 费用（亦挂于 `sfx.describe`） |
-| `mutate(patch, amount?, seed?)` | 按幅度（`0`–`1`，默认 `0.15`）返回突变后的新音色副本，不改动原对象（亦挂于 `sfx.mutate`） |
-| `PRESET_NAMES` | 全部 32 个内置预设名称的冻结数组 |
-
-### 内置预设一览（32 组）
-
-| 分类 | 预设名称 | 常见用途 |
+| 选项 | 默认 | 说明 |
 |---|---|---|
-| 界面与反馈 | `click`、`hover`、`confirm`、`cancel`、`error`、`alert`、`typewriter` | 按钮点击、光标悬停、确认提交、关闭返回、操作无效、危机警示与对话打字机声 |
-| 战斗与动作 | `hit`、`crit`、`hurt`、`slash`、`laser`、`explosion`、`shield`、`whoosh` | 普攻打击、要害暴击、玩家受创、刀剑挥斩、能量射线、爆炸震波、格挡与闪避破风 |
-| 奖励与进度 | `coin`、`pickup`、`powerup`、`heal`、`unlock`、`levelUp`、`victory`、`gameover` | 捡金币、拾取道具、强化充能、回血净化、解锁线索、升级号角、通关胜利与战败 |
-| 移动、世界与魔法 | `jump`、`step`、`splash`、`magic`、`door` | 起跳弹跳、踏步走格（建议搭 `{ vary: 0.15 }`）、落水气泡、咏唱施法与开门开箱 |
-| 桌游、卡牌与裁判 | `cardFlip`、`diceRoll`、`stamp`、`gavel` | 抽牌翻牌、TRPG 掷骰碰撞、海关盖章与拍卖 / 法庭落槌 |
+| `volume` | `0.8` | 音量，0 到 1。 |
+| `muted` | `false` | 一开始要不要静音。 |
+| `maxVoices` | `8` | 同时最多几个声音，1 到 32。超过时最旧的会淡出。 |
+| `audioContext`、`destination` | 自己创建 | 想接到自己的音频系统时才需要。只给 `audioContext` 也可以；给 `destination` 时，要一起给它所属的 `audioContext`。 |
 
-## 常见问题
+| 成员 | 说明 |
+|---|---|
+| `await unlock()` | 让浏览器允许出声，要在玩家点击时调用。 |
+| `play(sound, { volume, pitch, pan, vary, cooldownMs })` | 播放。`sound` 是名称或音色。`pitch` 是音高倍率，`pan` 是左右位置（-1 到 1），`vary` 让每次略有不同（0 到 0.3），`cooldownMs` 避免同一个声音连续重叠。 |
+| `define(name, sound)` | 登记自己的音色，之后用名称播放。 |
+| `setVolume(value)`、`setMuted(on)` | 调整音量、静音。 |
+| `volume`、`muted`、`activeVoices` | 当前的音量、是否静音、正在播几个。 |
+| `destroy()` | 停用。 |
 
-**为什么玩家第一次点击画面之前调用 `sfx.play()` 没有声音？**
-浏览器在收到用户交互手势前会将 Web Audio 保持在暂停状态。请在 `pointerdown` 或 `keydown` 事件里调用一次 `sfx.unlock()`；解锁前的播放会安静跳过，不会抛出错误。
+### 生成音色
 
-**`describe()` 文字生成音效会调用 AI 或消耗积分吗？**
-不会。`describe()` 是纯本地的确定性语义与声学参数映射，在内存里即时算完，不联网也不扣任何积分。
+这三个函数返回音色，交给 `play()` 或 `define()`：
 
-**与 `official/adaptive-music` 共用 `AudioContext` 时，调用 `sfx.destroy()` 会把背景音乐关掉吗？**
-不会。只要 `audioContext` 是从外部传进 `createSfxSynth` 的，`sfx.destroy()` 就只会断开自己的合成节点，不会关闭共用的 `AudioContext`。
+| 函数 | 说明 |
+|---|---|
+| `describe(text, seed?)` | 用文字描述，支持中文和英文。同样的文字每次结果相同，加上 `seed` 得到其他变化。 |
+| `preset(name, seed?)` | 取出内置音色，加上 `seed` 得到小变化。 |
+| `mutate(sound, amount?, seed?)` | 微调一个音色，`amount` 是 0 到 1，默认 0.15。 |
 
-**连续踏步、打字或连击时，怎么避免声音听起来像机关枪或破音？**
-调用 `sfx.play()` 时传入 `{ vary: 0.08 }` 到 `{ vary: 0.15 }` 加入微幅音高与音色变化；内置的 `cooldownMs: 30` 与 `maxVoices: 8` 也会自动防止同帧重叠破音。
+### 内置音效
 
-**要怎么在本地一次试听全部 32 组预设音效？**
-在本地对组件仓库根目录启动静态服务器后，用浏览器打开 `components/sfx-synth/demo/audition.html`，就能点播全部预设并测试 `vary` 与 `describe()`。
+名称也可以从 `PRESET_NAMES` 查到。
+
+| 种类 | 名称 |
+|---|---|
+| 界面 | `click`、`hover`、`confirm`、`cancel`、`error`、`alert`、`typewriter` |
+| 战斗 | `hit`、`crit`、`hurt`、`slash`、`laser`、`explosion`、`shield`、`whoosh` |
+| 奖励与结局 | `coin`、`pickup`、`powerup`、`heal`、`unlock`、`levelUp`、`victory`、`gameover` |
+| 动作与物品 | `jump`、`step`、`splash`、`magic`、`door`、`cardFlip`、`diceRoll`、`stamp`、`gavel` |
+
+## 错误处理
+
+| 消息或情况 | 原因与处理 |
+|---|---|
+| `Unknown sound: …`、`Unknown preset: …` | 名称写错，或还没用 `define()` 登记。 |
+| `Invalid sound target` | `play()` 收到的不是名称，也不是音色。 |
+| `Bad name`、`Bad patch`、`Bad layer` | `define()` 的名称是空白，或音色格式不对。 |
+| 没有声音 | 还没 `unlock()`、已经静音、音量是 0，或浏览器不支持。这种情况不会报错。 |
+
+## 限制与常见问题
+
+**第一次按没有声音？**
+`unlock()` 需要一点时间，请先 `await` 它，再调用 `play()`。
+
+**`describe` 会调用 AI 吗？**
+不会，它在玩家的设备上比对关键词，不花积分。没有对到任何关键词时，也会给一个声音，但跟描述无关。
+
+**可以停掉正在播的声音吗？**
+不能单独停一个，`setMuted(true)` 可以全部静音。声音都很短，会自己结束。
+
+**怎么跟游戏事件接在一起？**
+用 `game-core` 时，在 `game.on('state:change', …)` 里按事件名称调用 `play()`。想连画面效果一起播，把它传给 `community/game-juice`。

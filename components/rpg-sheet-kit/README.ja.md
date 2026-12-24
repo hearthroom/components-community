@@ -1,199 +1,191 @@
-# RPG持ち物・関係・任務シート
+# 持ち物・関係・クエスト
 
-このコンポーネント（`community/rpg-sheet-kit`）は、テキスト冒険・TRPG・ハイブリッドゲームカード向けのキャラクターシートを提供します。数量管理や装備補正つきの持ち物、正確な数値のほかにネタバレを防ぐ段階帯（`band`）と曖昧範囲（`fuzzy`）を選べる多軸の人物関係メーター、手順・期限カウントダウン・横型スケジュール軸を備えた任務帳をまとめて組み込めます。
+テキストアドベンチャーのカードに、能力値、持ち物と装備、人間関係、任務、カウントダウンをまとめたキャラクターパネルを追加します。プレイヤーが道具のボタンを押すと対応する行動の文がチャットの入力欄に入り、送るかどうかはプレイヤーが決めます。
 
-持ち物や任務を押すと、編集できる行動文をチャット入力欄（`sdk.input`）へ入れてフォーカスします（自動送信はしません）。AI の返答で道具入手や好感度変化が起きたときは、`buildSheetToolSchema` と `sheet.applyOps` でモデルが変更を提案し、コード側が検証して記帳できます。持っていない道具の消費や不明な ID は自動で弾かれます。データコアは DOM・外部ライブラリ非依存で AI 呼び出しも行わず、UI は 5 言語内蔵でチャット画面のライト・ダークテーマに追従します。
+道具を拾う、好感度が上がるといった AI が提案する変更を確かめて、妥当なものだけをパネルに記録することもできます。セーブはしないので、再読み込みすると最初の値に戻ります。保存する方法はよくある質問を見てください。
 
-**使いどころ**：持ち物や装備補正、人物の好感度、期限付き依頼を会話文だけで管理するとずれやすいテキスト冒険・推理・TRPG カードに向いています。会話の巻き戻しや分岐をまたぐ同期は `community/chat-state-sync` の担当で、本キットは `applyOps` と `buildSheetToolSchema` までを担います。管理すべき持ち物・関係・任務がないカードには不要です。
+**使いどころ**：道具、能力値、好感度、任務を記録するテキストアドベンチャーや TRPG 風のカードに向いています。巻き戻しや分岐に合わせてパネルも変えたいときは `community/chat-state-sync` と組み合わせてください。記録するデータがないカードには必要ありません。
 
-![community/rpg-sheet-kit で表示したステータス、持ち物・装備、3 タブ帳簿パネル](media/preview.webp)
+![rpg-sheet-kit で表示した、能力値・持ち物・関係・任務のあるキャラクターパネル](media/cover.webp)
 
-*`community/rpg-sheet-kit` で表示したステータス、持ち物・装備、3 タブ帳簿パネル*
+*rpg-sheet-kit で表示した、能力値・持ち物・関係・任務のあるキャラクターパネル*
 
 ## インストール
 
-```sh
-hearthroom component add community/rpg-sheet-kit --dir my-card
-hearthroom media manifest my-card
-```
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
-2 行目のあと、アセット一覧で `dist/index.mjs` に短いキー名（例：`rpg-sheet-kit`）を付けます。
+```sh
+hearthroom component add community/rpg-sheet-kit --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 最小サンプル
 
-```js
-const { createRpgSheet, createRpgSheetPanel } = await import(url('rpg-sheet-kit'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const sheet = createRpgSheet({
-  stats: [
-    { id: 'hp', label: '体力', value: 18, min: 0, max: 20, tone: 'positive' },
-    { id: 'san', label: '正気度', value: 64, min: 0, max: 99, tone: 'warn' },
-  ],
-  inventory: {
-    items: [
-      { id: 'copper-key', name: '銅の鍵', qty: 1, category: '手がかり', actionDraft: '{name}で地下室の鍵穴を試す。' },
-      { id: 'tonic', name: '鎮静薬', qty: 2, category: '消耗品', consumable: true, actionDraft: '{name}を飲む。' },
-      { id: 'coat', name: '厚手のコート', qty: 1, category: '装備', slot: 'armor', modifiers: { def: 2 } },
-    ],
-  },
-  relations: {
-    axes: [
-      {
-        id: 'trust',
-        label: '信頼',
-        min: 0,
-        max: 100,
-        display: 'band',
-        bands: [
-          { min: 0, max: 39, label: '警戒', tone: 'danger' },
-          { min: 40, max: 69, label: '様子見', tone: 'mid' },
-          { min: 70, max: 100, label: '信頼', tone: 'high' },
-        ],
-      },
-      { id: 'favor', label: '好意の気配', min: 0, max: 100, display: 'fuzzy', fuzzRadius: 10 },
-    ],
-    characters: [
-      { id: 'lin', name: '林店主', role: '骨董店主', values: { trust: 58, favor: 63 } },
-    ],
-    meters: [
-      {
-        id: 'tension',
-        title: '周囲の空気',
-        segments: [
-          { label: '平穏', value: 45, tone: 'positive' },
-          { label: '噂', value: 35, tone: 'warn' },
-          { label: '異変', value: 20, tone: 'danger' },
-        ],
-      },
-    ],
-  },
-  quests: {
-    timeline: {
-      title: '雨夜の調査日程',
-      currentIndex: 1,
-      nodes: [{ label: '来店' }, { label: '調査' }, { label: '対峙' }, { label: '夜明け' }],
-    },
-    quests: [
-      {
-        id: 'cellar',
-        title: '地下室を調べる',
-        priority: 'main',
-        steps: [
-          { id: 's1', label: '銅の鍵を見つける', status: 'past' },
-          { id: 's2', label: '地下室の扉を開ける', status: 'now' },
-        ],
-        countdown: { remaining: 3, total: 5, unit: 'ターン', onExpire: 'fail' },
-      },
-    ],
-  },
-}, { locale: sdk?.user?.get?.()?.locale });
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-const panel = createRpgSheetPanel({
-  container: sheetHost,
-  sheet,
-  sdk,
-  slotLabels: { armor: '防具', weapon: '武器' },
-});
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/rpg-sheet-kit --dir my-game
 ```
 
-### AI の返答からシートを更新する
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
 
-作成・ビルド時に `buildSheetToolSchema(sheet)` の結果を静的 JSON として `card.json` の `tools[]` に入れます（既定名 `update_rpg_sheet`）。実行時は AI 発話のみを対象にし、`msg.serverId ?? msg.id` で再送重複を防ぎつつ `toolCall.args.ops`（非対応モデルは `parseSheetOpsBlock`）を `sheet.applyOps` に渡します。
-
-```js
-const { buildSheetToolSchema, parseSheetOpsBlock } = await import(url('rpg-sheet-kit'));
-
-// 作成・ビルド時：toolDecl を card.json -> tools[] へ静的登録
-const toolDecl = buildSheetToolSchema(sheet, { maxOps: 16 });
-const TOOL_NAME = 'update_rpg_sheet';
-
-// 1) チャットカード実行時：role === 'ai' 確認と再送重複ガード
-const appliedTurns = new Set();
-sdk.on('message:done', (msg) => {
-  if (msg?.role && msg.role !== 'ai') return;
-  const turnKey = msg?.serverId ?? msg?.id;
-  if (turnKey && appliedTurns.has(turnKey)) return;
-  let ops = null;
-  if (msg?.toolCall?.name === TOOL_NAME && msg.toolCall.valid) {
-    ops = msg.toolCall.args?.ops;
-  } else if (typeof msg?.content === 'string') {
-    const parsed = parseSheetOpsBlock(msg.content); // ```rpg-ops { "ops": [...] } ```
-    if (parsed.ok) ops = parsed.ops;
-  }
-  if (!ops) return;
-  if (turnKey) appliedTurns.add(turnKey);
-  const { applied, rejected } = sheet.applyOps(ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-  // 妥当な変更だけ applied に入り、存在しない道具の消費や不明 ID は rejected に入ります。
-});
-
-// 2) official/game-core：commands[TOOL_NAME].apply(draft, args) 内で適用
-// commands: {
-//   [TOOL_NAME]: {
-//     apply(draft, args) {
-//       const s = createRpgSheet(draft.sheet);
-//       const res = s.applyOps(args?.ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-//       draft.sheet = s.getSnapshot();
-//       return [{ type: 'sheet:updated', applied: res.applied.length, rejected: res.rejected.length }];
-//     },
-//   },
-// }
-
-// 3) 巻き戻し・分岐同期：community/chat-state-sync と同一の op 名で連携
-// const adapter = createRpgSheetAdapter(sheet, { field: 'sheet' });
-// sync.applyOps(ops, { idempotencyKey: String(turnKey) });
-```
-
-## API
-
-### 純粋データコア（DOM 非依存）
-
-| エクスポート | 説明 |
-|---|---|
-| `createRpgSheet(initial?, options?)` | `stats`・`inventory`・`relations`・`quests` を統合。`applyOps(ops, opts?)`、`getSnapshot()`／`loadSnapshot(snap)`、`getPublicSummary()`、`setStat()`／`adjustStat()`、`onChange(fn)` を備えます。 |
-| `applySheetOps(sheet, ops, options?)` | AI が提案した変更列（`item.*`・`stat.*`・`relation.*`・`quest.*`・`timeline.advance`）を検証して適用し、`{ ok, applied, rejected, publicSummary }` を返します。 |
-| `buildSheetToolSchema(sheet, options?)` | シートの公開 ID から Hearthroom カード用ツール定義（`{ name, description, schema }`）を生成します。`band`／`fuzzy` の内部数値は出しません。 |
-| `parseSheetOpsBlock(text, tag?)` | 強制ツール非対応モデル向けに、本文中の ```` ```rpg-ops ```` ブロックを取り出し `{ ok, ops, cleanText }` を返します。 |
-| `createInventory(initial?, options?)` | 持ち物と装備の管理：`add`・`remove`・`consume`・`setQty`・`equip`・`unequip`・`isEquipped`・`getEquipped`・`getModifiers`・`formatActionDraft`・`get`・`list`・`count`・`totalQty`・`toJSON`／`fromJSON`・`onChange`。 |
-| `createRelations(initial?, options?)` | 多軸の人物関係：`defineAxis`・`setCharacter`・`removeCharacter`・`setValue`・`adjust`（帯またぎ検知つき）・`getExactValue`・`getPublicView`・`listPublicViews`・`setMeters`／`getMeters`・`toJSON`／`toPublicJSON`／`fromJSON`・`onChange`。 |
-| `createQuestLedger(initial?, options?)` | 任務と日程軸：`addQuest`・`updateQuest`・`removeQuest`・`advanceStep`・`setStepStatus`・`completeQuest`・`failQuest`・`tickCountdown`・`formatActionDraft`・`setTimeline`・`advanceTimeline`・`getTimeline`・`getQuest`・`listQuests`・`toJSON`／`fromJSON`・`onChange`。 |
-| `normalizeSegments(segments)`・`SHEET_OPS` | 複数区分の重みを合計 100% に正規化；対応 op 名の一覧。 |
-| `fillInputDraft(sdk, text, options?)` | `sdk.input` へ行動文を入れてフォーカスします（自動送信しません）。IME 変換中のエラーも安全に扱います。 |
-
-### UI パネルと単体ウィジェット
-
-| エクスポート | 説明 |
-|---|---|
-| `createRpgSheetPanel(options)` | 持ち物・関係・任務の 3 タブを備えたレスポンシブパネルを描画します（`slotLabels` 対応）。`{ root, render, setTab, getTab, setFeedback, destroy }` を返します。 |
-| `renderCrossingMeter(doc, meter)` | 横型の比率バーを単体で描画します。 |
-| `renderTimelineTrack(doc, timeline)` | `past`／`now`／`future` の横型タイムラインを単体で描画します。 |
-| `SHEET_CSS_VARS`、`SHEET_TEXT`、`sheetLocale`、`formatCopy` | テーマ変数名と 5 言語テキスト補助。 |
-
-### 見た目の調整
-
-カードルートや親要素に `--hr-sheet-*` を指定すると配色を変更できます。未指定の変数は `--chat-*` のライト／ダークテーマに従います。
-
-```css
-.my-sheet {
-  --hr-sheet-bg: #121722;
-  --hr-sheet-surface: #1b2232;
-  --hr-sheet-fg: #f3f0e6;
-  --hr-sheet-muted: #98a4bc;
-  --hr-sheet-border: #2c3852;
-  --hr-sheet-accent: #f0a848;
-  --hr-sheet-positive: #34b37e;
-  --hr-sheet-warn: #e5a03b;
-  --hr-sheet-danger: #e5484d;
-  --hr-sheet-radius: 10px;
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
 }
 ```
 
-## よくある質問
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
 
-**道具を押してもすぐ送信されないのはなぜですか？**
-プレイヤーが台詞や細かい意図を書き足してから送れるようにするためです。入力欄へ下書きを入れてフォーカスするだけに留めています。
+```js
+export async function start({ sdk, use }) {
+  const { createRpgSheet, createRpgSheetPanel } = await use('rpg-sheet-kit');
+  const { locale } = sdk.user.get();
 
-**`band` と `fuzzy` はどうやって内部数値を隠していますか？**
-`band` は段階名とステップ数だけを DOM・`getPublicSummary()`・`applyOps()` に出します。`fuzzy` は同じ量子化バケット内の近接値をすべて同じ推定範囲・帯ラベル・色調・帯位置に丸めるため、画面から正確な整数を逆算できません。
+  const sheet = createRpgSheet({
+    stats: [{ id: 'hp', label: '体力', value: 18, max: 20 }],
+    inventory: {
+      items: [
+        { id: 'key', name: '銅の鍵', actionDraft: '{name}を取り出して、地下室の扉を開けてみる。' },
+        { id: 'tonic', name: '鎮静剤', qty: 2, consumable: true, actionDraft: '{name}を 1 本飲む。' },
+      ],
+    },
+    quests: {
+      quests: [{
+        id: 'cellar',
+        title: '地下室を調べる',
+        steps: [{ id: 's1', label: '鍵を見つける', status: 'past' }, { id: 's2', label: '地下室の扉を開ける', status: 'now' }],
+      }],
+    },
+  }, { locale });
 
-**`community/chat-state-sync` とはどう役割を分けていますか？**
-本コンポーネントはシート状態の保持と AI 提案の検証（`buildSheetToolSchema`、`sheet.applyOps`、`getSnapshot()`／`loadSnapshot()`）を担います。メッセージごとのスナップショット保存や、会話の巻き戻し・分岐時の自動復元は `community/chat-state-sync` が担います。
+  sdk.stage.open('full');
+  createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
+
+  sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：キャラクターパネルの体力は 15/20 で、持ち物には銅の鍵と 2 本の鎮静剤があり、任務タブには進行中の任務が 1 つあります。「入力欄に入れる」を押すと、下書きがチャットの入力欄に入ります。
+
+## API
+
+### `createRpgSheet(initial, { locale })`
+
+キャラクターのデータを作ります。`initial` は次の 4 つの部分からなり、どれも省略できます。
+
+| 部分 | 内容 |
+|---|---|
+| `stats` | 能力値の一覧です：`{ id, label, value, min, max, unit }`。`max` を省くと上限はありません。 |
+| `inventory` | `items` は道具です：`{ id, name, qty, category, slot, consumable, modifiers, description, actionDraft }`。`equipped` は最初から身に着けている装備で、たとえば `{ armor: 'coat' }` です。 |
+| `relations` | `axes` は関係の種類、`characters` は人物とその値、`meters` は割合のバーです。 |
+| `quests` | `quests` は任務、`timeline` は日程です。 |
+
+下書きの文 `actionDraft` では `{name}` と `{qty}` が使えます。関係の種類の `display` で、プレイヤーにどこまで見せるかが決まります。`exact` は数値を表示し、`band` は段階の名前だけ、`fuzzy` はおおよその範囲だけを表示します。
+
+| メンバー | 説明 |
+|---|---|
+| `applyOps(ops, options?)` | 変更をまとめて適用します。`{ ok, applied, rejected, publicSummary }` を返します。妥当でない変更は `rejected` に入り、ほかはそのまま反映されます。 |
+| `setStat(id, value)`、`adjustStat(id, delta)`、`getStats()`、`setStats(list)` | 能力値を読み書きします。 |
+| `inventory`、`relations`、`quests` | 3 つの部分それぞれの操作です。下を見てください。 |
+| `getSnapshot()`、`loadSnapshot(data)` | すべてのデータを取り出したり、戻したりします。セーブに使います。 |
+| `getPublicSummary()` | AI に見せてよい要約です。隠している正確な値は含みません。 |
+| `onChange(fn)` | データが変わると呼ばれます。 |
+
+| 部分 | よく使う関数 |
+|---|---|
+| `inventory` | `add`、`remove`、`consume`、`setQty`、`equip`、`unequip`、`getModifiers`、`list`、`get` |
+| `relations` | `defineAxis`、`setCharacter`、`setValue`、`adjust`、`getPublicView`、`setMeters` |
+| `quests` | `addQuest`、`updateQuest`、`advanceStep`、`completeQuest`、`failQuest`、`tickCountdown`、`setTimeline`、`advanceTimeline` |
+
+`applyOps` が扱える変更：
+
+| 種類 | 名前 |
+|---|---|
+| 道具 | `item.add`、`item.remove`、`item.consume`、`item.setQty`、`item.equip`、`item.unequip` |
+| 能力値 | `stat.adjust`、`stat.set` |
+| 関係 | `relation.adjust`、`relation.set` |
+| 任務 | `quest.add`、`quest.advance`、`quest.complete`、`quest.fail`、`quest.tick`、`timeline.advance` |
+
+`applyOps` のオプションは、`maxOps`（既定は 32）、`maxStatDelta` と `maxRelationDelta`（1 件で変えられる最大量。既定は無制限）、`allowedOps`（受け付ける種類）、`allowNewStats`（能力値の追加を認めるか。既定は認めません）です。
+
+### `createRpgSheetPanel(options)`
+
+| オプション | 既定 | 説明 |
+|---|---|---|
+| `container`、`sheet` | 必須 | 置く場所と、使うデータです。 |
+| `sdk` | なし | 下書きを入力欄に入れる場合は渡します。 |
+| `locale`、`title`、`copy` | プレイヤーの言語 | 画面の言語と文言です。 |
+| `tabs`、`initialTab` | 3 つのタブ | 表示するタブです：`inventory`、`relations`、`quests`。 |
+| `allowUse`、`allowEquip` | `true` | 「使う」と「装備する」のボタンを出すかどうかです。 |
+| `draftMode` | `'set'` | `'set'` は入力欄の文を置き換え、`'append'` は後ろに続け、`'insert'` はカーソル位置に挿入します。 |
+| `slotLabels` | `{}` | 装備する部位の名前です。たとえば `{ armor: '防具' }`。 |
+| `onDraft`、`onUseItem`、`onEquipChange`、`onTabChange` | なし | プレイヤーの操作後に通知します。 |
+
+`root`、`render()`、`setTab()`、`getTab()`、`setFeedback()`、`destroy()` を返します。
+
+### AI にパネルを更新させる
+
+| 関数 | 説明 |
+|---|---|
+| `buildSheetToolSchema(sheet, { name, maxOps })` | カードのツール定義を作ります。`card.json` の `tools` に入れます。メッセージを送るときに `sdk.message.send(text, { tool: 'update_rpg_sheet' })` のようにツールを指定しないと、AI は使いません。 |
+| `parseSheetOpsBlock(text)` | 返信の `rpg-ops` ブロックにある変更を読み取ります。先に、このブロックの書き方をキャラクター設定で AI に教えておきます。 |
+
+結果を受け取ったら、`ops` を `sheet.applyOps` に渡します。ツール定義には道具の ID が含まれないので、すでにある道具を AI に変更させるには `getPublicSummary()` も一緒に渡してください。
+
+ほかに `applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments` と、定数の `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT` を公開しています。色を変えるには、外側の要素に `--hr-sheet-accent` などの変数を設定します。すべての変数は `SHEET_CSS_VARS` にあります。
+
+## エラー処理
+
+操作に失敗しても、ほとんどの場合はエラーを投げず、`{ ok: false, reason }` を返します。
+
+| `reason` | 原因と対処 |
+|---|---|
+| `not_found` | その道具や任務がありません。`adjustStat` を直接呼んだ場合は、能力値がないときも含みます。ID を確認します。 |
+| `unknown_stat`、`unknown_character`、`unknown_axis` | `applyOps` がその能力値、人物、関係の種類を見つけられません。ID を確認します。 |
+| `insufficient_qty` | 数が足りません。何も減っていません。 |
+| `not_consumable`、`not_equippable` | 道具に `consumable` または `slot` が設定されていません。 |
+| `stack_full`、`bag_full` | 重ねられる上限か、持ち物の枠数を超えています。 |
+| `too_many_ops` | 一度に渡した変更が多すぎます。`maxOps` を増やします。 |
+
+`TypeError` が発生するのは、`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`、そして `buildSheetToolSchema` の名前が規則に合わない場合です。最初のデータのうち、`id` がない項目や数量がおかしい項目は、警告なしに読み飛ばします。
+
+## 制限とよくある質問
+
+**セーブするには？**
+`sheet.getSnapshot()` を自分で保存し、ページを開くときに `loadSnapshot()` で戻します。会話の巻き戻しに合わせるには `community/chat-state-sync` を使います。
+
+**「使う」を押すとどうなりますか？**
+すぐに数が 1 つ減り、下書きが入ります。プレイヤーが送らなくても同じです。それが困る場合は `allowUse: false` にして、物語の中で減らしてください。
+
+**装備の補正は能力値に加算されますか？**
+されません。`inventory.getModifiers()` で合計を取得できるので、使い方は自分で決めます。
+
+**AI は道具を勝手に追加できますか？**
+できます。`item.add` は新しい ID をすべて受け付け、すでにある ID を使うと名前も変えられます。許可したくない場合は `allowedOps` に入れないでください。
+
+**`band` と `fuzzy` では本当に数値が見えませんか？**
+画面、`getPublicSummary()`、`applyOps()` の結果には正確な値が含まれません。`getSnapshot()` には含まれるので、プレイヤーや AI には見せないでください。`fuzzRadius` が小さすぎると、範囲が狭くなって推測できてしまいます。

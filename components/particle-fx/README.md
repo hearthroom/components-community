@@ -1,110 +1,149 @@
-# Zero-texture 2D particles
+# 2D particle effects
 
-This component (`community/particle-fx`) mounts a transparent 2D overlay canvas on top of any DOM, Canvas 2D, Phaser, or Three.js game to render sparks, explosions, confetti, coin showers, hit rings, slashes, heal glows, and ambient weather without image files. A preallocated `TypedArray` object pool (fixed memory slots recycled across bursts to avoid garbage-collection stutters) keeps mobile screens smooth at 60 fps, and built-in burst presets pair with `community/sfx-synth` cues for same-frame audio-visual feedback.
+Plays particles on screen: explosions, confetti, coins, sparks, or steadily falling snow. All shapes are drawn in code, so you need no images.
 
-All particles run strictly in the presentation layer with their own isolated visual RNG, never reading `official/game-core`'s `ctx.rng` or mutating `game.state`. When reduced motion is enabled, burst counts automatically drop by 80% and flash rings are suppressed.
+It draws on a transparent canvas that does not block clicks. It is 2D only and cannot put particles behind 3D objects.
 
-**When to use it**: Choose this when a DOM, Canvas 2D, Phaser, or Three.js game needs bursts or ambient weather without managing sprite sheets or image textures. For 3D world-space particles occluded by 3D meshes, use `official/engine-three`. For screen shake, hitstop, or floating numbers, pair this component with `community/game-juice`.
+**When to use it**: Level clear celebrations, hits, treasure pickups, or atmosphere such as snowfall. To play shake and floating text along with it, pair it with `community/game-juice`.
 
-![Zero-texture particle bursts and ambient effects rendered with community/particle-fx.](media/preview.webp)
+![Confetti, a combo burst, coins and snowfall played together with particle-fx](media/cover.webp)
 
-*Zero-texture particle bursts and ambient effects rendered with `community/particle-fx`.*
+*Confetti, a combo burst, coins and snowfall played together with particle-fx*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/particle-fx --dir my-game
 hearthroom media manifest my-game
 ```
 
-This component has no dependency on `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `particle-fx`) in your asset manifest.
-
 ## Minimal example
 
-```js
-const { createParticleFx } = await import(url('particle-fx'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-// Standalone (autoLoop: true by default; sleeps automatically when idle):
-const fx = createParticleFx({ container: playArea, maxParticles: 360, dprCap: 2, sfx });
-fx.burst('coinShower', 195, 320);
-fx.burst('hitRing', 195, 320, { colors: ['#ff4d6d', '#ffffff'] });
-const weather = fx.ambient('embers', { rate: 12 });
+**1. Create a card and install the component.**
 
-// Stop ambient weather or clean up on exit:
-weather.stop();
-fx.destroy();
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/particle-fx --dir my-game
 ```
 
-### Sharing hitstop `dt` with `community/game-juice`
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
 
 ```js
-const fx = createParticleFx({ container: playArea, autoLoop: false });
-const juice = createJuice({ container: playArea, particles: fx, sfx });
+export async function start({ sdk, use }) {
+  const { createParticleFx } = await use('particle-fx');
 
-// Inside requestAnimationFrame, Phaser update(time, delta), or Three tick(rawDtMs):
-const dt = juice.step(rawDtMs);
-fx.step(dt); // pauses particles cleanly during hitstop
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;background:#141a2c"></div>';
+  const field = root.firstChild;
+
+  const fx = createParticleFx({ container: field });
+  fx.ambient('snow');
+  field.onclick = (event) => {
+    const box = field.getBoundingClientRect();
+    fx.burst('confetti', event.clientX - box.left, event.clientY - box.top);
+  };
+}
 ```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** Snow keeps falling in a dark area. Tap anywhere and confetti bursts from that point.
 
 ## API
 
 ### `createParticleFx(options)`
 
-Creates the particle overlay canvas inside `container` and returns the controller.
-
-| Parameter | Required | Default | Description |
-|---|---|---|---|
-| `container` | Yes | — | Host element; the overlay `<canvas>` sizes itself to this element |
-| `maxParticles` | No | `360` | Fixed particle pool capacity (keep at `<= 360` for smooth mobile playback) |
-| `dprCap` | No | `2` | Maximum device pixel ratio for the overlay canvas |
-| `reducedMotion` | No | `'auto'` | `'auto'` follows `prefers-reduced-motion: reduce`, or pass a boolean |
-| `autoLoop` | No | `true` | Runs an internal loop that sleeps at zero CPU when no particles are active; pass `false` when driving `fx.step(dt)` yourself |
-| `sfx` | No | `null` | Optional `community/sfx-synth` instance triggered automatically on mapped bursts |
-
-### Returned object
-
-| Method | Description |
-|---|---|
-| `burst(preset, x, y, overrides?)` | Spawns a burst at CSS pixel coordinates `(x, y)` relative to `container` and returns `{ spawned, sfx }`; pass `{ sfx: false }` to mute a single call |
-| `ambient(preset, { rate?, colors?, scale?, speed? })` | Starts a continuous ambient emitter and returns `{ stop() }` |
-| `step(dtMs)` | Advances physics and redraws the canvas manually (returns active particle count) |
-| `pause()`, `resume()` | Pauses or resumes the internal loop |
-| `resize()` | Fits the overlay canvas to `container`'s current size |
-| `setSfx(sfx)`, `setReducedMotion(on)`, `clear()`, `destroy()` | Updates linked audio, toggles reduced motion, clears active particles, or removes the canvas |
-
-`overrides` in `burst()` accepts `count`, `colors`, `scale`, `speed`, `gravity`, `spreadDeg`, `angleDeg`, `shape`, `glyph`, `lifeMs`, `drag`, `sfx`, and `sfxOpts`.
-
-### Built-in presets and shapes
-
-| Burst preset | Visual effect | Paired `sfx-synth` |
+| Option | Default | Description |
 |---|---|---|
-| `spark` | High-speed directional lines and stars | `hit` |
-| `explosion` | Expanding shockwave ring, flame squares, and rising smoke | `explosion` |
-| `confetti` | Tumbling multi-color paper strips with air sway | `victory` |
-| `coinShower` | Upward golden fountain with sparkle stars | `coin` |
-| `comboBurst` | Dual neon rings, star glints, and celebratory confetti | `levelUp` |
-| `smoke` | Expanding soft puffs drifting upward | `explosion` |
-| `hitRing` | Fast impact ring with radial spark streaks | `hit` |
-| `dust` | Soft dispersing puffs for steps and landings | `step` |
-| `heal` | Rising green glow dots and `+` glyphs | `heal` |
-| `slash` | Tight directional streak burst with star glints | `slash` |
-| `hearts` | Drifting pink `♥` glyphs | `powerup` |
-| `snow` | Soft falling winter flakes | — |
-| `embers` | Rising warm sparks | — |
-| `trail` | Subtle fading motion trail dots | — |
+| `container` | Required | Particles are drawn on this element, which needs a width and height. |
+| `maxParticles` | `360` | The most particles at once, 16 to 1200. |
+| `dprCap` | `2` | Upper limit of canvas resolution. Set 1 if phones struggle. |
+| `reducedMotion` | `'auto'` | When the player has reduced motion on, there are fewer particles and they move more slowly. |
+| `autoLoop` | `true` | Runs the animation itself. With `false`, call `step()` every frame. |
+| `sfx` | None | An object made by `community/sfx-synth`, to play a sound with each burst. |
 
-Ambient presets (`AMBIENT_PRESETS` for `fx.ambient`): `'snow'`, `'embers'`, `'dust'`, and `'bubbles'`. Zero-texture shapes (`PARTICLE_SHAPES`): `'circle'`, `'square'`, `'star'`, `'line'`, `'ring'`, and `'glyph'`. Also exported: `PARTICLE_PRESETS` and `PARTICLE_SFX_MAP`.
+| Member | Description |
+|---|---|
+| `burst(name, x?, y?, options?)` | Bursts once. The position is in pixels from the top left of the container; without it, the center. |
+| `ambient(name, { rate, colors, scale, speed })` | Keeps emitting and returns `{ stop() }`. `rate` is particles per second. |
+| `step(ms)` | Advances one frame. |
+| `pause()`, `resume()` | Pause and resume. While paused, `step()` does nothing either. |
+| `clear()` | Removes the particles on screen. Call `stop()` separately for continuous emitters. |
+| `resize()`, `setSfx()`, `setReducedMotion()` | Measure the size again or change settings. |
+| `activeCount`, `maxParticles`, `reducedMotion` | Current number, the limit, and whether motion is reduced. |
+| `destroy()` | Removes it. |
 
-## FAQ
+Single bursts: `spark`, `explosion`, `confetti`, `coinShower`, `comboBurst`, `smoke`, `hitRing`, `dust`, `heal`, `slash`, `hearts`, `snow`, `embers`, `trail`.
 
-**Will the overlay canvas block clicks or touch input on buttons underneath?**
-No. The overlay `<canvas>` sets `pointer-events: none` and `aria-hidden="true"`, so all pointer events and screen readers pass straight through to your game UI.
+Continuous: `snow`, `embers`, `dust`, `bubbles`.
 
-**What coordinate system do `x` and `y` in `fx.burst(preset, x, y)` use?**
-CSS pixels measured from the top-left corner of `container` (not backing-store device pixels).
+Options of `burst`:
 
-**Does spawning particles affect `official/game-core` action replays?**
-No. Particle randomness comes from an isolated internal visual RNG and never touches `ctx.rng` or `game.state`.
+| Option | Description |
+|---|---|
+| `count` | How many particles. |
+| `scale` | Size multiplier, 0.25 to 4. |
+| `speed` | Top speed in pixels per second, such as `400`. It is not a multiplier. |
+| `angleDeg`, `spreadDeg` | Direction and spread angle. 0 points right, -90 points up. |
+| `gravity`, `drag`, `lifeMs` | Gravity, slowdown and lifetime. |
+| `colors`, `shape`, `glyph` | Colors, shape and the text to emit. `glyph` is used only when the shape is `'glyph'`. |
+| `sfx` | `false` for no sound, or the name of another sound. |
 
-**What happens when a player turns on reduced motion?**
-With `reducedMotion: 'auto'`, burst particle counts automatically drop by about 80% and expanding flash rings are skipped so feedback stays gentle.
+It also exports `PARTICLE_PRESETS`, `PARTICLE_PRESET_NAMES`, `AMBIENT_PRESETS`, `AMBIENT_PRESET_NAMES`, `PARTICLE_SHAPES`, `PARTICLE_SFX_MAP`.
+
+## Errors
+
+| Message or situation | Cause and fix |
+|---|---|
+| `createParticleFx requires a container element` | The container does not exist. Make sure it is on the page first. |
+| `Unknown particle-fx preset: …` | The name passed to `burst()` is mistyped. |
+| `Unknown ambient preset: …` | The name passed to `ambient()` is mistyped. |
+| Nothing appears | The container has no width or height, or `destroy()` was already called. Neither raises an error. |
+
+## Limits and FAQ
+
+**The particles barely move?**
+`speed` is in pixels per second, so `1.5` leaves them almost in place. For faster motion use `400` or more.
+
+**Hard to see on a light background?**
+The built-in colors are light. Pass darker ones in `colors`.
+
+**How do I change the direction of a slash?**
+`slash` points up and to the right by default. Change it with `angleDeg`.
+
+**What happens with too many particles?**
+Beyond the limit, a new one replaces the one closest to disappearing.
+
+**What should I watch for when using it with `game-juice`?**
+To make particles pause along with it, set `autoLoop` to `false` and call `fx.step(juice.step(ms))` every frame.

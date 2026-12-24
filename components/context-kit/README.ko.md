@@ -1,132 +1,153 @@
-# AI 캐릭터·서브 대화 키트
+# AI 역할 설정 생성기
 
-이 컴포넌트(`community/context-kit`)는 게임 카드의 서브 컨텍스트 파일(`contexts/<id>.json`과 `contexts/<id>.preset.json`)을 한 번의 호출로 만들어 줍니다. 서브 컨텍스트는 기본 대화와 별도로 움직이는 AI 역할(테이블 게임 좌석, 1:1 NPC, 심판, 내레이터, 순수 JSON 계산기 등)을 뜻해요. 5가지 표준 템플릿을 기본 제공하고, 서버에서 주입되는 플랫폼 `voice` 가이드(비공개 원문을 패키지에 담지 않고 자연스러운 말투를 적용)와 캐시 친화적인 프리픽스 구성, 푸시 전 정적 안전 검사까지 한 번에 처리해요.
+NPC, 심판, 내레이터, 계산만 하는 AI처럼 카드 안에서 따로 움직이는 AI 역할의 설정 파일을 만들어요. 템플릿을 고르고 이름과 캐릭터 설정을 넣으면 플랫폼에 필요한 JSON 파일 두 개가 나오고, 흔한 실수도 검사해요.
 
-외부 의존성, DOM 요구 사항, 네트워크 호출이 전혀 없는 순수 ES2022 모듈이라 Node 빌드 스크립트와 브라우저 카드 코드 어디서든 바로 쓸 수 있어요.
+내 컴퓨터에서 실행해 파일을 만드는 도구예요. AI를 호출하지 않고, 카드 안에 넣어 실행할 필요도 없어요.
 
-**언제 쓰나요**: 카드의 `contexts/` 아래에 서브 컨텍스트를 하나 이상 둘 때 사용하세요. 멀티 AI 좌석(`official/multi-context-table`과 연동), 다회차 기억을 가진 1:1 NPC, AI 심판(`community/ai-judge`와 연동), 실시간 내레이터(`community/ai-narrator`와 연동), 순수 JSON 정산 단계에 잘 맞아요. 기본 `main` 대화만 쓰고 `contexts/` 폴더가 없는 카드라면 설치할 필요 없어요.
+**언제 쓰나요**: 메인 대화 말고도 AI가 필요한데 설정 파일을 처음부터 쓰고 싶지 않을 때 알맞아요. 메인 대화로만 채팅하는 카드에는 필요 없어요.
 
-![community/context-kit이 제공하는 5가지 표준 서브 컨텍스트 템플릿(seat-speaker, npc-chat, judge, narrator, compute) 개요](media/cover.webp)
+![context-kit의 다섯 가지 템플릿: 좌석 발언, NPC 대화, 심판, 내레이션, 계산](media/cover.webp)
 
-*`community/context-kit`이 제공하는 5가지 표준 서브 컨텍스트 템플릿(`seat-speaker`, `npc-chat`, `judge`, `narrator`, `compute`) 개요*
+*context-kit의 다섯 가지 템플릿: 좌석 발언, NPC 대화, 심판, 내레이션, 계산*
 
 ## 설치
 
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
+
 ```sh
 hearthroom component add community/context-kit --dir my-game
+hearthroom media manifest my-game
 ```
-
-다른 컴포넌트 의존성이 없어요. 파일은 `assets/components/community/context-kit@<버전>/` 아래에 놓이며 설치 경로는 `hearthroom.lock.json`에 기록돼요. Node 빌드 스크립트에서 `dist/index.mjs`를 불러와 `contexts/` 파일을 생성하고 검사하세요.
 
 ## 최소 예제
 
-```js
-import { mkdirSync, writeFileSync } from 'node:fs';
-import {
-  createContext,
-  assertContextSafe,
-} from './assets/components/community/context-kit@1.0.0/dist/index.mjs';
+빈 폴더에서 시작해 NPC 한 명의 설정 파일을 만드는 것까지 세 단계로 진행해요. Node.js 24 이상이 필요하고, 포인트는 쓰지 않아요.
 
-const npc = createContext({
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
+
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/context-kit --dir my-game
+```
+
+**2. `my-game/make-contexts.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const here = (path) => new URL(path, import.meta.url);
+const { components } = JSON.parse(await readFile(here('./hearthroom.lock.json'), 'utf8'));
+const kit = components.find(({ id }) => id === 'community/context-kit');
+const { createContext, assertContextSafe } = await import(here(`./${kit.dir}/dist/index.mjs`));
+
+const keeper = createContext({
   template: 'npc-chat',
   id: 'tavern_keeper',
-  name: '선술집 주인',
-  persona: '단골을 툴툴대며 놀리면서도 늘 따뜻한 차를 반 잔 더 채워 주는 심야 선술집 주인.',
+  name: '주점 여주인',
+  persona: '말은 퉁명스러워도 속은 여린 심야 주점의 여주인. 짧게 말해요.',
+  locale: 'en',
 });
+assertContextSafe(keeper, { failOnWarn: true });
 
-// 빌드나 CI에서 오류 또는 경고가 있으면 즉시 중단
-assertContextSafe(npc, { failOnWarn: true });
-
-mkdirSync('contexts', { recursive: true });
-for (const [filePath, content] of Object.entries(npc.files)) {
-  writeFileSync(filePath, content, 'utf8');
+await mkdir(here('./contexts/'), { recursive: true });
+for (const [path, text] of Object.entries(keeper.files)) {
+  await writeFile(here(`./${path}`), text);
+  console.log(path);
 }
 ```
 
-그다음 카드에서 `sdk.context.run('tavern_keeper', { message: '오늘 밤 춥네, 따뜻한 것 좀 줄래?' })`를 호출하면 바로 여러 턴 대화할 수 있어요. 플랫폼이 현재 언어에 맞는 `dialogue` 말투 가이드를 정적 프리픽스에 자동으로 넣어 줍니다.
+`hearthroom.lock.json` 파일은 컴포넌트를 설치할 때 생겨요. 코드가 이 파일에서 컴포넌트 위치를 찾으니, 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**3. 실행한 다음 카드를 검사하세요.**
+
+```sh
+node my-game/make-contexts.mjs
+hearthroom media manifest my-game
+hearthroom game check my-game
+```
+
+**보이는 화면:** 터미널에 `contexts/tavern_keeper.json`, `contexts/tavern_keeper.preset.json` 두 파일이 나오고, 검사 결과로 `Game checks passed.` 문구가 나와요. 그다음에는 카드 코드에서 `sdk.context.run('tavern_keeper', { message: '안녕하세요' })` 호출로 여주인에게 말을 걸어요. 이 단계에서는 포인트가 들어요.
 
 ## API
 
 ### `createContext(options)`
 
-서브 컨텍스트 선언, 서버 측 프리셋, 파일 저장용 문자열 맵, 정적 검사 경고를 함께 반환해요.
-
-| 매개변수 | 필수 | 설명 |
+| 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `template` | 예 | `'seat-speaker'`, `'npc-chat'`, `'judge'`, `'narrator'`, `'compute'` 중 하나 |
-| `id` | 예 | `^[A-Za-z0-9_-]{1,64}$` 형식의 고유 ID (`'main'`은 예약됨) |
-| `name` | 예 | 표시 이름 (1–100자, 한 줄) |
-| `rules` | 아니오 | 게임 규칙, 승리 조건, 서버 전용 숨겨진 진실 등. 정적 프리픽스에 배치돼요 |
-| `persona` | 아니오 | 캐릭터 성격, 말버릇, 배경 설정 |
-| `tools` | 아니오 | 이 서브 컨텍스트가 호출할 수 있는 툴 ID 목록 (중복 불가, 최대 32개) |
-| `voice` | 아니오 | 템플릿 기본값인 `'dialogue'`, `'narrative'`, `'none'`을 덮어써요 |
-| `history` | 아니오 | `'none'`, `'append'`, `'window'`. `'append'`로 설정하면 기본 `contextBudget`이 최소 `16000`으로 맞춰져요 |
-| `thinking` | 아니오 | `'off'`(모든 템플릿 기본값) 또는 `'default'` |
-| `maxOutputTokens` | 아니오 | 출력 토큰 상한. 생략하면 템플릿 기본값을 써요 |
-| `contextBudget` | 아니오 | 전체 프롬프트 토큰 예산 (`1`–`2000000`) |
-| `stream`, `visible` | 아니오 | 스트리밍 출력과 표시 여부 기본값을 덮어써요 |
-| `playerPersona`, `playerLore` | 아니오 | 플레이어 페르소나(`'include'` / `'omit'`)와 로어북 허용 여부(`'deny'` / `'allow'`) |
-| `voiceSlot` | 아니오 | `true`(`'after-persona'`) 또는 `'before-rules'` / `'after-rules'` / `'after-persona'` / `'end'`로 `{{voiceSlot}}` 위치를 직접 지정해요 |
-| `input`, `include`, `worldbooks`, `model`, `maxChargePerCall` | 아니오 | 서버 스키마 규칙에 맞춰 검증되는 선택 선언 필드 |
-| `outputConstraints`, `locale`, `preset` | 아니오 | 추가 출력 제약, 골격 언어(`'zh'` / `'en'`), 또는 직접 작성한 프리셋 객체 |
+| `template` | 필수 | 템플릿이에요. 아래 표를 보세요. |
+| `id` | 필수 | ID예요. 영문자, 숫자, `_`, `-` 문자를 쓰고 최대 64자이며, `main`은 쓸 수 없어요. |
+| `name` | 필수 | 플레이어에게 보이는 이름이에요. 최대 100자예요. |
+| `persona`, `rules` | 템플릿 내장 | 캐릭터 설정과 규칙이에요. |
+| `outputConstraints` | 없음 | 출력에 대한 추가 요구예요. |
+| `locale` | `'auto'` | 내장 문구의 언어예요: `'zh-Hant'`, `'zh-Hans'`, `'en'`. 자동 판별은 중국어 간체를 고르지 않으니, 간체 카드에서는 직접 지정하세요. |
+| `history` | 템플릿에 따름 | `'none'`은 매번 독립적이고, `'append'`는 이전 내용을 기억하고, `'window'`는 최근 것만 기억해요. |
+| `voice` | 템플릿에 따름 | 플랫폼이 덧붙일 문체예요: `'dialogue'`, `'narrative'`, `'none'`. |
+| `voiceSlot` | `false` | 문체 문구를 둘 위치를 정해요: `'before-rules'`, `'after-rules'`, `'after-persona'`, `'end'`. |
+| `thinking` | `'off'` | 모델이 먼저 생각할지 정해요. `'default'`는 모델 기본값을 따라요. |
+| `playerPersona`, `playerLore` | 템플릿에 따름, `'deny'` | 플레이어의 캐릭터 설정과 로어북을 볼 수 있는지 정해요. |
+| `stream`, `visible` | 템플릿에 따름 | 생성되는 대로 보여줄지, 플레이어가 이 대화를 볼 수 있는지 정해요. |
+| `contextBudget`, `maxOutputTokens`, `maxChargePerCall` | 템플릿에 따름 | 길이와 1회 비용의 상한이에요. |
+| `tools`, `worldbooks`, `include`, `model`, `input` | 없음 | 쓸 수 있는 도구와 로어북, 다른 대화 읽기, 모델 지정, 입력 형식이에요. |
+| `preset` | 자동 생성 | 직접 쓴 프롬프트로 바꿔요. 이 값을 주면 `rules`, `persona` 값은 들어가지 않아요. |
 
-### 반환 객체 멤버
+| 템플릿 | 용도 | 이전 내용 기억 | 플레이어에게 보임 | 답변 길이 상한 |
+|---|---|---|---|---|
+| `seat-speaker` | 테이블 게임 좌석의 AI. 한 번에 한두 문장을 말해요 | 아니요 | 아니요 | 240 |
+| `npc-chat` | 앞에서 한 말을 기억하는 NPC | 예 | 예 | 360 |
+| `judge` | 심판과 채점 | 아니요 | 아니요 | 320 |
+| `narrator` | 내레이션과 전적 보고 | 아니요 | 예 | 900 |
+| `compute` | 데이터만 돌려주고 연기하지 않아요 | 아니요 | 아니요 | 256 |
 
-| 멤버 | 설명 |
-|---|---|
-| `id`, `template` | 검증된 컨텍스트 ID와 템플릿 ID |
-| `declarationPath`, `presetPath` | 상대 경로 (`contexts/<id>.json`, `contexts/<id>.preset.json`) |
-| `declaration`, `preset` | 생성된 일반 JSON 객체 |
-| `files` | `writeFileSync`에 바로 넘길 수 있는 `{ [상대경로]: JSON문자열 }` 맵 |
-| `warnings` | `lintContext`가 반환한 정적 검사 결과 배열 |
+반환값에는 `files`(경로와 파일 내용의 대응), `declaration`, `preset`, `warnings` 등이 들어 있어요.
 
-### 5가지 표준 템플릿
-
-| 템플릿 ID | 용도 | `voice` | `history` | `thinking` | `stream` | `playerPersona` | 기본 `maxOutputTokens` |
-|---|---|---|---|---|---|---|---|
-| `seat-speaker` | 마피아 좌석, 룰렛 도발, 멀티 테이블 AI 발언 | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `240` (권장 `160–320`) |
-| `npc-chat` | 상점 주인, 동료, 심문 대상 등 기억형 1:1 NPC | `'dialogue'` | `'append'` | `'off'` | `true` | `'include'` | `360` (권장 `240–512`) |
-| `judge` | AI 심판 평어, 바다거북 수프 진행자 (`community/ai-judge`) | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `320` (권장 `240–400`) |
-| `narrator` | ADV 서술, TRPG 장면 묘사, 실시간 중계 (`community/ai-narrator`) | `'narrative'` | `'none'` | `'off'` | `true` | `'include'` | `900` (권장 `600–1500`) |
-| `compute` | 순수 JSON 정산, 수치 판정, 상태 머신, 툴 라우터 | `'none'` | `'none'` | `'off'` | `false` | `'omit'` | `256` (권장 `128–512`) |
-
-### 일괄 생성·조회 도우미
+### 그 밖의 함수
 
 | 함수 | 설명 |
 |---|---|
-| `createContexts(items)` | 1–32개의 서브 컨텍스트를 한 번에 생성하고 중복 ID나 경로를 막아요. `{ contexts, files, warnings }`를 반환해요 |
-| `formatContextBundle(result)` | 빌드 스크립트와 CLI 로그용 `{ files, summary }`를 정리해 줘요 |
-| `getTemplateSpec(templateId)` | 특정 템플릿의 읽기 전용 기본 사양을 반환해요 |
-| `listTemplates()` | 5가지 템플릿 사양 전체를 순서대로 반환해요 |
+| `createContexts([options, …])` | 한 번에 최대 32개를 만들고 `{ contexts, files, warnings }` 객체를 돌려줘요. |
+| `assertContextSafe(context, { failOnWarn })` | 검사를 통과하지 못하면 오류를 던져요. 파일을 만들기 전에 넣기 좋아요. |
+| `lintContext(context)` | 같은 검사를 하고 문제 목록만 돌려줘요. |
+| `formatContextBundle(result)` | 파일과 요약으로 정리해요. |
+| `getTemplateSpec(id)`, `listTemplates()` | 템플릿의 기본값을 확인해요. |
 
-### `lintContext(target)` 및 `assertContextSafe(target, options?)`
+`TEMPLATE_IDS`, `WARNING_CODES`, `KNOWN_PRESET_MACROS` 같은 상수도 함께 내보내요.
 
-`lintContext`는 `createContext` 반환값이나 직접 작성한 `{ declaration, preset }` 객체를 검사해 `{ code, severity, field, message }` 배열을 돌려줘요. `assertContextSafe(target, { failOnWarn = false })`는 `error`가 있으면 예외를 던지고, `failOnWarn: true`를 주면 `warn`에서도 중단해요.
+## 오류 처리
 
-| 코드 | 등급 | 감지하는 문제 |
-|---|---|---|
-| `thinking-budget-risk` | `warn` | `maxOutputTokens <= 300`인데 `thinking !== 'off'`여서 사고 토큰이 출력 한도를 소진하고 툴 JSON이 잘릴 위험 |
-| `hardcoded-seat-address` | `warn` | 규칙이나 프리셋에 고정된 `Seat 1`, `Player A` 같은 영문 호칭이 다른 언어 대사로 새어 나오는 문제 |
-| `writing-style-slot-conflict` | `warn` | 서브 컨텍스트 프리셋에 `{{writingStyleSlot}}`이 들어가 서브 `voice` 주입을 건너뛰게 되는 문제 |
-| `unknown-preset-macro` | `error` | 서버 프리셋 컴파일러가 거부하는 미지원 또는 위치 오류 `{{...}}` 매크로 |
-| `append-budget-low` | `warn` | `history: 'append'`인데 `contextBudget`이 `8000` 미만인 경우 |
-| `voice-slot-with-none` | `warn` | `voice`가 `'none'`인데 프리셋에 `{{voiceSlot}}`을 넣은 경우 |
-| `cooling-analysis-phrase` | `warn` | `voice: 'dialogue'`와 충돌하는 '객관적·냉정하게 분석'류 지시문 |
-| `dynamic-state-in-static-prompt` | `warn` | 정적 프리픽스 안에 `${var}` 같은 동적 보간식이 들어가 프롬프트 캐시가 깨지는 문제 |
+옵션이 잘못되면 `TypeError`가 발생해요. 메시지는 `context-kit:` 접두어로 시작해요.
 
-## 자주 묻는 질문
+| 메시지 | 원인과 해결 |
+|---|---|
+| `unknown template "…"` | 템플릿 이름을 잘못 입력했어요. |
+| `id must match …`, `id cannot be "main"` | ID가 규칙에 맞지 않아요. |
+| `name must be 1..100 characters` | 이름이 비었거나 너무 길어요. |
+| `maxOutputTokens (…) cannot exceed contextBudget (…)` | 답변 길이가 전체 길이보다 커요. |
+| `duplicate context id "…"` | 여러 개를 한 번에 만들 때 ID가 겹쳤어요. |
 
-**프리셋에 `{{voiceSlot}}`이나 `{{writingStyleSlot}}`을 직접 넣어야 하나요?**
-아니요. 기본 골격에는 둘 다 넣지 않아 플랫폼이 히스토리 앞의 캐시 안정 위치에 `voice`를 자동으로 주입해요. `main` 내부의 특정 위치에 고정하고 싶을 때만 `voiceSlot` 옵션을 넘기고, 서브 컨텍스트에는 `{{writingStyleSlot}}`을 넣지 마세요.
+`assertContextSafe` 함수는 `unsafe context configuration` 오류를 던지고, 뒤에 코드가 나열돼요.
 
-**`history: 'append'`와 `history: 'none'`은 언제 구분해서 쓰나요?**
-1:1 NPC나 좌석별 독립 기억처럼 여러 턴 대화를 이어 가야 할 때는 `history: 'append'`를 쓰세요(`contextBudget`은 자동으로 `16000` 이상으로 잡혀요). 최근 몇 턴의 공개 기록만 필요하면 `history: 'none'`을 유지하고 `input`에 간결한 `recent` 배열을 넘기는 편이 비용도 적고 안정적이에요.
+| 코드 | 뜻 |
+|---|---|
+| `unknown-preset-macro` | 프롬프트에 플랫폼이 알지 못하는 `{{…}}` 표기가 있어요. |
+| `thinking-budget-risk` | 답변 길이가 짧은데 생각 기능이 켜져 있어, 다 쓰기 전에 멈출 수 있어요. |
+| `hardcoded-seat-address` | “Player 2” 같은 좌석 번호를 적어 두어, AI가 그대로 읽을 수 있어요. |
+| `voice-slot-with-none`, `writing-style-slot-conflict` | 문체 설정이 서로 모순돼요. |
+| `append-budget-low` | 이전 내용을 기억해야 하는데 길이가 부족해요. |
+| `cooling-analysis-phrase` | 대화하는 캐릭터에게 주는 프롬프트에 “objectively and calmly” 같은 표현이 있어, 말투가 보고서처럼 돼요. |
+| `dynamic-state-in-static-prompt` | 프롬프트에 바뀌지 않은 `${…}` 표기가 남아 있어요. |
 
-**`contexts/<id>.preset.json`에 적은 숨겨진 정답을 플레이어가 볼 수 있나요?**
-볼 수 없어요. `contexts/` 아래 파일은 서버에만 보관되며 브라우저나 `game.state`로 내려가지 않아요. 숨겨야 할 진실은 프런트엔드 코드가 아니라 프리셋의 `rules`에 두세요.
+옵션 이름을 잘못 입력해도 오류가 나지 않고 그냥 무시돼요.
 
-**플랫폼 비공개 문체 원문이 카드에 포함되나요?**
-포함되지 않아요. 자연스러운 구어체, 기계적인 분석투 억제, 언어별 호칭, 툴 JSON 보호는 모두 서버가 처리합니다. 작성자 골격에는 게임 규칙, 승리 조건, 캐릭터 성격, 툴 제약만 적으면 돼요.
+## 제한과 자주 묻는 질문
 
-**`official/multi-context-table`, `community/ai-judge`, `community/ai-narrator`와는 어떻게 같이 쓰나요?**
-멀티 좌석은 `seat-speaker`에 `history: 'append'`를 주거나 `multi-context-table`의 `buildSeatContextOptions`를 쓰세요. 심판은 `judge`(또는 `ai-judge`의 `buildJudgeContextOptions`), 내레이터는 툴 없는 `narrator` 템플릿으로 `ai-narrator`에 바로 연결할 수 있어요.
+**`createContext` 함수는 문제를 발견하면 멈추나요?**
+아니요, `warnings`에 넣기만 해요. 막으려면 `assertContextSafe(context, { failOnWarn: true })` 호출을 하세요. 이 옵션이 없으면 `unknown-preset-macro`만 막아요.
+
+**한 번에 많이 만들면 어떻게 검사하나요?**
+하나씩 검사해야 해요: `result.contexts.forEach((item) => assertContextSafe(item, { failOnWarn: true }))`. 묶음을 통째로 넣으면 내용은 검사되지 않아요.
+
+**만든 뒤에 객체를 직접 고쳐도 되나요?**
+고쳐도 `files`에는 반영되지 않고 다시 검사하지도 않아요. 옵션을 바꿔서 다시 만드세요.
+
+**`rules`에 비밀을 써도 되나요?**
+`rules` 내용은 프롬프트에 들어가요. AI가 볼 수 있으니 말할 수도 있어요. AI가 알 필요 없는 것은 쓰지 마세요.

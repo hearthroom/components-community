@@ -1,148 +1,213 @@
-# Chat & Rule State Sync
+# Chat state sync
 
-This component (`community/chat-state-sync`) keeps chat variables and your card's rule ledger in sync across rewinds, forks, regenerations, and conversation switches. It reads model-updated fields from `variables.json` (the card's chat variable store, in either plain or MVU format), `[status]` blocks (structured key-value blocks inside AI replies), and `sdk.state`, while keeping deterministic game values such as HP, inventory, or quest flags strictly under your code's control. Revision-pinned history paging, single-key 64 KiB save budgeting, and remount write draining are all handled for you.
+When a player rewinds, regenerates, branches or switches conversations, this keeps the values in your card in the matching state. You first say who is in charge of each field: your code changes things like HP and items, AI replies decide things like mood and location, and neither overwrites the other.
 
-Each declared field has exactly one owner: `'code'` fields can only change through your scripts (`applyOps` or `applyCodePatch`), and `'model'` fields follow the chat stream. If an AI reply tries to overwrite a `'code'` field, the update is rejected and reported while your ledger stays intact.
+It only handles data. It has no screen and does not call the AI.
 
-**When to use it**: Choose this for chat-first text adventures, TRPGs, or hybrid cards where AI narration and a rule engine (such as `community/rpg-sheet-kit`) share the same timeline and must stay aligned when players rewind, regenerate, or fork. For full-page command-driven games with their own canvas loop, use `official/game-core`. For visual-novel page bookmarks, use `community/adv-kit`. If your card only displays chat text and `variables.json` without deterministic rules, you do not need this component.
+**When to use it**: Cards that track values in chat and want them to go back when the player rewinds. A full-page game that already saves with `official/game-core` does not need it. For a ready-made character sheet, pair it with `community/rpg-sheet-kit`.
 
-![Interactive dual-track state sync demo running with community/chat-state-sync.](media/demo-preview.webp)
+![Values synced with chat-state-sync: the conversation on the left, and on the right the fields your code and the AI each control](media/cover.webp)
 
-*Interactive dual-track state sync demo running with `community/chat-state-sync`.*
+*Values synced with chat-state-sync: the conversation on the left, and on the right the fields your code and the AI each control*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/chat-state-sync --dir my-game
 hearthroom media manifest my-game
 ```
 
-Files land under `assets/components/community/chat-state-sync@<version>/`. Give `dist/index.mjs` a short manifest key (such as `chat-state-sync`) so future component upgrades do not require code changes.
-
 ## Minimal example
 
-```js
-const { createChatStateSync } = await import(url('chat-state-sync'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const sync = createChatStateSync({
-  sdk: window.sdk,
-  schema: {
-    hp: { owner: 'code', initial: 20, min: 0, max: 20, aliases: ['HP'] },
-    clues: { owner: 'code', initial: () => [] },
-    mood: { owner: 'model', initial: 'calm', aliases: ['Mood'] },
-    location: { owner: 'model', initial: 'lobby', aliases: ['Location'] },
-  },
-  onViolation(v) {
-    console.warn('Blocked unauthorized update:', v.key, v.reason);
-  },
-});
+**1. Create a card and install the component.**
 
-sync.onChange((state, meta) => {
-  renderHud(state, meta);
-});
-
-await sync.start();
-
-// Update code-owned fields atomically with an idempotency key to prevent duplicates on remount:
-sync.applyOps([
-  { op: 'add', path: 'hp', delta: -4 },
-  { op: 'push', path: 'clues', value: 'copper-key', unique: true },
-], { idempotencyKey: 'turn-drawer-trap' });
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/chat-state-sync --dir my-game
 ```
 
-`url(key)` resolves URLs from your card's asset manifest.
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
 
-### Pairing with `community/rpg-sheet-kit`
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
 
 ```js
-const { createRpgSheet, parseSheetOpsBlock } = await import(url('rpg-sheet-kit'));
-const { createChatStateSync, createRpgSheetAdapter } = await import(url('chat-state-sync'));
+export async function start({ sdk, use }) {
+  const { createChatStateSync } = await use('chat-state-sync');
+  const sync = createChatStateSync({
+    sdk,
+    schema: {
+      hp: { owner: 'code', initial: 20, min: 0, max: 20 },
+      mood: { owner: 'model', initial: 'Calm', aliases: ['Mood'] },
+    },
+    onWarn: (info) => console.warn(info.code),
+  });
 
-const sheet = createRpgSheet(initialSheetData);
-const sync = createChatStateSync({
-  sdk: window.sdk,
-  adapter: createRpgSheetAdapter(sheet, { field: 'sheet' }),
-  schema: {
-    sheet: { owner: 'code', initial: () => sheet.getSnapshot() },
-    mood: { owner: 'model', initial: 'calm', aliases: ['Mood'] },
-  },
-});
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p></p><button style="min-height:44px">Hit −4</button>';
+  const [view, button] = root.children;
 
-await sync.start();
+  const render = () => {
+    const { hp, mood } = sync.getState();
+    const { status } = sync.getMeta();
+    view.textContent = `HP ${hp} · Mood ${mood} · ${status}`;
+    button.disabled = status !== 'ready';
+  };
+  sync.onChange(render);
+  button.onclick = () => sync.applyOps([{ op: 'add', path: 'hp', delta: -4 }]);
 
-const parsed = parseSheetOpsBlock(aiReplyText);
-sync.applyOps([
-  ...parsed.ops,
-  { op: 'item.consume', id: 'tonic', qty: 1 },
-  { op: 'stat.adjust', id: 'san', delta: 6 },
-  { op: 'quest.advanceStep', id: 'cellar' },
-], { idempotencyKey: 'use-tonic-3' });
-
-// Spoiler-safe summary (uses sheet.getPublicSummary() and omits private: true fields)
-const publicSlice = sync.getPublicState();
+  await sync.start();
+  render();
+}
 ```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. When an AI reply contains this block, the mood changes and HP does not, because your code is in charge of HP:
+
+```
+[status]
+Mood: happy
+hp: 1
+[/status]
+```
+
+Tell the AI in the character settings to add this block to every reply.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** One line of text with HP, mood and `ready`. Select `Hit −4` and HP drops to 16. Rewind in a real conversation and HP goes back with it.
 
 ## API
 
 ### `createChatStateSync(options)`
 
-Creates a timeline-aware state synchronizer bound to the platform SDK and your field ownership schema.
-
-| Parameter | Required | Description |
+| Option | Default | Description |
 |---|---|---|
-| `sdk` | Yes | The SDK provided by the game environment (`sdk.history`, `sdk.save`, optional `sdk.state`) |
-| `schema` | Yes | Field ownership table mapping each field name to `{ owner: 'code' \| 'model', initial, aliases?, min?, max?, private?, syncToState?, validate? }` |
-| `adapter` | No | Optional bridge from `createRpgSheetAdapter(sheet, opts?)` |
-| `saveKey` | No | Single `sdk.save` bucket key; defaults to `DEFAULT_SAVE_KEY` (`'chat_state_sync'`) |
-| `maxBytes` | No | Byte ceiling for the checkpoint bucket; defaults to `DEFAULT_MAX_BYTES` (`58000`) |
-| `debounceMs` | No | Debounce interval for persisting checkpoints |
-| `statusBlock` | No | Custom `[status]` parser config, or `false` to disable reply block parsing |
-| `onViolation` | No | Callback invoked whenever an unauthorized write (such as an AI reply editing a `'code'` field) is blocked |
+| `sdk` | None | Without it, nothing is synced or saved. |
+| `schema` | Required | Settings for each field; see the table below. |
+| `onWarn(info)` | None | Called when something goes wrong. Check `info.code`. |
+| `adapter` | None | Connects a character sheet; make it with `createRpgSheetAdapter()`. |
+| `opHandlers` | `{}` | Custom operations: `(draft, op) => { … }`. |
+| `statusBlock` | `'status'` | Name of the block in replies; `false` means do not read it. |
+| `modelSourcePriority` | `'state-first'` | Which wins when both card variables and the block have a value. The other choice is `'status-first'`. |
+| `extractModelState(item, current)` | None | Reads values from a reply your own way. |
+| `saveKey` | `'chat_state_sync'` | Name used for the save. |
+| `maxBytes` | `58000` | Size limit of the save, at most 65000. |
+| `keepRecent`, `milestoneEvery`, `maxMilestones` | `12`, `10`, `6` | Recent checkpoints kept per conversation, the message interval for keeping older ones, and the most of those to keep. |
+| `debounceMs` | `300` | How long after a change the save is written. |
+| `pushCodeToState` | `true` | Whether fields marked `syncToState` are written back to card variables. |
 
-### Returned object
+Each `schema` field:
 
-| Method | Description |
+| Property | Description |
 |---|---|
-| `start()` | Subscribes to `sdk.history.onChange` and SDK lifecycle events, then runs initial synchronization |
-| `syncNow()` | Reads a revision-pinned history snapshot and reconciles code and model state |
-| `getState()` | Returns the merged copy of code-owned and model-owned fields |
-| `getCodeState()`, `getModelState()` | Returns only `'code'` or `'model'` fields |
-| `getPublicState()` | Returns a spoiler-safe projection (omits `private: true` fields and uses `sheet.getPublicSummary()` when adapted) |
-| `getMeta()` | Returns sync metadata (`status`, `transition`, `revision`, `anchorOrder`, `bucketBytes`, `violationsCount`, etc.) |
-| `applyOps(ops, opts?)` | Applies structured ops (`set`, `add`/`delta`, `push`, `remove`, `merge`, `delete`, custom `opHandlers`, and adapted `rpg-sheet-kit` ops) atomically with optional `idempotencyKey` and `opOptions` |
-| `applyCodePatch(patch, opts?)` | Directly patches `'code'` fields; rejects `'model'` and undeclared keys |
-| `ingestModelState(input)` | Manually ingests a plain/MVU object or reply string containing a `[status]` block |
-| `checkpoint()`, `flush()` | Forces an immediate checkpoint update or drains pending `sdk.save` writes |
-| `onChange(fn)` | Subscribes to state or transition changes; returns an unsubscribe function |
-| `dispose()` | Unsubscribes listeners and drains the current owner token cleanly |
+| `owner` | Required. `'code'` is changed by your code, `'model'` is decided by AI replies. |
+| `initial` | Starting value. |
+| `min`, `max` | Number range. Values outside it are pulled back into range. |
+| `aliases` | Other spellings, such as `['Mood']`. |
+| `private` | Left out of `getPublicState()`. |
+| `syncToState` | Written back to card variables so the AI can see it too. |
+| `validate(value)` | Your own check. The value is accepted only if it returns `true`. |
 
-### Standalone helpers
-
-| Export | Description |
+| Member | Description |
 |---|---|
-| `defineOwnership(schema)` | Validates single-owner declarations, aliases, bounds, and rejects private card keys (`FORBIDDEN_PRIVATE_KEYS`) |
-| `createRpgSheetAdapter(sheet, { field?, opOptions? })` | Zero-dependency bridge for `community/rpg-sheet-kit`; delegates batches to `sheet.applyOps()` with atomic snapshot rollback and automatic restore on rewind, fork, or regenerate |
-| `applyStateOps(state, ownership, ops, opts?)` | Pure atomic evaluator for code-owned state ops |
-| `readHistorySnapshot(history, opts?)` | Revision-pinned paginated `sdk.history.list` reader with commit-boundary revalidation and retry on `HISTORY_STALE` / `HISTORY_LIMIT` |
-| `createSnapshotStore(opts?)` | Single-key, 64 KiB-budgeted LRU checkpoint store with serialized writes and remount drain |
-| `parseStatusBlock(text, opts?)`, `extractVariablesData(raw, opts?)` | Parsers for `[status]` blocks and `variables.json` (`plain` or `mvu`) |
+| `await start()` | Starts syncing. |
+| `getState()`, `getCodeState()`, `getModelState()`, `getPublicState()` | Read the current values. |
+| `applyOps(ops, options?)` | Changes values from your code; see below. |
+| `applyCodePatch(patch)` | Sets new values for several fields directly. |
+| `ingestModelState(input)` | Applies values from the AI for now; the next sync recalculates them. |
+| `getMeta()` | Status information. Change values only once `status` is `'ready'`. |
+| `onChange(fn)` | Called when values change. `fn` receives `{ state, meta, transition, … }`. Returns a function that cancels it. |
+| `await syncNow()`, `checkpoint()`, `await flush()` | Sync now, keep a checkpoint, write the save now. |
+| `dispose()` | Shuts it down without saving first. |
 
-## FAQ
+### Changing values
 
-**Can the AI overwrite a `'code'` field through a `[status]` block or `variables.json`?**
-No. Ownership is enforced on every ingest path. Unauthorized fields are ignored, logged to `onViolation`, and never modify your code ledger.
+`applyOps` takes a list of operations:
 
-**How does `archive.fork()` inherit checkpoints from the parent conversation?**
-Checkpoints are indexed by both hashed `(conversation, message, contentVersion)` and a content-prefix `chainHash`. When a forked conversation opens with no checkpoints of its own, it matches the parent prefix automatically while fresh runs sharing only the card opening start with a clean ledger.
+| Operation | Description |
+|---|---|
+| `{ op: 'set', path, value }` | Sets a value. |
+| `{ op: 'add', path, delta }` | Adds or subtracts. |
+| `{ op: 'push', path, value, unique }`, `{ op: 'remove', path, value }` | Add to or remove from a list. |
+| `{ op: 'merge', path, value }`, `{ op: 'delete', path }` | Merge an object, delete. |
 
-**What happens when a player rewinds or regenerates the latest AI reply?**
-Rewinding restores the saved code snapshot at the target message and prunes dead future checkpoints. Regenerating rolls back the discarded reply's ops to the previous turn before applying the new reply's model fields.
+By default, if any one operation is invalid, none of them are applied; `{ atomic: false }` skips only the invalid ones. With an `idempotencyKey`, the same set of operations is not applied twice. Returns `{ ok, applied, rejected, state }`.
 
-**How many `sdk.save` keys and bytes does this component use?**
-It uses 1 of the 10 `sdk.save` keys (`chat_state_sync` by default) and keeps the serialized bucket under `58000` bytes (inside the 64 KiB platform limit) by evicting the least-recently-played runs first without ever dropping the active head.
+### Connecting a character sheet
 
-**Does it read private card settings or store raw conversation IDs?**
-No. It blocks private card keys (`definition`, `lorebook`, `worldbook`, `regex`, `systemPrompt`, `secretTruth`, etc.), hashes all conversation and message IDs before saving, and makes zero AI calls.
+```js
+const adapter = createRpgSheetAdapter(sheet, { field: 'sheet' });
+const sync = createChatStateSync({
+  sdk,
+  adapter,
+  schema: { sheet: { owner: 'code' } },
+});
+```
 
-**Why load this script through the asset manifest?**
-Using the manifest keeps the same card working whether assets are hosted in the site library or on GitHub.
+`sheet` is made with `createRpgSheet()` from `rpg-sheet-kit`. Once connected, `applyOps` also accepts operations such as `item.add` and `stat.adjust`.
+
+Other exports: `defineOwnership`, `applyStateOps`, `readHistorySnapshot`, `createSnapshotStore`, `parseStatusBlock(text, blockName?)`, `extractVariablesData`, `unwrapMvuValue`, and small functions for computing identifiers.
+
+## Errors
+
+A wrong `schema` throws a `TypeError` as soon as you create it:
+
+| Message | Cause and fix |
+|---|---|
+| `Field "…" must declare owner as "code" or "model"` | The field has no `owner`. |
+| `Invalid or forbidden schema field key: …` | The name is not allowed, such as `rules`, `truth`, `solution` or `preset`. Use another. |
+| `Alias "…" collides across fields` | Two fields use the same alias. |
+
+A failed operation throws nothing. The reason is in `rejected[].reason`: `undeclared` (no such field), `owned_by_model` (the AI is in charge of this field), `invalid_value`, `validation_failed`, `unknown_op`.
+
+Common `code` values in `onWarn`:
+
+| `code` | Cause and fix |
+|---|---|
+| `OWNERSHIP_VIOLATION` | The AI tried to change a field your code is in charge of, or the other way around. It was blocked; the field names are in `info.violations`. |
+| `SNAPSHOT_TOO_LARGE` | The data is too large to save. Put less in the fields. |
+| `HOST_DENIED` | The platform does not allow saving, for example because the player is not signed in. |
+| `HISTORY_INVALID`, `HISTORY_LIMIT` | The full chat history could not be read, so nothing was synced this time. |
+
+## Limits and FAQ
+
+**I changed a value right after the page opened. Why did it change back?**
+The chat history had not finished loading. Wait until `getMeta().status` is `'ready'`, as the button in the example does.
+
+**The values are wrong after rewinding a long way?**
+Each conversation keeps only the latest 12 checkpoints, plus a few older ones. Rewinding further uses an earlier checkpoint, and beyond that the initial values. Raise `keepRecent` if you need more accuracy, but the save gets larger.
+
+**What should I do before closing the screen?**
+Run `await sync.flush()` and then `dispose()`, so recent changes are not lost.
+
+**When do `min` and `max` apply?**
+When you change a whole field with `set`, `add` or `applyCodePatch`, and when the AI supplies a value. `push`, `merge` and values nested inside a field are not checked.
+
+**I wrote the mood as "happy, a bit tired". Why did it become something else?**
+Commas are read as a list. Ask the AI to write a single word, or read it yourself with `extractModelState`.

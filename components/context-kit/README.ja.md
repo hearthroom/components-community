@@ -1,132 +1,153 @@
-# AIキャラ・サブ会話キット
+# AI 役割の設定ジェネレーター
 
-このコンポーネント（`community/context-kit`）は、ゲームカードのサブコンテキスト用ファイル（`contexts/<id>.json` と `contexts/<id>.preset.json`）を 1 行の呼び出しで生成します。サブコンテキストとは、メイン会話とは別に動く AI 役割（卓上ゲームの AI 座席、1 対 1 の NPC、審判、ナレーター、純 JSON 計算など）のことです。5 種の標準テンプレートを備え、サーバー側で付与されるプラットフォームの `voice`（自然な話し方ガイド。非公開原文はパッケージに含まれません）へ自動で接続し、キャッシュ効率の良い前置き構成と push 前の静的チェックをまとめて行います。
+NPC、審判、ナレーター、計算だけをする AI など、カード内で独立して動く AI の役の設定ファイルを作ります。テンプレートを選び、名前と人物設定を入れると、プラットフォームに必要な 2 つの JSON ファイルができ、よくある間違いも確認されます。
 
-外部依存・DOM 依存・ネットワーク通信が一切ない純粋な ES2022 モジュールのため、Node のビルドスクリプトでもブラウザ上のカードコードでもそのまま使えます。
+手元のコンピューターで実行してファイルを作るツールです。AI は呼び出さず、カードの中で実行する必要もありません。
 
-**使いどころ**：カードの `contexts/` に 1 つ以上のサブコンテキストを用意するときに使います。たとえば複数 AI 座席（`official/multi-context-table` と併用）、記憶を持つ 1 対 1 NPC、AI 審判（`community/ai-judge` と併用）、実況ナレーター（`community/ai-narrator` と併用）、純 JSON 集計処理に向いています。メイン会話 `main` のみを使い `contexts/` を持たないカードには不要です。
+**使いどころ**：メインの会話とは別の AI が必要で、設定ファイルを一から書きたくないときに向いています。メインの会話だけでチャットするカードには必要ありません。
 
-![community/context-kit が提供する 5 種の標準サブコンテキストテンプレート（seat-speaker、npc-chat、judge、narrator、compute）の概要](media/cover.webp)
+![context-kit の 5 種類のテンプレート：座席の発言、NPC との会話、審判、ナレーター、計算](media/cover.webp)
 
-*`community/context-kit` が提供する 5 種の標準サブコンテキストテンプレート（`seat-speaker`、`npc-chat`、`judge`、`narrator`、`compute`）の概要*
+*context-kit の 5 種類のテンプレート：座席の発言、NPC との会話、審判、ナレーター、計算*
 
 ## インストール
 
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
+
 ```sh
 hearthroom component add community/context-kit --dir my-game
+hearthroom media manifest my-game
 ```
-
-他のコンポーネントへの依存はありません。ファイルは `assets/components/community/context-kit@<バージョン>/` に配置され、`hearthroom.lock.json` に記録されます。Node のビルドスクリプトから `dist/index.mjs` を読み込んで `contexts/` ファイルを生成・検証してください。
 
 ## 最小サンプル
 
-```js
-import { mkdirSync, writeFileSync } from 'node:fs';
-import {
-  createContext,
-  assertContextSafe,
-} from './assets/components/community/context-kit@1.0.0/dist/index.mjs';
+空のフォルダーから NPC 1 人分の設定ファイルを作るところまでを、3 つの手順で進めます。Node.js 24 以上が必要です。ポイントは使いません。
 
-const npc = createContext({
+**1. 新しいカードを作り、コンポーネントを入れます。**
+
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/context-kit --dir my-game
+```
+
+**2. `my-game/make-contexts.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const here = (path) => new URL(path, import.meta.url);
+const { components } = JSON.parse(await readFile(here('./hearthroom.lock.json'), 'utf8'));
+const kit = components.find(({ id }) => id === 'community/context-kit');
+const { createContext, assertContextSafe } = await import(here(`./${kit.dir}/dist/index.mjs`));
+
+const keeper = createContext({
   template: 'npc-chat',
   id: 'tavern_keeper',
   name: '酒場の女将',
-  persona: '口は悪いが情に厚い深夜酒場の女将。常連をからかいながらも熱いお茶をおまけしてくれる。',
+  persona: '口は悪いけれど根は優しい、深夜の酒場の女将。言葉は短めです。',
+  locale: 'en',
 });
+assertContextSafe(keeper, { failOnWarn: true });
 
-// ビルドや CI でエラーまたは警告が出たら即座に停止
-assertContextSafe(npc, { failOnWarn: true });
-
-mkdirSync('contexts', { recursive: true });
-for (const [filePath, content] of Object.entries(npc.files)) {
-  writeFileSync(filePath, content, 'utf8');
+await mkdir(here('./contexts/'), { recursive: true });
+for (const [path, text] of Object.entries(keeper.files)) {
+  await writeFile(here(`./${path}`), text);
+  console.log(path);
 }
 ```
 
-あとはカード側から `sdk.context.run('tavern_keeper', { message: '女将、温かいの一杯くれ。' })` を呼ぶだけで複数ターン会話できます。プラットフォームが対応言語の `dialogue` ボイスガイドを静的プレフィックスへ自動注入します。
+`hearthroom.lock.json` はコンポーネントを入れるときに作られます。コードはこのファイルからコンポーネントの場所を調べるので、更新してもコードを直す必要はありません。
+
+**3. 実行してから、カードを確認します。**
+
+```sh
+node my-game/make-contexts.mjs
+hearthroom media manifest my-game
+hearthroom game check my-game
+```
+
+**表示されるもの**： ターミナルに `contexts/tavern_keeper.json` と `contexts/tavern_keeper.preset.json` が表示され、確認結果は `Game checks passed.` になります。そのあとは、カードのコードで `sdk.context.run('tavern_keeper', { message: 'こんにちは' })` を使って女将に話しかけます。この操作ではポイントを使います。
 
 ## API
 
 ### `createContext(options)`
 
-サブコンテキスト宣言、サーバー側 preset、書き出し用ファイル文字列、静的チェック結果をまとめて生成します。
-
-| パラメータ | 必須 | 説明 |
+| オプション | 既定値 | 説明 |
 |---|---|---|
-| `template` | はい | `'seat-speaker'`、`'npc-chat'`、`'judge'`、`'narrator'`、`'compute'` のいずれか |
-| `id` | はい | `^[A-Za-z0-9_-]{1,64}$` に一致する一意の ID（`'main'` は予約済み） |
-| `name` | はい | 表示名（1–100 文字の単一行） |
-| `rules` | いいえ | ゲームルール、勝利条件、サーバー限定の真相など。静的プレフィックスに配置 |
-| `persona` | いいえ | キャラクターの人格、口調の癖、背景設定 |
-| `tools` | いいえ | このサブコンテキストから呼べるツール ID 一覧（重複なし最大 32 件） |
-| `voice` | いいえ | テンプレート既定の `'dialogue'`、`'narrative'`、`'none'` を上書き |
-| `history` | いいえ | `'none'`、`'append'`、`'window'`。`'append'` 指定時は `contextBudget` の既定値が自動で `16000` 以上になります |
-| `thinking` | いいえ | `'off'`（全テンプレートの既定値）または `'default'` |
-| `maxOutputTokens` | いいえ | 出力トークン上限。省略時はテンプレートの既定値 |
-| `contextBudget` | いいえ | プロンプト全体のトークン予算（`1`–`2000000`） |
-| `stream`、`visible` | いいえ | ストリーミング出力と表示設定を上書き |
-| `playerPersona`、`playerLore` | いいえ | プレイヤー設定（`'include'`／`'omit'`）とロアブック参照（`'deny'`／`'allow'`） |
-| `voiceSlot` | いいえ | `true`（`'after-persona'`）または `'before-rules'`／`'after-rules'`／`'after-persona'`／`'end'` を指定して `{{voiceSlot}}` を明示配置 |
-| `input`、`include`、`worldbooks`、`model`、`maxChargePerCall` | いいえ | サーバー仕様に沿って検証される任意の宣言フィールド |
-| `outputConstraints`、`locale`、`preset` | いいえ | 追加の出力制約、骨格の言語（`'zh'`／`'en'`）、またはカスタム preset オブジェクト |
+| `template` | 必須 | テンプレートです。下の表を参照してください。 |
+| `id` | 必須 | ID です。英字、数字、`_`、`-` を使い、最大 64 文字です。`main` は使えません。 |
+| `name` | 必須 | プレイヤーに表示される名前です。最大 100 文字です。 |
+| `persona`、`rules` | テンプレート内蔵 | 人物設定とルールです。 |
+| `outputConstraints` | なし | 出力への追加の要望です。 |
+| `locale` | `'auto'` | 内蔵テキストの言語です：`'zh-Hant'`、`'zh-Hans'`、`'en'`。自動判定で簡体字が選ばれることはないため、簡体字のカードでは自分で指定してください。 |
+| `history` | テンプレートによる | `'none'` は毎回独立し、`'append'` はそれまでの内容を覚え、`'window'` は直近だけを覚えます。 |
+| `voice` | テンプレートによる | プラットフォームが加える文体です：`'dialogue'`、`'narrative'`、`'none'`。 |
+| `voiceSlot` | `false` | 文体の文章を置く位置を指定します：`'before-rules'`、`'after-rules'`、`'after-persona'`、`'end'`。 |
+| `thinking` | `'off'` | モデルに先に考えさせるかどうかです。`'default'` はモデルの既定に従います。 |
+| `playerPersona`、`playerLore` | テンプレートによる、`'deny'` | プレイヤーの人物設定とロアブックを参照できるかどうかです。 |
+| `stream`、`visible` | テンプレートによる | 生成しながら表示するか、この会話がプレイヤーに見えるかです。 |
+| `contextBudget`、`maxOutputTokens`、`maxChargePerCall` | テンプレートによる | 長さと 1 回の消費の上限です。 |
+| `tools`、`worldbooks`、`include`、`model`、`input` | なし | 使えるツールとロアブック、ほかの会話の読み込み、モデルの指定、入力形式です。 |
+| `preset` | 自動生成 | 自分で書いたプロンプトに差し替えます。指定すると、`rules` と `persona` は書き込まれません。 |
 
-### 戻り値のメンバー
+| テンプレート | 用途 | 履歴を覚える | プレイヤーに表示 | 返答の長さの上限 |
+|---|---|---|---|---|
+| `seat-speaker` | 卓上ゲームの座席に座る AI。一度に 1、2 文を話します | いいえ | いいえ | 240 |
+| `npc-chat` | それまでの会話を覚えている NPC | はい | はい | 360 |
+| `judge` | 審判と採点 | いいえ | いいえ | 320 |
+| `narrator` | ナレーションと戦績レポート | いいえ | はい | 900 |
+| `compute` | データを返すだけで、演技はしません | いいえ | いいえ | 256 |
 
-| メンバー | 説明 |
-|---|---|
-| `id`、`template` | 検証済みのコンテキスト ID とテンプレート ID |
-| `declarationPath`、`presetPath` | 相対パス（`contexts/<id>.json` と `contexts/<id>.preset.json`） |
-| `declaration`、`preset` | 生成されたプレーン JSON オブジェクト |
-| `files` | `writeFileSync` にそのまま渡せる `{ [相対パス]: JSON文字列 }` マップ |
-| `warnings` | `lintContext` による静的チェック結果の配列 |
+戻り値には `files`（パスとファイル内容の対応）、`declaration`、`preset`、`warnings` などが入ります。
 
-### 5 種の標準テンプレート
-
-| テンプレート ID | 用途 | `voice` | `history` | `thinking` | `stream` | `playerPersona` | 既定 `maxOutputTokens` |
-|---|---|---|---|---|---|---|---|
-| `seat-speaker` | 人狼座席、煽り合い、卓上ゲームの AI 発言 | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `240`（推奨 `160–320`） |
-| `npc-chat` | 店主・仲間・尋問相手など記憶を持つ 1 対 1 NPC | `'dialogue'` | `'append'` | `'off'` | `true` | `'include'` | `360`（推奨 `240–512`） |
-| `judge` | AI 審判コメント、海亀のスープ出題者（`community/ai-judge`） | `'dialogue'` | `'none'` | `'off'` | `false` | `'omit'` | `320`（推奨 `240–400`） |
-| `narrator` | ADV 地の文、TRPG 情景、実況（`community/ai-narrator`） | `'narrative'` | `'none'` | `'off'` | `true` | `'include'` | `900`（推奨 `600–1500`） |
-| `compute` | 純 JSON 集計、数値判定、状態機械、ツールルーティング | `'none'` | `'none'` | `'off'` | `false` | `'omit'` | `256`（推奨 `128–512`） |
-
-### 一括生成・参照ヘルパー
+### そのほかの関数
 
 | 関数 | 説明 |
 |---|---|
-| `createContexts(items)` | 1–32 件のサブコンテキストを一括生成し、ID や出力パスの重複を拒否。`{ contexts, files, warnings }` を返します |
-| `formatContextBundle(result)` | ビルドログ向けに `{ files, summary }` を整形します |
-| `getTemplateSpec(templateId)` | 指定テンプレートの読み取り専用スペックを取得します |
-| `listTemplates()` | 全 5 種のテンプレートスペックを順に返します |
+| `createContexts([options, …])` | 一度に最大 32 個を作り、`{ contexts, files, warnings }` を返します。 |
+| `assertContextSafe(context, { failOnWarn })` | 確認に通らないとエラーを投げます。ファイルを書き出す前に入れると便利です。 |
+| `lintContext(context)` | 同じ確認をして、問題の一覧だけを返します。 |
+| `formatContextBundle(result)` | ファイルと要約にまとめます。 |
+| `getTemplateSpec(id)`、`listTemplates()` | テンプレートの既定値を確認します。 |
 
-### `lintContext(target)` と `assertContextSafe(target, options?)`
+このほか、`TEMPLATE_IDS`、`WARNING_CODES`、`KNOWN_PRESET_MACROS` などの定数もエクスポートしています。
 
-`lintContext` は `createContext` の戻り値または手書きの `{ declaration, preset }` を検査し、`{ code, severity, field, message }` の配列を返します。`assertContextSafe(target, { failOnWarn = false })` は `error` 検出時に例外を投げ、`failOnWarn: true` なら `warn` でも停止します。
+## エラー処理
 
-| コード | 重要度 | 検知する問題 |
-|---|---|---|
-| `thinking-budget-risk` | `warn` | `maxOutputTokens <= 300` なのに `thinking !== 'off'` のため、思考枠が出力枠を食い潰しツール JSON が途切れる危険 |
-| `hardcoded-seat-address` | `warn` | ルールや preset に固定された `Seat 1`、`Player A` などの英語ラベルが他言語のセリフに混ざる問題 |
-| `writing-style-slot-conflict` | `warn` | サブコンテキストの preset に `{{writingStyleSlot}}` が入っており、サブ用 `voice` 注入がスキップされる問題 |
-| `unknown-preset-macro` | `error` | サーバーの preset コンパイラで拒否される未対応または配置誤りの `{{...}}` マクロ |
-| `append-budget-low` | `warn` | `history: 'append'` なのに `contextBudget` が `8000` 未満 |
-| `voice-slot-with-none` | `warn` | `voice: 'none'` なのに `{{voiceSlot}}` が置かれている |
-| `cooling-analysis-phrase` | `warn` | `voice: 'dialogue'` と衝突する「客観的・冷静に分析」系の指示 |
-| `dynamic-state-in-static-prompt` | `warn` | 静的プレフィックス内に `${var}` のような動的テンプレート式が混ざり、キャッシュが効かなくなる問題 |
+オプションが正しくないと `TypeError` が発生します。メッセージは `context-kit:` で始まります。
 
-## よくある質問
+| メッセージ | 原因と対処 |
+|---|---|
+| `unknown template "…"` | テンプレート名の打ち間違いです。 |
+| `id must match …`、`id cannot be "main"` | ID が規則に合っていません。 |
+| `name must be 1..100 characters` | 名前が空か、長すぎます。 |
+| `maxOutputTokens (…) cannot exceed contextBudget (…)` | 返答の長さが全体の長さより大きくなっています。 |
+| `duplicate context id "…"` | 一度に複数作るときに ID が重複しています。 |
 
-**preset に `{{voiceSlot}}` や `{{writingStyleSlot}}` を自分で書く必要はありますか？**
-不要です。既定の骨格にはどちらも入れず、プラットフォームが履歴前のキャッシュ安定位置へ `voice` を自動注入します。`main` 内の特定位置に固定したい場合だけ `voiceSlot` を指定してください。サブコンテキストに `{{writingStyleSlot}}` は入れないでください。
+`assertContextSafe` は `unsafe context configuration` を投げ、後ろにコードが並びます。
 
-**`history: 'append'` と `history: 'none'` はどう使い分けますか？**
-1 対 1 の NPC や各座席の個別記憶など、複数ターンの履歴を残したいときは `history: 'append'` にします（`contextBudget` は自動で `16000` 以上になります）。直近数ターンの公開ログだけで足りる場合は `history: 'none'` のまま `input` に簡潔な `recent` 配列を渡すほうが低コストで安定します。
+| コード | 意味 |
+|---|---|
+| `unknown-preset-macro` | プロンプトに、プラットフォームが認識できない `{{…}}` があります。 |
+| `thinking-budget-risk` | 返答の長さが短いのに思考がオンで、書き終わる前に止まるおそれがあります。 |
+| `hardcoded-seat-address` | 「Player 2」のような座席番号が書かれていて、AI がそのまま読み上げるおそれがあります。 |
+| `voice-slot-with-none`、`writing-style-slot-conflict` | 文体の設定が矛盾しています。 |
+| `append-budget-low` | 履歴を覚える設定なのに、長さが足りません。 |
+| `cooling-analysis-phrase` | 会話するキャラクター向けのプロンプトに「objectively and calmly」のような言葉があり、口調が報告書のようになります。 |
+| `dynamic-state-in-static-prompt` | プロンプトに、置き換えられていない `${…}` があります。 |
 
-**`contexts/<id>.preset.json` に書いた推理の真相はプレイヤーから見えますか？**
-見えません。`contexts/` 配下のファイルはサーバー側にのみ保持され、ブラウザや `game.state` には送られません。隠したい真相はフロントエンドではなく preset の `rules` に書いてください。
+オプション名を打ち間違えてもエラーにはならず、そのまま無視されます。
 
-**プラットフォーム非公開の文体原文がカードに含まれますか？**
-含まれません。自然な話し口調、機械的な表現の抑制、言語に合った呼び方、ツール JSON の保護はすべてサーバー側が担当します。作者の骨格にはルール、勝利条件、キャラ設定、ツール制約だけを書けば十分です。
+## 制限とよくある質問
 
-**`official/multi-context-table`、`community/ai-judge`、`community/ai-narrator` とはどう組み合わせますか？**
-複数座席には `seat-speaker`＋`history: 'append'`（または `multi-context-table` の `buildSeatContextOptions`）、審判には `judge`（または `ai-judge` の `buildJudgeContextOptions`）、ナレーションにはツールなしの `narrator` をそのまま組み合わせて使えます。
+**`createContext` は問題を見つけると止まりますか？**
+止まりません。`warnings` に入れるだけです。止めたい場合は `assertContextSafe(context, { failOnWarn: true })` を呼んでください。このオプションがないと、止まるのは `unknown-preset-macro` だけです。
+
+**一度にたくさん作った場合は、どう確認しますか？**
+1 つずつ確認します：`result.contexts.forEach((item) => assertContextSafe(item, { failOnWarn: true }))`。まとめたまま渡すと、中身は確認されません。
+
+**作ったあとにオブジェクトを直接書き換えられますか？**
+書き換えても `files` には反映されず、再確認もされません。オプションを変えて作り直してください。
+
+**`rules` に秘密を書いてもよいですか？**
+`rules` はプロンプトに書き込まれます。AI に見えるので、口にする可能性があります。AI が知る必要のないことは書かないでください。

@@ -1,100 +1,154 @@
-# Procedural SFX Synth
+# Sound effect synth
 
-This component (`community/sfx-synth`) gives game cards 32 ready-to-use interactive sound effects and a bilingual text-to-sound synthesizer in a single ~20 KB bundle, with zero audio files, zero WASM, and zero network requests. It layers transients, musical intervals, resonant filters, and pulse or noise textures directly on Web Audio (the browser's built-in real-time sound synthesis API) so clicks, hits, coins, card flips, stamps, and explosions play with zero download wait.
+Makes sound effects in code, with no audio files. It has 32 built in, from clicks and coins to explosions. You can also describe a sound in words, such as “wet slime hit by a wooden stick”, and it picks the closest built-in sound, then adjusts it by the material and adjectives.
 
-All synthesis runs locally in the presentation layer with its own isolated RNG, never reading `official/game-core`'s `ctx.rng` or mutating `game.state`.
+It only makes short sound effects. It has no background music and cannot play your own audio files.
 
-**When to use it**: Choose this for immediate interactive sound effects such as UI clicks, combat hits, pickups, card flips, dice rolls, spells, stamps, gavels, and alerts. For continuous background music that shifts with scene mood or AI waiting states, use `official/adaptive-music` instead (both components can share a single `AudioContext`).
+**When to use it**: Short effects for buttons, hits and scoring. For music, voices or recorded sounds, use your own audio files.
 
-![Built-in sound preset audition board and live waveform in community/sfx-synth.](media/preview.webp)
+![A sound test page made with sfx-synth, with one button for each sound](media/cover.webp)
 
-*Built-in sound preset audition board and live waveform in `community/sfx-synth`.*
+*A sound test page made with sfx-synth, with one button for each sound*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/sfx-synth --dir my-game
 hearthroom media manifest my-game
 ```
 
-This component has no dependency on `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `sfx-synth`) in your asset manifest.
-
 ## Minimal example
 
-```js
-const { createSfxSynth } = await import(url('sfx-synth'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const sfx = createSfxSynth({ volume: 0.85 });
-stage.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+**1. Create a card and install the component.**
 
-sfx.define('slimeHit', sfx.describe('wet slime hit with wooden stick', 'v1'));
-
-game.on('coin', () => sfx.play('coin', { vary: 0.08 }));
-game.on('hit', () => sfx.play('slimeHit', { vary: 0.14 }));
-sdk.on('dispose', () => sfx.destroy());
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/sfx-synth --dir my-game
 ```
 
-### Sharing an `AudioContext` with `official/adaptive-music`
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
 
 ```js
-const ctx = new AudioContext();
-const music = new SoundEngine(ctx, score, { wasmUrl, workletUrl });
-const sfx = createSfxSynth({ audioContext: ctx, destination: music.g.sfx });
-// sfx.destroy() disconnects only sfx-synth nodes and leaves the shared AudioContext open.
+export async function start({ sdk, use }) {
+  const { createSfxSynth, describe } = await use('sfx-synth');
+  const sfx = createSfxSynth();
+
+  const sounds = {
+    'Coin': 'coin',
+    'Open door': 'door',
+    'Hit slime': describe('wet slime hit by a wooden stick'),
+  };
+
+  sdk.stage.open('full');
+  for (const [label, sound] of Object.entries(sounds)) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.style.cssText = 'min-height:44px;margin:8px';
+    button.onclick = async () => {
+      await sfx.unlock();
+      sfx.play(sound);
+    };
+    sdk.stage.el().append(button);
+  }
+}
 ```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. Browsers only allow sound after the player has tapped the page, so run `await sfx.unlock()` in the click handler before playing.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** Three buttons, each playing a different sound. The third sound is made from a text description.
 
 ## API
 
 ### `createSfxSynth(options)`
 
-Creates a synthesizer instance.
+All options can be left out.
 
-| Parameter | Required | Default | Description |
-|---|---|---|---|
-| `audioContext` | No | created on demand | Existing Web Audio `AudioContext` to share with another audio engine |
-| `destination` | No | `ctx.destination` | Target `AudioNode` where synthesized voices connect |
-| `volume` | No | `0.8` | Master output gain (`0`–`1`) |
-| `muted` | No | `false` | Initial mute state |
-| `maxVoices` | No | `8` | Maximum concurrent playing voices before voice stealing |
-
-### Returned object and standalone exports
-
-| Member / Export | Description |
-|---|---|
-| `sfx.unlock()` | Resumes a suspended `AudioContext`; call inside a player tap, click, or key event |
-| `sfx.play(nameOrPatch, options?)` | Plays a preset name, custom defined name, or `SfxPatch` (`options`: `volume` `0`–`2`, `pitch` `0.25`–`4`, `pan` `-1`–`1`, `vary` `0`–`0.3`, `cooldownMs` default `30`) |
-| `sfx.define(name, patch)` | Registers or overrides a named custom patch for zero-latency playback |
-| `sfx.setVolume(v)`, `sfx.setMuted(on)` | Updates master volume (`0`–`1`) or mute state; readable via `sfx.volume` and `sfx.muted` |
-| `sfx.activeVoices` | Current number of playing voices (capped at `maxVoices`) |
-| `sfx.destroy()` | Stops active voices and disconnects nodes (closes `AudioContext` only if created internally) |
-| `preset(name, seed?)` | Returns a cloned `SfxPatch` for a built-in preset, with optional seeded variation (also on `sfx.preset`) |
-| `describe(prompt, seed?)` | Deterministic local English/Chinese rule mapper turning a short description into an `SfxPatch` at zero AI cost (also on `sfx.describe`) |
-| `mutate(patch, amount?, seed?)` | Returns a mutated copy of a patch (`amount` in `0`–`1`, default `0.15`) without altering the input (also on `sfx.mutate`) |
-| `PRESET_NAMES` | Frozen array of all 32 built-in preset names |
-
-### Built-in presets (32)
-
-| Group | Preset | Typical use |
+| Option | Default | Description |
 |---|---|---|
-| UI & feedback | `click`, `hover`, `confirm`, `cancel`, `error`, `alert`, `typewriter` | Button taps, cursor focus, dialog confirm/close, invalid moves, warnings, and dialogue keystrokes |
-| Combat & action | `hit`, `crit`, `hurt`, `slash`, `laser`, `explosion`, `shield`, `whoosh` | Melee impacts, critical strikes, player damage, blade swings, beams, blasts, blocks, and dashes |
-| Rewards & progression | `coin`, `pickup`, `powerup`, `heal`, `unlock`, `levelUp`, `victory`, `gameover` | Coins, item loot, buffs, recovery, clue unlocks, milestone fanfares, stage clears, and defeats |
-| Movement, world & magic | `jump`, `step`, `splash`, `magic`, `door` | Platform jumps, footsteps (pair with `{ vary: 0.15 }`), water/slime splashes, spells, and doors or chests |
-| Tabletop, cards & judge | `cardFlip`, `diceRoll`, `stamp`, `gavel` | Drawing or flipping cards, TRPG dice checks, customs seals, and court or auction verdicts |
+| `volume` | `0.8` | Volume, 0 to 1. |
+| `muted` | `false` | Whether to start muted. |
+| `maxVoices` | `8` | The most sounds at once, 1 to 32. Beyond that the oldest fades out. |
+| `audioContext`, `destination` | Created for you | Only needed to connect to your own audio system. You can pass `audioContext` alone; with `destination`, also pass the `audioContext` it belongs to. |
 
-## FAQ
+| Member | Description |
+|---|---|
+| `await unlock()` | Lets the browser play sound. Call it when the player clicks. |
+| `play(sound, { volume, pitch, pan, vary, cooldownMs })` | Plays. `sound` is a name or a timbre. `pitch` multiplies the pitch, `pan` is the left to right position (-1 to 1), `vary` makes each play slightly different (0 to 0.3), and `cooldownMs` keeps the same sound from stacking. |
+| `define(name, sound)` | Registers your own timbre to play by name later. |
+| `setVolume(value)`, `setMuted(on)` | Set the volume or mute. |
+| `volume`, `muted`, `activeVoices` | Current volume, whether muted, and how many sounds are playing. |
+| `destroy()` | Shuts it down. |
 
-**Why didn't `sfx.play()` make any sound before the player's first tap?**
-Browsers keep Web Audio suspended until a user gesture occurs. Call `sfx.unlock()` inside a `pointerdown` or `keydown` handler; calls before unlock fail quietly without throwing.
+### Making timbres
 
-**Does `describe()` make an AI request or spend credits?**
-No. `describe()` is a deterministic local keyword and acoustic mapper that runs in memory in microseconds with zero network calls and zero credit cost.
+These three functions return a timbre to pass to `play()` or `define()`:
 
-**Will `sfx.destroy()` stop background music when sharing an `AudioContext` with `official/adaptive-music`?**
-No. When you pass an external `audioContext` into `createSfxSynth`, `sfx.destroy()` disconnects only its own synth nodes and leaves the shared context running.
+| Function | Description |
+|---|---|
+| `describe(text, seed?)` | Describes a sound in words, in Chinese or English. The same text gives the same result every time; add `seed` for other variations. |
+| `preset(name, seed?)` | Takes a built-in timbre; add `seed` for small variations. |
+| `mutate(sound, amount?, seed?)` | Tweaks a timbre. `amount` is 0 to 1, default 0.15. |
 
-**How do I keep rapid footsteps, typing, or multi-hits from sounding repetitive or clipping?**
-Pass `{ vary: 0.08 }` to `{ vary: 0.15 }` in `sfx.play()` for subtle pitch and timbre variation. Built-in `cooldownMs: 30` and `maxVoices: 8` prevent same-frame stacking from clipping.
+### Built-in sounds
 
-**How can I audition all 32 presets locally?**
-Serve the components repository root with a local static server and open `components/sfx-synth/demo/audition.html` in your browser to test every preset, `vary`, and `describe()` prompt.
+The names are also in `PRESET_NAMES`.
+
+| Kind | Names |
+|---|---|
+| Interface | `click`, `hover`, `confirm`, `cancel`, `error`, `alert`, `typewriter` |
+| Combat | `hit`, `crit`, `hurt`, `slash`, `laser`, `explosion`, `shield`, `whoosh` |
+| Rewards and endings | `coin`, `pickup`, `powerup`, `heal`, `unlock`, `levelUp`, `victory`, `gameover` |
+| Actions and objects | `jump`, `step`, `splash`, `magic`, `door`, `cardFlip`, `diceRoll`, `stamp`, `gavel` |
+
+## Errors
+
+| Message or situation | Cause and fix |
+|---|---|
+| `Unknown sound: …`, `Unknown preset: …` | The name is mistyped, or was not registered with `define()`. |
+| `Invalid sound target` | `play()` got something that is neither a name nor a timbre. |
+| `Bad name`, `Bad patch`, `Bad layer` | The name passed to `define()` is blank, or the timbre is malformed. |
+| No sound | `unlock()` has not run, it is muted, the volume is 0, or the browser does not support it. None of these raise an error. |
+
+## Limits and FAQ
+
+**No sound on the first press?**
+`unlock()` takes a moment. `await` it before calling `play()`.
+
+**Does `describe` call an AI?**
+No. It matches keywords on the player’s device and uses no credits. If no keyword matches you still get a sound, but it has nothing to do with the description.
+
+**Can I stop a sound that is playing?**
+Not a single one. `setMuted(true)` silences everything. The sounds are short and end on their own.
+
+**How do I connect it to game events?**
+With `game-core`, call `play()` by event name inside `game.on('state:change', …)`. To play screen effects along with it, pass it to `community/game-juice`.

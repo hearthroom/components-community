@@ -1,89 +1,176 @@
-# 대사 컷별 리더
+# 한 문장씩 보는 대화창
 
-`community/beat-pager`는 스트리밍 중인 긴 AI 답변을 화자, 표정, 장면 헤더가 담긴 한 컷씩의 대화창으로 자동 분할해요. 플레이어는 한 번 탭해 현재 컷을 바로 완성하거나 다음 컷으로 넘기고, 이전 컷 되돌아보기와 자동 넘김을 쓸 수 있으며, 스트리밍이 이어져도 읽던 위치가 초기화되지 않아요.
+AI 답변을 한 문장씩 나눠 비주얼 노벨식 대화창으로 보여줘요. 이름표, 표정 태그, 앞의 몇 문장, 이전 컷·다음 컷·자동 넘김 버튼이 있어요. 플레이어가 한 번 누르면 지금 문장이 끝까지 나오고, 한 번 더 누르면 다음 문장이 보여요.
 
-파싱된 모든 텍스트는 `textContent`로만 렌더링해 HTML을 실행하지 않으며, 대화 화면의 라이트·다크 테마와 5개 언어(`zh-Hant`, `zh-Hans`, `en`, `ja`, `ko`)를 기본 지원해요.
+대화창만 맡아요. 배경, 스탠딩, 선택지, 효과음은 카드에서 정하고, 어디까지 읽었는지도 기억하지 않아요.
 
-**언제 쓰나요**: 비주얼 노벨(ADV)이나 스토리 중심 텍스트 어드벤처 카드에서 긴 AI 답변을 한 컷씩 읽기 좋게 보여 주고, `community/adv-kit`에 장면·표정 이벤트를 연결할 때 적합해요. 일반 채팅 말풍선 그대로 읽는 카드라면 이 컴포넌트가 필요 없어요.
+**언제 쓰나요**: 답변이 꽤 길어서 플레이어가 한 문장씩 읽게 하고 싶은 스토리 카드에 알맞아요. 배경과 스탠딩을 바꾸려면 `community/adv-kit` 컴포넌트와 함께 쓰세요. 플레이어가 글 전체를 한 번에 읽는 데 익숙하다면 필요 없어요.
 
-![community/beat-pager로 렌더링한 대사 컷별 대화창 화면](media/preview.webp)
+![beat-pager로 대사를 한 문장씩 보여주는 화면. 이름표, 표정, 넘김 버튼이 있어요](media/cover.webp)
 
-*`community/beat-pager`로 렌더링한 대사 컷별 대화창(이전 대사 흐림 표시, 화자 배지, 표정 태그 포함)*
+*beat-pager로 대사를 한 문장씩 보여주는 화면. 이름표, 표정, 넘김 버튼이 있어요*
 
 ## 설치
 
-```sh
-hearthroom component add community/beat-pager --dir my-card
-hearthroom media manifest my-card
-```
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
-둘째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `beat-pager`)을 지정하세요.
+```sh
+hearthroom component add community/beat-pager --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 최소 예제
 
-```js
-const { createBeatPager, toAdvKitStep } = await import(url('beat-pager'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const pager = createBeatPager({
-  sdk,
-  parser: {
-    speakers: ['앨리스', '밥'],
-    expressions: ['normal', 'smile', 'surprised'],
-    expressionAliases: { 미소: 'smile', 놀람: 'surprised' },
-    sceneKeys: { 찻집: 'teahouse' },
-  },
-  onBeat: (beat, meta) => {
-    // community/adv-kit와 함께 쓸 때:
-    // director.step(toAdvKitStep(beat), () => drawSprite(beat.speaker, beat.expr));
-  },
-  onEnd: () => {
-    choicesPanel.hidden = false;
-  },
-});
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-const unmount = pager.mount(document.querySelector('#dialogue-slot'));
-const unbind = pager.bindSdk(sdk);
-
-// 떠날 때 정리:
-// unbind(); unmount(); pager.dispose();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/beat-pager --dir my-game
 ```
+
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createBeatPager } = await use('beat-pager');
+  const pager = createBeatPager({
+    sdk,
+    parser: {
+      speakers: ['하린'],
+      expressions: ['normal', 'smile'],
+      expressionAliases: { '미소': 'smile' },
+    },
+    onEnd: () => console.log('last line'),
+  });
+
+  sdk.stage.open('full');
+  pager.mount(sdk.stage.el());
+
+  pager.setPage('demo', [
+    '비는 아직 그치지 않았다.',
+    '하린（미소）：「와 줬구나.」',
+    '그녀가 따뜻한 차 한 잔을 당신 앞에 내려놓는다.',
+  ].join('\n'));
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. AI 답변을 자동으로 받게 하려면 마지막의 `pager.setPage(...)` 줄을 `pager.bindSdk(sdk)` 호출로 바꾸세요.
+
+AI가 아래 형식으로 답해야 컴포넌트가 누가 말하는지 알아봐요. 이 형식을 캐릭터 설정에 적어 두세요.
+
+| 쓰는 형식 | 보이는 모습 |
+|---|---|
+| `하린 (미소): “와 줬구나.”`, `하린: “와 줬구나.”` | 하린의 대사. ‘미소’는 표정 태그가 돼요 |
+| `[scene] 찻집 \| 20:00` | 장면 머리글. 따로 한 문장이 되지 않고, 정보는 다음 문장의 `beat.pre`에 담겨요 |
+| `【system】…` | 시스템 메시지 |
+| 그 밖의 글 | 지문 |
+
+답변에서 `[status]` 또는 `[choices]` 표시로 시작하는 부분부터는 표시되지 않아요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 대화창에 먼저 “비는 아직 그치지 않았다.” 문장이 한 글자씩 나오고, 아래에 1 / 3 표시가 보여요. 눌러서 넘기면 하린의 이름표, ‘미소’ 태그, 대사가 나타나요.
 
 ## API
 
 ### `createBeatPager(options)`
 
-대사 컷별 리더를 만들고 동결된 컨트롤러를 반환해요.
+모든 옵션은 생략할 수 있어요.
 
-| 옵션 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `sdk` | 아니오 | `null` | 플레이어 언어를 자동 감지하는 데 사용 |
-| `locale`, `copy` | 아니오 | 자동 | 언어 고정 또는 `BEAT_TEXT` 문구 재정의 |
-| `parser` | 아니오 | `{}` | `parseBeatScript`에 전달할 파싱 옵션(`speakers`, `expressions`, `expressionAliases`, `sceneKeys` 등) |
-| `speakerColors` | 아니오 | `{}` | 화자 이름표 색상 매핑 |
-| `backlogLines` | 아니오 | `2` | 현재 컷 위에 흐리게 유지할 이전 컷 수(`0`이면 단일 창) |
-| `charsPerSecond` | 아니오 | `36` | 타자기 출력 속도(동작 줄이기 설정 시 즉시 전체 표시) |
-| `autoPlayDelayMs` | 아니오 | `1400` | 자동 넘김 시 컷 사이의 대기 밀리초 |
-| `reducedMotion` | 아니오 | `'auto'` | `'auto'`일 때 `prefers-reduced-motion`을 따름 |
-| `onBeat(beat, meta)` | 아니오 | — | 컷이 바뀔 때 호출(기록 재방문 시 `meta.animate === false`) |
-| `onEnd(meta)` | 아니오 | — | 완료된 답변의 마지막 컷을 다 읽었을 때 호출 |
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `sdk` | 없음 | 플레이어의 언어를 읽는 데 써요. 답변을 받으려면 `bindSdk(sdk)`도 따로 호출해야 해요. |
+| `locale` | 플레이어의 언어 | 화면 언어예요. `sdk`와 `locale`이 모두 없으면 번체 중국어예요. |
+| `parser` | `{}` | 어떤 인물과 표정을 알아볼지 정해요. 아래 표를 보세요. |
+| `speakerColors` | `{}` | 이름표 색이에요. 예: `{ '하린': '#e88' }`. |
+| `showExpressionTag` | `true` | 표정 태그를 보여줄지 정해요. |
+| `backlogLines` | `2` | 위에 남겨 둘 이전 문장 수예요. 0이면 보이지 않아요. |
+| `charsPerSecond` | `36` | 글자가 나오는 속도예요. 자주 묻는 질문을 보세요. |
+| `autoPlayDelayMs` | `1400` | 자동 넘김에서 문장마다 머무는 시간이에요. |
+| `streamBuffer` | `1` | 답변이 생성되는 동안 마지막 몇 문장은 보여주지 않고 남겨 둬요. |
+| `keyboard` | `true` | 스페이스, Enter, →는 앞으로, ←는 뒤로 가요. |
+| `reducedMotion` | `'auto'` | 시스템에서 ‘동작 줄이기’를 켜면 타이핑 효과를 쓰지 않아요. |
+| `copy` | `{}` | 버튼 글자를 바꿔요: `prev`, `next`, `finish`, `autoOn`, `autoOff` 등. |
+| `onBeat(beat, meta)` | 없음 | 문장이 바뀔 때마다 호출돼요. 스탠딩이나 효과음을 바꿀 때 써요. `meta.isHistory` 값이 `true`면 지난 답변이에요. |
+| `onEnd(meta)` | 없음 | 마지막 문장이 나온 뒤 플레이어가 한 번 더 누르면 호출돼요. 이때 선택지를 열면 좋아요. |
+| `onFinish(beat, meta)`, `onTypeTick(visible, full, beat)`, `onStateChange(state)` | 없음 | 문장이 다 나왔을 때, 글자가 몇 개 나올 때마다, 상태가 바뀔 때 호출돼요. |
 
-### 메서드 및 순수 함수
+`parser`에서 자주 쓰는 항목:
+
+| 항목 | 설명 |
+|---|---|
+| `speakers` | 인물 목록이에요. 채워 두면 지문을 대사로 잘못 알아보는 일이 줄어요. |
+| `speakerAliases` | 다른 이름이에요. 예: `{ '하린이': '하린' }`. |
+| `expressions`, `expressionAliases` | 준비한 표정과, AI가 쓸 만한 표현이에요. 목록에 없으면 `defaultExpression` 값(기본 `'normal'`)을 써요. |
+| `sceneKeys` | 장소 이름을 장면 키에 연결해서 `adv-kit`에 넘겨 써요. |
+| `maxLineLength` | 지문을 나누는 기준 길이예요. 기본값은 110이에요. |
+
+`createBeatPager`가 돌려주는 객체:
 
 | 멤버 | 설명 |
 |---|---|
-| `mount(container)` | `container`에 대화창과 조작 바를 그리고 해제 함수를 반환 |
-| `bindSdk(sdk, options?)` | `message:stream`/`message:done` 및 `conversation:switch` 초기화를 자동 연결 |
-| `setPage(key, text, { complete?, startAt?, history? })` | 텍스트 공급. 같은 `key`는 위치를 유지한 채 꼬리에 추가, `history: true`는 애니메이션 생략 |
-| `next()` / `advance()` | 출력 중이면 현재 컷 완성, 완료 상태면 다음 컷으로 이동 |
-| `prev()` / `goTo(index)` / `skipToEnd()` | 이전 컷, 지정 컷, 마지막 컷으로 이동(애니메이션 재생 안 함) |
-| `setAutoPlay(enabled)` / `toggleAutoPlay()` | 자동 넘김 제어 |
-| `finishTyping()` / `reset()` / `dispose()` | 즉시 완성, 상태 초기화, 타이머 정리 |
-| `parseBeatScript`, `stripBody`, `normalizePunct`, `splitSpeechBody`, `splitLongProse`, `parseSceneHeader`, `toAdvKitStep`, `createBeatPagerCore` | 관용 파서와 헤드리스 상태 머신 |
+| `mount(container)` | 대화창을 그리고, 제거하는 함수를 돌려줘요. |
+| `bindSdk(sdk, options?)` | AI 답변을 받기 시작하고, 받기를 멈추는 함수를 돌려줘요. |
+| `setPage(key, text, { complete, startAt, history })` | 글을 직접 넣어요. `key` 값이 바뀌어야 처음부터 시작해요. |
+| `next()`, `prev()`, `goTo(index)`, `skipToEnd()` | 페이지를 넘겨요. |
+| `finishTyping()`, `setAutoPlay(on)`, `toggleAutoPlay()` | 바로 끝까지 보여주기, 자동 넘김. |
+| `getState()`, `getBeats()` | 지금 읽는 위치, 전체 문장. |
+| `reset()`, `dispose()` | 비우기, 사용 중지. |
 
-## 자주 묻는 질문
+### 그 밖의 함수
 
-**스트리밍이 갱신될 때마다 첫 컷으로 돌아가나요?**
-아니요. 같은 메시지 `key`로 `setPage`를 호출하면 새로 완성된 컷만 뒤에 붙이고 현재 읽던 위치는 그대로 유지해요.
+| 함수 | 설명 |
+|---|---|
+| `parseBeatScript(text, options?)` | 화면을 그리지 않고 문장만 나눠 `{ beats, tail, sceneHint }` 객체를 돌려줘요. 옵션은 `parser`와 같아요. |
+| `toAdvKitStep(beat)` | 한 문장을 `adv-kit` 장면 디렉터가 받는 형식으로 바꿔요. 장면 머리글과 장면 키만 담아요. |
+| `createBeatPagerCore(options)` | 화면이 없는 버전이에요. 대화창을 직접 그리고 싶을 때 써요. |
 
-**등록되지 않은 단역이나 닫는 따옴표 뒤의 지문은 어떻게 처리되나요?**
-표정이나 콜론이 있는 미등록 화자도 `knownSpeaker: false`로 정상 파싱해 이름표를 띄울 수 있고, 닫는 따옴표 뒤의 지문은 자동으로 다음 컷으로 분리돼요.
+## 오류 처리
+
+이 컴포넌트에는 자체 오류 코드가 없어요. 알아볼 수 없는 글은 지문으로 처리하고, 중간에 멈추지 않아요.
+
+| 상황 | 해결 |
+|---|---|
+| `mount()`에서 `TypeError` 발생 | 넘긴 요소가 없어요. 컨테이너가 페이지에 있는지 먼저 확인하세요. |
+| 대사가 지문으로 나옴 | 대사에는 따옴표가 있어야 해요. 이름에 공백이나 `-` 기호가 있으면 알아보지 못하니, 공백 없는 이름을 쓰세요. |
+| `onBeat` 안에서 던진 오류 | 그대로 밖으로 전달돼요. `try`로 직접 처리하세요. |
+
+## 제한과 자주 묻는 질문
+
+**타이핑 속도는 얼마나 느리게 할 수 있나요?**
+가장 느린 속도는 초당 약 36자예요. `charsPerSecond` 값이 35 이하면 모두 이 속도예요. 기본값 36은 실제로는 초당 약 71자예요.
+
+**답변이 생성되는 동안 화면이 왜 한 문장 늦나요?**
+마지막 문장은 아직 다 쓰이지 않았을 수 있어서, 다음 문장이 나오거나 답변이 끝날 때까지 남겨 둬요. `streamBuffer` 값을 0으로 하면 한 문장 덜 기다려요.
+
+**페이지를 다시 열면 어떻게 되나요?**
+플랫폼이 지난 메시지를 다시 보내고, 지난 답변마다 첫 문장에서 `onBeat` 콜백이 한 번씩 호출돼요. 효과음을 내거나 장면을 바꾸기 전에 `meta.isHistory` 값을 확인하세요.
+
+**나갈 때는 무엇을 해야 하나요?**
+`mount`, `bindSdk`에서 돌려받은 두 함수를 호출한 다음 `dispose()`를 호출하세요.
