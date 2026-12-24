@@ -1888,14 +1888,21 @@ export function saveSystem(runtime) {
   const recorded = (hg) => !hg.broken && Array.isArray(hg.commands) && Number.isSafeInteger(hg.from) &&
     Number.isSafeInteger(hg.through) && hg.through - hg.from + 1 === hg.commands.length && Boolean(hg.base);
 
-  /** The move the model made in this answer, as the turn applied it; null when it made none. */
-  function answeredMove(context, answer) {
-    const tool = answer?.toolCall;
-    if (answer?.status !== 'complete' || !tool?.valid || typeof tool.name !== 'string') return null;
+  /** The move the model made in this answer, as the game applied it; null when it made none, and
+   * undefined when the record does not say. */
+  function answeredMove(context, hg, answer) {
+    if (answer?.status !== 'complete' || hg.answer === 'text') return null;
+    const moves = typeof hg.operation === 'string' || hg.answer === 'move';
+    const steps = Object.values(def.steps ?? {}).filter((step) => step.channel === 'context' && step.context === context);
+    if (!steps.length) return null;
+    const tool = answer.toolCall;
+    // The platform writes null for an answer that called no tool.
+    if (moves && tool === undefined) return undefined;
+    if (!tool?.valid || typeof tool.name !== 'string') return null;
     // A step that names no tool takes whichever move the answer makes.
-    const own = Object.values(def.steps ?? {}).some((step) => step.channel === 'context' && step.context === context &&
-      (typeof step.tool !== 'string' || !step.tool.trim() || step.tool.trim() === tool.name));
-    return own ? { name: tool.name, args: clone(tool.args ?? null), source: 'model' } : null;
+    if (!steps.some((step) => typeof step.tool !== 'string' || !step.tool.trim() || step.tool.trim() === tool.name)) return null;
+    // Up to 1.9.12 a narration, whose answer moves nothing, was recorded just like a single call.
+    return moves ? { name: tool.name, args: clone(tool.args ?? null), source: 'model' } : undefined;
   }
 
   /** Work the chat's last game out again from its records: the commands each call was sent with, and
@@ -1958,14 +1965,16 @@ export function saveSystem(runtime) {
       known.set(row.g, row);
       states.push(machine);
     };
-    for (const { hg, context, answer } of calls) {
+    for (const [index, { hg, context, answer }] of calls.entries()) {
       for (const [offset, row] of hg.commands.entries()) {
         if (row?.g !== hg.from + offset || row.g > machine.g + 1) return null;
         if (row.g === machine.g + 1) go(row);
         else if (known.has(row.g) && canonical(known.get(row.g)) !== canonical(row)) return null;
       }
       if (hg.through !== machine.g) return null;
-      const move = answeredMove(context, answer);
+      const move = answeredMove(context, hg, answer);
+      // The commands of the page's next call hold it, if it was made; nothing does after the last.
+      if (move === undefined && index === calls.length - 1) return null;
       if (!move) continue;
       // The game refused it then too, and asked again or went on without it.
       try { go({ ...move, g: machine.g + 1, turn: operationTurn(hg) ?? machine.turn }); } catch { /* as then */ }
@@ -2563,9 +2572,10 @@ export function saveSystem(runtime) {
     await set(PENDING, still, represented, undefined, { remove: !remaining.length, dated: Boolean(heldBy) });
   }
 
-  async function packet(allowCheckpoint = true, operation, signal, execution = runtime.execution) {
+  /** answer: what a call outside a turn does with its answer, 'move' or 'text' (it moves nothing). */
+  async function packet(allowCheckpoint = true, operation, signal, execution = runtime.execution, answer = 'move') {
     const epoch = runtime.epoch;
-    const identity = { execution, ...(operation ? { operation } : {}) };
+    const identity = { execution, ...(operation ? { operation } : { answer }) };
     const build = () => ({
       ...identity,
       base: runtime.base,
