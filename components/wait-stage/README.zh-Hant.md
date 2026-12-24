@@ -1,89 +1,148 @@
-# AI 等待期互動與錯誤恢復
+# AI 等待畫面
 
-`community/wait-stage` 把等 AI 回覆的 2～30 秒空窗轉成玩家有戲看、有事做的互動舞台，自動承接主對話 `sdk.generation` 的四個等待階段（`preparing`、`summarizing`、`thinking`、`writing`）、超過 3 秒開始讀秒、輪播過場吐槽與提供純本地小互動；生成失敗時，直接在覆蓋層內畫出平台官方的恢復按鈕（重試、切換模型、切換線路等），並在點擊同步任務內呼叫 `sdk.generation.act`。
+等 AI 回覆時，在你指定的位置顯示等待面板：目前在做什麼、等了幾秒、輪流出現的短句，以及可以點著玩的小按鈕。回覆失敗時，換成平台提供的重試、換模型等按鈕。
 
-所有等待期小戲碼與互動都在本機執行，不呼叫 AI，也不讀寫 `game-core` 的狀態與隨機種子。配色跟隨對話頁深淺主題，內建五種語言（繁、簡、英、日、韓）。
+它不會送出訊息，也不會自動重試。短句和小按鈕的內容由你提供。
 
-**什麼時候用**：適合覆蓋原聊天頁的視覺小說（ADV）、對話內嵌小遊戲與全頁 AI 遊戲，把等 AI 的時間填滿過場演出，並在生成中斷或過濾時讓玩家不用退出舞台就能恢復。如果卡片已經使用 `official/game-core` 與 `community/game-turn-ux`，失敗恢復鈕會自動交由 `community/game-turn-ux` 單獨處理，本組件只負責等待演出；如果只需要精簡單行回合狀態列而不做等待互動，直接用 `community/game-turn-ux` 即可。
+**什麼時候用**：會讓玩家等 AI 回覆的全頁卡片。用 `official/game-core` 跑 AI 回合、只需要一行狀態時，用 `community/game-turn-ux`。一般聊天頁平台已經有等待提示，不需要它。
 
-![使用 community/wait-stage 呈現的等待期階段演出、讀秒與本地小互動](media/preview.webp)
+![用 wait-stage 顯示的等待畫面，有秒數、短句與小按鈕](media/cover.webp)
 
-*使用 `community/wait-stage` 呈現的等待期舞台，顯示壓縮階段讀秒、自訂過場插槽、輪播吐槽與本機小互動*
+*用 wait-stage 顯示的等待畫面，有秒數、短句與小按鈕*
 
 ## 安裝
 
-```sh
-hearthroom component add community/wait-stage --dir my-card
-hearthroom media manifest my-card
-```
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
-跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取一個短鍵名（例如 `wait-stage`）。
+```sh
+hearthroom component add community/wait-stage --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 最小範例
 
-```js
-const { createWaitStage } = await import(url('wait-stage'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const waitStage = createWaitStage({
-  sdk,
-  banters: {
-    default: ['艦橋正在確認通訊訊號…', '茶壺冒出淡淡熱氣。'],
-    summarizing: ['伺服器正在壓縮前面的章節，故事越長需要越久。'],
-  },
-  interactions: [
-    { id: 'cheer', label: '替隊友打氣', reply: '隊友朝你揮了揮手！' },
-    { id: 'tea', label: '倒一杯熱茶', reply: '熱茶已經倒好，香氣四溢。' },
-  ],
-});
+**1. 建一張新卡，並安裝組件。**
 
-const unmount = waitStage.mount(document.querySelector('#wait-slot'), {
-  mode: 'card',
-});
-
-// 選用：玩家送出行動的當下立刻先播本地判定或過場反應：
-// waitStage.start('preparing', { preview: '檢定通過！艦橋響起一陣歡呼…', previewMs: 2200 });
-
-// 離開時清理：
-// unmount(); waitStage.dispose();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/wait-stage --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createWaitStage } = await use('wait-stage');
+  const waitStage = createWaitStage({
+    sdk,
+    banters: ['爐火劈啪作響。', '遠處傳來鐘聲。'],
+    interactions: [{ id: 'tea', label: '倒一杯茶', reply: '茶香慢慢散開。' }],
+  });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  waitStage.mount(root);
+
+  const button = document.createElement('button');
+  button.textContent = '模擬等待 8 秒';
+  button.style.minHeight = '44px';
+  button.onclick = () => {
+    waitStage.start('thinking');
+    setTimeout(() => waitStage.stop(), 8000);
+  };
+  root.append(button);
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。正式使用時，傳了 `sdk` 就會在 AI 開始回覆時自動出現、結束時收起，不用自己呼叫 `start()` 和 `stop()`。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：一顆按鈕。按下去，上方出現「AI 正在思考」，三秒後開始顯示秒數，按「倒一杯茶」會出現一句回應，八秒後收起。
 
 ## API
 
 ### `createWaitStage(options)`
 
-建立等待期舞台控制器並回傳凍結物件。
+所有選項都可以不填。
 
-| 參數 | 必填 | 預設值 | 說明 |
-|---|---|---|---|
-| `sdk` | 否 | `null` | 自動讀取 `sdk.generation.get()` 並監聽 `generation:phase`、`generation:outcome`、`conversation:switch` 與 `dispose` |
-| `game` | 否 | `null` | 選配 `official/game-core` 實例，監聽 `turn:step`／`turn:done`／`turn:needs-attention` 自動更新與收合（不碰 `state` 與 `rng`）；傳入時 `recovery: 'auto'` 會自動關閉恢復鈕，把失敗恢復交給 `community/game-turn-ux` |
-| `recovery` | 否 | `'auto'` | 是否由 `wait-stage` 繪製平台失敗恢復鈕：`false` 只做等待演出；`'auto'` 在傳入 `game` 或頁面已掛載 `community/game-turn-ux`（`.hr-turn-bar`）時自動讓位，避免出現兩組重試鈕 |
-| `locale`、`copy` | 否 | 自動偵測 | 指定語系或覆寫 `WAIT_TEXT` 內的任一介面字串 |
-| `elapsedThresholdSec` | 否 | `3` | 等待超過幾秒才顯示讀秒計時器 |
-| `rotateMs` | 否 | `3800` | 本地過場吐槽的輪播間隔毫秒數 |
-| `banters` | 否 | `[]` | 吐槽陣列，或依階段分組的物件（`default`、`preparing`、`summarizing`、`thinking`、`writing`） |
-| `interactions` | 否 | `[]` | 等待期可點擊的本地小互動（`{ id, label, reply?, onTap? }`） |
-| `onStateChange(state)` | 否 | — | 階段、讀秒、吐槽、互動回饋或失敗結果變動時呼叫 |
-| `onInteraction(item, ctx)` | 否 | — | 玩家點擊等待期小互動時呼叫 |
-
-### 控制方法與匯出
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `sdk` | 無 | 用來得知 AI 什麼時候開始和結束。`sdk` 和 `game` 都沒給時，只能手動 `start()`、`stop()`。 |
+| `game` | 無 | `game-core` 的遊戲，跟著它的 AI 回合顯示。 |
+| `recovery` | `'auto'` | 失敗時要不要顯示平台的按鈕。`'auto'`：有傳 `game` 時不顯示。 |
+| `banters` | `[]` | 輪流顯示的短句。也可以依階段分開：`{ default, preparing, summarizing, thinking, writing }`，該階段有寫就只用那一組。 |
+| `interactions` | `[]` | 小按鈕：`{ id, label, reply, onTap }`。`reply` 是點了之後的回應，可以是文字或函式。 |
+| `elapsedThresholdSec` | `3` | 等幾秒後才顯示秒數。 |
+| `rotateMs` | `3800` | 短句多久換一次。 |
+| `locale`、`copy` | 玩家的語言 | 介面語言與文字。 |
+| `onStateChange(state)`、`onInteraction(item, ctx)` | 無 | 狀態改變、玩家點了小按鈕。 |
 
 | 成員 | 說明 |
 |---|---|
-| `mount(container, { mode?, renderSlot? })` | 掛載等待介面（`'card'`、`'overlay'` 或 `'bar'`）與選用自訂演出插槽，回傳移除函式 |
-| `start(phase?, { since?, preview?, previewMs?, actorLabel? })` | 手動拉起等待舞台（適合送出當下立刻播先行反應） |
-| `setPhase(phase, since?)`／`stop()` | 切換等待階段或回到 `idle` 隱藏 |
-| `setPreview(text, durationMs?)` | 播放短暫先行反應句，時間到後自動接續輪播吐槽 |
-| `setOutcome(outcome)`／`dismissOutcome()` | 顯示或收起平台失敗恢復卡 |
-| `nextBanter()`／`triggerInteraction(id)` | 手動切下一句吐槽或觸發指定本地互動 |
-| `act(action)` | 於點擊同步任務內轉呼叫 `sdk.generation.act(action)`，並把拒絕碼轉為易讀五語提示 |
-| `getState()`／`dispose()` | 讀取目前狀態快照，或停止所有計時器與事件監聽 |
-| `createWaitStageCore`、`WAIT_PHASES`、`WAIT_TEXT`、`waitLocale`、`phaseCopy`、`mapActionError` | 無介面狀態機與五語輔助函式 |
+| `mount(container, { mode, renderSlot })` | 畫出等待面板，回傳移除用的函式。`mode` 是 `'card'`（直排）、`'bar'`（橫排）或 `'overlay'`（直排加陰影）。`renderSlot(element, state)` 讓你放自己的內容，等待時每秒呼叫一次。 |
+| `start(phase, options?)`、`stop()` | 手動顯示與收起。階段有 `preparing`、`summarizing`、`thinking`、`writing`。 |
+| `setPhase(phase)`、`setPreview(text, ms)` | 換階段、短暫顯示一句話。 |
+| `setOutcome(outcome)`、`dismissOutcome()` | 顯示或收起失敗畫面。 |
+| `nextBanter()`、`triggerInteraction(id)` | 換下一句、觸發小按鈕。 |
+| `await act(action)` | 執行失敗畫面上的動作，要在玩家點擊時呼叫。 |
+| `getState()`、`dispose()` | 目前狀態、停用。 |
 
-## 常見問題
+`createWaitStageCore(options)` 是沒有畫面的版本。
 
-**和 `community/game-turn-ux` 同時掛載時，誰畫失敗恢復按鈕？**
-單一擁有者原則：只要卡片用了 `official/game-core` 與 `community/game-turn-ux`，**失敗恢復按鈕一律歸 `community/game-turn-ux`（與 `community/game-barrier`）負責**，`community/wait-stage` 只做等待期演出（傳入 `game` 或同頁偵測到 `.hr-turn-bar` 時 `recovery: 'auto'` 會自動關閉恢復鈕，也可顯式傳 `recovery: false`），絕不會出現兩組重試鈕或雙擊撞上每分鐘 3 次的頻率限制。純主對話 ADV 卡（未掛 `game-core`）則由 `community/wait-stage` 直接承接官方恢復鈕。
+## 錯誤處理
 
-**為什麼點擊恢復按鈕一定要同步呼叫 `sdk.generation.act`？**
-平台規定 `sdk.generation.act` 只能在玩家的實際點擊手勢內同步發起，否則會回 `UNAUTHORIZED`。本組件在按鈕 `click` 事件內不經任何 `await` 直接轉呼叫，並在執行中鎖住連點，避免浪費每分鐘 3 次的操作額度。
+`act()` 不丟錯，失敗時回傳 `{ ok: false, code }`。平台回報的失敗也會顯示在畫面上，`RECOVERY_DISABLED` 和 `INVALID_ARGS` 只會回傳：
+
+| `code` | 原因與處理 |
+|---|---|
+| `BUSY` | 上一個動作還沒完成。 |
+| `NOT_SUPPORTED` | 平台沒有提供這個動作。 |
+| `RATE_LIMITED` | 按太多次，稍等再試。 |
+| `RECOVERY_DISABLED` | 傳了 `game` 或關掉了 `recovery`。需要平台按鈕就設 `recovery: true`。 |
+| `INVALID_ARGS` | 沒有指定動作，或組件已經停用。 |
+
+`mount()` 傳入不存在的元素會丟出 `TypeError`。`renderSlot`、`onTap` 裡的錯誤會直接往外丟。
+
+## 限制與常見問題
+
+**掛載後為什麼什麼都看不到？**
+沒有在等的時候是隱藏的，AI 開始回覆才會出現。
+
+**等待面板一直不收起來？**
+手動 `start()` 之後要自己 `stop()`。送訊息時用 `try { … } finally { waitStage.stop() }`，被擋下來時也會收起。失敗畫面要用 `dismissOutcome()` 收。
+
+**`'overlay'` 為什麼沒有蓋住畫面？**
+它只多了陰影和層級。要蓋住整頁，請讓外層容器用 `position: fixed`。
+
+**`renderSlot` 的內容越疊越多？**
+它每秒呼叫一次，請覆寫內容，不要一直新增元素。
+
+**離開時要做什麼？**
+呼叫 `mount` 回傳的函式，再呼叫 `dispose()`。

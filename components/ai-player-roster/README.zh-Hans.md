@@ -1,103 +1,184 @@
-# AI 玩家席位大厅
+# 开局座位表
 
-这个组件（`community/ai-player-roster`）替多人 AI 对战或合玩游戏卡画出开局大厅，也公开 `pickModel(seatId)` 让卡片在对局中随时打开单一席位的模型菜单（例如直接接 `community/game-turn-ux` 的 `onSwitchModel`）。玩家可以在开局前增减 AI 玩家、切换“纯观战（AI 对战）”模式，并帮每一位 AI 单独挑选模型和游玩风格。未单独指定的 AI 席位会跟随画面上方的全卡模型，切换上方模型时只会更新跟随席位，玩家单独挑好的模型会保留原样。
+开局前的座位列表：玩家坐哪一席、要几位 AI、每位 AI 用什么模型和风格，也可以让全部座位都是 AI，自己在旁边看。
 
-组件只负责开局大厅的座位和菜单，对局中的血量、徽章和“开始游戏”按钮仍由卡片自己画。五种语言（繁、简、英、日、韩）皆已内置，颜色跟随对话页主题。
+它只安排座位，不会开始游戏，也不会调用 AI。座位和风格不会存档，重新打开就回到默认；模型的选择由平台记住。
 
-**什么时候用**：适合有两位以上玩家或 AI 对手（例如桌游、派对推理、棋牌、多角色对战），而且想让玩家为各席 AI 指定不同模型或风格的游戏卡。如果游戏只有单一 AI 角色、没有座位概念，就不需要装。
+**什么时候用**：有好几位 AI 一起玩的桌游、牌局或推理局。只有一位 AI 对手，或玩家不需要挑模型时，不需要它。
 
-![使用 community/ai-player-roster 呈现的开局大厅，可为各席 AI 挑选模型与游玩风格](media/preview.webp)
+![用 ai-player-roster 显示的开局座位，每位 AI 可以选模型与风格](media/cover.webp)
 
-*使用 `community/ai-player-roster` 呈现的开局大厅，可为各席 AI 挑选模型与游玩风格*
+*用 ai-player-roster 显示的开局座位，每位 AI 可以选模型与风格*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/ai-player-roster --dir my-game
 hearthroom media manifest my-game
 ```
 
-这个组件不依赖 `official/game-core`，但卡片需要在配置里声明各席对应的 `contexts`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `roster`）。
-
 ## 最小示例
 
-```js
-const { createRoster } = await import(url('roster'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const roster = createRoster({
-  sdk,
-  minPlayers: 2,
-  maxPlayers: 4,
-  slots: [
-    { seatId: 's1', contextId: 'bot-1', allowHuman: true },
-    { seatId: 's2', contextId: 'bot-2' },
-    { seatId: 's3', contextId: 'bot-3' },
-    { seatId: 's4', contextId: 'bot-4' },
-  ],
-  personas: [
-    { id: 'bold', label: '激进', hint: '喜欢冒险抢攻', promptVars: { style: 'aggressive' } },
-    { id: 'calm', label: '稳健', hint: '先守后攻', promptVars: { style: 'cautious' } },
-  ],
-  onChange: (state) => {
-    startButton.disabled = state.seats.filter((s) => s.kind !== 'empty').length < 2;
-  },
-});
+**1. 新建一张卡，并安装组件。**
 
-await roster.mount(document.querySelector('#lobby'));
-// 搭配 community/game-turn-ux 的 onSwitchModel 只换失败那一席：
-// const picked = await roster.pickModel(failedSeatId, { title: '换模型' });
-// 开局时为每席取得提示词变量：const vars = roster.seatVars('s2');
-// 离开大厅时清理：roster.unmount();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/ai-player-roster --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**再新建两个文件，每位 AI 一个。** `my-game/contexts/bot-2.json`：
+
+```json
+{ "id": "bot-2", "name": "AI 2", "preset": "contexts/starter.preset.json", "history": "none" }
+```
+
+`my-game/contexts/bot-3.json` 照样写，把 `2` 都换成 `3`。`starter.preset.json` 是建卡时就有的文件；正式的卡片请给每位 AI 写自己的设定，可以用 `community/context-kit` 生成。
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createRoster } = await use('ai-player-roster');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><button style="min-height:44px">开始</button><p></p>';
+  const [lobby, begin, note] = root.children;
+
+  let bots = '';
+  const roster = createRoster({
+    sdk,
+    minPlayers: 2,
+    maxPlayers: 3,
+    slots: [
+      { seatId: 's1' },
+      { seatId: 's2', contextId: 'bot-2' },
+      { seatId: 's3', contextId: 'bot-3' },
+    ],
+    personas: [{ id: 'bold', label: '大胆' }, { id: 'calm', label: '冷静' }],
+    onChange: (state) => {
+      begin.disabled = state.seats.filter((seat) => seat.kind !== 'empty').length < 2;
+      // AI 席名单变了才重读模型，避免无限循环
+      const now = state.seats.filter((seat) => seat.kind === 'bot').map((seat) => seat.seatId).join();
+      if (now !== bots) {
+        bots = now;
+        queueMicrotask(() => roster.syncFromHost());
+      }
+    },
+  });
+
+  await roster.mount(lobby);
+  begin.onclick = () => {
+    note.textContent = roster.getState().seats.map((seat) => `${seat.seatId}: ${seat.kind}`).join(' / ');
+  };
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：两个座位：你和 AI 1。可以按“加入 AI 玩家”加第三席、给 AI 换风格和模型。按“开始”，下方列出当前的座位安排。
 
 ## API
 
 ### `createRoster(config)`
 
-创建大厅控制器并返回冻结对象。
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `slots` | 必填 | 座位列表：`{ seatId, contextId, allowHuman }`。有 `contextId` 的座位才能放 AI。玩家坐第一席，要换位置就把要坐的那一席设成 `allowHuman: true`、第一席设成 `false`。最多一位真人。 |
+| `minPlayers`、`maxPlayers` | 必填 | 人数下限与上限。 |
+| `personas` | 必填 | 风格：`{ id, label, hint, promptVars }`，可以是空数组。 |
+| `sdk` | 无 | 用来读取与更换模型。 |
+| `defaultActiveBots` | `1` | 一开始有几位 AI。 |
+| `allowSpectate` | `true` | 要不要有观战开关。 |
+| `requiresTools` | `false` | 游戏需要 AI 使用卡片工具时设 `true`，不支持的模型会停用。只对组件自己的菜单有效。 |
+| `locale`、`copy` | 玩家的语言 | 界面语言与文字。 |
+| `onChange(state)` | 无 | 座位改变时调用。创建时每放进一位 AI 也会调用一次。 |
 
-| 参数 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `slots` | 是 | — | 座位清单 `[{ seatId, contextId?, allowHuman? }]` |
-| `personas` | 是 | — | 风格清单 `[{ id, label, hint?, promptVars? }]`；只有 `label` 和 `hint` 会显示给玩家，`promptVars` 不会进画面或无障碍文字 |
-| `minPlayers`、`maxPlayers` | 是 | — | 开局人数下限和上限 |
-| `sdk` | 否 | `null` | 用来读取语系并向环境获取可用模型列表 |
-| `container` | 否 | `null` | 不挂载大厅、单独调用 `pickModel()` 时的默认定位容器 |
-| `requiresTools` | 否 | `false` | 设为 `true` 时禁用不支持工具调用的模型 |
-| `defaultActiveBots` | 否 | `1` | 初始化时启用的 AI 席数 |
-| `allowSpectate` | 否 | `true` | 是否显示“纯观战（AI 对战）”开关 |
-| `onChange(state)` | 否 | — | 座位、观战、模型或风格变动时调用 |
-| `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `ROSTER_TEXT` 里的任意字符串 |
-
-### 返回对象与其他导出
+座位与画面：
 
 | 成员 | 说明 |
 |---|---|
-| `mount(el)`、`unmount()` | 把大厅画到容器 `el` 里，或收起并清理监听 |
-| `getState()` | 返回 `{ spectating, seats }`；每席包含 `seatId`、`kind`（`'human' \| 'bot' \| 'empty'`）、`contextId`、`name`、`modelKnown`、`modelId`、`modelName`、`modelLane`、`thinkingDepth`、`thinkingDepthLabel`、`personaId`、`error` |
-| `addBot()`、`removeBot(seatId)` | 新增或移除 AI 席位 |
-| `setSpectating(on)` | 切换纯观战模式（开启时 1 号席会转成可选模型的 AI 席） |
-| `setSeatModel(seatId, modelId \| null)` | 指定某席的模型，传 `null` 回到跟随上方模型 |
-| `setSeatPersona(seatId, personaId)` | 指定某席的游玩风格 |
-| `markSeatError(seatId, code \| null)` | 标记或清除该席的模型错误（例如 `'MODEL_UNSUPPORTED'`） |
-| `syncFromHost()` | 从舞台读回每一席的模型、推理深度与名称；页面刚打开、舞台还答不了的席位会自己隔一会儿再读。返回 `{ ok }` |
-| `seatVars(seatId)` | 获取该席对应风格的 `promptVars`，供卡片发 AI 调用用 |
-| `pickModel(seatId, options?)` | 让玩家为单一 AI 席位选模型，只改该席的 context。`sdk.capabilities().modelPicker` 为 true 时打开舞台原生的模型菜单（系列、线路、推理深度）；否则打开组件自己的菜单，按系列分组、同一模型的线路收在模型下面（不需先 `mount()`）。请在玩家的点击里调用。返回 `{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }`，`thinkingDepth` 来自舞台菜单；可传 `{ container?, title?, opener? }` |
-| `randomizeSeatModels()` | 随机为每个 AI 席位分配模型：每个系列各抽一个之后才重复系列，同一模型的多条线路只算一次，设了 `requiresTools` 时不抽不能调用工具的模型。返回 `{ ok, picks, error? }` |
-| `clearSeatModels()` | 让所有 AI 席位改回跟随上方模型 |
-| `listModels(seatId)` | 读取该席可选的模型列表 |
-| `createRosterCore`、`groupModels`、`rosterView`、`modelMenuView`、`ROSTER_TEXT`、`rosterLocale`、`rosterCopy` | 无界面核心和辅助工具 |
+| `await mount(element)` | 画出座位列表，会清空这个元素原本的内容。 |
+| `getState()` | `{ spectating, seats }`。每一席有 `seatId`、`kind`（`human`、`bot`、`empty`）、`name`、`modelName`、`personaId` 等。 |
+| `addBot(seatId?)`、`removeBot(seatId)` | 加入或移除 AI，成功返回 `true`。 |
+| `setSpectating(on)`、`setSeatPersona(seatId, personaId)` | 切换观战、换风格。 |
+| `seatVars(seatId)` | 这位 AI 的风格数据，调用 AI 时一起传过去。 |
+| `markSeatError(seatId, code)` | 在座位上标示“这个模型不能玩这一步”，传 `null` 清除。 |
+| `unmount()` | 收起画面并停用，之后不能再用。 |
 
-## 常见问题
+模型（都要 `await`）：
 
-**玩家从画面上方换了全卡模型，个别 AI 席位选好的模型会被清掉吗？**
-不会。未单独指定的“跟随”席会换成新的模型，玩家单独挑好的席位会保留原样。想让某席回到跟随，打开该席的模型菜单选第一行“跟随上方模型”即可。
+| 成员 | 说明 |
+|---|---|
+| `syncFromHost()` | 重新读取每位 AI 当前的模型。 |
+| `pickModel(seatId)` | 打开模型菜单，玩家选完才返回。要在玩家点击时调用。 |
+| `setSeatModel(seatId, modelId)`、`listModels(seatId)` | 直接指定模型、列出可用的模型。`null` 是跟随主对话。 |
+| `randomizeSeatModels()`、`clearSeatModels()` | 全部随机、全部改回跟随。 |
 
-**风格的 `promptVars` 会暴露给玩家看到吗？**
-不会。画面和无障碍属性只会显示你明写在 `personas` 里的 `label` 和 `hint`，`promptVars` 只通过 `seatVars(seatId)` 返回给卡片代码使用。
+`createRosterCore(config)` 是没有画面的版本。另外导出 `groupModels`、`rosterView`、`modelMenuView`、`rosterLocale`、`rosterCopy`、`ROSTER_TEXT`，自己画座位表时才会用到。
 
-**不在画面上挂载整套开局大厅，也能只帮失败的那一席开模型菜单吗？**
-可以。创建时传入各 AI 席位 `slots`（可搭配 `container: root` 和 `defaultActiveBots`），在 `game-turn-ux` 的 `onSwitchModel` 调用 `await roster.pickModel(seatId, { title })` 即可；菜单用 `sdk.context.models` 完整目录按系列分组，选定后只对该席 context 执行 `setModel`。
+## 错误处理
 
-**某席选的模型在实际调用时被拒绝怎么办？**
-调用 `roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')`，该席的模型标签就会加上红框和更换提示，玩家换成别的模型成功后会自动清除。
+设置不对时立刻抛出 `TypeError`，消息以 `ai-player-roster:` 开头：
+
+| 消息 | 原因与处理 |
+|---|---|
+| `slots must list at least one seat`、`slot N needs a unique seatId` | 没有座位、代号重复，或代号用了英文字母、数字、`_`、`-` 以外的字符。 |
+| `need 1 <= minPlayers <= maxPlayers <= number of slots` | 人数范围不对。 |
+| `personas need id and label` | 风格少了代号或名称。 |
+| `mount needs an element` | 传进去的元素不存在。 |
+
+加减座位失败时返回 `false`。跟模型有关的操作不抛错，返回 `{ ok: false, error }`：
+
+| `error` | 原因与处理 |
+|---|---|
+| `INVALID_ARGS` | 这一席不是 AI、没有 `contextId`，或已经 `unmount()`。 |
+| `NOT_SUPPORTED` | 平台不能给个别 AI 换模型。 |
+| `NO_MODELS` | 没有可用的模型。 |
+| `MODEL_UNSUPPORTED` | 这个模型不能用，座位上会显示提示。 |
+
+`pickModel()` 返回 `cancelled: true` 是玩家自己关掉菜单。
+
+## 限制与常见问题
+
+**AI 的模型一直显示“读取中”？**
+要调用 `syncFromHost()`。加入新的 AI 之后也要再调用一次，示例里的写法会自动处理。不要每次 `onChange` 都调用，会无限循环。
+
+**游戏开始后还能换模型吗？**
+可以，但不要先 `unmount()`。把座位列表藏起来，之后再调用 `pickModel(seatId)`。
+
+**移除一位 AI 后，其他 AI 的名字变了？**
+名字是按顺序编号的。要记住是哪一位，请用 `seatId`。
+
+**观战会怎么安排？**
+玩家那一席换成 AI，没有 `contextId` 就变空席，再补到至少两位 AI；`minPlayers` 更多时，补到那个人数。关掉观战后，补进来的 AI 会留着。

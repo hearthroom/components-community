@@ -1,89 +1,176 @@
-# 对话分拍阅读器
+# 逐句对话框
 
-`community/beat-pager` 把 AI 流式回复自动拆成一拍一拍的对话框和说话人表情，玩家点一下补完当拍、再点一下推进，并支持翻回前拍和自动阅读；回复还在流式输出时只会在末尾追加新拍，不会把玩家拉回第一句。
+把一段 AI 回复拆成一句一句，画成视觉小说那种对话框：有名牌、表情标签、前面几句，以及上一句、下一句和自动阅读按钮。玩家点一下补完当前这句，再点一下看下一句。
 
-所有解析文本一律使用纯文本（`textContent`）渲染，不执行任何 HTML；配色跟随对话页深浅主题，内置五种语言（繁、简、英、日、韩）。
+它只管对话框。背景、立绘、选项和音效由你的卡片决定，也不会帮你记住读到哪里。
 
-**什么时候用**：适合视觉小说（ADV）、剧情向文字冒险和双面混合卡，把长段 AI 回复变成好读的逐拍对话框，并输出标准事件接给 `community/adv-kit` 切换背景和立绘。如果卡片保持普通聊天气泡、不需要分拍推进，就不必安装这个组件。
+**什么时候用**：回复比较长，想让玩家一句一句读的剧情卡。要换背景和立绘，搭配 `community/adv-kit`。如果玩家习惯一次看完整段文字，就不需要它。
 
-![使用 community/beat-pager 呈现的分拍对话框与前文回顾](media/preview.webp)
+![用 beat-pager 逐句显示对话，画面上有名牌、表情与翻页按钮](media/cover.webp)
 
-*使用 `community/beat-pager` 呈现的分拍对话框，显示前文回顾、说话人名牌与表情标签*
+*用 beat-pager 逐句显示对话，画面上有名牌、表情与翻页按钮*
 
 ## 安装
 
-```sh
-hearthroom component add community/beat-pager --dir my-card
-hearthroom media manifest my-card
-```
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
-跑完第二行后，在素材清单里给 `dist/index.mjs` 取一个短键名（例如 `beat-pager`）。
+```sh
+hearthroom component add community/beat-pager --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 最小示例
 
-```js
-const { createBeatPager, toAdvKitStep } = await import(url('beat-pager'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const pager = createBeatPager({
-  sdk,
-  parser: {
-    speakers: ['琴里', '十香'],
-    expressions: ['normal', 'smile', 'surprised'],
-    expressionAliases: { 得意: 'smile', 惊讶: 'surprised' },
-    sceneKeys: { 星港茶馆: 'teahouse' },
-  },
-  onBeat: (beat, meta) => {
-    // 搭配 community/adv-kit 时，直接交给场景导演换景和立绘：
-    // director.step(toAdvKitStep(beat), () => drawSprite(beat.speaker, beat.expr));
-  },
-  onEnd: () => {
-    choicesPanel.hidden = false;
-  },
-});
+**1. 新建一张卡，并安装组件。**
 
-const unmount = pager.mount(document.querySelector('#dialogue-slot'));
-const unbind = pager.bindSdk(sdk);
-
-// 离开时清理：
-// unbind(); unmount(); pager.dispose();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/beat-pager --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createBeatPager } = await use('beat-pager');
+  const pager = createBeatPager({
+    sdk,
+    parser: {
+      speakers: ['小春'],
+      expressions: ['normal', 'smile'],
+      expressionAliases: { '微笑': 'smile' },
+    },
+    onEnd: () => console.log('last line'),
+  });
+
+  sdk.stage.open('full');
+  pager.mount(sdk.stage.el());
+
+  pager.setPage('demo', [
+    '雨还在下。',
+    '小春（微笑）：「你来了。」',
+    '她把一杯热茶推到你面前。',
+  ].join('\n'));
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。想让它自动接收 AI 回复，把最后的 `pager.setPage(...)` 换成 `pager.bindSdk(sdk)`。
+
+AI 照下面的写法回复，组件才认得出是谁在说话。请把写法写进角色设定：
+
+| 写法 | 显示成 |
+|---|---|
+| `小春（微笑）：「你来了。」`、`小春：「你来了。」` | 小春的台词，微笑变成表情标签 |
+| `【第1天・茶馆・20:00】` | 场景标题，不单独成一句，数据挂在下一句的 `beat.pre` |
+| `【系统】…` | 系统消息 |
+| 其他文字 | 旁白 |
+
+回复里从 `[status]` 或 `[choices]` 开始的内容不会显示。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：对话框先打出“雨还在下。”，下方是 1 / 3。打完后点一下，出现小春的名牌、“微笑”标签和台词。
 
 ## API
 
 ### `createBeatPager(options)`
 
-创建对话分拍阅读器并返回冻结控制对象。
+所有选项都可以不填。
 
-| 参数 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `sdk` | 否 | `null` | 用于自动检测玩家语系 |
-| `locale`、`copy` | 否 | 自动检测 | 指定语系或覆盖 `BEAT_TEXT` 内的任意界面文案 |
-| `parser` | 否 | `{}` | 传给 `parseBeatScript` 的解析配置（`speakers`、`speakerAliases`、`expressions`、`expressionAliases`、`defaultExpression`、`sceneKeys`、`maxLineLength`） |
-| `speakerColors` | 否 | `{}` | 说话人名牌的颜色对照表 |
-| `backlogLines` | 否 | `2` | 当前拍上方显示的淡出前文拍数（设为 `0` 即纯单框模式） |
-| `charsPerSecond` | 否 | `36` | 打字机每秒显示字数（开启减少动态时直接显示全文） |
-| `autoPlayDelayMs` | 否 | `1400` | 自动阅读模式下每拍播完后的停顿毫秒数 |
-| `reducedMotion` | 否 | `'auto'` | `'auto'` 跟随系统 `prefers-reduced-motion`，也可手动指定布尔值 |
-| `onBeat(beat, meta)` | 否 | — | 切换至新拍时调用；历史回访或往回翻时 `meta.animate` 为 `false` |
-| `onEnd(meta)` | 否 | — | 读完完整回复的最后一拍时调用 |
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `sdk` | 无 | 用来读玩家的语言。接收回复仍要调用 `bindSdk(sdk)`。 |
+| `locale` | 玩家的语言 | 界面语言。`sdk` 和 `locale` 都没给时是繁体中文。 |
+| `parser` | `{}` | 要识别哪些人物与表情，见下表。 |
+| `speakerColors` | `{}` | 名牌颜色，例如 `{ '小春': '#e88' }`。 |
+| `showExpressionTag` | `true` | 要不要显示表情标签。 |
+| `backlogLines` | `2` | 上方保留前面几句，0 为不显示。 |
+| `charsPerSecond` | `36` | 打字速度，见常见问题。 |
+| `autoPlayDelayMs` | `1400` | 自动阅读时每句停多久。 |
+| `streamBuffer` | `1` | 回复还在生成时，先保留最后几句不显示。 |
+| `keyboard` | `true` | 空格键、Enter、→ 往前，← 往回。 |
+| `reducedMotion` | `'auto'` | 系统打开“减少动态效果”时不播打字效果。 |
+| `copy` | `{}` | 改按钮文字：`prev`、`next`、`finish`、`autoOn`、`autoOff` 等。 |
+| `onBeat(beat, meta)` | 无 | 每换一句时调用，用来换立绘或音效。`meta.isHistory` 为 `true` 表示是旧回复。 |
+| `onEnd(meta)` | 无 | 最后一句显示完，玩家再点一次时调用，适合在这时打开选项。 |
+| `onFinish(beat, meta)`、`onTypeTick(visible, full, beat)`、`onStateChange(state)` | 无 | 一句打完、每打出几个字、状态改变时调用。 |
 
-### 控制方法与纯函数导出
+`parser` 常用的字段：
+
+| 字段 | 说明 |
+|---|---|
+| `speakers` | 人物名单。填了比较不会把旁白误认成台词。 |
+| `speakerAliases` | 别名，例如 `{ '小春姐': '小春' }`。 |
+| `expressions`、`expressionAliases` | 你有的表情，以及 AI 可能写的说法。名单外的用 `defaultExpression`（默认 `'normal'`）。 |
+| `sceneKeys` | 地点名称对应到场景代号，交给 `adv-kit` 用。 |
+| `maxLineLength` | 旁白太长时，大约每几个字分一段，默认 110。 |
+
+`createBeatPager` 返回的对象：
 
 | 成员 | 说明 |
 |---|---|
-| `mount(container)` | 在 `container` 内绘制对话框和控制栏，并返回移除函数 |
-| `bindSdk(sdk, options?)` | 自动接上 `message:stream`、`message:done` 和 `conversation:switch` 重置 |
-| `setPage(key, text, { complete?, startAt?, history? })` | 喂入流式或完整回复；相同 `key` 只追加尾拍不重置位置；`history: true` 直接完整显示不播动画 |
-| `next()` / `advance()` | 打字中先补完当拍；已显示全文时进下一拍，到尾拍则标记结束 |
-| `prev()` / `goTo(index)` / `skipToEnd()` | 退回上一拍、直跳指定拍、或跳到最后一拍（均不重播动画） |
-| `setAutoPlay(enabled)` / `toggleAutoPlay()` | 开启或关闭自动阅读 |
-| `finishTyping()` / `reset()` / `dispose()` | 立刻补完当拍、清空状态、或清理全部计时器 |
-| `parseBeatScript`、`stripBody`、`normalizePunct`、`splitSpeechBody`、`splitLongProse`、`parseSceneHeader`、`toAdvKitStep`、`createBeatPagerCore` | 容错解析器与无界面核心状态机 |
+| `mount(container)` | 画出对话框，返回移除用的函数。 |
+| `bindSdk(sdk, options?)` | 开始接收 AI 回复，返回停止接收的函数。 |
+| `setPage(key, text, { complete, startAt, history })` | 自己放一段文字。`key` 换了才会从头开始。 |
+| `next()`、`prev()`、`goTo(index)`、`skipToEnd()` | 翻页。 |
+| `finishTyping()`、`setAutoPlay(on)`、`toggleAutoPlay()` | 立刻补完、自动阅读。 |
+| `getState()`、`getBeats()` | 当前读到哪里、全部的句子。 |
+| `reset()`、`dispose()` | 清空、停用。 |
 
-## 常见问题
+### 其他函数
 
-**流式更新时会不会把阅读位置重置回第一拍？**
-不会。只要传入相同的消息 `key`，阅读器只会把新写完的拍追加在末尾，保留玩家当前停住的拍数；正在打字的最后半行也会暂缓到换行或流式完成才出现。
+| 函数 | 说明 |
+|---|---|
+| `parseBeatScript(text, options?)` | 只拆句子不画画面，返回 `{ beats, tail, sceneHint }`。选项与 `parser` 相同。 |
+| `toAdvKitStep(beat)` | 把一句转成 `adv-kit` 场景导演要的格式，只带场景标题与场景代号。 |
+| `createBeatPagerCore(options)` | 没有画面的版本，想自己画对话框时用。 |
 
-**模型写出未登录的龙套角色、全角半角混杂，或在收引号后直接接旁白会坏掉吗？**
-不会。未登录角色只要带表情或冒号仍会正常拆出台词和名牌（`knownSpeaker: false`）；中日文相邻的半角标点和未知说话人 `???` 会自动统一；收引号后的旁白会自动拆成下一拍，也不会把“她没有说‘名字’”误判成有人说话。
+## 错误处理
+
+这个组件没有自己的错误代码。看不懂的文字会当成旁白，不会中断。
+
+| 情况 | 处理 |
+|---|---|
+| `mount()` 抛出 `TypeError` | 传进去的元素不存在。先确认容器已经在页面上。 |
+| 台词变成旁白 | 台词要有引号。名字含空格或 `-` 时认不出来，请改用没有空格的名字。 |
+| `onBeat` 里抛出的错误 | 会直接往外抛，请自己用 `try` 接住。 |
+
+## 限制与常见问题
+
+**打字速度能调多慢？**
+最慢约每秒 36 个字。`charsPerSecond` 设 35 以下都是这个速度；默认值 36 实际约每秒 71 个字。
+
+**回复还在生成时，为什么画面慢一句？**
+最后一句可能还没写完，所以先保留，等下一句出现或回复结束才显示。把 `streamBuffer` 设成 0 可以少等一句。
+
+**重新打开页面时会发生什么？**
+平台会重新发送旧消息，`onBeat` 会对每条旧回复的第一句各调用一次。播音效或换景之前，先看 `meta.isHistory`。
+
+**离开时要做什么？**
+调用 `mount` 和 `bindSdk` 返回的两个函数，再调用 `dispose()`。

@@ -3,7 +3,7 @@
   "components": [
     {
       "id": "community/adv-kit",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -49,7 +49,7 @@
     },
     {
       "id": "community/ai-narrator",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -72,7 +72,7 @@
     },
     {
       "id": "community/ai-player-roster",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -95,7 +95,7 @@
     },
     {
       "id": "community/beat-pager",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -169,7 +169,7 @@
     },
     {
       "id": "community/chat-state-sync",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -204,7 +204,7 @@
     },
     {
       "id": "community/context-kit",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -393,7 +393,7 @@
     },
     {
       "id": "community/game-flow-shell",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -468,7 +468,7 @@
     },
     {
       "id": "community/game-hud-kit",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -491,7 +491,7 @@
     },
     {
       "id": "community/game-juice",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -596,7 +596,7 @@
     },
     {
       "id": "community/map-render",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -642,7 +642,7 @@
     },
     {
       "id": "community/particle-fx",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -687,7 +687,7 @@
     },
     {
       "id": "community/rpg-sheet-kit",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -710,7 +710,7 @@
     },
     {
       "id": "community/sfx-synth",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -799,7 +799,7 @@
     },
     {
       "id": "community/wait-stage",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "ui",
       "engine": "none",
       "title": {

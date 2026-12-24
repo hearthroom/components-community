@@ -1,137 +1,209 @@
-# AI 实时旁白与解说
+# AI 实时旁白
 
-这个组件（`community/ai-narrator`）监听 `official/game-core` 的事件流，只挑精彩瞬间（例如暴击、残血反杀、连胜或结算战报）流式播报有性格的实时旁白或毒舌解说。内置重要度门槛、冷却时间、回合间隔和每局次数上限，避免连发消耗点数。它走纯叙事子上下文（只输出文字、不挂载卡片工具的独立 AI 频道），不绑定工具即可兼容轻量模型，也绝不会修改 `game.state` 或消耗 `ctx.rng`。
+让 AI 给游戏配旁白：你决定哪些事件值得讲，组件在事件发生时请 AI 说一句，边生成边显示在字幕条上，也能在结束时写战报。间隔时间和每局次数都有上限，不会一直扣积分。
 
-组件同时附带可选的轻量字幕条（`mountNarratorBar`），内置播报中状态、关闭旁白按钮和五语文案，配色自动跟随聊天页主题变量。
+它只说话，不会改变游戏状态，也不会影响重播。
 
-**什么时候用**：适合给游戏加上实时解说、精彩瞬间吐槽或结算战报，只做气氛播报、不改动游戏规则。如果要显示系统层「AI 思考中」或等待冷却状态条，请用 `community/game-turn-ux`；如果需要 AI 返回裁决或分数来改写游戏状态，请改用 `community/ai-judge` 或 `official/game-core` 步骤。
+**什么时候用**：用 `official/game-core` 做的游戏，想要点评、吐槽或结算战报。要让 AI 评分或判断对错，用 `community/ai-judge`。要显示“AI 思考中”，用 `community/game-turn-ux`。
 
-![使用 community/ai-narrator 在《怪咖星港海关》示例中实时播报毒舌解说并显示节流计数](media/live-commentary.webp)
+![用 ai-narrator 在游戏画面下方显示 AI 旁白字幕](media/cover.webp)
 
-*使用 `community/ai-narrator` 在《怪咖星港海关》示例中实时播报毒舌解说并显示节流计数*
+*用 ai-narrator 在游戏画面下方显示 AI 旁白字幕*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/ai-narrator --dir my-game
 hearthroom media manifest my-game
 ```
 
-安装时会一并带上 `official/game-core`。执行第二行后，建议在素材清单里给 `dist/index.mjs` 起一个短键名（例如 `ai-narrator`），以后升级组件就不必改代码。
-
 ## 最小示例
 
-```js
-const { createAiNarrator, mountNarratorBar } = await import(url('ai-narrator'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const narrator = createAiNarrator({
-  game,
-  context: 'arena_caster', // 纯叙事上下文，不绑定卡片工具
-  project: (state) => ({ hp: state.hp, bossHp: state.bossHp, combo: state.combo }),
-  scoreEvent: (ev) => (ev.type === 'boss:crit' ? 90 : ev.type === 'match:end' ? 100 : 10),
-  threshold: 60,
-  cooldownMs: 12000,
-  cooldownTurns: 2,
-  maxCallsPerMatch: 12,
-  localFallback: (ev) => (ev.type === 'boss:crit' ? '漂亮的一击！' : null),
-  onLine: (line) => bar.setLine(line),
-});
+**1. 新建一张卡，并安装组件。**
 
-const bar = mountNarratorBar({ container: subtitleEl, narrator, speaker: '解说', locale: 'zh-Hans' });
-
-// 结算时手动触发战报：
-// await narrator.trigger('match_end', { winner: 'player' });
-
-// 离开页面时清理监听和字幕条：
-// narrator.destroy();
-// bar.destroy();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/ai-narrator --dir my-game
 ```
 
-在 `contexts/arena_caster.json` 声明旁白子上下文时，设 `"voice": "narrative"` 且不填 `"tools"`：
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
 
 ```json
 {
-  "id": "arena_caster",
-  "name": "竞技场解说",
-  "preset": "contexts/arena_caster.preset.json",
-  "history": "none",
-  "assembly": "platform",
-  "playerLore": "deny",
-  "playerPersona": "omit",
-  "voice": "narrative",
-  "stream": true
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
 }
 ```
 
-`url(key)` 从卡片的素材清单获取地址，`game` 是 `official/game-core` 的 `createGame` 创建的实例。
+**再新建两个文件，设置负责旁白的 AI。**
+
+`my-game/contexts/caster.json`：
+
+```json
+{ "id": "caster", "name": "旁白", "preset": "contexts/caster.preset.json", "history": "none", "voice": "narrative", "stream": true }
+```
+
+`my-game/contexts/caster.preset.json`，第一段 `content` 是给 AI 的指示：
+
+```json
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "你是擂台赛评。用一句话点评刚刚发生的事，不要编造数字。" },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [{ "character_id": 0, "order": [
+      { "identifier": "main", "enabled": true },
+      { "identifier": "chatHistory", "enabled": true },
+      { "identifier": "input", "enabled": true }
+    ] }]
+  },
+  "selection": { "profileId": 0 }
+}
+```
+
+这两个文件也可以用 `community/context-kit` 生成。
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createAiNarrator, mountNarratorBar } = await use('ai-narrator');
+
+  const game = createGame({
+    id: 'narrator-demo',
+    saveVersion: 1,
+    initial: () => ({ bossHp: 100 }),
+    commands: {
+      strike: {
+        description: 'Hit the boss',
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.bossHp > 0 ? null : 'The boss is down'),
+        apply(state) {
+          state.bossHp -= 25;
+          return [{ type: state.bossHp > 0 ? 'boss:hit' : 'boss:down' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<button style="min-height:44px"></button><div></div>';
+  const [button, slot] = root.children;
+
+  let bar;
+  const narrator = createAiNarrator({
+    game,
+    context: 'caster',
+    project: (state) => ({ bossHp: state.bossHp }),
+    scoreEvent: (event) => (event.type === 'boss:down' ? 100 : 70),
+    localFallback: () => '漂亮的一击！',
+    onLine: (line) => bar.setLine(line),
+  });
+  bar = mountNarratorBar({ container: slot, narrator, locale: sdk.user.get().locale });
+
+  const render = () => { button.textContent = `攻击 ${game.state.bossHp}`; };
+  game.on('state:change', render);
+  button.onclick = () => game.dispatch('strike', {});
+  render();
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：一个“攻击”按钮和一条字幕。按下去，体力减少，字幕出现一句旁白。本机预览用的是假回复，正式卡片才会调用 AI。
 
 ## API
 
 ### `createAiNarrator(options)`
 
-把带重要度筛选和节流保护的 AI 旁白接到 `official/game-core` 实例上。
-
-| 参数 | 必填 | 说明 |
+| 选项 | 默认 | 说明 |
 |---|---|---|
-| `game` | 是 | `official/game-core` 创建的游戏实例（需提供 `on()` 和 `ai.narrate()`） |
-| `context` | 是 | 在 `contexts/` 声明的旁白子上下文 ID |
-| `project(state, events)` | 是 | 白名单投影函数，只返回要送给模型的公开战况；会拦截私密或敏感键名 |
-| `scoreEvent(event, state)` | 是 | 给每个动作事件评重要度分数（`0`–`100`）；低于 `threshold` 直接略过 |
-| `threshold` | 否 | 触发播报的最低重要度门槛（默认 `60`） |
-| `cooldownMs` | 否 | 两次自动播报之间的最短间隔毫秒数（默认 `12000`） |
-| `cooldownTurns` | 否 | 两次自动播报之间的最少回合数，即时制则按动作次数计算（默认 `2`） |
-| `maxCallsPerMatch` | 否 | 每局 AI 旁白次数上限，用完改走 `localFallback`（默认 `12`） |
-| `overlapPolicy` | 否 | `'drop'`（默认）播报中略过新亮点；`'abortPrevious'` 中止前一段改播最新亮点 |
-| `localFallback(event, state, reason)` | 否 | 静音、额度用完、忙碌或上游错误时返回的本地短句 |
-| `onLine(line)` | 否 | 流式片段、完成或本地备援时收到 `{ text, streaming, source, reason, eventType }` |
-| `enabled` | 否 | 初始是否开启 AI 旁白（默认 `true`） |
-| `maxLineChars` | 否 | 单句纯文本上限字数（默认 `360`，范围 `20`–`2000`） |
-| `now()` | 否 | 自定义时间函数，返回毫秒时间戳（默认 `Date.now`） |
-
-### 返回对象的成员
+| `game` | 必填 | `createGame` 创建的游戏。 |
+| `context` | 必填 | `contexts/` 里旁白 AI 的代号。 |
+| `project(state, events)` | 必填 | 返回要给 AI 看的数据，只放玩家也看得到的内容。 |
+| `scoreEvent(event, state)` | 必填 | 给事件打分，达到 `threshold` 才会讲。 |
+| `threshold` | `60` | 0 到 100。 |
+| `cooldownMs` | `12000` | 两次旁白至少隔多少毫秒。 |
+| `cooldownTurns` | `2` | 两次旁白至少隔几回合。 |
+| `maxCallsPerMatch` | `12` | 每局最多调用几次 AI。 |
+| `overlapPolicy` | `'drop'` | 上一句还在播时，`'drop'` 跳过新的，`'abortPrevious'` 改播新的。 |
+| `localFallback(event, state, reason)` | 无 | AI 无法使用时改显示的文字，不花积分。 |
+| `onLine(line)` | 无 | 有新文字时调用。`line.text` 是当前为止的整句，不是新增的部分。 |
+| `enabled`、`maxLineChars` | `true`、`360` | 一开始要不要开、一句最多几个字。 |
 
 | 成员 | 说明 |
 |---|---|
-| `trigger(reason, extraVars?, triggerOpts?)` | 手动触发旁白（例如结算战报）。默认 `bypassCooldown: true`、`bypassQuota: false`，返回 `{ spoke, source, text, skippedReason? }` |
-| `setEnabled(next)` | 开启或关闭 AI 旁白；关闭时会中止正在播报的流 |
-| `enabled` | 当前是否开启的布尔值 |
-| `resetMatchQuota()` | 新局开始时重置已播次数、冷却计时和略过统计 |
-| `abort()` | 只中止本次旁白自己的 `AbortSignal` 并清空待播队列，绝不调用 `game.turn.cancel()` |
-| `getStats()` | 返回 `{ callsUsed, maxCallsPerMatch, remainingCalls, enabled, inFlight, lastCallAt, lastCallTurn, droppedCount, localFallbackCount }` |
-| `destroy()` | 解除所有事件监听并中止待播或进行中的旁白 |
+| `await trigger(reason, extraVars?, options?)` | 主动说一句，例如结算时的战报。返回 `{ spoke, source, text, skippedReason }`。 |
+| `setEnabled(on)`、`enabled` | 开关 AI 旁白。 |
+| `resetMatchQuota()` | 开新局时调用，把次数归零。 |
+| `await abort()` | 停掉正在讲的这句。 |
+| `getStats()` | 用了几次、还剩几次、跳过几次。 |
+| `destroy()` | 停止监听。 |
 
 ### `mountNarratorBar(options)`
 
-在 `container` 内挂载只使用 `textContent` 渲染的字幕条，并自动注入去重的样式表（`#hr-comp-ai-narrator-css`）。
+画出字幕条和关闭旁白的按钮。`container` 必填；选填 `narrator`、`speaker`（名牌文字）、`locale`、`copy`、`onToggle(enabled)`。返回 `element`、`setLine(line)`、`setEnabled(on)`、`clear()`、`destroy()`。
 
-| 选项 | 必填 | 说明 |
-|---|---|---|
-| `container` | 是 | 挂载字幕条的 DOM 容器元素 |
-| `narrator` | 否 | 与关闭／开启按钮联动的旁白实例 |
-| `speaker` | 否 | 自定义讲者标签文字（默认使用对应语种的内置标签） |
-| `locale` | 否 | 界面语言（`'zh-Hant'`、`'zh-Hans'`、`'en'`、`'ja'`、`'ko'`；默认 `'zh-Hant'`） |
-| `copy` | 否 | 覆写 `{ speaker, live, mute, unmute, mutedHint }` 文案 |
-| `onToggle(enabled)` | 否 | 玩家点击关闭／开启旁白按钮后的回调 |
+`assertNarratorConfigSafe(config)` 检查设置有没有绑到工具、次数上限是否合理，适合放在测试里。
 
-返回对象包含 `element`、`setLine(line)`、`setEnabled(next)`、`clear()` 和 `destroy()`。
+## 错误处理
 
-### 辅助函数与常量
+设置不对时，`createAiNarrator` 会立刻抛出 `TypeError`，消息以 `ai-narrator:` 开头，并写明是哪个选项。
 
-`assertNarratorConfigSafe(config)` 检查配置是否具有合法上下文 ID、未绑定 `tool` 且节流上限有效。组件同时导出 `DEFAULT_NARRATOR_OPTIONS`、`DEFAULT_NARRATOR_VOICE`（`'narrative'`）、`FORBIDDEN_NARRATOR_KEYS` 和 `RESERVED_NARRATOR_VAR_KEYS`。
+AI 没说话时，`trigger()` 的结果里有 `skippedReason`。改用 `localFallback` 的文字时，`spoke` 仍是 `true`：
 
-## 常见问题
+| 值 | 原因 |
+|---|---|
+| `disabled` | 旁白已关闭。 |
+| `quota_exhausted` | 这局的次数用完。 |
+| `cooldown_ms`、`cooldown_turns` | 还在间隔时间内。`trigger()` 默认不管间隔，加上 `{ bypassCooldown: false }` 才会遇到。 |
+| `busy`、`overlap_dropped` | 有 AI 回合在跑，或上一句还在播。 |
+| `no_context_capability` | 平台目前不能用额外的 AI 调用。 |
+| `aborted` | 被中止，或玩家开始了新回合。 |
+| `error` | AI 没有正常回复。 |
 
-**旁白流式播报会不会挡住玩家操作，或误杀正在跑的 AI 回合？**
-搭配 `official/game-core` `^1.0.6` 时，`game.ai.narrate` 不会挡住 `game.dispatch()` 和 `game.turn.run()`。`narrator.abort()` 只中止本次旁白自己的 `AbortSignal`，绝不调用 `game.turn.cancel()`，因此按静音或重叠覆盖不会影响玩家回合。（旧版 `1.0.4`/`1.0.5` 走独占锁且不吃 `signal`，请升级至 `1.0.6`。）
+旁白一直没出现，又没有错误消息时，先检查 `project` 返回的字段名称：`answer`、`secret`、`truth`、`definition`、`preset` 等名称不能用，自动旁白遇到这些名称会直接跳过，不显示错误。改用 `await narrator.trigger('test')` 就看得到错误。
 
-**播报到一半重开新局、读档或切换对话会怎样？**
-收到 `route:invalidate`、`dispose` 或 `state:change`（`reason: 'restore'`）时，组件会同步清空待播队列、计时器并中止流。取消和切换对话错误会静默丢弃，不会把旧局的 `localFallback` 吐到新局画面上。
+## 限制与常见问题
 
-**怎么避免快速连点或长局一直消耗点数？**
-每次自动触发都会依次检查 `scoreEvent >= threshold`、`cooldownMs`、`cooldownTurns` 和 `maxCallsPerMatch`，同一 tick 内连续发出的动作也会合并成重要度最高的一笔。玩家也能随时通过 `setEnabled(false)` 关闭旁白。
+**AI 会看到哪些数据？**
+`project` 返回的内容，加上 `game-core` 的操作记录，里面有种子、指令名称和参数。要保密的东西不要放进指令参数。
 
-**旁白会不会改动游戏状态、影响回放，或泄露卡片未公开设定？**
-不会。组件从不调用 `game.dispatch()`、不改动 `game.state`，也不碰 `ctx.rng`。`project` 和 `extraVars` 都会检查并拦掉世界书、预设、正则、谜底等敏感键名，内置字幕条也只用 `textContent` 显示。
+**关掉旁白后，为什么还有字？**
+`setEnabled(false)` 只停止调用 AI，`localFallback` 的字照样出现。不想要就不要提供 `localFallback`。
 
-**为什么不填 `"tools"` 还要设 `"voice": "narrative"`？点数怎么算？**
-旁白只需要输出纯文本，不挂载工具能让轻量模型稳定播报。所有调用均经由 `official/game-core`（`game.ai.narrate`）并遵循卡片默认模型序列，由平台按实际用量结算，实际花费显示在宿主记录面板。
+**字幕停在半句？**
+旁白被中止时不会再更新字幕，调用 `bar.clear()` 清掉。
+
+**结算战报没有出现？**
+上一句还在播时会跳过。先 `await narrator.abort()`，再调用 `trigger('match_end')`。
+
+**会挡住玩家操作吗？**
+不会。玩家开始新的 AI 回合时，正在讲的旁白会停下来，这次仍计入次数。

@@ -1,113 +1,188 @@
-# 인터랙티브 지역 지도
+# 인터랙티브 지도
 
-이 컴포넌트(`community/map-render`)는 국가, 주, 구역, 방처럼 이름이 붙은 영역 지도를 `<canvas>`에 그려 줘요. 플레이어는 드래그 이동, 핀치·휠 확대/축소, 탭 선택을 할 수 있고, 데스크톱에서는 마우스 호버 미리보기도 지원해요. 각 영역의 모양과 의미, 색상은 카드가 정하고, 카메라 이동, 터치·마우스 입력, 클릭 판정, 화면이 멈추지 않도록 하는 프레임 분할 그리기는 컴포넌트가 맡아요.
+`<canvas>`에 지도를 그려요. 플레이어는 끌어서 옮기고, 확대·축소하고, 지역을 눌러 고를 수 있어요. 각 지역의 모양과 색은 직접 정해요. 세밀한 지형이 필요하면 아래에 직접 만든 바탕 그림을 깔 수도 있어요.
 
-필요하면 검증된 일러스트 배경(확대할수록 선명한 타일과 강·호수 로드)을 아래에 깔거나, 같은 세력의 여러 영역을 하나의 외곽선으로 묶고, 서로 겹치지 않는 라벨 위치를 계산할 수도 있어요.
+지도 데이터는 들어 있지 않고 지명을 대신 써 주지도 않지만, 지명을 어디에 두면 가장 잘 보이는지 계산해 주는 함수가 있어요.
 
-**언제 쓰나요**: 전략, 영토 점령, 여행, 지역 탐험처럼 많은 구역을 모바일에서도 매끄럽게 탭하고 살펴보는 카드에 잘 맞아요. 타일 격자나 스프라이트 게임은 `official/engine-phaser`나 `official/engine-three`를 쓰고, 정적인 이미지 한 장이라면 일반 `<img>`가 더 간단해요.
+**언제 쓰나요**: 세력도, 마을 지도, 스테이지 선택 지도처럼 지역을 눌러 고르는 화면에 알맞아요. 고정된 버튼 몇 개만 있는 장면 그림이라면 일반 웹 버튼이면 충분해요. 움직이는 캐릭터와 충돌 처리가 필요하면 `official/engine-phaser`를 쓰세요.
 
-![community/map-render로 렌더링한 세력 색상, 선택 외곽선, 라벨이 포함된 인터랙티브 지역 지도](media/preview.webp)
+![map-render로 그린 세력 지도. 선택한 지역에 테두리가 있어요](media/cover.webp)
 
-*`community/map-render`로 렌더링한 세력 색상, 선택 외곽선, 라벨이 포함된 인터랙티브 지역 지도*
+*map-render로 그린 세력 지도. 선택한 지역에 테두리가 있어요*
 
 ## 설치
+
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/map-render --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core`에 의존하지 않아 단독으로도, 다른 상태 관리와 함께도 쓸 수 있어요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `map-render`)을 붙여 두세요.
-
 ## 최소 예제
 
-```js
-const { createMap, regionLayer, createLOD } = await import(url('map-render'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-// 지역 데이터는 ensureResource()로 검증하며 불러올 수도 있어요
-const data = await (await fetch(url('regions'))).json();
-// data = { viewBox: [0, 0, 1000, 600], regions: [{ id: 'north', path: 'M0,0L500,0L500,300L0,300Z' }, ...] }
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-const owner = { north: 'red' };                       // 카드 상태(예: game-core)
-const colours = { red: '#c0392b', blue: '#2e86c1' };
-
-const map = createMap({
-  canvas: document.querySelector('#map'),
-  data,
-  lod: createLOD([{ enter: 2, leave: 1.6 }]),
-  layers: [regionLayer({ fill: (r) => colours[owner[r.id]] ?? null, stroke: '#333' })],
-  onPick: (ids) => { if (ids[0]) showRegionPanel(ids[0]); },
-});
-// 이후 갱신: owner.north = 'blue'; map.render();   나갈 때 정리: map.destroy();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/map-render --dir my-game
 ```
+
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createMap, regionLayer } = await use('map-render');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<canvas style="display:block;width:100%;height:60vh;touch-action:none"></canvas><p>지역을 눌러 보세요</p>';
+  const [canvas, note] = root.children;
+
+  const names = { north: '서리바위 성채', west: '푸른숲 평원', east: '금모래 곶' };
+  const colors = { north: '#4a7fc1', west: '#2f9d77', east: '#d9793a' };
+
+  createMap({
+    canvas,
+    background: '#14233c',
+    data: {
+      viewBox: [0, 0, 200, 120],
+      regions: [
+        { id: 'north', path: 'M20,10L180,10L150,50L50,50Z' },
+        { id: 'west', path: 'M50,50L100,50L100,110L20,110Z' },
+        { id: 'east', path: 'M100,50L150,50L180,110L100,110Z' },
+      ],
+    },
+    layers: [regionLayer({ fill: (region) => colors[region.id], stroke: '#fff', width: 1.5 })],
+    onPick: (ids) => { note.textContent = names[ids[0]] ?? '지역을 눌러 보세요'; },
+  });
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. `viewBox`는 지도 전체의 범위이고, `path`는 지역의 외곽선으로 `Mx,yLx,y…Z`처럼 써요. 좌표는 쉼표로 나누고, 모든 점 앞에 `L`을 붙여야 해요. 글자와 숫자 사이에는 공백을 넣으면 안 돼요. 이웃한 두 지역에 같은 좌표를 쓰면 경계가 딱 맞아요.
+
+`<canvas>`에는 너비와 높이를 꼭 지정하고, 휴대폰에서 끌 수 있도록 `touch-action:none`도 넣으세요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 색이 다른 지역 세 곳이 보여요. 하나를 누르면 아래에 이름이 표시돼요. 끌어서 옮길 수 있고, 마우스 휠이나 두 손가락으로 확대·축소할 수 있어요.
 
 ## API
 
 ### `createMap(options)`
 
-캔버스 지도를 만들고 포인터·휠 이벤트를 연결한 뒤 프레임 분할로 지오메트리를 구축해요. `canvas`, `data.viewBox`, `data.regions`가 빠지면 `TypeError`를 던져요.
-
-| 매개변수 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `canvas` | 예 | — | 대상 `<canvas>` 요소. CSS 크기를 자동으로 측정해요 |
-| `data` | 예 | — | `{ viewBox: [x,y,w,h], regions: [{ id, path, label? }], reference?, adjacency? }`. `adjacency`는 `boundaries` 사용 시에만 필요 |
-| `assetUrl` | 아니오 | — | `(key, purpose) => string`. `artwork` 사용 시 필수(없으면 `artwork` 무시) |
-| `artwork` | 아니오 | `null` | 일러스트 배경 설정 `{ descriptor: { key, sha256 }, layout: { bases, scales }, limits?, water? }` |
-| `layers` | 아니오 | `['artwork', 'water']` | 그리기 순서. `'artwork'`, `'water'` 또는 `{ draw(view) }` 레이어. `draw`가 `false`를 반환하면 다음 프레임에 이어서 그려요 |
-| `background` | 아니오 | `'#e7e2d6'` | 캔버스 배경색 |
-| `insets` | 아니오 | 모두 `0` | `() => { top, right, bottom, left }`. 카드 UI가 가리는 여백(CSS px) |
-| `lod` | 아니오 | 레벨 `0` | `(zoom, previous) => level`. `createLOD()` 반환값을 넘기세요 |
-| `zoomRange` | 아니오 | `[0.5, 30]` | 전체 맞춤 배율 기준 최소·최대 확대 범위 |
-| `fitPadding` | 아니오 | `1.35` | `fit()` 호출 시 여백 계수 |
-| `initialView` | 아니오 | `'all'` | 초기 시점. `'all'` 또는 지역 ID 배열 |
-| `maxDpr` | 아니오 | `2` | 기기 픽셀 비율 상한 |
-| `maxPixels` | 아니오 | 배경 시 180만 / 그 외 무제한 | 캔버스 픽셀 예산 상한 |
-| `boundaries` | 아니오 | `false` | `true`면 그룹 외곽선 인덱스를 `view.boundaries`에 준비해요 |
-| `onPick` | 아니오 | — | `(ids, { x, y }) => void`. 탭 선택 시 호출 |
-| `onHover` | 아니오 | — | `(ids, { x, y } \| null) => void`. 마우스 300 ms 정지 시 호출, 벗어나면 `([], null)` |
-
-### 반환 객체와 레이어 `view`
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `canvas` | 필수 | 그림을 그릴 `<canvas>` 요소예요. |
+| `data` | 필수 | `{ viewBox: [x, y, 너비, 높이], regions: [{ id, path, label }] }`. `label`은 지명을 둘 추천 위치이고 생략할 수 있어요. |
+| `layers` | 바탕 그림만 | 아래부터 위로 그릴 레이어예요. 지역 색칠은 `regionLayer()`를 쓰고, `{ draw(view) }` 객체를 넣어 직접 그릴 수도 있어요. |
+| `onPick(ids, { x, y })` | 없음 | 플레이어가 지도를 눌렀을 때예요. 빈 곳을 누르면 `ids`가 빈 배열이에요. |
+| `onHover(ids, point)` | 없음 | 마우스가 지역 위에 머물 때예요. |
+| `background` | `'#e7e2d6'` | 지역 바깥의 바탕색이에요. |
+| `initialView` | `'all'` | 처음에 보여줄 곳이에요. 지역 ID 묶음을 넣을 수 있어요. |
+| `zoomRange` | `[0.5, 30]` | 확대·축소할 수 있는 범위예요. 1은 지도 전체가 딱 맞게 들어오는 크기예요. |
+| `fitPadding` | `1.35` | 특정 지역에 맞출 때의 여백이에요. |
+| `insets()` | 0 | 네 변이 다른 화면 요소에 가려지는 너비를 `{ top, right, bottom, left }` 형식으로 돌려줘요. |
+| `lod(zoom, previous)` | 항상 0 | 확대 정도에 따라 세밀도 단계를 정해요. `createLOD()`로 만들어요. |
+| `boundaries` | `false` | 여러 지역을 묶은 공통 외곽선을 그리려면 `true`로 설정해요. |
+| `artwork`, `assetUrl` | 없음 | 직접 준비한 바탕 그림과 타일이에요. |
+| `maxDpr`, `maxPixels` | `2`, 제한 없음(바탕 그림이 있으면 약 180만 픽셀) | 캔버스 해상도를 제한해요. 휴대폰에서 버거우면 낮추세요. |
 
 | 멤버 | 설명 |
 |---|---|
-| `setCamera(c)`, `getCamera()` | 현재 카메라 위치와 배율을 설정하거나 읽어요 |
-| `fit(target)` | `'all'` 또는 지정한 지역 ID 배열에 시점을 맞춰요(수동 호출 후 자동 맞춤 중단) |
-| `zoom(factor, x?, y?)` | 카메라를 확대/축소해요(`factor < 1`이면 확대) |
-| `resize(size?)` | 캔버스 크기를 다시 재거나 직접 지정해요 |
-| `pick(x, y)` | 지정한 캔버스 좌표에서 적중한 ID 배열을 반환해요 |
-| `render()` | 다시 그리기를 요청해요 |
-| `getState()` | 카메라, 크기, DPR, LOD, 지오메트리 준비 여부, 배경 상태를 읽어요 |
-| `destroy()` | 리스너를 제거하고 리소스를 정리해요 |
+| `fit('all' 또는 지역 ID 배열)` | 딱 보이도록 카메라를 옮겨요. |
+| `zoom(배율, x?, y?)` | 확대·축소해요. 1보다 작으면 확대예요. |
+| `getCamera()`, `setCamera({ x, y, w })` | 카메라 위치를 읽고 써요. |
+| `pick(x, y)` | 이 위치가 어느 지역인지 ID 배열로 돌려줘요. |
+| `render()` | 다시 그려요. 색이 바뀌면 직접 호출해야 해요. |
+| `resize({ width, height })` | 크기를 지정해요. 평소에는 요소 크기를 자동으로 따라가요. |
+| `getState()`, `destroy()` | 지금 상태, 리스너 제거. |
 
-커스텀 레이어 `draw(view)`의 `view`는 `ctx`, `camera`, `scale`, `dpr`, `width`, `height`, `viewport`, `lod`, `frame`, `artwork`(배경이 그려졌는지 여부), `regions`, `paths`, `boxes`, `boundaries`, `visible(id)`, `toScreen([x, y])`, `world()`, `screen()`, `clipBounds()`, 그리고 `hit(id, x, y)`(반경 22 CSS px 마커 판정 등록, 지역 판정보다 우선)를 제공해요.
+### `regionLayer(options)`
 
-### 보조 함수와 기본 상수
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `fill(region, view)` | 없음 | 이 지역의 색을 돌려줘요. 돌려주지 않으면 칠하지 않아요. |
+| `stroke`, `width` | 없음, `0.55` | 외곽선 색과 굵기예요. |
+| `blend` | 반투명 겹치기 | 바탕 그림과 섞는 방식이에요. `null`이면 완전히 덮어요. |
 
-| 내보내기 | 설명 |
+### 직접 그리는 레이어
+
+`draw(view)` 함수는 `ctx`, `camera`, `scale`, `width`, `height`, `lod`, `regions`, `paths`, `boundaries` 값과 다음 함수들을 받아요.
+
+| 함수 | 설명 |
 |---|---|
-| `regionLayer(options)` | 지역 채우기·테두리 레이어를 만들어요. `fill(region, view)`가 색이나 `null`(건너뜀)을 반환해요. 배경 위 기본 블렌드는 `multiply`(알파 `0.64`), 불투명 채우기는 `blend: null` |
-| `createLOD(steps)` | 오름차순 `{ enter, leave }` 임계값으로 히스테리시스 LOD 함수를 만들어요 |
-| `createLabelLayout(options)` | 보이는 그룹의 라벨 위치(영역 내부 또는 최대 33 px 지시선)를 계산해요. 실제 그리기는 카드가 담당해요 |
-| `createTextMeasure(ctx, font)` | 글자 크기를 재고 캐시해요. `(text, size)`를 반환하므로 `place()`에는 `(s) => m(name, s)`로 감싸 넘기세요 |
-| `createBoundaries(options)` | 인접 정보를 바탕으로 같은 그룹의 내부 경계를 지워 하나의 외곽선으로 묶어요 |
-| `ensureResource(identity, options)`, `sameResource(a, b)` | 에셋 키로 지역 JSON을 불러와 신원과 SHA-256을 검증해요(최대 1 MiB, 동시 요청 공유) |
-| `createCoordinateTransform(metadata, { proj })` | 주입한 투영 엔진으로 경위도와 지도 좌표를 상호 변환해요 |
-| `ringsOf`, `pointInRing`, `regionContains`, `crossesBox` | 다각형·선분 지오메트리 보조 함수 |
-| `DEFAULT_WATER_STYLE`, `DEFAULT_LIMITS`, `DEFAULT_LABEL_THRESHOLD` | 수계 스타일, 배경 예산 상한, 라벨 임계값 기본 상수 |
+| `view.toScreen([x, y])` | 지도 좌표를 화면 위치로 바꿔요. |
+| `view.screen()`, `view.world()` | 화면 좌표로 그릴지 지도 좌표로 그릴지 바꿔요. |
+| `view.visible(id)` | 이 지역이 지금 보이는지 알려줘요. |
+| `view.hit(id, x, y)` | 누를 수 있는 표시를 등록해요. 반지름은 22픽셀이에요. |
+| `view.boundaries.update(groupOf).outline(id)` | 지역 묶음의 외곽선을 `{ path }` 묶음으로 가져와요. 하나씩 `ctx.stroke(path)`로 그리세요. 먼저 `boundaries` 옵션을 켜야 해요. |
 
-## 자주 묻는 질문
+### 그 밖의 함수
 
-**지역 경로에 곡선(베지어 곡선, 원호)을 쓸 수 있나요?**
-안 돼요. `path` 문자열은 절대 좌표 `M`/`L` 직선과 `Z` 닫기(쉼표 구분 `x,y`)만 파싱해요. 곡선은 그려지더라도 클릭 판정, 라벨 배치, 그룹 외곽선 계산이 틀어져요.
+| 함수 | 설명 |
+|---|---|
+| `createLOD([{ enter, leave }])` | `lod` 옵션을 만들어요. |
+| `createLabelLayout(options?)` | 지명을 둘 곳을 계산해요. 먼저 `prepare()`를 부르고, 묶음마다 `place()`를 호출해요. 자리가 없으면 이유를 알려줘요. |
+| `createTextMeasure(ctx, font)` | 위에서 쓸 글자 크기를 재요. `font`에는 `(size) => size + 'px sans-serif'` 같은 함수를 넣어요. |
+| `createBoundaries(options?)` | 공통 외곽선만 따로 계산해요. |
+| `ringsOf`, `pointInRing`, `regionContains`, `crossesBox` | 도형 계산이에요. |
+| `createCoordinateTransform(meta, { proj })` | 경위도를 지도 좌표로 바꿔요. `mproj`는 직접 준비해야 해요. |
+| `ensureResource(identity, options)`, `sameResource(a, b)` | 큰 지도 데이터를 내려받고 대조해요. |
 
-**지도를 열자마자 잠시 빈 화면이 나와요.**
-페이지가 멈추지 않도록 지오메트리 인덱싱과 그리기를 약 6 ms 단위로 나눠 처리해요. 모든 지역 인덱싱과 폰트 로딩이 끝나고 캔버스 크기가 0보다 커질 때까지 빈 화면이 유지돼요.
+바탕 그림 관련으로는 `createArtwork`, `validateManifest`, `selectTiles`, `unpackHydro`, `viewportFor`와 기본값 `DEFAULT_LIMITS`, `DEFAULT_LABEL_THRESHOLD`, `DEFAULT_WATER_STYLE`도 있어요.
 
-**일러스트 배경 로딩에 실패하면 지도 전체가 깨지나요?**
-아니요. 해시 불일치, 크기 오류, 네트워크 실패가 나도 예외를 던지지 않고 `getState().artwork.status`만 `'unavailable'`로 바뀌며, 벡터 지역은 정상적으로 그려져요.
+## 오류 처리
 
-**타일 배경의 메모리 제한은 어떻게 되나요?**
-기본 상한은 상주 타일 최대 6장(코어 512 px + 여백 2 px), 매니페스트 96 KiB, 초기 로드 1.5 MB, 타일 세트 1 MB, 캔버스 180만 픽셀(초과 시 DPR 자동 하향)이에요. 타일은 카메라가 90 ms 멈춘 뒤 하나씩 불러와요.
+| 상황 | 원인과 해결 |
+|---|---|
+| `createMap: canvas and data { viewBox, regions } are required` | 캔버스, 범위, 지역 중 하나가 없어요. `<canvas>`가 페이지에 있는지 먼저 확인하세요. |
+| 지역이 나타나지 않음 | `path`의 좌표를 쉼표가 아닌 공백으로 나눴거나, 색을 칠하는 레이어가 없어요. |
+| 보이는데 눌리지 않음 | `path`에서 `L`을 생략했거나, 글자 뒤에 공백을 넣었거나, `H`, `V`, 소문자를 썼어요. 모든 점을 `Lx,y` 형식으로 쓰세요. |
+| `getState().artwork.status` 값이 `'unavailable'` | 바탕 그림 목록이나 첫 바탕 그림을 불러오지 못했어요. 지역은 그대로 보이고 누를 수 있어요. |
+| `ensureResource`에서 `MAP_MISMATCH`, `MAP_NETWORK`, `MAP_STALE` 발생 | 순서대로, 내용이 등록한 것과 달라요. 다운로드에 실패했어요. 다 불러왔을 때는 이미 필요 없어졌어요. |
 
-**더블 탭 확대를 했는데 `onPick`도 함께 호출돼요.**
-300 ms 안의 더블 탭은 화면을 확대하지만, 첫 번째 탭 시점에 `onPick`이 먼저 발생해요. 또한 `view.hit()`으로 등록한 마커 판정은 다시 그릴 때마다 초기화되므로 레이어 `draw(view)` 안에서 매번 다시 등록하세요.
+`draw`, `fill` 안에서 난 오류는 그대로 밖으로 전달되고, 그때의 그리기는 끝까지 되지 않아요.
+
+## 제한과 자주 묻는 질문
+
+**곡선을 쓸 수 있나요?**
+아니요, 직선만 돼요. 그림 편집 프로그램에서 곡선을 점이 더 많은 꺾은선으로 먼저 바꾸세요.
+
+**휴대폰을 가로로 돌렸는데 왜 다시 맞춰지지 않나요?**
+처음 한 번만 자동으로 맞추고, 그 뒤에는 플레이어가 보던 위치를 유지해요. 전체 지도를 다시 보려면 방향이 바뀔 때 `fit('all')` 메서드를 호출하세요.
+
+**`layers`를 넘겼더니 바탕 그림이 사라졌어요.**
+`layers`는 기본값을 통째로 바꿔요. 바탕 그림을 남기려면 `['artwork', 'water', regionLayer(…)]` 형태로 쓰세요.
+
+**바탕 그림에 크기 제한이 있나요?**
+타일은 한 번에 최대 6장을 쓰고, 목록, 바탕 그림, 수면 파일, 타일을 합쳐 1.5 MB 이내여야 하고, 그중 타일은 1 MB 이내여야 해요. 넘으면 바탕 그림이 표시되지 않아요.
+
+**나갈 때는 무엇을 해야 하나요?**
+`destroy()`를 호출하세요.

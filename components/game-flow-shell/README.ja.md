@@ -1,119 +1,161 @@
-# タイトル・一時停止・結果・読込画面
+# タイトルと結果の画面
 
-このコンポーネント（`community/game-flow-shell`）は、ゲームに必要な 4 つの標準オーバーレイ画面をまとめて提供します。素材ローディングバー、タイトル画面（開始・つづきから・難易度・遊び方）、一時停止メニュー（再開・やり直し確認・設定・セーブコード入出力）、結果画面（ランク・データ一覧・テキスト戦績コピー）をそのまま組み込めます。表示中は背景要素を自動で操作不能（`inert`）にしてフォーカスを閉じ込め、閉じるときに元のフォーカスへ戻します。明暗テーマ、スマホ・PC レイアウト、5 言語に対応しています。
+ミニゲームに欠かせないタイトル・一時停止・結果・読み込みの 4 つの画面です。ボタン、難易度の選択、遊び方の説明、セーブコードの書き出しと読み込み、戦績のコピーまで用意されています。
 
-**使いどころ**：開始・読込・一時停止・結果の 4 画面を自前で書き直さずに整えたいゲームカード向けです。プレイ中の 44px ヘッダーやコンポーネント一覧は `community/game-hud-kit`、会話へ戻る・機能制限パネルは `community/game-barrier`、ターン進行やクールダウン制御は `community/game-fsm` を使います。
+受け持つのは画面だけです。遊び方、点数の付け方、一時停止するタイミングはコード側で決めます。
 
-![community/game-flow-shell で描画したタイトル画面のサンプル](media/flow-shell-preview.webp)
+**使いどころ**：始まりと終わりがある全画面のゲームに向いています。プレイ中に上部バーを出すには `community/game-hud-kit` を組み合わせます。チャットだけのカードには不要です。
 
-*`community/game-flow-shell` で描画したタイトル画面のサンプル*
+![難易度、遊び方、開始ボタンがある、game-flow-shell で表示したゲームのタイトル画面](media/cover.webp)
+
+*難易度、遊び方、開始ボタンがある、game-flow-shell で表示したゲームのタイトル画面*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/game-flow-shell --dir my-game
 hearthroom media manifest my-game
 ```
 
-ファイルは `assets/components/community/game-flow-shell@<バージョン>/` に配置されます。素材マニフェストで `dist/index.mjs` に短いキー名（例：`game-flow-shell`）を付けておくと、将来のアップデートでコードを書き換えずに済みます。
-
 ## 最小サンプル
 
-```js
-const { createFlowShell } = await import(url('game-flow-shell'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const shell = createFlowShell({
-  container: stageRoot,
-  game, // 任意：game.save のつづき・コード入出力と game.assets.preload を自動連携
-  sdk,  // 任意：プレイヤー言語を自動取得
-  title: 'ハーバー戦術',
-  subtitle: '船体が尽きる前に 3 ウェーブ撃退',
-  rules: [
-    '自分のターンにスキルを選ぶ',
-    '強力なスキルはクールダウンに入る',
-    '敵をすべて倒すとクリア',
-  ],
-  difficulties: [
-    { id: 'normal', label: 'ノーマル' },
-    { id: 'hard', label: 'ハード' },
-  ],
-  onStart({ mode, difficulty }) {
-    if (mode === 'new') startNewMatch(difficulty);
-    renderGame();
-  },
-  onRestart() {
-    startNewMatch(shell.difficulty);
-    renderGame();
-  },
-  onPauseChange(paused) {
-    setAudioPaused(paused);
-  },
-  onSaveImport() {
-    renderGame();
-  },
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-game.on('state:change', () => renderGame()); // 復元・セーブコード読込・コマンド後に画面を同期
-
-await shell.loadAssetGroup('boot', { tips: ['ヒント：防御で次の強攻撃を軽減できます。'] });
-shell.showTitle();
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/game-flow-shell --dir my-game
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `official/game-core` の `createGame` インスタンス（任意）です。
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createFlowShell } = await use('game-flow-shell');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p></p><button data-act="pause" style="min-height:44px">一時停止</button> <button data-act="end" style="min-height:44px">この回を終える</button>';
+  const score = root.querySelector('p');
+
+  let points = 0;
+  const play = () => {
+    points = Math.ceil(Math.random() * 100);
+    score.textContent = `スコア ${points}`;
+  };
+
+  const shell = createFlowShell({
+    container: root,
+    sdk,
+    title: '灯台防衛戦',
+    subtitle: '夜明けまで守り抜け',
+    rules: ['毎ターン 2 回行動できます。'],
+    onStart: play,
+    onRestart: play,
+  });
+
+  root.querySelector('[data-act=pause]').onclick = () => shell.openPause();
+  root.querySelector('[data-act=end]').onclick = () => shell.showResult({
+    outcome: 'victory',
+    stats: [{ label: 'スコア', value: points }],
+  });
+  shell.showTitle();
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：タイトル画面が表示されます。「ゲーム開始」を押すとスコアが出て、「一時停止」で一時停止メニューが開き、「この回を終える」で結果画面になり、もう一度遊べます。
 
 ## API
 
 ### `createFlowShell(options)`
 
-指定したコンテナ内にオーバーレイ骨格をマウントし、凍結コントローラーを返します。
-
-| パラメータ | 必須 | 説明 |
+| オプション | 初期値 | 説明 |
 |---|---|---|
-| `container` | はい | オーバーレイをマウントする要素（`.hr-flow-root` とオーバーレイ層を付与） |
-| `onStart` | はい | 開始・最初から・つづきからを押したときに `{ mode: 'new' \| 'continue', difficulty? }` で呼ばれるコールバック |
-| `onRestart` | はい | 一時停止のやり直し確定、または結果画面の「もう一度遊ぶ」で呼ばれるコールバック |
-| `title` | いいえ | タイトル画面および一時停止・結果画面の補助見出しに表示するゲーム名 |
-| `subtitle` | いいえ | タイトル画面のサブタイトル |
-| `rules` | いいえ | 遊び方の配列（最大 3 行。タイトル画面と一時停止内の遊び方パネルに表示） |
-| `difficulties` | いいえ | 難易度選択肢 `[{ id, label }]`（左右キーでも切替可能） |
-| `defaultDifficulty` | いいえ | 初期選択する難易度 `id`（省略時は先頭要素） |
-| `game` | いいえ | `official/game-core` インスタンス。セーブ有無の判定、自動復元、セーブコード入出力、素材プリロードに使用 |
-| `sdk` | いいえ | カード SDK。`locale` 未指定時に `sdk.user.get().locale` を参照 |
-| `locale` | いいえ | 表示言語（`zh-Hant`、`zh-Hans`、`en`、`ja`、`ko`） |
-| `onPauseChange` | いいえ | 一時停止の開閉に合わせて `(paused: boolean)` を対称に通知 |
-| `onOpenSettings` | いいえ | 指定するとタイトル・一時停止に設定ボタンを追加。呼出前に `.hr-vi` の `inert` を解除 |
-| `onSaveImport` | いいえ | 一時停止から `game.save.import()` が成功した直後に呼ばれるコールバック |
-| `canContinue`、`autoRestore`、`confirmRestart`、`showSaveTransfer`、`showBackToTitle`、`copy` | いいえ | つづきボタン表示、自動復元、やり直し確認、セーブコード欄、タイトルへ戻るボタン、文言上書きのオプション |
+| `container` | 必須 | 画面はこの要素全体を覆います。高さが必要です。 |
+| `onStart({ mode, difficulty })` | 必須 | プレイヤーが開始を押したときに呼ばれます。`mode` は `'new'` か `'continue'` です。処理が終わると画面は自動で閉じます。 |
+| `onRestart()` | 必須 | プレイヤーがやり直しか、もう一度遊ぶを押したときに呼ばれます。 |
+| `title`、`subtitle` | 空欄 | ゲーム名と副題です。 |
+| `rules` | `[]` | 遊び方の説明です。表示は 3 つまでです。 |
+| `difficulties`、`defaultDifficulty` | なし、最初の項目 | 難易度：`[{ id, label }]`。 |
+| `game` | なし | `game-core` のゲームです。渡した場合にだけ「つづきから」とセーブコードが使えます。 |
+| `sdk`、`locale`、`copy` | プレイヤーの言語 | 画面の言語と文言です。`sdk` も `locale` も渡さないと英語になります。 |
+| `canContinue` | セーブの有無で判断 | 「つづきから」を表示するかを自分で決められます。 |
+| `autoRestore` | `true` | 「つづきから」を押すと、先にセーブを読み込みます。 |
+| `confirmRestart` | `true` | やり直す前に確認します。 |
+| `showSaveTransfer`、`showBackToTitle` | `true` | セーブコードと、タイトルに戻る操作を用意するかどうかです。 |
+| `onPauseChange(paused)` | なし | 一時停止メニューが開閉したときに呼ばれます。 |
+| `onOpenSettings()` | なし | 渡した場合にだけ設定ボタンが表示されます。 |
+| `onSaveImport()` | なし | セーブコードを読み込んだ後に呼ばれます。 |
 
-### 戻り値のメンバー
-
-| メソッド／プロパティ | 説明 |
+| メンバー | 説明 |
 |---|---|
-| `showLoading({ tip?, progress? })` | 読込画面を表示・更新します（`0..100`、省略時は不確定バー） |
-| `loadAssetGroup(group, { tips?, tipIntervalMs?, loader?, onLoaded?, waitForRetry? })` | `game.assets.preload(group)` または独自 `loader` をヒント切替・失敗時再試行付きで実行します |
-| `showTitle()` | タイトル画面を開き、`game.save.slots()` にセーブがあれば「つづきから」を自動表示します |
-| `openPause()`、`closePause()` | 一時停止メニューを開閉します（`Escape` キーや背景クリックに対応） |
-| `showResult({ outcome, headline?, grade?, stats, summary?, shareText? })` | `victory`・`defeat`・`complete` の結果画面を表示し、戦績コピーと再挑戦を提供します |
-| `hideAll()` | オーバーレイを閉じて背景の `inert` とフォーカスを戻します |
-| `setGame(nextGame)` | 新しい `game` インスタンスを作り直した際に、`shell` を破棄せず再バインドします |
-| `setLocale(locale)` | 5 言語を動的に切り替えて表示を更新します |
-| `screen`、`paused`、`difficulty` | 現在の画面（`'none' \| 'loading' \| 'title' \| 'pause' \| 'result'`）・一時停止中か・選択中難易度の読み取り専用プロパティ |
-| `destroy()` | DOM ノード、キーボードリスナー、タイマーをすべて解放します |
+| `showTitle()` | タイトルを表示します。 |
+| `openPause()`、`closePause()` | 一時停止メニューを開閉します。 |
+| `showResult({ outcome, headline, grade, stats, summary, shareText })` | 結果を表示します。`outcome` は必須で、`'victory'`、`'defeat'`、`'complete'` のいずれかです。`stats` は `[{ label, value }]` です。コピーボタンは `shareText` がある場合にだけ表示されます。 |
+| `showLoading({ tip, progress })` | 読み込み画面を表示します。`progress` は 0 から 100 で、`null` は進み具合が不明という意味です。 |
+| `await loadAssetGroup(group, options?)` | 素材のグループを読み込み、進み具合を表示します。オプションは `tips`、`tipIntervalMs`、`loader(report)`、`onLoaded()`、`waitForRetry` です。 |
+| `hideAll()` | 画面を閉じます。 |
+| `setGame(game)`、`setLocale(locale)` | ゲームや言語を切り替えます。 |
+| `screen`、`paused`、`difficulty` | 現在の画面、一時停止中かどうか、選んだ難易度です。 |
+| `destroy()` | 取り除きます。 |
 
-### スタイル調整と補助エクスポート
+ほかに補助関数の `normalizeProgress`、`sanitizeOutcome`、`hasAvailableSave`、`formatResultStats`、`copyPlainText`、`flowLocale` と、`FLOW_TEXT`、`OUTCOMES`、`FLOW_CSS_VARS`（変更できる色の変数）もエクスポートしています。
 
-カードルートで `FLOW_CSS_VARS` の 12 変数（`--hr-flow-bg`、`--hr-flow-backdrop`、`--hr-flow-surface`、`--hr-flow-fg`、`--hr-flow-muted`、`--hr-flow-border`、`--hr-flow-accent`、`--hr-flow-accent-fg`、`--hr-flow-danger`、`--hr-flow-font`、`--hr-flow-radius`、`--hr-flow-top-offset`）を上書きできます。未指定時は `--chat-*` の明暗テーマに追従します。あわせて `FLOW_TEXT`、`OUTCOMES`、`flowLocale`、`normalizeProgress`、`sanitizeOutcome`、`hasAvailableSave`、`formatResultStats`、`copyPlainText` をエクスポートします。
+## エラー処理
 
-## よくある質問
+| メッセージや状況 | 原因と対処 |
+|---|---|
+| `createFlowShell requires a container element` | コンテナがありません。ページ上にすでにあることを確認してください。 |
+| `createFlowShell requires an onStart callback`、`… onRestart callback` | 必須の関数がありません。 |
+| `showResult outcome must be one of victory, defeat, complete` | `outcome` の指定が間違っています。 |
+| `loadAssetGroup` の失敗 | 画面には「再読み込み」が出ますが、`await` はすぐにエラーを投げます。`waitForRetry: true` を付けると、プレイヤーの再試行が成功するまで待ってから先へ進みます。 |
+| `onStart`、`onRestart` がエラーを投げた | エラーは外へ投げられず、画面に「操作を完了できませんでした。もう一度お試しください。」と表示されます。 |
 
-**`onStart` や `onRestart` で新しい `createGame` インスタンスを作るとき、`shell` も作り直す必要がありますか？**
-作り直さず `shell.setGame(nextGame)` を呼んでください。`onStart` の中で `shell` を破棄・再作成するとタイトル画面が閉じなくなる原因になります。
+セーブコードが違う場合や、セーブが見つからない場合は、画面でプレイヤーに知らせます。
 
-**一時停止からセーブコードを読み込んで成功表示が出たのに、背景画面が更新されません。**
-`game.save.import()` はメモリ状態を更新して `state:change` イベントを発行します。`game.on('state:change', render)` を購読するか、`onSaveImport` に再描画処理を渡してください。
+## 制限とよくある質問
 
-**上位パネルや `community/virtual-input` と `Escape` キーが競合しませんか？**
-競合しません。スタイルは `@layer hr-comp`・`z-index: 18`（`game-barrier` の 20 や `game-hud-kit` 引き出しの 30 より下）に配置され、上位オーバーレイが開いているときは `Escape` を自動で譲ります。`community/virtual-input` と併用する場合は `onPauseChange: (paused) => input.setEnabled(!paused)` と `onOpenSettings: () => input.openSettings()` を渡してください。
+**一時停止メニューを開いてもゲームが動き続けるのはなぜですか？**
+`onPauseChange` の中でゲームを止めてください。タイトルや結果を開いたときは呼ばれないので、`shell.screen !== 'none'` もあわせて確認します。
 
-**結果画面の `summary` に AI が生成した文字列を渡しても安全ですか？**
-安全です。ルール・数値・要約はすべて `textContent` のみで描画し、`ctx.rng` や `game.state` には一切触れません。
+**Esc キーで一時停止を開けますか？**
+Esc は一時停止メニューを閉じるだけです。キーで開くには、自分でキー入力を受け取って `openPause()` を呼び出してください。
+
+**`onStart` で素材を読み込むと、画面が閉じないのはなぜですか？**
+読み込み画面を一度表示すると、自動では閉じません。読み込みが終わったら `hideAll()` を呼び出してください。
+
+**画面が表示されないのはなぜですか？**
+コンテナに高さがないか、`sdk.stage.el()` を直接使っています。サンプルのように中に要素を 1 つ置き、高さを指定してください。

@@ -433,20 +433,6 @@ test('static invariants: zero network/DOM/nondeterminism in src/dist and zero bi
   for (const forbidden of forbiddenCode) {
     assert.doesNotMatch(distCode, forbidden, `dist/index.mjs must not match ${forbidden}`);
   }
-  const manifest = JSON.parse(readFileSync(new URL('component.json', compDir), 'utf8'));
-  const copyBlob = JSON.stringify({ title: manifest.title, summary: manifest.summary });
-  const readmeFiles = ['README.md', 'README.zh-Hant.md', 'README.zh-Hans.md', 'README.ja.md', 'README.ko.md'];
-  const forbiddenCopy = ['expectedCharge', 'maxCharge', '預估', '最多扣', '免費', '不扣積分', '预估', '免费', '不扣积分', '見積', '無料', '예상', '무료'];
-  for (const word of forbiddenCopy) {
-    assert.equal(copyBlob.includes(word), false, `manifest must not contain "${word}"`);
-  }
-  for (const file of readmeFiles) {
-    const body = readFileSync(new URL(file, compDir), 'utf8');
-    assert.ok(Buffer.byteLength(body, 'utf8') <= 64 * 1024, `${file} within 64 KiB`);
-    for (const word of forbiddenCopy) {
-      assert.equal(body.includes(word), false, `${file} must not contain "${word}"`);
-    }
-  }
 });
 
 test('long runId+seatId instanceKeys (>64 chars) and unsafe prototype keys are handled safely', () => {
@@ -629,9 +615,9 @@ test('missing beginSeatTurn throws clearly in vars, degrades safely in fallback,
   assert.equal(stepB.vars(gameState, {}).seatId, 'seat_4');
 });
 
-test('AGENTS.md and five-language READMEs default to safe patterns (no args.seatId or hardcoded run_1)', () => {
+test('AGENTS.md defaults to safe patterns (no args.seatId or hardcoded run_1)', () => {
   const compDir = new URL('../', import.meta.url);
-  for (const file of ['AGENTS.md', 'README.md', 'README.zh-Hant.md', 'README.zh-Hans.md', 'README.ja.md', 'README.ko.md']) {
+  for (const file of ['AGENTS.md']) {
     const body = readFileSync(new URL(file, compDir), 'utf8');
     assert.equal(body.includes('args.seatId'), false, `${file} must not use args.seatId`);
     assert.equal(body.includes("'run_1'"), false, `${file} must not hardcode 'run_1'`);

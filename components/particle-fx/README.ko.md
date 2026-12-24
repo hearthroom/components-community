@@ -1,110 +1,149 @@
-# 무에셋 2D 파티클 효과
+# 2D 파티클 효과
 
-이 컴포넌트(`community/particle-fx`)는 DOM, Canvas 2D, Phaser, Three.js 화면 위에 투명한 2D 오버레이 캔버스를 얹어 이미지 파일 없이 불꽃, 폭발, 색종이 조각, 코인 분수, 충격 링, 참격, 회복 빛무리, 환경 날씨를 그려 줘요. 미리 할당해 둔 `TypedArray` 오브젝트 풀(고정 메모리 슬롯을 재사용해 가비지 컬렉션 끊김을 막는 구조) 덕분에 모바일 화면에서도 60 fps를 매끄럽게 유지하며, 내장 폭발 프리셋은 `community/sfx-synth` 효과음 이름과 연결돼 같은 프레임에 시청각 피드백을 터뜨려요.
+화면에 파티클을 뿌려요. 폭발, 색종이, 동전, 불꽃, 계속 내리는 눈 같은 것들이에요. 모양은 모두 코드로 그려서 이미지를 준비할 필요가 없어요.
 
-모든 파티클은 분리된 내부 시각 난수로 표현 계층에서만 동작하므로 `official/game-core`의 `ctx.rng`를 읽거나 `game.state`를 바꾸지 않아요. 동작 줄이기 설정이 켜져 있으면 입자 수를 자동으로 약 80% 줄이고 플래시 링을 생략해요.
+투명한 캔버스에 그려서 클릭을 막지 않아요. 2D만 지원해서 3D 물체 뒤에 파티클을 둘 수는 없어요.
 
-**언제 쓰나요**: 스프라이트 시트나 텍스처 이미지를 관리하지 않고 DOM, Canvas 2D, Phaser, Three.js 게임에 폭발 연출이나 날씨 파티클을 넣고 싶을 때 잘 맞아요. 3D 메시에 가려지는 3D 월드 공간 파티클이 필요하면 `official/engine-three`를 쓰고, 화면 흔들림·히트스톱·플로팅 숫자는 `community/game-juice`와 함께 연결하세요.
+**언제 쓰나요**: 클리어 축하, 타격, 보물 획득, 눈 내리는 분위기 같은 연출에 알맞아요. 흔들림과 떠오르는 글자도 함께 내려면 `community/game-juice`와 같이 쓰세요.
 
-![community/particle-fx로 렌더링한 무에셋 파티클 폭발과 환경 효과](media/preview.webp)
+![particle-fx로 색종이, 콤보, 동전, 눈을 함께 재생한 화면](media/cover.webp)
 
-*`community/particle-fx`로 렌더링한 무에셋 파티클 폭발과 환경 효과*
+*particle-fx로 색종이, 콤보, 동전, 눈을 함께 재생한 화면*
 
 ## 설치
+
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/particle-fx --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core`에 의존하지 않고 단독으로도 쓸 수 있어요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `particle-fx`)을 붙여 두세요.
-
 ## 최소 예제
 
-```js
-const { createParticleFx } = await import(url('particle-fx'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-// 단독 사용(기본 autoLoop: true — 활성 파티클이 없으면 자동 절전 대기):
-const fx = createParticleFx({ container: playArea, maxParticles: 360, dprCap: 2, sfx });
-fx.burst('coinShower', 195, 320);
-fx.burst('hitRing', 195, 320, { colors: ['#ff4d6d', '#ffffff'] });
-const weather = fx.ambient('embers', { rate: 12 });
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-// 환경 파티클 정지 및 종료 시 정리:
-weather.stop();
-fx.destroy();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/particle-fx --dir my-game
 ```
 
-### `community/game-juice`와 히트스톱 `dt` 공유하기
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
 
 ```js
-const fx = createParticleFx({ container: playArea, autoLoop: false });
-const juice = createJuice({ container: playArea, particles: fx, sfx });
+export async function start({ sdk, use }) {
+  const { createParticleFx } = await use('particle-fx');
 
-// requestAnimationFrame, Phaser update(time, delta), Three tick(rawDtMs) 안에서:
-const dt = juice.step(rawDtMs);
-fx.step(dt); // 히트스톱 동안 파티클도 공중에서 함께 멈춰요
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;background:#141a2c"></div>';
+  const field = root.firstChild;
+
+  const fx = createParticleFx({ container: field });
+  fx.ambient('snow');
+  field.onclick = (event) => {
+    const box = field.getBoundingClientRect();
+    fx.burst('confetti', event.clientX - box.left, event.clientY - box.top);
+  };
+}
 ```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 어두운 영역에 눈이 계속 내려요. 아무 곳이나 누르면 그 자리에서 색종이가 터져 나와요.
 
 ## API
 
 ### `createParticleFx(options)`
 
-`container` 안에 오버레이 캔버스를 만들고 컨트롤러를 반환해요.
-
-| 매개변수 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `container` | 예 | — | 오버레이 `<canvas>`가 크기를 맞춰 올라갈 부모 요소 |
-| `maxParticles` | 아니오 | `360` | 고정 파티클 풀 최대 용량(모바일에서는 `<= 360` 권장) |
-| `dprCap` | 아니오 | `2` | 오버레이 캔버스의 기기 픽셀 비율 상한 |
-| `reducedMotion` | 아니오 | `'auto'` | `'auto'`면 `prefers-reduced-motion: reduce`를 따르며 불리언 고정도 가능해요 |
-| `autoLoop` | 아니오 | `true` | 내부 루프를 돌려 파티클이 없을 때 자동 대기해요. 직접 `fx.step(dt)`를 호출할 때는 `false` |
-| `sfx` | 아니오 | `null` | 매핑된 폭발 프리셋 실행 시 자동으로 소리를 낼 `community/sfx-synth` 인스턴스 |
-
-### 반환 객체 멤버
-
-| 메서드 | 설명 |
-|---|---|
-| `burst(preset, x, y, overrides?)` | `container` 왼쪽 위 기준 CSS 픽셀 좌표 `(x, y)`에 파티클을 터뜨리고 `{ spawned, sfx }`를 반환해요(`{ sfx: false }`로 단발 음소거 가능) |
-| `ambient(preset, { rate?, colors?, scale?, speed? })` | 지속형 환경 이미터를 시작하고 `{ stop() }`을 반환해요 |
-| `step(dtMs)` | 수동으로 물리와 캔버스 그리기를 진행해요(현재 활성 입자 수를 반환해요) |
-| `pause()`, `resume()` | 내부 루프를 멈추거나 재개해요 |
-| `resize()` | 오버레이 캔버스 크기를 현재 `container`에 맞춰요 |
-| `setSfx(sfx)`, `setReducedMotion(on)`, `clear()`, `destroy()` | 사운드 엔진 변경, 동작 줄이기 전환, 활성 입자 비우기, 캔버스 제거 |
-
-`burst()`의 `overrides`에는 `count`, `colors`, `scale`, `speed`, `gravity`, `spreadDeg`, `angleDeg`, `shape`, `glyph`, `lifeMs`, `drag`, `sfx`, `sfxOpts`를 지정할 수 있어요.
-
-### 내장 프리셋과 도형
-
-| 폭발 프리셋 | 화면 연출 | 짝지어진 `sfx-synth` |
+| 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `spark` | 빠르게 퍼지는 방향성 광선과 별빛 | `hit` |
-| `explosion` | 퍼지는 충격파 링, 불꽃 조각, 피어오르는 연기 | `explosion` |
-| `confetti` | 흔들리며 흩날리는 다색 색종이 조각 | `victory` |
-| `coinShower` | 위로 솟구치는 금빛 분수와 반짝이는 별 | `coin` |
-| `comboBurst` | 이중 네온 링, 별빛, 축하 색종이 | `levelUp` |
-| `smoke` | 부드럽게 번지며 올라가는 연기 | `explosion` |
-| `hitRing` | 빠른 타격 링과 방사형 불꽃 | `hit` |
-| `dust` | 발걸음과 착지에 어울리는 가벼운 먼지 | `step` |
-| `heal` | 떠오르는 초록 빛방울과 `+` 기호 | `heal` |
-| `slash` | 날카로운 사선 참격 궤적과 별빛 | `slash` |
-| `hearts` | 살랑이며 떠오르는 분홍 `♥` 기호 | `powerup` |
-| `snow` | 포근하게 내리는 눈송이 | — |
-| `embers` | 천천히 피어오르는 따뜻한 불씨 | — |
-| `trail` | 이동 궤적용 은은한 잔상 점 | — |
+| `container` | 필수 | 이 요소 위에 파티클을 그려요. 너비와 높이가 있어야 해요. |
+| `maxParticles` | `360` | 동시에 보이는 최대 개수예요. 16~1200. |
+| `dprCap` | `2` | 캔버스 해상도 상한이에요. 휴대폰에서 버벅이면 1로 설정하세요. |
+| `reducedMotion` | `'auto'` | 플레이어가 동작 줄이기를 켜면 개수가 줄고 느려져요. |
+| `autoLoop` | `true` | 애니메이션을 알아서 돌려요. `false`면 프레임마다 `step()` 함수를 불러야 해요. |
+| `sfx` | 없음 | `community/sfx-synth`로 만든 객체예요. 터뜨릴 때 효과음도 함께 나요. |
 
-환경 지속 프리셋(`AMBIENT_PRESETS`): `'snow'`, `'embers'`, `'dust'`, `'bubbles'`. 무에셋 도형(`PARTICLE_SHAPES`): `'circle'`, `'square'`, `'star'`, `'line'`, `'ring'`, `'glyph'`. `PARTICLE_PRESETS`와 `PARTICLE_SFX_MAP` 상수도 함께 내보내요.
+| 멤버 | 설명 |
+|---|---|
+| `burst(name, x?, y?, options?)` | 한 번 터뜨려요. 위치는 컨테이너 왼쪽 위부터의 픽셀이고, 비우면 한가운데예요. |
+| `ambient(name, { rate, colors, scale, speed })` | 계속 뿌리고 `{ stop() }` 객체를 돌려줘요. `rate`는 1초당 개수예요. |
+| `step(밀리초)` | 한 프레임 진행해요. |
+| `pause()`, `resume()` | 일시 정지와 재개예요. 정지 중에는 `step()`을 불러도 움직이지 않아요. |
+| `clear()` | 화면의 파티클을 지워요. 계속 뿌리는 것은 `stop()`을 따로 불러야 해요. |
+| `resize()`, `setSfx()`, `setReducedMotion()` | 크기를 다시 재거나 설정을 바꿔요. |
+| `activeCount`, `maxParticles`, `reducedMotion` | 현재 개수, 상한, 동작 줄이기 여부예요. |
+| `destroy()` | 없애요. |
 
-## 자주 묻는 질문
+한 번 터뜨리기: `spark`, `explosion`, `confetti`, `coinShower`, `comboBurst`, `smoke`, `hitRing`, `dust`, `heal`, `slash`, `hearts`, `snow`, `embers`, `trail`.
 
-**위에 올라간 파티클 캔버스가 아래쪽 버튼 클릭이나 터치를 가로채지 않나요?**
-가로채지 않아요. 오버레이 `<canvas>`에 `pointer-events: none`과 `aria-hidden="true"`가 적용돼 있어서 모든 포인터 입력과 스크린 리더가 아래 게임 UI로 그대로 통과해요.
+계속 뿌리기: `snow`, `embers`, `dust`, `bubbles`.
 
-**`fx.burst(preset, x, y)`의 `x`, `y`는 어떤 좌표 단위인가요?**
-`container`의 왼쪽 위 모서리를 원점으로 하는 CSS 픽셀 좌표예요(기기 픽셀 비율 DPR을 직접 곱할 필요가 없어요).
+`burst` 옵션:
 
-**파티클이 터질 때 쓰는 무작위 값이 `official/game-core` 리플레이에 영향을 주나요?**
-주지 않아요. 파티클은 분리된 내부 시각 난수만 사용하며 `ctx.rng`나 `game.state`를 건드리지 않아요.
+| 옵션 | 설명 |
+|---|---|
+| `count` | 파티클 개수예요. |
+| `scale` | 크기 배율이에요. 0.25~4. |
+| `speed` | 최고 속도이고 단위는 초당 픽셀이에요. 예를 들면 `400`이에요. 배율이 아니에요. |
+| `angleDeg`, `spreadDeg` | 방향과 퍼지는 각도예요. 0은 오른쪽, -90은 위쪽이에요. |
+| `gravity`, `drag`, `lifeMs` | 중력, 감속, 남아 있는 시간이에요. |
+| `colors`, `shape`, `glyph` | 색, 모양, 뿌릴 글자예요. `glyph`는 모양이 `'glyph'`일 때만 써요. |
+| `sfx` | `false`로 소리를 끄거나 다른 효과음 이름을 넣어요. |
 
-**플레이어가 기기에서 ‘동작 줄이기’를 켜면 어떻게 되나요?**
-`reducedMotion: 'auto'`일 때 폭발 입자 수가 자동으로 약 20% 수준으로 줄어들고 확산 플래시 링이 생략되어 눈이 편안한 피드백을 유지해요.
+`PARTICLE_PRESETS`, `PARTICLE_PRESET_NAMES`, `AMBIENT_PRESETS`, `AMBIENT_PRESET_NAMES`, `PARTICLE_SHAPES`, `PARTICLE_SFX_MAP`도 내보내요.
+
+## 오류 처리
+
+| 메시지 또는 상황 | 원인과 해결 |
+|---|---|
+| `createParticleFx requires a container element` | 컨테이너가 없어요. 먼저 페이지에 있는지 확인하세요. |
+| `Unknown particle-fx preset: …` | `burst()`에 넣은 이름이 틀렸어요. |
+| `Unknown ambient preset: …` | `ambient()`에 넣은 이름이 틀렸어요. |
+| 아무것도 안 나타나요 | 컨테이너에 너비와 높이가 없거나 이미 `destroy()`를 불렀어요. 이때는 오류가 나지 않아요. |
+
+## 제한과 자주 묻는 질문
+
+**터뜨렸는데 거의 움직이지 않아요.**
+`speed`는 초당 픽셀이라서 `1.5`를 넣으면 거의 제자리에 있어요. 빠르게 하려면 `400` 이상을 넣으세요.
+
+**밝은 배경에서 잘 안 보여요.**
+내장 색은 옅은 편이에요. `colors`로 더 진한 색을 넣으세요.
+
+**베기 방향은 어떻게 바꾸나요?**
+`slash`는 기본이 오른쪽 위예요. `angleDeg`로 바꾸세요.
+
+**파티클이 너무 많으면 어떻게 되나요?**
+상한을 넘으면 새 파티클이 가장 빨리 사라질 파티클의 자리를 차지해요.
+
+**`game-juice`와 함께 쓸 때 주의할 점은요?**
+파티클도 함께 멈추게 하려면 `autoLoop`를 `false`로 하고, 프레임마다 `fx.step(juice.step(밀리초))` 형태로 부르세요.

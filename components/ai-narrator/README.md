@@ -1,137 +1,209 @@
-# AI Live Narrator & Caster
+# AI live narrator
 
-This component (`community/ai-narrator`) listens to the event stream of `official/game-core`, picks out highlight moments—such as critical hits, low-HP comebacks, streaks, or match recaps—and streams in-character live commentary. Built-in cooldowns, turn intervals, and per-match call limits keep commentary crisp without runaway spending. It runs on a plain narrative context (a separate AI prompt channel that does not register any card tools), so lightweight models work smoothly, and it never mutates `game.state` or touches `ctx.rng`.
+AI commentary for your game: you decide which events are worth a comment, and when one happens the component asks the AI for a line and shows it in a subtitle bar as it is generated. It can also write a match report at the end. The interval and the number of calls per match are capped, so it does not keep using credits.
 
-It also exports an optional lightweight subtitle bar (`mountNarratorBar`) with a live streaming indicator, a mute toggle, and built-in five-language labels that follow the chat page's theme variables.
+It only talks. It does not change the game state and does not affect replays.
 
-**When to use it**: Choose this when you want live shoutcasting, snarky reactions to big plays, or end-of-match recaps that add atmosphere without changing game rules. If you need system banners showing that an AI turn is thinking or cooling down, use `community/game-turn-ux`. If the AI needs to return a ruling or score that updates game state, use `community/ai-judge` or a regular `official/game-core` step instead.
+**When to use it**: Games built with `official/game-core` that want commentary, banter or an end-of-match report. To have AI score or judge answers, use `community/ai-judge`. To show that the AI is thinking, use `community/game-turn-ux`.
 
-![Live commentary bar and throttle counters running in the Spaceport Customs demo with community/ai-narrator.](media/live-commentary.webp)
+![AI commentary subtitles from ai-narrator at the bottom of a game screen](media/cover.webp)
 
-*Live commentary bar and throttle counters running in the Spaceport Customs demo with `community/ai-narrator`.*
+*AI commentary subtitles from ai-narrator at the bottom of a game screen*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/ai-narrator --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `official/game-core`. After running the second command, give `dist/index.mjs` a short key (such as `ai-narrator`) in your asset manifest so future component upgrades do not require code changes.
-
 ## Minimal example
 
-```js
-const { createAiNarrator, mountNarratorBar } = await import(url('ai-narrator'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const narrator = createAiNarrator({
-  game,
-  context: 'arena_caster', // pure narrative context, no card tools
-  project: (state) => ({ hp: state.hp, bossHp: state.bossHp, combo: state.combo }),
-  scoreEvent: (ev) => (ev.type === 'boss:crit' ? 90 : ev.type === 'match:end' ? 100 : 10),
-  threshold: 60,
-  cooldownMs: 12000,
-  cooldownTurns: 2,
-  maxCallsPerMatch: 12,
-  localFallback: (ev) => (ev.type === 'boss:crit' ? 'Direct hit!' : null),
-  onLine: (line) => bar.setLine(line),
-});
+**1. Create a card and install the component.**
 
-const bar = mountNarratorBar({ container: subtitleEl, narrator, speaker: 'Caster', locale: 'en' });
-
-// Trigger an end-of-match recap manually:
-// await narrator.trigger('match_end', { winner: 'player' });
-
-// Clean up when leaving the screen:
-// narrator.destroy();
-// bar.destroy();
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/ai-narrator --dir my-game
 ```
 
-Declare the commentary context in `contexts/arena_caster.json` with `"voice": "narrative"` and no `"tools"` field:
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
 
 ```json
 {
-  "id": "arena_caster",
-  "name": "Arena Caster",
-  "preset": "contexts/arena_caster.preset.json",
-  "history": "none",
-  "assembly": "platform",
-  "playerLore": "deny",
-  "playerPersona": "omit",
-  "voice": "narrative",
-  "stream": true
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
 }
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `official/game-core`.
+**Add two more files to set up the AI that does the commentary.**
+
+`my-game/contexts/caster.json`:
+
+```json
+{ "id": "caster", "name": "Caster", "preset": "contexts/caster.preset.json", "history": "none", "voice": "narrative", "stream": true }
+```
+
+`my-game/contexts/caster.preset.json`, where the first `content` is the instruction for the AI:
+
+```json
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "You are a ringside commentator. Comment in one sentence on what just happened. Do not make up numbers." },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [{ "character_id": 0, "order": [
+      { "identifier": "main", "enabled": true },
+      { "identifier": "chatHistory", "enabled": true },
+      { "identifier": "input", "enabled": true }
+    ] }]
+  },
+  "selection": { "profileId": 0 }
+}
+```
+
+You can also generate these two files with `community/context-kit`.
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, manifest, use }) {
+  const { createGame } = await use('game-core');
+  const { createAiNarrator, mountNarratorBar } = await use('ai-narrator');
+
+  const game = createGame({
+    id: 'narrator-demo',
+    saveVersion: 1,
+    initial: () => ({ bossHp: 100 }),
+    commands: {
+      strike: {
+        description: 'Hit the boss',
+        schema: { type: 'object', additionalProperties: false },
+        validate: (state) => (state.bossHp > 0 ? null : 'The boss is down'),
+        apply(state) {
+          state.bossHp -= 25;
+          return [{ type: state.bossHp > 0 ? 'boss:hit' : 'boss:down' }];
+        },
+      },
+    },
+  }, sdk, { assetManifest: manifest });
+  if (!(await game.save.restore())) await game.save.startNew();
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<button style="min-height:44px"></button><div></div>';
+  const [button, slot] = root.children;
+
+  let bar;
+  const narrator = createAiNarrator({
+    game,
+    context: 'caster',
+    project: (state) => ({ bossHp: state.bossHp }),
+    scoreEvent: (event) => (event.type === 'boss:down' ? 100 : 70),
+    localFallback: () => 'What a hit!',
+    onLine: (line) => bar.setLine(line),
+  });
+  bar = mountNarratorBar({ container: slot, narrator, locale: sdk.user.get().locale });
+
+  const render = () => { button.textContent = `Attack ${game.state.bossHp}`; };
+  game.on('state:change', render);
+  button.onclick = () => game.dispatch('strike', {});
+  render();
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** An `Attack` button and a subtitle bar. Select the button: HP goes down and a line of commentary appears in the bar. The local preview uses a fake reply; only the real card calls the AI.
 
 ## API
 
 ### `createAiNarrator(options)`
 
-Attaches a salience-filtered, throttled AI narrator to an `official/game-core` instance.
-
-| Parameter | Required | Description |
+| Option | Default | Description |
 |---|---|---|
-| `game` | Yes | The game instance created by `official/game-core` (must expose `on()` and `ai.narrate()`) |
-| `context` | Yes | ID of the narrative context declared under `contexts/` |
-| `project(state, events)` | Yes | Whitelist function returning only public match facts to send to the model; rejects private/secret keys |
-| `scoreEvent(event, state)` | Yes | Returns a salience score (`0`–`100`) for each command event; events below `threshold` are ignored |
-| `threshold` | No | Minimum salience score to trigger commentary (default `60`) |
-| `cooldownMs` | No | Minimum milliseconds between automatic AI calls (default `12000`) |
-| `cooldownTurns` | No | Minimum turns (or commands in real-time games) between automatic AI calls (default `2`) |
-| `maxCallsPerMatch` | No | Maximum AI commentary calls per match before falling back to `localFallback` (default `12`) |
-| `overlapPolicy` | No | `'drop'` (default) skips new highlights while streaming; `'abortPrevious'` aborts the active stream and speaks the newer highlight |
-| `localFallback(event, state, reason)` | No | Returns a plain-text fallback line when muted, out of quota, busy, or when an upstream error occurs |
-| `onLine(line)` | No | Receives `{ text, streaming, source, reason, eventType }` on each stream delta, final line, or fallback |
-| `enabled` | No | Whether AI commentary starts enabled (default `true`) |
-| `maxLineChars` | No | Maximum plain-text length per line (default `360`, range `20`–`2000`) |
-| `now()` | No | Custom clock returning milliseconds (defaults to `Date.now`) |
-
-### Returned object
+| `game` | Required | The game made by `createGame`. |
+| `context` | Required | The ID of the commentary AI in `contexts/`. |
+| `project(state, events)` | Required | Returns the data the AI gets to see. Include only what players can see too. |
+| `scoreEvent(event, state)` | Required | Scores an event. It gets a comment only if the score reaches `threshold`. |
+| `threshold` | `60` | 0 to 100. |
+| `cooldownMs` | `12000` | Minimum milliseconds between two comments. |
+| `cooldownTurns` | `2` | Minimum turns between two comments. |
+| `maxCallsPerMatch` | `12` | Maximum AI calls per match. |
+| `overlapPolicy` | `'drop'` | What happens while the previous line is still playing: `'drop'` skips the new one, `'abortPrevious'` switches to it. |
+| `localFallback(event, state, reason)` | None | Text to show instead when the AI cannot be used. Costs no credits. |
+| `onLine(line)` | None | Called when there is new text. `line.text` is the whole line so far, not just the new part. |
+| `enabled`, `maxLineChars` | `true`, `360` | Whether it starts switched on, and the maximum characters per line. |
 
 | Member | Description |
 |---|---|
-| `trigger(reason, extraVars?, triggerOpts?)` | Manually triggers commentary (for example, an end-of-match recap). Defaults to `bypassCooldown: true`, `bypassQuota: false`; returns `{ spoke, source, text, skippedReason? }` |
-| `setEnabled(next)` | Enables or disables AI commentary; disabling aborts any active commentary stream |
-| `enabled` | Current enabled boolean |
-| `resetMatchQuota()` | Resets call count, cooldown timers, and drop counters for a new match |
-| `abort()` | Aborts only this narrator's own in-flight `AbortSignal` and clears queued bursts; never calls `game.turn.cancel()` |
-| `getStats()` | Returns `{ callsUsed, maxCallsPerMatch, remainingCalls, enabled, inFlight, lastCallAt, lastCallTurn, droppedCount, localFallbackCount }` |
-| `destroy()` | Unsubscribes all listeners and cancels queued or active commentary |
+| `await trigger(reason, extraVars?, options?)` | Asks for a line yourself, such as a report at the end of a match. Returns `{ spoke, source, text, skippedReason }`. |
+| `setEnabled(on)`, `enabled` | Switches AI commentary on or off. |
+| `resetMatchQuota()` | Call it when a new match starts to reset the count to zero. |
+| `await abort()` | Stops the line being spoken now. |
+| `getStats()` | Calls used, calls left and comments skipped. |
+| `destroy()` | Stops listening. |
 
 ### `mountNarratorBar(options)`
 
-Mounts an accessible, `textContent`-only subtitle bar inside `container` with a single deduplicated `<style>` tag (`#hr-comp-ai-narrator-css`).
+Draws the subtitle bar and a button that turns commentary off. `container` is required; `narrator`, `speaker` (name tag text), `locale`, `copy` and `onToggle(enabled)` are optional. Returns `element`, `setLine(line)`, `setEnabled(on)`, `clear()` and `destroy()`.
 
-| Option | Required | Description |
-|---|---|---|
-| `container` | Yes | DOM element that hosts the subtitle bar |
-| `narrator` | No | Narrator instance bound to the bar's mute/unmute toggle button |
-| `speaker` | No | Custom speaker badge label (defaults to the localized built-in label) |
-| `locale` | No | UI language (`'zh-Hant'`, `'zh-Hans'`, `'en'`, `'ja'`, `'ko'`; default `'zh-Hant'`) |
-| `copy` | No | Overrides for `{ speaker, live, mute, unmute, mutedHint }` |
-| `onToggle(enabled)` | No | Callback invoked after the player clicks the mute/unmute button |
+`assertNarratorConfigSafe(config)` checks that the settings bind no tool and that the call limit is reasonable. It fits well in a test.
 
-The returned bar exposes `element`, `setLine(line)`, `setEnabled(next)`, `clear()`, and `destroy()`.
+## Errors
 
-### Helpers and constants
+With wrong settings, `createAiNarrator` throws a `TypeError` straight away. The message starts with `ai-narrator:` and names the option.
 
-`assertNarratorConfigSafe(config)` validates that a narrator config has a valid context ID, no `tool` binding, and safe throttle limits. The package also exports `DEFAULT_NARRATOR_OPTIONS`, `DEFAULT_NARRATOR_VOICE` (`'narrative'`), `FORBIDDEN_NARRATOR_KEYS`, and `RESERVED_NARRATOR_VAR_KEYS`.
+When the AI says nothing, the result of `trigger()` has a `skippedReason`. When the text from `localFallback` is used instead, `spoke` is still `true`:
 
-## FAQ
+| Value | Reason |
+|---|---|
+| `disabled` | Commentary is off. |
+| `quota_exhausted` | This match has no calls left. |
+| `cooldown_ms`, `cooldown_turns` | The interval has not passed yet. `trigger()` ignores the interval by default; you only get this with `{ bypassCooldown: false }`. |
+| `busy`, `overlap_dropped` | An AI turn is running, or the previous line is still playing. |
+| `no_context_capability` | The platform cannot make extra AI calls right now. |
+| `aborted` | It was stopped, or the player started a new turn. |
+| `error` | The AI did not reply properly. |
 
-**Does commentary block player actions or cancel a running AI turn?**
-With `official/game-core` `^1.0.6`, `game.ai.narrate` runs without blocking `game.dispatch()` or `game.turn.run()`. `narrator.abort()` only aborts this narrator's own `AbortSignal` and never calls `game.turn.cancel()`, so muting or overlapping commentary cannot interrupt a player turn. (On legacy `game-core` `1.0.4`/`1.0.5`, narration used an exclusive lock; upgrade to `1.0.6` for non-blocking streaming.)
+If commentary never appears and there is no error message either, check the field names that `project` returns first: names such as `answer`, `secret`, `truth`, `definition` and `preset` are not allowed, and automatic commentary that meets one is skipped without showing an error. Use `await narrator.trigger('test')` to see the error.
 
-**What happens if the player starts a new run, restores a save, or switches chats mid-stream?**
-On `route:invalidate`, `dispose`, or `state:change` (`reason: 'restore'`), the narrator synchronously clears queued bursts, timers, and pending streams. Abort and conversation-switch errors are dropped silently without emitting stale `localFallback` lines.
+## Limits and FAQ
 
-**How does it prevent runaway spending in fast or long matches?**
-Every automatic highlight must pass `scoreEvent >= threshold`, `cooldownMs`, `cooldownTurns`, and `maxCallsPerMatch`. Multiple synchronous dispatches in the same tick coalesce to the single highest-scoring event. Players can also mute commentary at any time via `setEnabled(false)`.
+**What data does the AI see?**
+What `project` returns, plus the action log from `game-core`, which holds the seed, command names and arguments. Keep secrets out of command arguments.
 
-**Can commentary change game state, affect replays, or leak hidden card data?**
-No. It never calls `game.dispatch()`, mutates `game.state`, or touches `ctx.rng`. Both `project` output and `extraVars` are scanned to reject private or secret keys (such as lorebooks, presets, regexes, or hidden answers), and `mountNarratorBar` renders with `textContent` only.
+**Why is there still text after I turn commentary off?**
+`setEnabled(false)` only stops the AI calls. Text from `localFallback` still appears. If you do not want it, leave out `localFallback`.
 
-**Why set `"voice": "narrative"` without `"tools"`, and how is usage billed?**
-Commentary only needs plain text output, so omitting `"tools"` lets lightweight models run reliably. All calls go through `official/game-core` (`game.ai.narrate`), follow the card's default model order, and are settled by the platform on actual usage, with spending shown in the host record drawer.
+**The subtitle stopped mid-sentence?**
+A comment that was stopped no longer updates the bar. Call `bar.clear()` to remove it.
+
+**The end-of-match report did not appear?**
+It is skipped while the previous line is still playing. Run `await narrator.abort()` first, then call `trigger('match_end')`.
+
+**Will it block the player?**
+No. When the player starts a new AI turn, the comment being spoken stops. That call still counts toward the limit.

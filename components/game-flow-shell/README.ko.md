@@ -1,119 +1,161 @@
-# 타이틀·일시정지·결과·로딩 화면
+# 타이틀과 결과 화면
 
-이 컴포넌트(`community/game-flow-shell`)는 게임 카드에 꼭 필요한 4개 표준 오버레이 화면을 한 번에 제공해요. 리소스 로딩 바, 타이틀 화면(시작·이어하기·난이도·규칙), 일시정지 메뉴(재개·다시 시작 확인·설정·저장 코드 입출력), 결과 화면(등급·통계 카드·텍스트 전적 복사)을 바로 붙일 수 있어요. 오버레이가 열리면 배경을 자동으로 비활성(`inert`) 처리하고 닫힐 때 키보드 포커스를 돌려주며, 다크·라이트 테마, 모바일·데스크톱 레이아웃, 5개 언어를 기본 지원해요.
+미니 게임에 늘 필요한 네 가지 화면이에요. 타이틀, 일시정지, 결과, 로딩 화면이 있어요. 버튼, 난이도 선택, 플레이 방법 설명, 저장 코드 내보내기와 불러오기, 결과 복사까지 만들어져 있어요.
 
-**언제 쓰나요**: 시작·로딩·일시정지·결과 화면을 매번 직접 만들지 않고 깔끔하게 갖추고 싶은 게임 카드에 잘 맞아요. 플레이 중 44px 상단 바와 컴포넌트 서랍은 `community/game-hud-kit`, 대화 복귀·기능 제한 패널은 `community/game-barrier`, 턴 단계·쿨다운 로직은 `community/game-fsm`을 쓰세요.
+화면만 맡아요. 게임을 어떻게 플레이하고 점수를 매길지, 언제 일시정지할지는 코드에서 정하세요.
 
-![community/game-flow-shell로 렌더링한 타이틀 화면 예제](media/flow-shell-preview.webp)
+**언제 쓰나요**: 시작과 결말이 있는 전체 화면 게임에 알맞아요. 게임 중에 상단 바를 보여주려면 `community/game-hud-kit`을 함께 쓰세요. 채팅만 하는 카드에는 필요 없어요.
 
-*`community/game-flow-shell`로 렌더링한 타이틀 화면 예제*
+![난이도, 플레이 방법, 시작 버튼이 있는, game-flow-shell로 표시한 게임 타이틀 화면](media/cover.webp)
+
+*난이도, 플레이 방법, 시작 버튼이 있는, game-flow-shell로 표시한 게임 타이틀 화면*
 
 ## 설치
+
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
 ```sh
 hearthroom component add community/game-flow-shell --dir my-game
 hearthroom media manifest my-game
 ```
 
-파일은 `assets/components/community/game-flow-shell@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `game-flow-shell`)을 붙여 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
-
 ## 최소 예제
 
-```js
-const { createFlowShell } = await import(url('game-flow-shell'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const shell = createFlowShell({
-  container: stageRoot,
-  game, // 선택: game.save 이어하기·코드 입출력과 game.assets.preload 자동 연결
-  sdk,  // 선택: 플레이어 언어 자동 감지
-  title: '항구 전술',
-  subtitle: '선체가 0이 되기 전에 3웨이브를 막아 내세요',
-  rules: [
-    '내 차례에 스킬을 하나 고르세요',
-    '강력한 스킬은 사용 뒤 턴 쿨다운에 들어가요',
-    '모든 웨이브를 정리하면 클리어예요',
-  ],
-  difficulties: [
-    { id: 'normal', label: '보통' },
-    { id: 'hard', label: '어려움' },
-  ],
-  onStart({ mode, difficulty }) {
-    if (mode === 'new') startNewMatch(difficulty);
-    renderGame();
-  },
-  onRestart() {
-    startNewMatch(shell.difficulty);
-    renderGame();
-  },
-  onPauseChange(paused) {
-    setAudioPaused(paused);
-  },
-  onSaveImport() {
-    renderGame();
-  },
-});
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-game.on('state:change', () => renderGame()); // 저장 복원·코드 불러오기·명령 후 화면 동기화
-
-await shell.loadAssetGroup('boot', { tips: ['팁: 방어막을 올리면 다음 적의 강공격을 막을 수 있어요.'] });
-shell.showTitle();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/game-flow-shell --dir my-game
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `official/game-core`의 `createGame` 인스턴스(선택)예요.
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createFlowShell } = await use('game-flow-shell');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p></p><button data-act="pause" style="min-height:44px">일시정지</button> <button data-act="end" style="min-height:44px">이번 판 끝내기</button>';
+  const score = root.querySelector('p');
+
+  let points = 0;
+  const play = () => {
+    points = Math.ceil(Math.random() * 100);
+    score.textContent = `점수 ${points}`;
+  };
+
+  const shell = createFlowShell({
+    container: root,
+    sdk,
+    title: '등대 방어전',
+    subtitle: '날이 밝을 때까지 지켜라',
+    rules: ['턴마다 두 번 행동할 수 있어요.'],
+    onStart: play,
+    onRestart: play,
+  });
+
+  root.querySelector('[data-act=pause]').onclick = () => shell.openPause();
+  root.querySelector('[data-act=end]').onclick = () => shell.showResult({
+    outcome: 'victory',
+    stats: [{ label: '점수', value: points }],
+  });
+  shell.showTitle();
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 타이틀 화면이 보여요. ‘게임 시작’ 버튼을 누르면 점수가 나오고, ‘일시정지’ 버튼으로 일시정지 메뉴를 열고, ‘이번 판 끝내기’ 버튼을 누르면 결과가 나와서 다시 플레이할 수 있어요.
 
 ## API
 
 ### `createFlowShell(options)`
 
-지정한 컨테이너 안에 오버레이 셸을 마운트하고 동결 컨트롤러 객체를 반환해요.
-
-| 매개변수 | 필수 | 설명 |
+| 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `container` | 예 | 오버레이를 마운트할 컨테이너 요소(`.hr-flow-root`와 오버레이 레이어 추가) |
-| `onStart` | 예 | 시작·새 게임·이어하기 클릭 시 `{ mode: 'new' \| 'continue', difficulty? }`로 호출되는 콜백 |
-| `onRestart` | 예 | 일시정지의 다시 시작 확인 또는 결과 화면의 다시 플레이 클릭 시 호출되는 콜백 |
-| `title` | 아니오 | 타이틀 화면 및 일시정지·결과 보조 제목에 표시할 게임 이름 |
-| `subtitle` | 아니오 | 타이틀 화면 부제목 |
-| `rules` | 아니오 | 규칙 문장 배열(최대 3줄, 타이틀 화면과 일시정지 규칙 패널에 표시) |
-| `difficulties` | 아니오 | 난이도 목록 `[{ id, label }]`(방향키 전환 지원) |
-| `defaultDifficulty` | 아니오 | 기본 선택 난이도 `id`(생략 시 첫 항목) |
-| `game` | 아니오 | `official/game-core` 인스턴스. 저장 슬롯 감지, 자동 복원, 저장 코드 입출력, 에셋 프리로드에 사용 |
-| `sdk` | 아니오 | 카드 SDK. `locale` 생략 시 `sdk.user.get().locale`을 읽음 |
-| `locale` | 아니오 | 표시 언어(`zh-Hant`, `zh-Hans`, `en`, `ja`, `ko`) |
-| `onPauseChange` | 아니오 | 일시정지 열림·닫힘에 맞춰 `(paused: boolean)`을 대칭 호출 |
-| `onOpenSettings` | 아니오 | 지정하면 타이틀·일시정지에 설정 버튼 표시. 호출 전 `.hr-vi`의 `inert`를 해제 |
-| `onSaveImport` | 아니오 | 일시정지 메뉴에서 `game.save.import()`가 성공한 직후 호출되는 콜백 |
-| `canContinue`, `autoRestore`, `confirmRestart`, `showSaveTransfer`, `showBackToTitle`, `copy` | 아니오 | 이어하기 표시, 자동 복원, 다시 시작 확인, 저장 코드 패널, 타이틀 복귀 버튼, 문구 덮어쓰기 옵션 |
+| `container` | 필수 | 화면이 이 요소를 가득 덮어요. 높이가 있어야 해요. |
+| `onStart({ mode, difficulty })` | 필수 | 플레이어가 시작을 누르면 호출돼요. `mode` 값은 `'new'` 또는 `'continue'`예요. 처리가 끝나면 화면이 자동으로 닫혀요. |
+| `onRestart()` | 필수 | 플레이어가 다시 시작이나 다시 플레이를 누르면 호출돼요. |
+| `title`, `subtitle` | 빈칸 | 게임 이름과 부제예요. |
+| `rules` | `[]` | 플레이 방법 설명이에요. 최대 세 개까지 보여줘요. |
+| `difficulties`, `defaultDifficulty` | 없음, 첫 번째 | 난이도: `[{ id, label }]`. |
+| `game` | 없음 | `game-core` 게임이에요. 넘겨야 ‘이어하기’ 버튼과 저장 코드를 쓸 수 있어요. |
+| `sdk`, `locale`, `copy` | 플레이어의 언어 | 화면 언어와 문구예요. `sdk`, `locale` 둘 다 없으면 영어예요. |
+| `canContinue` | 저장 데이터가 있는지 확인 | ‘이어하기’ 버튼을 보여줄지 직접 정할 수 있어요. |
+| `autoRestore` | `true` | ‘이어하기’ 버튼을 누르면 먼저 저장 데이터를 불러와요. |
+| `confirmRestart` | `true` | 다시 시작하기 전에 한 번 물어봐요. |
+| `showSaveTransfer`, `showBackToTitle` | `true` | 저장 코드와 타이틀로 돌아가기를 제공할지 정해요. |
+| `onPauseChange(paused)` | 없음 | 일시정지 메뉴가 열리거나 닫히면 호출돼요. |
+| `onOpenSettings()` | 없음 | 넘겨야 설정 버튼이 나와요. |
+| `onSaveImport()` | 없음 | 저장 코드를 불러온 뒤에 호출돼요. |
 
-### 반환 객체 멤버
-
-| 메서드 / 속성 | 설명 |
+| 멤버 | 설명 |
 |---|---|
-| `showLoading({ tip?, progress? })` | 로딩 화면을 표시하거나 갱신해요(`0..100`, 생략 시 미정 진행 바) |
-| `loadAssetGroup(group, { tips?, tipIntervalMs?, loader?, onLoaded?, waitForRetry? })` | `game.assets.preload(group)` 또는 커스텀 `loader`를 팁 순환·실패 재시도와 함께 실행해요 |
-| `showTitle()` | 타이틀 화면을 열고 `game.save.slots()`에 저장이 있으면 이어하기 버튼을 자동으로 보여 줘요 |
-| `openPause()`, `closePause()` | 일시정지 메뉴를 열고 닫아요(`Escape` 및 배경 클릭 지원) |
-| `showResult({ outcome, headline?, grade?, stats, summary?, shareText? })` | `victory`·`defeat`·`complete` 결과 카드, 평문 요약, 전적 복사, 다시 플레이를 표시해요 |
-| `hideAll()` | 오버레이를 닫고 배경 `inert`와 포커스를 되돌려요 |
-| `setGame(nextGame)` | 새 `game` 인스턴스로 바꿀 때 `shell`을 다시 만들지 않고 바로 재연결해요 |
-| `setLocale(locale)` | 5개 언어를 실시간으로 전환하고 현재 화면을 다시 그려요 |
-| `screen`, `paused`, `difficulty` | 현재 화면(`'none' \| 'loading' \| 'title' \| 'pause' \| 'result'`), 일시정지 여부, 선택 난이도 읽기 전용 속성 |
-| `destroy()` | DOM 노드, 키보드 리스너, 타이머를 모두 정리해요 |
+| `showTitle()` | 타이틀을 보여줘요. |
+| `openPause()`, `closePause()` | 일시정지 메뉴를 열고 닫아요. |
+| `showResult({ outcome, headline, grade, stats, summary, shareText })` | 결과를 보여줘요. `outcome` 값은 필수이며 `'victory'`, `'defeat'`, `'complete'` 중 하나예요. `stats` 형식은 `[{ label, value }]`이고, `shareText` 값이 있어야 복사 버튼이 나와요. |
+| `showLoading({ tip, progress })` | 로딩 화면을 보여줘요. `progress` 값은 0부터 100까지이고, `null` 값은 진행률을 모른다는 뜻이에요. |
+| `await loadAssetGroup(group, options?)` | 에셋 묶음을 불러오면서 진행률을 보여줘요. 옵션은 `tips`, `tipIntervalMs`, `loader(report)`, `onLoaded()`, `waitForRetry`가 있어요. |
+| `hideAll()` | 화면을 닫아요. |
+| `setGame(game)`, `setLocale(locale)` | 게임이나 언어를 바꿔요. |
+| `screen`, `paused`, `difficulty` | 지금 어느 화면인지, 일시정지 상태인지, 어떤 난이도를 골랐는지 알려줘요. |
+| `destroy()` | 제거해요. |
 
-### 스타일 변수와 보조 내보내기
+도우미 함수 `normalizeProgress`, `sanitizeOutcome`, `hasAvailableSave`, `formatResultStats`, `copyPlainText`, `flowLocale`, 그리고 `FLOW_TEXT`, `OUTCOMES`, `FLOW_CSS_VARS`(바꿀 수 있는 색상 변수)도 내보내요.
 
-카드 루트에서 `FLOW_CSS_VARS` 12종(`--hr-flow-bg`, `--hr-flow-backdrop`, `--hr-flow-surface`, `--hr-flow-fg`, `--hr-flow-muted`, `--hr-flow-border`, `--hr-flow-accent`, `--hr-flow-accent-fg`, `--hr-flow-danger`, `--hr-flow-font`, `--hr-flow-radius`, `--hr-flow-top-offset`)을 덮어쓸 수 있으며, 비워 두면 `--chat-*` 다크·라이트 테마를 따라요. `FLOW_TEXT`, `OUTCOMES`, `flowLocale`, `normalizeProgress`, `sanitizeOutcome`, `hasAvailableSave`, `formatResultStats`, `copyPlainText`도 함께 내보내요.
+## 오류 처리
 
-## 자주 묻는 질문
+| 메시지 또는 상황 | 원인과 해결 |
+|---|---|
+| `createFlowShell requires a container element` | 컨테이너가 없어요. 페이지에 이미 있는지 먼저 확인하세요. |
+| `createFlowShell requires an onStart callback`, `… onRestart callback` | 필수 함수가 빠졌어요. |
+| `showResult outcome must be one of victory, defeat, complete` | `outcome` 값을 잘못 썼어요. |
+| `loadAssetGroup` 실패 | 화면에는 ‘다시 불러오기’ 버튼이 나오지만, `await`에서는 바로 오류가 발생해요. `waitForRetry: true` 옵션을 더하면 플레이어의 재시도가 성공할 때까지 기다렸다가 다음으로 넘어가요. |
+| `onStart`, `onRestart`에서 오류 발생 | 오류는 밖으로 던져지지 않고, 화면에 ‘요청을 끝내지 못했어요. 다시 시도해 주세요.’라고 나와요. |
 
-**`onStart`나 `onRestart`에서 새 `createGame` 인스턴스를 만들 때 `shell`도 다시 만들어야 하나요?**
-다시 만들지 말고 `shell.setGame(nextGame)`을 호출하세요. `onStart` 안에서 `shell`을 파기하고 새로 만들면 타이틀 오버레이가 닫히지 않을 수 있어요.
+저장 코드가 틀렸거나 저장 데이터를 찾지 못하면 화면에서 플레이어에게 바로 알려줘요.
 
-**일시정지 메뉴에서 저장 코드를 불러왔다고 떴는데 배경 화면이 그대로예요.**
-`game.save.import()`는 메모리 상태를 갱신하고 `state:change` 이벤트를 보내요. `game.on('state:change', render)`를 구독하거나 `onSaveImport`에 화면 갱신 함수를 넘겨 주세요.
+## 제한과 자주 묻는 질문
 
-**상위 패널이나 `community/virtual-input`과 `Escape` 키가 충돌하지 않나요?**
-충돌하지 않아요. 스타일은 `@layer hr-comp`의 `z-index: 18`(`game-barrier` 20, `game-hud-kit` 서랍 30 아래)에 놓이고, 상위 오버레이가 열려 있으면 `Escape`를 자동으로 양보해요. `community/virtual-input`과 함께 쓸 때는 `onPauseChange: (paused) => input.setEnabled(!paused)`와 `onOpenSettings: () => input.openSettings()`를 넘겨 주세요.
+**일시정지 메뉴를 열었는데 게임이 계속 돌아가나요?**
+`onPauseChange` 안에서 게임을 멈추세요. 타이틀이나 결과를 열 때는 호출되지 않으니 `shell.screen !== 'none'` 조건도 함께 확인하세요.
 
-**결과 화면의 `summary`에 AI 텍스트를 그대로 넣어도 HTML이 실행되지 않나요?**
-네. 모든 규칙, 수치, 요약은 `textContent`로만 렌더링하며 `ctx.rng`나 `game.state`를 건드리지 않아요.
+**Esc 키로 일시정지를 열 수 있나요?**
+Esc 키는 일시정지 메뉴를 닫기만 해요. 키로 열려면 직접 키 입력을 받아 `openPause()` 함수를 호출하세요.
+
+**`onStart`에서 에셋을 불러왔더니 화면이 닫히지 않아요.**
+로딩 화면을 한 번 띄우면 자동으로 닫히지 않아요. 다 불러온 뒤에 `hideAll()` 함수를 호출하세요.
+
+**화면이 나타나지 않아요.**
+컨테이너에 높이가 없거나 `sdk.stage.el()`을 그대로 썼어요. 예제처럼 그 안에 요소를 하나 더 넣고 높이를 지정하세요.

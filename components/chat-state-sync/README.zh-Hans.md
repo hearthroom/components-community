@@ -1,148 +1,213 @@
-# 对话与规则状态同步
+# 聊天状态同步
 
-这个组件（`community/chat-state-sync`）负责把聊天流里的变量和卡片的程序规则账本保持同步，玩家回溯、开分支、重生回复或切换对话时，数值不会错位或打架。组件会自动读取 `variables.json`（卡片的聊天变量区，兼容普通对象与 MVU 格式）、`[status]` 区块（AI 回复里的结构化状态文本）与 `sdk.state` 中的模型字段，同时把血量、道具、任务进度这类确定性数值牢牢锁在程序端。锁定 `revision` 的历史分页读取、单钥匙 64 KiB 存档预算控制与换局写入排空，都由这个组件代管。
+玩家回溯、重新生成、开分支或换对话时，让卡片里的数值跟着回到正确的状态。你先给每个字段指定由谁负责：体力、道具这类由程序改，心情、地点这类由 AI 的回复决定，两边不会互相覆盖。
 
-每个声明的字段只有一位所有者：标成 `'code'` 的字段只能通过程序（`applyOps` 或 `applyCodePatch`）改写，标成 `'model'` 的字段则跟随聊天流更新。AI 回复如果试图偷改 `'code'` 字段，这笔改写会被直接拦截并上报，程序账本不受影响。
+它只管数据，没有画面，也不会调用 AI。
 
-**什么时候用**：适合以聊天为主的文字冒险、跑团或混合卡片——需要 AI 演戏，又要让程序规则（例如搭配 `community/rpg-sheet-kit`）在回溯、重生、开分支时同步还原。要做全页指令驱动的游戏，改用 `official/game-core`；要做视觉小说页面书签，改用 `community/adv-kit`；如果卡片只需要读聊天文字与 `variables.json`、没有确定性规则账本，就不需要这个组件。
+**什么时候用**：在聊天里记录数值、又希望回溯时数值跟着退回去的卡。全页游戏已经用 `official/game-core` 存档的，不需要它。要现成的角色面板，搭配 `community/rpg-sheet-kit`。
 
-![使用 community/chat-state-sync 运行的双轨状态同步示例画面](media/demo-preview.webp)
+![用 chat-state-sync 同步的数值：左边是对话，右边是程序与 AI 各自负责的字段](media/cover.webp)
 
-*使用 `community/chat-state-sync` 运行的双轨状态同步示例画面*
+*用 chat-state-sync 同步的数值：左边是对话，右边是程序与 AI 各自负责的字段*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/chat-state-sync --dir my-game
 hearthroom media manifest my-game
 ```
 
-文件会放在 `assets/components/community/chat-state-sync@<版本>/`。素材清单默认用路径当键名，建议给 `dist/index.mjs` 起个短键名（例如 `chat-state-sync`），以后升级组件就不必改代码。
-
 ## 最小示例
 
-```js
-const { createChatStateSync } = await import(url('chat-state-sync'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const sync = createChatStateSync({
-  sdk: window.sdk,
-  schema: {
-    hp: { owner: 'code', initial: 20, min: 0, max: 20, aliases: ['体力'] },
-    clues: { owner: 'code', initial: () => [] },
-    mood: { owner: 'model', initial: '平静', aliases: ['心情'] },
-    location: { owner: 'model', initial: '古董店大厅', aliases: ['地点'] },
-  },
-  onViolation(v) {
-    console.warn('拦截越权改写：', v.key, v.reason);
-  },
-});
+**1. 新建一张卡，并安装组件。**
 
-sync.onChange((state, meta) => {
-  renderHud(state, meta);
-});
-
-await sync.start();
-
-// 用原子操作改程序字段，加上 idempotencyKey 防止重挂载重复扣血或重复拿道具：
-sync.applyOps([
-  { op: 'add', path: 'hp', delta: -4 },
-  { op: 'push', path: 'clues', value: '铜钥匙', unique: true },
-], { idempotencyKey: 'turn-drawer-trap' });
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/chat-state-sync --dir my-game
 ```
 
-`url(key)` 从卡片的素材清单获取网址。
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
 
-### 搭配 `community/rpg-sheet-kit`
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
 
 ```js
-const { createRpgSheet, parseSheetOpsBlock } = await import(url('rpg-sheet-kit'));
-const { createChatStateSync, createRpgSheetAdapter } = await import(url('chat-state-sync'));
+export async function start({ sdk, use }) {
+  const { createChatStateSync } = await use('chat-state-sync');
+  const sync = createChatStateSync({
+    sdk,
+    schema: {
+      hp: { owner: 'code', initial: 20, min: 0, max: 20 },
+      mood: { owner: 'model', initial: '平静', aliases: ['心情'] },
+    },
+    onWarn: (info) => console.warn(info.code),
+  });
 
-const sheet = createRpgSheet(initialSheetData);
-const sync = createChatStateSync({
-  sdk: window.sdk,
-  adapter: createRpgSheetAdapter(sheet, { field: 'sheet' }),
-  schema: {
-    sheet: { owner: 'code', initial: () => sheet.getSnapshot() },
-    mood: { owner: 'model', initial: '平静', aliases: ['心情'] },
-  },
-});
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<p></p><button style="min-height:44px">受伤 −4</button>';
+  const [view, button] = root.children;
 
-await sync.start();
+  const render = () => {
+    const { hp, mood } = sync.getState();
+    const { status } = sync.getMeta();
+    view.textContent = `体力 ${hp} · 心情 ${mood} · ${status}`;
+    button.disabled = status !== 'ready';
+  };
+  sync.onChange(render);
+  button.onclick = () => sync.applyOps([{ op: 'add', path: 'hp', delta: -4 }]);
 
-const parsed = parseSheetOpsBlock(aiReplyText);
-sync.applyOps([
-  ...parsed.ops,
-  { op: 'item.consume', id: 'tonic', qty: 1 },
-  { op: 'stat.adjust', id: 'san', delta: 6 },
-  { op: 'quest.advanceStep', id: 'cellar' },
-], { idempotencyKey: 'use-tonic-3' });
-
-// 只含公开字段与角色表防剧透摘要（自动略过 private: true 字段）
-const publicSlice = sync.getPublicState();
+  await sync.start();
+  render();
+}
 ```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。AI 回复里有这一段时，心情会改变，体力不会，因为体力由程序负责：
+
+```
+[status]
+心情：开心
+hp: 1
+[/status]
+```
+
+请在角色设定里告诉 AI 每次回复都附上这个区块。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：一行字：体力、心情，以及 `ready`。按“受伤 −4”，体力变成 16；在正式的对话里回溯，体力会跟着退回去。
 
 ## API
 
 ### `createChatStateSync(options)`
 
-创建绑定平台 SDK 与字段所有权表的时间轴状态同步器。
-
-| 参数 | 必填 | 说明 |
+| 选项 | 默认 | 说明 |
 |---|---|---|
-| `sdk` | 是 | 游戏环境提供的 SDK 对象（`sdk.history`、`sdk.save`，可选 `sdk.state`） |
-| `schema` | 是 | 字段所有权表，每个字段声明 `{ owner: 'code' \| 'model', initial, aliases?, min?, max?, private?, syncToState?, validate? }` |
-| `adapter` | 否 | 通过 `createRpgSheetAdapter(sheet, opts?)` 创建的角色表桥接器 |
-| `saveKey` | 否 | 存档桶使用的 `sdk.save` 键名，默认 `DEFAULT_SAVE_KEY`（`'chat_state_sync'`） |
-| `maxBytes` | 否 | 存档桶字节上限，默认 `DEFAULT_MAX_BYTES`（`58000`） |
-| `debounceMs` | 否 | 写入快照的防抖毫秒数 |
-| `statusBlock` | 否 | 自定义 `[status]` 区块解析配置，填 `false` 则停用回复区块解析 |
-| `onViolation` | 否 | 拦截到越权改写（例如 AI 回复试图改写 `'code'` 字段）时的回调 |
+| `sdk` | 无 | 没给就不会同步，也不会存档。 |
+| `schema` | 必填 | 每个字段的设置，见下表。 |
+| `onWarn(info)` | 无 | 发生问题时调用，看 `info.code`。 |
+| `adapter` | 无 | 接上角色面板，用 `createRpgSheetAdapter()` 创建。 |
+| `opHandlers` | `{}` | 自定义的操作：`(draft, op) => { … }`。 |
+| `statusBlock` | `'status'` | 回复里区块的名称，`false` 是不读。 |
+| `modelSourcePriority` | `'state-first'` | 卡片变量和区块都有值时先用谁，另一个是 `'status-first'`。 |
+| `extractModelState(item, current)` | 无 | 用自己的方式从回复读出数值。 |
+| `saveKey` | `'chat_state_sync'` | 存档用的名称。 |
+| `maxBytes` | `58000` | 存档大小上限，最多 65000。 |
+| `keepRecent`、`milestoneEvery`、`maxMilestones` | `12`、`10`、`6` | 每段对话保留最近几个存档点，以及更早的每隔几条留一个、最多几个。 |
+| `debounceMs` | `300` | 改变后多久写入存档。 |
+| `pushCodeToState` | `true` | 要不要把标了 `syncToState` 的字段写回卡片变量。 |
 
-### 返回对象的成员
+`schema` 每个字段：
 
-| 方法 | 说明 |
+| 属性 | 说明 |
 |---|---|
-| `start()` | 先订阅 `sdk.history.onChange` 与 SDK 生命周期事件，再执行首次同步 |
-| `syncNow()` | 锁定 `revision` 读取历史快照，重新对齐程序状态与模型状态 |
-| `getState()` | 获取合并后的程序字段与模型字段副本 |
-| `getCodeState()`、`getModelState()` | 分别只取 `'code'` 或 `'model'` 字段 |
-| `getPublicState()` | 获取防剧透公开投影（略过 `private: true` 字段，有桥接角色表时调用 `sheet.getPublicSummary()`） |
-| `getMeta()` | 获取同步元信息（`status`、`transition`、`revision`、`anchorOrder`、`bucketBytes`、`violationsCount` 等） |
-| `applyOps(ops, opts?)` | 原子执行结构化操作（`set`、`add`／`delta`、`push`、`remove`、`merge`、`delete`、自定义 `opHandlers` 与 `rpg-sheet-kit` 操作），支持 `idempotencyKey` 与 `opOptions` |
-| `applyCodePatch(patch, opts?)` | 直接修补 `'code'` 字段；拒绝 `'model'` 与未声明键名 |
-| `ingestModelState(input)` | 手动导入普通／MVU 对象或含 `[status]` 区块的回复文本 |
-| `checkpoint()`、`flush()` | 立即写入当前检查点，或排空在途的 `sdk.save` 写入 |
-| `onChange(fn)` | 订阅状态或时间轴转换事件，返回取消订阅函数 |
-| `dispose()` | 解除监听并安全排空当前所有权标记 |
+| `owner` | 必填。`'code'` 由程序改，`'model'` 由 AI 回复决定。 |
+| `initial` | 初始值。 |
+| `min`、`max` | 数值范围，超出会自动收回范围内。 |
+| `aliases` | 其他写法，例如 `['心情']`。 |
+| `private` | 不放进 `getPublicState()`。 |
+| `syncToState` | 同步写回卡片变量，让 AI 也看得到。 |
+| `validate(value)` | 自己检查，返回 `true` 才接受。 |
 
-### 独立工具函数
-
-| 导出 | 说明 |
+| 成员 | 说明 |
 |---|---|
-| `defineOwnership(schema)` | 校验单一所有者声明、别名与上下限，并拒绝私有卡片键名（`FORBIDDEN_PRIVATE_KEYS`） |
-| `createRpgSheetAdapter(sheet, { field?, opOptions? })` | `community/rpg-sheet-kit` 零依赖桥接器；整批委派 `sheet.applyOps()` 并提供原子回滚与回溯／分支／重生自动还原 |
-| `applyStateOps(state, ownership, ops, opts?)` | 纯函数原子操作求值器 |
-| `readHistorySnapshot(history, opts?)` | 锁定 `revision` 的 `sdk.history.list` 分页读取器，含提交边界复核与 `HISTORY_STALE`／`HISTORY_LIMIT` 重试 |
-| `createSnapshotStore(opts?)` | 单钥匙、64 KiB 预算内滚动淘汰的快照桶，含序列写入与换局排空 |
-| `parseStatusBlock(text, opts?)`、`extractVariablesData(raw, opts?)` | `[status]` 区块与 `variables.json`（`plain`／`mvu`）解析器 |
+| `await start()` | 开始同步。 |
+| `getState()`、`getCodeState()`、`getModelState()`、`getPublicState()` | 读取当前的值。 |
+| `applyOps(ops, options?)` | 由程序改数值，见下。 |
+| `applyCodePatch(patch)` | 直接指定几个字段的新值。 |
+| `ingestModelState(input)` | 暂时应用 AI 给的值，下一次同步会重新计算。 |
+| `getMeta()` | 状态信息。`status` 是 `'ready'` 才能放心改数值。 |
+| `onChange(fn)` | 值改变时调用，`fn` 收到 `{ state, meta, transition, … }`，返回取消用的函数。 |
+| `await syncNow()`、`checkpoint()`、`await flush()` | 立刻同步、留一个存档点、立刻写入存档。 |
+| `dispose()` | 停用，不会先存档。 |
 
-## 常见问题
+### 改数值
 
-**AI 可以通过 `[status]` 区块或 `variables.json` 偷改 `'code'` 字段吗？**
-不行。所有模型导入路径都会过白名单检查，越权字段会被直接丢弃并通知 `onViolation`，不会动到程序账本。
+`applyOps` 收到一组操作：
 
-**玩家用 `archive.fork()` 开分支时，账本怎么继承母线进度？**
-快照同时以哈希后的 `(conversation, message, contentVersion)` 与内容前缀 `chainHash` 索引。刚开出来的新分支还没有自己的快照时，会自动沿前缀继承母线检查点；而只共享开场白的全新开局不会误承旧局进度。
+| 操作 | 说明 |
+|---|---|
+| `{ op: 'set', path, value }` | 设成某个值。 |
+| `{ op: 'add', path, delta }` | 加减。 |
+| `{ op: 'push', path, value, unique }`、`{ op: 'remove', path, value }` | 向列表加入、从列表移除。 |
+| `{ op: 'merge', path, value }`、`{ op: 'delete', path }` | 合并对象、删除。 |
 
-**玩家回溯或重生最新一轮 AI 回复时会发生什么？**
-回溯会把程序账本还原到目标消息的快照并清掉过期的未来检查点；重生则会先退回上一轮快照，干净撤销作废回复所触发的操作，再吃进新回复的模型字段。
+默认只要有一条不合格，整组都不应用；`{ atomic: false }` 改成只跳过不合格的。给 `idempotencyKey`，同一组操作就不会重复应用。返回 `{ ok, applied, rejected, state }`。
 
-**这个组件会占用多少 `sdk.save` 钥匙和容量？**
-只占 10 把 `sdk.save` 钥匙里的 1 把（默认 `chat_state_sync`），并把整个快照桶压在 `58000` 字节以内（64 KiB 平台上限内）。超预算时优先淘汰最久没玩的旧局，绝不淘汰当前活着的最新节点。
+### 接上角色面板
 
-**它会读取卡片的私有设定，或把原始对话 ID 写进存档吗？**
-不会。私有键名（`definition`、`lorebook`、`worldbook`、`regex`、`systemPrompt`、`secretTruth` 等）一律拒绝；所有对话与消息标识符写入前都会哈希化，且全程零 AI 调用。
+```js
+const adapter = createRpgSheetAdapter(sheet, { field: 'sheet' });
+const sync = createChatStateSync({
+  sdk,
+  adapter,
+  schema: { sheet: { owner: 'code' } },
+});
+```
 
-**为什么脚本要通过素材清单加载？**
-从素材清单加载，同一张游戏卡不管放在站内素材库还是 GitHub 托管都能正常跑。
+`sheet` 是 `rpg-sheet-kit` 的 `createRpgSheet()` 创建的。接上之后，`applyOps` 也接受 `item.add`、`stat.adjust` 这些操作。
+
+其他导出：`defineOwnership`、`applyStateOps`、`readHistorySnapshot`、`createSnapshotStore`、`parseStatusBlock(text, blockName?)`、`extractVariablesData`、`unwrapMvuValue`，以及计算标识符用的小函数。
+
+## 错误处理
+
+`schema` 写错时，创建时会抛出 `TypeError`：
+
+| 消息 | 原因与处理 |
+|---|---|
+| `Field "…" must declare owner as "code" or "model"` | 字段没写 `owner`。 |
+| `Invalid or forbidden schema field key: …` | 名称不能用，例如 `rules`、`truth`、`solution`、`preset`。换一个名字。 |
+| `Alias "…" collides across fields` | 两个字段用了同样的别名。 |
+
+操作失败不抛错，原因在 `rejected[].reason`：`undeclared`（没有这个字段）、`owned_by_model`（这个字段由 AI 负责）、`invalid_value`、`validation_failed`、`unknown_op`。
+
+`onWarn` 常见的 `code`：
+
+| `code` | 原因与处理 |
+|---|---|
+| `OWNERSHIP_VIOLATION` | AI 想改程序负责的字段，或反过来。已经拦下，字段名在 `info.violations`。 |
+| `SNAPSHOT_TOO_LARGE` | 数据太大存不下，减少字段内容。 |
+| `HOST_DENIED` | 平台不允许存档，例如玩家没登录。 |
+| `HISTORY_INVALID`、`HISTORY_LIMIT` | 读不到完整的对话记录，这次没有同步。 |
+
+## 限制与常见问题
+
+**刚打开页面就改数值，为什么又变回去？**
+对话记录还没读完。等 `getMeta().status` 是 `'ready'`，示例里的按钮就是这样做的。
+
+**退到很早以前，数值不对？**
+每段对话只保留最近 12 个存档点，加上更早的几个。退得更远时会用更早的存档点，再早就是初始值。需要更准确时调高 `keepRecent`，但存档会变大。
+
+**关掉画面前要做什么？**
+先 `await sync.flush()`，再 `dispose()`，刚改的数值才不会遗失。
+
+**`min` 和 `max` 什么时候有效？**
+用 `set`、`add` 或 `applyCodePatch` 改整个字段时，以及 AI 给的值。`push`、`merge` 和字段内层的值不会检查。
+
+**心情写成“开心，有点累”，为什么变成别的？**
+逗号和顿号会被当成列表。请 AI 只写一个词，或用 `extractModelState` 自己读。

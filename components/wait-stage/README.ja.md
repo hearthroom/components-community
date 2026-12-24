@@ -1,89 +1,148 @@
-# AI 待機演出・エラー復旧
+# AI の待ち時間画面
 
-`community/wait-stage` は、AI の応答を待つ 2〜30 秒のあいだをフェーズ案内（`preparing` / `summarizing` / `thinking` / `writing`）、3 秒以降の経過秒数、掛け合いセリフのローテーション、クリックできるミニ演出に変える待機ステージです。全画面やオーバーレイ型のカードで生成が失敗したときは、公式の復旧ボタン（再試行・モデル切替・回線切替など）をそのまま画面内に出し、タップ時に `sdk.generation.act` を同期呼び出しします。
+AI の返信を待つ間、指定した場所に待機パネルを表示します。今何をしているか、何秒待ったか、順番に切り替わる短い文、タップして遊べる小さなボタンが並びます。返信に失敗すると、再試行やモデル変更など、プラットフォームが用意するボタンに切り替わります。
 
-待機中の演出と操作はすべてローカルのみで動き、AI を呼ばず `game-core` の状態や乱数にも触れません。配色はライト／ダークテーマに追従し、5 言語（繁・簡・英・日・韓）を内蔵しています。
+メッセージの送信も自動の再試行もしません。短い文と小さなボタンの内容は自分で用意します。
 
-**使いどころ**：通常のチャット欄を覆うビジュアルノベル（ADV）、チャット埋め込みミニゲーム、全画面 AI ゲームで、待機時間を楽しく埋めつつ失敗時の復旧を完結させたいときに適しています。すでに `official/game-core` と `community/game-turn-ux` を使うカードでは、復旧ボタンを自動で `community/game-turn-ux` へ譲って待機演出のみを担当します。待機演出なしで 1 行のターン状態バーだけ欲しい場合は `community/game-turn-ux` だけで十分です。
+**使いどころ**：プレイヤーが AI の返信を待つ、全画面のカードに向いています。`official/game-core` で AI のターンを進めていて、状態を 1 行出せば足りる場合は `community/game-turn-ux` を使ってください。通常のチャット画面にはプラットフォームの待機表示があるので不要です。
 
-![community/wait-stage で描画した AI 待機ステージの画面](media/preview.webp)
+![秒数、短い文、小さなボタンがある、wait-stage で表示した待機画面](media/cover.webp)
 
-*`community/wait-stage` で描画した AI 待機ステージ（要約フェーズの経過秒数・カスタム演出枠・掛け合い・ローカル操作）*
+*秒数、短い文、小さなボタンがある、wait-stage で表示した待機画面*
 
 ## インストール
 
-```sh
-hearthroom component add community/wait-stage --dir my-card
-hearthroom media manifest my-card
-```
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
-2 行目のあと、アセットマニフェストで `dist/index.mjs` に短いキー名（例：`wait-stage`）を割り当ててください。
+```sh
+hearthroom component add community/wait-stage --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 最小サンプル
 
-```js
-const { createWaitStage } = await import(url('wait-stage'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const waitStage = createWaitStage({
-  sdk,
-  banters: {
-    default: ['艦橋で通信を確認中…', 'やかんから湯気が立っています。'],
-    summarizing: ['これまでの章を要約しています。長い物語ほど少し時間がかかります。'],
-  },
-  interactions: [
-    { id: 'cheer', label: '仲間を応援', reply: '仲間が笑顔で手を振ってくれました！' },
-    { id: 'tea', label: 'お茶を淹れる', reply: '温かいお茶が入りました。' },
-  ],
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-const unmount = waitStage.mount(document.querySelector('#wait-slot'), {
-  mode: 'card',
-});
-
-// 任意：送信直後にローカル反応を先出しする場合：
-// waitStage.start('preparing', { preview: '判定成功！艦橋が沸き立っています…', previewMs: 2200 });
-
-// 離脱時の後片付け：
-// unmount(); waitStage.dispose();
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/wait-stage --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createWaitStage } = await use('wait-stage');
+  const waitStage = createWaitStage({
+    sdk,
+    banters: ['暖炉の火がぱちぱちと音を立てています。', '遠くから鐘の音が聞こえます。'],
+    interactions: [{ id: 'tea', label: 'お茶を一杯いれる', reply: 'お茶の香りがゆっくり広がります。' }],
+  });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  waitStage.mount(root);
+
+  const button = document.createElement('button');
+  button.textContent = '8 秒の待ち時間を試す';
+  button.style.minHeight = '44px';
+  button.onclick = () => {
+    waitStage.start('thinking');
+    setTimeout(() => waitStage.stop(), 8000);
+  };
+  root.append(button);
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。実際のカードでは、`sdk` を渡せば AI が返信を始めると自動で現れ、終わると閉じます。`start()` や `stop()` を自分で呼ぶ必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：ボタンが 1 つ表示されます。押すと上に「AI が思考中」が現れ、3 秒後から秒数が表示されます。「お茶を一杯いれる」を押すと返事が一言表示され、8 秒後に閉じます。
 
 ## API
 
 ### `createWaitStage(options)`
 
-待機ステージコントローラを作成し、凍結されたオブジェクトを返します。
+オプションはすべて省略できます。
 
-| オプション | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `sdk` | いいえ | `null` | `sdk.generation.get()` と `generation:phase` / `generation:outcome` / `conversation:switch` / `dispose` を自動購読 |
-| `game` | いいえ | `null` | 任意の `official/game-core` インスタンス。`state` や `rng` に触れず `turn:step` / `turn:done` / `turn:needs-attention` を反映。渡した場合は `recovery: 'auto'` により復旧ボタンを自動で無効化し、`community/game-turn-ux` へ委譲 |
-| `recovery` | いいえ | `'auto'` | 失敗復旧ボタンを `wait-stage` で描画するか：`false` で待機演出のみ；`'auto'` は `game` 指定時または同一ドキュメントに `.hr-turn-bar`（`community/game-turn-ux`）が存在する場合に自動で譲り、二重表示を防ぐ |
-| `locale`、`copy` | いいえ | 自動 | 言語の固定や `WAIT_TEXT` の文言上書き |
-| `elapsedThresholdSec` | いいえ | `3` | 経過秒数を表示し始めるまでの秒数 |
-| `rotateMs` | いいえ | `3800` | 待機セリフを切り替える間隔（ミリ秒） |
-| `banters` | いいえ | `[]` | セリフ配列、またはフェーズ別マップ（`default`、`preparing`、`summarizing`、`thinking`、`writing`） |
-| `interactions` | いいえ | `[]` | 待機中に押せるローカルミニ操作（`{ id, label, reply?, onTap? }`） |
-| `onStateChange(state)` | いいえ | — | フェーズ・秒数・セリフ・操作結果・失敗情報の変化時に呼ばれる |
-| `onInteraction(item, ctx)` | いいえ | — | ミニ操作が押されたときに呼ばれる |
-
-### メソッドとエクスポート
+| オプション | 初期値 | 説明 |
+|---|---|---|
+| `sdk` | なし | AI の開始と終了を知るために使います。`sdk` も `game` も渡さない場合は、`start()` と `stop()` を手動で呼ぶしかありません。 |
+| `game` | なし | `game-core` のゲームです。その AI のターンに合わせて表示します。 |
+| `recovery` | `'auto'` | 失敗時にプラットフォームのボタンを出すかどうかです。`'auto'` では、`game` を渡すと表示しません。 |
+| `banters` | `[]` | 順番に表示する短い文です。`{ default, preparing, summarizing, thinking, writing }` のように段階ごとに分けることもでき、その段階の指定があればそれだけを使います。 |
+| `interactions` | `[]` | 小さなボタン：`{ id, label, reply, onTap }`。`reply` はタップ後の返事で、文字列か関数を指定します。 |
+| `elapsedThresholdSec` | `3` | 何秒待ったら秒数を表示するかです。 |
+| `rotateMs` | `3800` | 短い文を切り替える間隔です。 |
+| `locale`、`copy` | プレイヤーの言語 | 画面の言語と文言です。 |
+| `onStateChange(state)`、`onInteraction(item, ctx)` | なし | 状態が変わったとき、プレイヤーが小さなボタンを押したときに呼ばれます。 |
 
 | メンバー | 説明 |
 |---|---|
-| `mount(container, { mode?, renderSlot? })` | 待機 UI（`'card'` / `'overlay'` / `'bar'`）と任意の演出スロットを描画し、解除関数を返す |
-| `start(phase?, { since?, preview?, previewMs?, actorLabel? })` | 手動で待機状態へ入る（送信直後の先行演出に最適） |
-| `setPhase(phase, since?)` / `stop()` | フェーズ切替または `idle` へ戻して非表示 |
-| `setPreview(text, durationMs?)` | 一定時間だけ先行反応を表示したのちローテーションへ戻す |
-| `setOutcome(outcome)` / `dismissOutcome()` | プラットフォームの失敗復旧カードを表示／閉じる |
-| `nextBanter()` / `triggerInteraction(id)` | 次のセリフへ送る／ローカル操作を実行 |
-| `act(action)` | クリック内で `sdk.generation.act(action)` を同期実行し、拒否コードを分かりやすい文言へ変換 |
-| `getState()` / `dispose()` | 現在状態の取得またはタイマー・購読の解放 |
-| `createWaitStageCore`、`WAIT_PHASES`、`WAIT_TEXT`、`waitLocale`、`phaseCopy`、`mapActionError` | ヘッドレスコアと言語ヘルパー |
+| `mount(container, { mode, renderSlot })` | 待機パネルを描き、取り外し用の関数を返します。`mode` は `'card'`（縦並び）、`'bar'`（横並び）、`'overlay'`（縦並びと影）です。`renderSlot(element, state)` で独自の内容を入れられ、待っている間は 1 秒ごとに呼ばれます。 |
+| `start(phase, options?)`、`stop()` | 手動での表示と、閉じる操作です。段階は `preparing`、`summarizing`、`thinking`、`writing` です。 |
+| `setPhase(phase)`、`setPreview(text, ms)` | 段階の変更と、一言の短時間表示です。 |
+| `setOutcome(outcome)`、`dismissOutcome()` | 失敗画面の表示と、閉じる操作です。 |
+| `nextBanter()`、`triggerInteraction(id)` | 次の文への切り替えと、小さなボタンの作動です。 |
+| `await act(action)` | 失敗画面の操作を実行します。プレイヤーのクリック時に呼び出してください。 |
+| `getState()`、`dispose()` | 現在の状態の取得と、停止です。 |
 
-## よくある質問
+`createWaitStageCore(options)` は画面のない版です。
 
-**`community/game-turn-ux` と併用するとき、復旧ボタンはどちらが出しますか？**
-単一オーナー原則：`official/game-core` と `community/game-turn-ux` を使うカードでは、**失敗復旧ボタンは `community/game-turn-ux`（および `community/game-barrier`）が担当**し、`community/wait-stage` は待機中の演出のみを行います。既定の `recovery: 'auto'` では `{ game }` を渡すか同一画面に `.hr-turn-bar` があると復旧ボタンを自動抑止する（明示的に `recovery: false` も指定可）ため、再試行ボタンが二重に出て 1 分 3 回の上限を消費する事故を防ぎます。`game-core` を使わないメイン会話 ADV カードでは `community/wait-stage` が公式復旧ボタンを担当します。
+## エラー処理
 
-**なぜ復旧ボタンはクリック内で同期的に `sdk.generation.act` を呼ぶ必要があるのですか？**
-プラットフォームはユーザーの直接クリック以外からの `sdk.generation.act` を `UNAUTHORIZED` で拒否します。本コンポーネントは `await` を挟まず同期呼び出しし、実行中の連打も防いで 1 分 3 回の制限を守ります。
+`act()` はエラーを投げません。失敗すると `{ ok: false, code }` を返します。プラットフォームから返された失敗は画面にも表示されますが、`RECOVERY_DISABLED` と `INVALID_ARGS` は戻り値で返るだけです。
+
+| `code` | 原因と対処 |
+|---|---|
+| `BUSY` | 前の操作がまだ終わっていません。 |
+| `NOT_SUPPORTED` | プラットフォームがこの操作を用意していません。 |
+| `RATE_LIMITED` | 押しすぎです。少し待ってからもう一度お試しください。 |
+| `RECOVERY_DISABLED` | `game` を渡したか、`recovery` をオフにしています。プラットフォームのボタンが必要なら `recovery: true` にします。 |
+| `INVALID_ARGS` | 操作が指定されていないか、コンポーネントがすでに停止しています。 |
+
+`mount()` に存在しない要素を渡すと `TypeError` が発生します。`renderSlot` や `onTap` の中のエラーは、そのまま外へ投げられます。
+
+## 制限とよくある質問
+
+**マウントしても何も表示されないのはなぜですか？**
+待つものがないときは非表示です。AI が返信を始めると現れます。
+
+**待機パネルが閉じないのはなぜですか？**
+手動で `start()` した場合は、自分で `stop()` する必要があります。メッセージを送るときは `try { … } finally { waitStage.stop() }` と書けば、送信が止められた場合も閉じます。失敗画面は `dismissOutcome()` で閉じます。
+
+**`'overlay'` が画面を覆わないのはなぜですか？**
+影と重なり順が加わるだけです。ページ全体を覆うには、外側のコンテナに `position: fixed` を指定してください。
+
+**`renderSlot` の内容がどんどん増えるのはなぜですか？**
+1 秒ごとに呼ばれます。要素を追加し続けず、内容を上書きしてください。
+
+**画面を離れるときは何をしますか？**
+`mount` が返した関数を呼び、続けて `dispose()` を呼びます。

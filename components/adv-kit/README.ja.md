@@ -1,108 +1,211 @@
-# ビジュアルノベル進行キット
+# ビジュアルノベルキット
 
-このコンポーネント（`community/adv-kit`）は、ビジュアルノベル系カードで AI の文章のまわりに必要なパーツをまとめて提供します。場面転換のフェードや暗転（場所・日数のキャプション付き）、立ち絵の自動まばたき・口パク、シーンに連動する BGM、プレイヤーが実際に見たページだけを記録するギャラリー、巻き戻し・分岐・複数セーブスロット・読書位置の保持を扱えます。
+ビジュアルノベル作りに使う機能です。場面を切り替えるときのフェードと暗転、まばたきや口パクをする立ち絵、BGM の切り替え、ギャラリーの解放、セーブと巻き戻しがそろっていて、どれも単独で使えます。
 
-文章パーサー、画像素材、テキスト、DOM 描画はカード側で自由に作れます。このキットはタイミング制御、手順の順序、二重カウント防止、古い状態による上書き防止を受け持ちます。
+いつどの絵に切り替えるかを受け持ち、画面の表示はカード側で行います。背景画像、会話ボックス、セーブ画面、画像、音楽は自分で用意します。
 
-**使いどころ**：AI の返答をシーン・セリフ・日時見出しに分解し、背景や立ち絵付きでページ送りするストーリーカードに向いています。巻き戻し、複数セーブ、ギャラリー解放を入れたいときにも役立ちます。コードのルールやスコア・AI の手番を扱うゲームは `official/game-core`、2D/3D キャンバス描画は `official/engine-phaser` か `official/engine-three` を使ってください。
+**使いどころ**：場面や立ち絵、ギャラリーのあるストーリーカードに向いています。AI の返信を一文ずつ進む会話ボックスにするには、`community/beat-pager` を組み合わせます。普通のチャットに画像を 1 枚出したいだけなら必要ありません。
 
-![community/adv-kit で制御するシーン見出し、立ち絵、セーブ・巻き戻しバー](media/preview.webp)
+![adv-kit で場面を切り替える、背景・立ち絵・セリフ付きのビジュアルノベル画面](media/cover.webp)
 
-*`community/adv-kit` で制御するシーン見出し、立ち絵、セーブ・巻き戻しバー*
+*adv-kit で場面を切り替える、背景・立ち絵・セリフ付きのビジュアルノベル画面*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/adv-kit --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core` への依存はなく、すべてのモジュールが 1 本の `dist/index.mjs` にまとまっています。2 行目の実行後、素材マニフェストで `dist/index.mjs` に短いキー名（例：`adv-kit`）を付けてください。
-
 ## 最小サンプル
 
-```js
-const { createSceneTable, createSceneDirector, createMusicBinding, createRewindHost, createGallery } =
-  await import(url('adv-kit'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const table = createSceneTable({
-  backgrounds: { 'cafe@day': url('bg-cafe-day'), 'cafe@night': url('bg-cafe-night'), park: url('bg-park') },
-  places: ['cafe', 'park'],
-});
-const music = createMusicBinding({ scenes: { cafe: 'calm', park: 'bright' } });
-music.connect(() => myPlayerAdapter);          // カード側で用意する { unlock(), music(scene, mix), stop() }
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-const director = createSceneDirector({
-  table,
-  later: (fn, ms) => setTimeout(fn, ms), cancelLater: clearTimeout,
-  paint: (file, ms) => crossfadeBackground(file, ms),
-  veil: (on, ms) => setBlackout(on, ms),
-  card: (text) => showCaption(text),
-  hook: (name, detail) => { if (name === 'scene') music.scene(detail); },
-});
-// パースした返答の各ページで呼び出し：
-director.step({ pre: [{ t: 'head', head: { day: 1, place: 'Cafe', time: '20:00' } }, { t: 'scene', key: 'cafe' }], b: beat },
-  () => renderDialogue(beat));
-
-// ギャラリー：完了したページで実際に表示された画像だけを記録
-const { host, producer } = createRewindHost({ on: (name, cb) => sdk.on(name, cb), isAllowed: (id, actor) => id === 'cg-1' && actor === 'mio' });
-const gallery = createGallery(store, [{ id: 'cg-1', actor: 'mio' }], { key: 'gallery' });  // store: { get(key, fallback), set(key, value) }
-host.on('performed', (e) => gallery.recordPerformed(e, host.getContext()));
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/adv-kit --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createSceneTable, createSceneDirector } = await use('adv-kit');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.cssText = 'position:relative;height:100dvh;color:#fff;transition:background-color .6s';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p id="line" style="padding:24px;font-size:20px"></p>'
+    + '<strong id="caption" style="position:absolute;left:24px;bottom:96px;z-index:2;font-size:28px"></strong>'
+    + '<div id="black" style="position:absolute;inset:0;background:#000;opacity:0;pointer-events:none"></div>'
+    + '<button id="next" style="position:absolute;left:24px;bottom:24px;z-index:3;min-height:44px">次の場面</button>';
+  const [line, caption, black, next] = ['line', 'caption', 'black', 'next'].map((id) => root.querySelector('#' + id));
+
+  const director = createSceneDirector({
+    table: createSceneTable({
+      places: ['cafe', 'park'],
+      backgrounds: { 'cafe@day': '#b5793c', 'cafe@night': '#3b2a55', park: '#2f6b40' },
+    }),
+    paint: (color) => { root.style.backgroundColor = color; },
+    veil: (on, ms) => { black.style.transition = `opacity ${ms}ms`; black.style.opacity = on ? 1 : 0; },
+    card: (text) => { caption.textContent = text || ''; },
+    later: (fn, ms) => setTimeout(fn, ms),
+    cancelLater: (id) => clearTimeout(id),
+  });
+
+  const pages = [
+    { key: 'cafe', place: 'カフェ', time: '14:00', text: '昼下がりのカフェ。客はまばらだ。' },
+    { key: 'cafe', place: 'カフェ', time: '20:00', text: '同じ店。外はもう暗くなっている。' },
+    { key: 'park', place: '公園', time: '21:00', text: 'あなたたちは公園まで歩いてきた。' },
+  ];
+  let i = 0;
+  const show = () => {
+    const page = pages[i++ % pages.length];
+    director.step(
+      { pre: [{ t: 'head', head: { day: 1, place: page.place, time: page.time } }, { t: 'scene', key: page.key }] },
+      () => { line.textContent = page.text; },
+    );
+  };
+  next.onclick = show;
+  show();
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。`paint`、`veil`、`card` は自分で用意する 3 つの関数で、背景を変える、黒幕をかける、場所の名前を出す、という役割です。ここでは背景画像の代わりに色を使っています。画像にするときは、`backgrounds` の値を画像の URL に変え、`paint` で背景画像を設定します。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：茶色の背景と最初の一文が出ます。「次の場面」を押すと、同じ店の背景がゆっくり紫に変わります。もう一度押すと画面が真っ黒になって「公園」と表示され、そのあと緑に明るくなります。
 
 ## API
 
-各コンストラクターは必須ポートが欠けると `TypeError` を投げます。
+### 場面
 
-### シーンとトランジション
-
-| エクスポート | 説明と主なパラメータ |
+| 関数 | 説明 |
 |---|---|
-| `createSceneTable(spec)` | 場所と時間帯（`place@time`、`place`）の背景対応表を作成。必須：`backgrounds`、`places`。任意：`specials`、`alternates`、`timeWords`、`hourOf`（既定 `clockHour`）、`skipOf`、`moodOf` |
-| `createSceneDirector(options)` | 場面転換（初回即時、背景切替 600 ms フェード、場所移動の暗転 500/300/500 ms、日付変更・時間経過の暗転 800/1000/800 ms。モーション軽減や早送り時は自動短縮）とキャプション・フックを進行。必須：`table`、`later`、`cancelLater`、`paint`、`veil`、`card`。任意：`load`、`apply`、`cardText`、`hook`、`reduced`、`fast`、`hidden`、`durations`、`fallbackFile` |
-| `createCoverTransition(options)` | DOM を生成する唯一のパーツ。右下にスキップ表示付きの全画面カバーを追加（クリック、Enter、Space、Esc でスキップ可）。必須：`root`、`label` |
-| `transitionCss(config?)` | `createCoverTransition` 用の CSS 文字列を生成 |
-| `DURATIONS`、`clockHour(text)` | 既定の遷移時間定数と、`HH:MM` から時刻を取り出す既定関数 |
+| `createSceneTable({ places, backgrounds, … })` | 場所と背景を登録します。`backgrounds` の名前は `場所` か `場所@時間帯` で書き、時間帯は `dawn`、`day`、`dusk`、`night` です。`places` は英小文字で書きます。 |
+| `createSceneDirector({ table, paint, veil, card, later, cancelLater, … })` | 場面の切り替え方を決めます。最初の 6 項目は必須です。 |
 
-### 立ち絵と BGM
+`createSceneTable` の省略できる項目：`specials`（特別な場面）、`timeWords`（「夕方」のような時間帯の言葉を読み取ります。例：`[['dusk', /夕方/]]`）、`skipOf`（どの文が時間の経過を表すかを判定します）。
 
-| エクスポート | 説明と主なパラメータ |
+`createSceneDirector` の省略できる項目：`load(file)` は画像を先読みします。`cardText(plan)` はタイトルカードの文字を決めます。`reduced()` と `fast()` が `true` を返すと切り替えが短くなります。`fallbackFile` は最初の背景から見つからないときの代わりの画像です。
+
+`createSceneDirector` が返すオブジェクトのメソッド：`step({ pre, b }, body)` は次の文に進み、文字を出してよいタイミングで `body` を呼びます。`snap()` は切り替えをすぐに完了させます。ほかに `reset()`、`state()`、`detail()`、`dispose()` があります。
+
+| 変わったもの | 切り替え |
 |---|---|
-| `createSpriteDiff(env?)` | 立ち絵 `<img>` の後ろにまばたき・口パク差分を重ねます（既定 2.5–5.5 秒ごとに 110 ms まばたき、発話中 115 ms ごとに口切替）。`{ bind, unbind, talk, dispose, frame }` を返します |
-| `createMusicBinding(options)` | シーン更新を BGM 切替へ変換し、一時割り込み（`overlay`）と初回操作での音声アンロックを管理。必須：`scenes`。`connect(load)` で `{ unlock(), music(scene, mix), stop?() }` を接続 |
+| 場所は同じで、時間帯か背景が違う | そのままフェード、0.6 秒 |
+| 場所が変わる | 暗転して明るくなる、約 1.3 秒。場所の名前を表示 |
+| あとの日付になる、または時間が飛ぶ | 暗転して明るくなる、約 2.6 秒 |
 
-### ギャラリー・切替・巻き戻しセーブ
+### 覆い隠すトランジション
 
-| エクスポート | 説明と主なパラメータ |
+| 関数 | 説明 |
 |---|---|
-| `createGallery(store, allowedEntries, options)` | 閲覧済み CG・イベントを記録（最大 64 件、8192 バイト、小文字 ID）。例外を投げず `status` を返します。`store.set` が Promise を返すときは `recordPerformed` も同じ状態の Promise を返し（失敗時は `'write-error'`）、リストから外れた ID は読み込み時にスキップしつつ保存データに残します。`createRewindHost` の `performed` と連携 |
-| `createSwitch(ports)` | 画面やパネルの切替を管理（`createCoverTransition` 対応、IME 変換中の誤操作を回避）。必須：`has`、`load`、`commit`、`clear` |
-| `createRewindHost(options)` | 現在の会話と返答を追跡し、ページ表示完了時に `performed` を発火。必須：`on`、`isAllowed` |
-| `startIdentitySeed({ archive?, producer, host })` | `archive.list()` に `isCurrent` が 1 件だけあるとき初期会話 ID を設定 |
-| `createViewSync(options)` | 安定した返答キー（`reply-sha256:…` または `opening-sha256:…`）を計算・同期 |
-| `createArchiveSession(host, scope, ports?)` | `save`（タイトル最大 100 文字）、`open`、`start`、`fork`、`rename`、`remove` を 2 段階確認（`prepare` → `confirm`）でクリック内に同期実行 |
-| `createHistoryReader(config)` | 会話履歴を 200 件ずつ（最大 10 万件）読み込み、`reduce` で状態を復元。リビジョン変化時は 1 回再試行 |
-| `logRows(list, parse, { decodeUser, unitOf? })`、`latestOf(list, parse, maxChars?)` | バックログ行とチップ、またはセーブスロット要約（日付・場所・時刻・最後の一文）を生成 |
-| `createSlotMeta(store, options)` | 最大 20 スロットの要約メタデータを管理（場所・時刻は 16 文字、最後の一文は 40 文字で丸め） |
-| `createShardStore(options)` | 長編の進行を最大 6 キーへ分割保存（各 60,000 バイト上限、各周回の最新 8 ターン＋10 ターンごとのチェックポイントを保持）。満杯時は最も古い周回から整理 |
-| `createReadPosition(options)`、`onLeave(doc, win, fn)` | 直近 20 件の返答の閲覧ページを保持（6 秒静止で保存）し、非表示・離脱時に終了処理を実行 |
+| `createCoverTransition({ root, label, … })` | 画面全体を覆い、覆いきったところで中身を差し替えます。`label` は「スキップ」ボタンの文字を返す関数です。`run(kind, commitAction)` で再生します。`kind` が `'fade'` か `'none'` のときはアニメーションしません。 |
+| `transitionCss(config?)` | 覆いの CSS を文字列で返します。自分で `<style>` に入れます。 |
 
-## よくある質問
+### 立ち絵・BGM・ギャラリー
 
-**ストーリーのパーサーは自前で作る必要がありますか？**
-はい。このキットは特定の書式を持たないため、AI の返答をシーン・見出し・ビートへ分解してから `createSceneDirector` や `logRows` に渡してください。
+| 関数 | 説明 |
+|---|---|
+| `createSpriteDiff({ layers })` | 立ち絵に、まばたきと口を開いた画像を重ねます。`bind(el, img, key)` で結び付け、`talk(el, true)` で話し始め、`talk(el, false)` で止めます。 |
+| `createMusicBinding({ scenes, fallback, … })` | 場面のキーを BGM に対応させます。`connect(load)` で自分のプレーヤーをつなぎます。プレーヤーには `unlock()` と `music(scene, mix)` が必要です。 |
+| `createGallery(store, allowedEntries, { key })` | どの画像を解放したかを記録します。`store` には `sdk.save` をそのまま使えます。`allowedEntries` は `[{ id, actor }]` です。 |
+| `createSwitch({ has, load, commit, clear })` | 立ち絵や衣装を切り替えます。続けて切り替えたときは、最後に選んだものになります。 |
 
-**`official/adaptive-music` をそのまま `createMusicBinding` に渡せますか？**
-薄いラッパーを挟んでください。`createMusicBinding` は `{ unlock(), music(scene, mix), stop?() }` を持つプレイヤーを想定しています。
+### セーブと巻き戻し
 
-**ある時間帯の背景画像が欠けているときはどうなりますか？**
-`createSceneDirector` が同じ場所の別時間帯 → その場所の任意画像 → `fallbackFile` の順に自動でフォールバックします。未知のシーンキーは直前のシーンを維持します。
+| 関数 | 説明 |
+|---|---|
+| `createRewindHost({ on, isAllowed, archive })` | 今どの会話のどの文かを覚え、ギャラリーやセーブに使います。 |
+| `createViewSync({ read, producer, getContext })` | 今の画面を `createRewindHost` に渡します。 |
+| `startIdentitySeed({ archive, producer, host })` | ページを開いたときに、今の会話の ID を補います。 |
+| `createArchiveSession(host, { isActive })` | プラットフォームのセーブ操作です：`list()`、`prepare(操作, 対象)`、`confirm(ticket)`。 |
+| `createHistoryReader({ history, reduce })` | 会話の記録をすべて読み、今の進み具合を割り出します。 |
+| `createSlotMeta(store, { key })` | セーブ枠の説明文です：日付、場所、最後の一文。 |
+| `createShardStore({ save, prefix, hash, runOf, turnOf })` | ターンごとの状態を分けて `sdk.save` に保存します。 |
+| `createReadPosition({ store, hash })` | 何文目まで読んだかを覚えます。 |
+| `logRows(list, parse, { decodeUser })`、`latestOf(list, parse)` | 読み返し用の一覧を作ります。最後の一文も見つけられます。 |
+| `onLeave(document, window, fn)` | プレイヤーがページを離れるときに `fn` を呼びます。続けて 2 回呼ばれることがあります。 |
 
-**ストリーミング途中で表示された画像がギャラリーに二重登録されませんか？**
-されません。`createGallery` はページ表示が完了し、会話・世代・返答 ID とキャラクター許可リストがすべて一致したときだけ 1 回記録します。
+ほかに `clockHour(text)`（`20:00` から時を読み取ります）と `DURATIONS`（標準の切り替え時間）もエクスポートしています。
 
-**ギャラリーや履歴読み込み、分割保存でエラーが起きたら止まりますか？**
-止まりません。`createGallery` と `createHistoryReader.refresh()` は例外を投げず状態を返します。`createShardStore` は容量超過時に上限を段階的に下げて（下限 20,000 バイト）再試行し、レート制限時は 5 秒後に再試行して `onWarn` で 1 度通知します。
+### プレイヤーが見た画像をギャラリーに記録する
 
-**セーブ・ロード・新規開始・分岐のあと、画面はどうなりますか？**
-この 4 つはどれもプレイヤーを別の会話へ切り替えます。`save` は今の会話をタイトル付きで保存し、そのコピーで続きを遊びます。`confirm` が返す `status: 'ok'` と、`status: 'stale'` に `settled: 'resolved'` が付いたもの、どちらも成功です。どちらになるかはプラットフォームの応答と切り替えのどちらが先に届くかで決まり、どちらでも `value` にプラットフォームの戻り値が入ります。切り替え後、元のセーブセッションは前の会話に属したままで、以降の呼び出しはすべて `stale` を返し、パネルの表示状態も解除されています。`conversation:switch` の処理で古いセッションを破棄し、パネルを開いたままにするなら表示状態を設定し直してから、新しい `createArchiveSession` を作ってください。切り替えのたびにプラットフォームはカードのステージを閉じて `stage:close` を出すので、同じ処理で `sdk.stage.open()` をもう一度呼んでください。セーブ操作は同時に 1 つだけで、ほかは `BUSY` になります。`BUSY` で断られた呼び出しも 1 分 10 回の枠に数えられます。
+次の順番で登録した画像だけが記録されます。
+
+1. `createRewindHost` で `host` と `producer` を作り、`startIdentitySeed` を呼びます。
+2. `host.on('performed', (event) => gallery.recordPerformed(event, host.getContext()))`。
+3. 一文を表示するときに `createViewSync` の `await captureBeat()` を呼び、`beat` を受け取ります。
+4. 先に `producer.watch(beat, { image, actor, itemId, isVisible })` を呼び、そのあとで画像の `src` を設定します。順番が逆だと記録されません。
+
+## エラー処理
+
+必須の項目が足りないと、作成する関数が `TypeError` を投げます。
+
+| メッセージ | 原因と対処 |
+|---|---|
+| `scene table` | `createSceneTable` に `places` か `backgrounds` がありません。 |
+| `scene director ports` | `createSceneDirector` の必須 6 項目のどれかがありません。 |
+| `transition ports`、`transition:kind`、`transition:commit` | トランジションに `root` か `label` がないか、`run()` の引数が正しくありません。 |
+| `gallery permission entry` | ギャラリーの ID は英小文字で始め、英小文字、数字、ハイフンだけを使います。 |
+| `rewind host ports`、`view sync ports`、`archive session ports` など | その関数の必須項目がそろっていません。 |
+
+セーブの操作はエラーを投げず、`{ status, code }` を返します。
+
+| `code` | 対処 |
+|---|---|
+| `LIMIT_REACHED` | プラットフォームのセーブ枠がいっぱいです。プレイヤーに 1 つ削除してもらいます。 |
+| `BUSY` | 返信を生成中か、前の操作がまだ終わっていません。少し待ってから押します。 |
+| `RATE_LIMITED` | 操作が多すぎます。しばらくしてからやり直します。 |
+| `INVALID_TARGET` | 開く、名前を変える、削除する前に `list()` を呼びます。 |
+
+## 制限とよくある質問
+
+**場所を変えたあと、画面が黒いままです。**
+`cancelLater` は `(id) => clearTimeout(id)` と書きます。`clearTimeout` をそのまま渡すと、ブラウザーが実行を拒否します。
+
+**同じ場所に昼と夜の画像があるのに、いつも同じものが出ます。**
+時間帯なしの背景（例：`cafe`）があると、そちらが優先されます。`cafe@day` と `cafe@night` だけを登録してください。
+
+**背景画像が見つからないとどうなりますか？**
+今の背景のままになります。`fallbackFile` が使われるのは、最初の 1 枚から見つからないときだけです。
+
+**プレイヤーが「視差効果を減らす」などの設定をしていると、切り替えは短くなりますか？**
+`reduced: () => matchMedia('(prefers-reduced-motion: reduce)').matches` を自分で渡す必要があります。`createCoverTransition` のトランジションは自動で対応します。
+
+**`createShardStore` はセーブキーをいくつ使いますか？**
+標準では 6 個です。1 枚のカードで使えるのは 10 個までで、ほかのコンポーネントも使うので、先に数えておいてください。
+
+**離れるときは何をしますか？**
+`dispose()` があるオブジェクトは、すべて呼び出します。`createShardStore` と `createReadPosition` は、離れる前に `flush()` を呼びます。

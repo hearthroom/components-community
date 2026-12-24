@@ -1,108 +1,211 @@
-# 视觉小说剧情套件
+# 视觉小说套件
 
-这个组件（`community/adv-kit`）提供视觉小说与剧情卡围绕 AI 文字所需的常用零件：换场景时的淡入淡出和黑幕转场（附地点 / 天数标题卡）、角色立绘自动眨眼和说话动嘴、跟场景切换的背景音乐、只在玩家真的看过那一页后才记录的图鉴，以及回溯、分支、多槽位存档和阅读位置记忆。
+做视觉小说要用的功能：换场景时的淡入与黑幕、会眨眼说话的立绘、配乐切换、图鉴解锁，以及存档与回溯。每一项都能单独使用。
 
-剧情解析器、图片素材、对话文字和画面绘制都由你的卡片自己掌控；这套工具帮你管好转场节奏、步骤顺序、防重复计算，以及避免过时状态覆盖。
+它负责决定何时换哪张图，画面由你的卡片呈现。背景图、对话框、存档画面、图片和音乐要自己准备。
 
-**什么时候用**：适合把 AI 回复解析成场景、对话行和时间地点标头，逐页搭配背景与立绘呈现的剧情卡，特别是需要回溯、多槽位存档或图鉴解锁的作品。要做有代码规则、分数或 AI 走棋的游戏，改用 `official/game-core`；要用 2D 或 3D 画布引擎，改用 `official/engine-phaser` 或 `official/engine-three`。
+**什么时候用**：有场景、立绘或图鉴的剧情卡。要把 AI 回复变成一句一句的对话框，搭配 `community/beat-pager`。只想在普通聊天里放一张图时，不需要它。
 
-![由 community/adv-kit 驱动的场景标题卡、角色立绘与回溯存档栏](media/preview.webp)
+![用 adv-kit 切换场景的视觉小说画面，有背景、立绘与对话](media/cover.webp)
 
-*由 `community/adv-kit` 驱动的场景标题卡、角色立绘与回溯存档栏*
+*用 adv-kit 切换场景的视觉小说画面，有背景、立绘与对话*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/adv-kit --dir my-game
 hearthroom media manifest my-game
 ```
 
-这个组件不依赖 `official/game-core`，所有模块已打包成单个 `dist/index.mjs`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `adv-kit`），方便在代码里引用。
-
 ## 最小示例
 
-```js
-const { createSceneTable, createSceneDirector, createMusicBinding, createRewindHost, createGallery } =
-  await import(url('adv-kit'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const table = createSceneTable({
-  backgrounds: { 'cafe@day': url('bg-cafe-day'), 'cafe@night': url('bg-cafe-night'), park: url('bg-park') },
-  places: ['cafe', 'park'],
-});
-const music = createMusicBinding({ scenes: { cafe: 'calm', park: 'bright' } });
-music.connect(() => myPlayerAdapter);          // 卡片自写的 { unlock(), music(scene, mix), stop() }
+**1. 新建一张卡，并安装组件。**
 
-const director = createSceneDirector({
-  table,
-  later: (fn, ms) => setTimeout(fn, ms), cancelLater: clearTimeout,
-  paint: (file, ms) => crossfadeBackground(file, ms),
-  veil: (on, ms) => setBlackout(on, ms),
-  card: (text) => showCaption(text),
-  hook: (name, detail) => { if (name === 'scene') music.scene(detail); },
-});
-// 针对解析后的每一页剧情调用：
-director.step({ pre: [{ t: 'head', head: { day: 1, place: 'Cafe', time: '20:00' } }, { t: 'scene', key: 'cafe' }], b: beat },
-  () => renderDialogue(beat));
-
-// 图鉴：只在该页完成显示后记录玩家真的看过的图片
-const { host, producer } = createRewindHost({ on: (name, cb) => sdk.on(name, cb), isAllowed: (id, actor) => id === 'cg-1' && actor === 'mio' });
-const gallery = createGallery(store, [{ id: 'cg-1', actor: 'mio' }], { key: 'gallery' });  // store: { get(key, fallback), set(key, value) }
-host.on('performed', (e) => gallery.recordPerformed(e, host.getContext()));
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/adv-kit --dir my-game
 ```
+
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createSceneTable, createSceneDirector } = await use('adv-kit');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.cssText = 'position:relative;height:100dvh;color:#fff;transition:background-color .6s';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p id="line" style="padding:24px;font-size:20px"></p>'
+    + '<strong id="caption" style="position:absolute;left:24px;bottom:96px;z-index:2;font-size:28px"></strong>'
+    + '<div id="black" style="position:absolute;inset:0;background:#000;opacity:0;pointer-events:none"></div>'
+    + '<button id="next" style="position:absolute;left:24px;bottom:24px;z-index:3;min-height:44px">下一幕</button>';
+  const [line, caption, black, next] = ['line', 'caption', 'black', 'next'].map((id) => root.querySelector('#' + id));
+
+  const director = createSceneDirector({
+    table: createSceneTable({
+      places: ['cafe', 'park'],
+      backgrounds: { 'cafe@day': '#b5793c', 'cafe@night': '#3b2a55', park: '#2f6b40' },
+    }),
+    paint: (color) => { root.style.backgroundColor = color; },
+    veil: (on, ms) => { black.style.transition = `opacity ${ms}ms`; black.style.opacity = on ? 1 : 0; },
+    card: (text) => { caption.textContent = text || ''; },
+    later: (fn, ms) => setTimeout(fn, ms),
+    cancelLater: (id) => clearTimeout(id),
+  });
+
+  const pages = [
+    { key: 'cafe', place: '咖啡馆', time: '14:00', text: '午后的咖啡馆，客人不多。' },
+    { key: 'cafe', place: '咖啡馆', time: '20:00', text: '同一家店，天已经黑了。' },
+    { key: 'park', place: '公园', time: '21:00', text: '你们走到公园。' },
+  ];
+  let i = 0;
+  const show = () => {
+    const page = pages[i++ % pages.length];
+    director.step(
+      { pre: [{ t: 'head', head: { day: 1, place: page.place, time: page.time } }, { t: 'scene', key: page.key }] },
+      () => { line.textContent = page.text; },
+    );
+  };
+  next.onclick = show;
+  show();
+}
+```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。`paint`、`veil`、`card` 是你要提供的三个函数：换背景、盖上黑幕、显示地点名称。这里用颜色代替背景图，换成图片时，把 `backgrounds` 的值改成图片文件的网址，再在 `paint` 里设置背景图。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：棕色背景和第一句话。按“下一幕”，同一家店的背景淡成紫色；再按一次，画面先全黑并显示“公园”，再亮成绿色。
 
 ## API
 
-所有构造函数在缺少必填参数时都会抛出 `TypeError`。
+### 场景
 
-### 场景与转场
-
-| 导出 | 说明与重点参数 |
+| 函数 | 说明 |
 |---|---|
-| `createSceneTable(spec)` | 创建地点和时段（如 `place@time`、`place`）对应的背景表。必填 `backgrounds`、`places`；选填 `specials`、`alternates`、`timeWords`、`hourOf`（默认 `clockHour`）、`skipOf`、`moodOf` |
-| `createSceneDirector(options)` | 编排换景动画（首景直切、换背景 600 ms 淡入淡出、换地点黑幕 500/300/500 ms、换日或跳时黑幕 800/1000/800 ms，开启减少动态或快进时自动缩短）并触发音乐和标题卡。必填 `table`、`later`、`cancelLater`、`paint`、`veil`、`card`；选填 `load`、`apply`、`cardText`、`hook`、`reduced`、`fast`、`hidden`、`durations`、`fallbackFile` |
-| `createCoverTransition(options)` | 唯一会创建 DOM 的转场零件：加入带右下角“跳过”按钮的全页遮罩（支持点击、Enter、Space、Esc 跳过）。必填 `root`、`label`；选填 `prefix`、`coverMs`、`revealMs`、`instant`、`media` |
-| `transitionCss(config?)` | 生成 `createCoverTransition` 搭配使用的 CSS 字符串 |
-| `DURATIONS`、`clockHour(text)` | 默认转场时间常量，以及从文字提取 `HH:MM` 小时数的默认函数 |
+| `createSceneTable({ places, backgrounds, … })` | 登记有哪些地点和背景。`backgrounds` 的名称写成 `地点` 或 `地点@时段`，时段是 `dawn`、`day`、`dusk`、`night`。`places` 用小写英文。 |
+| `createSceneDirector({ table, paint, veil, card, later, cancelLater, … })` | 决定怎么换场景。前六项必填。 |
 
-### 立绘与场景配乐
+`createSceneTable` 选填：`specials`（特殊场景）、`timeWords`（能识别“傍晚”这类中文时段，例如 `[['dusk', /傍晚/]]`）、`skipOf`（判断哪一句代表时间跳过）。
 
-| 导出 | 说明与重点参数 |
+`createSceneDirector` 选填：`load(file)` 预先加载图片、`cardText(plan)` 决定标题卡写什么、`reduced()` 和 `fast()` 返回 `true` 时缩短转场、`fallbackFile` 是第一张背景就找不到时的替代图。
+
+`createSceneDirector` 返回对象的方法：`step({ pre, b }, body)` 换到下一句，`body` 在适合显示文字时调用；`snap()` 立刻完成转场；`reset()`、`state()`、`detail()`、`dispose()`。
+
+| 换了什么 | 转场 |
 |---|---|
-| `createSpriteDiff(env?)` | 在卡片的立绘 `<img>` 后叠加眨眼和说话差分图（默认每 2.5–5.5 秒眨眼 110 ms、说话每 115 ms 切换嘴型）。返回 `{ bind, unbind, talk, dispose, frame }` |
-| `createMusicBinding(options)` | 把场景变化转成配乐切换，支持临时插播（`overlay`）和首次点击 / 按键解锁音效。必填 `scenes`；通过 `connect(load)` 接上卡片提供的 `{ unlock(), music(scene, mix), stop?() }` |
+| 同一地点，时段或背景不同 | 直接淡入，0.6 秒 |
+| 换地点 | 变黑再亮，约 1.3 秒，并显示地点名称 |
+| 换到更晚的日期，或时间跳过 | 变黑再亮，约 2.6 秒 |
 
-### 图鉴、切换与回溯存档
+### 遮罩转场
 
-| 导出 | 说明与重点参数 |
+| 函数 | 说明 |
 |---|---|
-| `createGallery(store, allowedEntries, options)` | 记录玩家看过的 CG 或事件（上限 64 项、8192 字节，ID 限小写字母数字和连字符），以 `status` 回报结果不抛异常；`store.set` 返回 Promise 时 `recordPerformed` 也会返回 Promise（失败为 `'write-error'`），已不在列表的 ID 读取时略过不计但仍保留在存档。搭配 `createRewindHost` 的 `performed` 事件使用 |
-| `createSwitch(ports)` | 管理画面或面板切换（可接 `createCoverTransition`），并在输入法组字期间避开误触。必填 `has`、`load`、`commit`、`clear` |
-| `createRewindHost(options)` | 追踪当前对话和回复，并在页面完成显示时发出 `performed` 事件。必填 `on`、`isAllowed`；选填 `archive`、`copySnapshot`、`snapshotModes`、`onError` |
-| `startIdentitySeed({ archive?, producer, host })` | 当 `archive.list()` 恰有一条 `isCurrent` 时，自动填入初始对话 ID |
-| `createViewSync(options)` | 计算并同步当前回复的稳定标识键（`reply-sha256:…` 或 `opening-sha256:…`） |
-| `createArchiveSession(host, scope, ports?)` | 以两段式确认（`prepare` → `confirm`）执行存档槽的 `save`（标题上限 100 字）、`open`、`start`、`fork`、`rename`、`remove`，保证同步留在点击事件内 |
-| `createHistoryReader(config)` | 分页读取对话历史（每次 200 条、上限 10 万条）并通过 `reduce` 还原进度，支持版本变动重试 |
-| `logRows(list, parse, { decodeUser, unitOf? })`、`latestOf(list, parse, maxChars?)` | 把历史记录转成回顾列表（含分组标签）或存档摘要（日期、地点、时间、最后一句） |
-| `createSlotMeta(store, options)` | 管理最多 20 个存档槽的摘要信息（地点 / 时间截断至 16 字、最后一句 40 字） |
-| `createShardStore(options)` | 把长篇进度分片存进最多 6 个键（每片上限 60,000 字节，每轮留最新 8 回合与每 10 回合检查点），满载时先裁剪最久没玩的轮次 |
-| `createReadPosition(options)`、`onLeave(doc, win, fn)` | 记住最近 20 条回复的阅读页数（静止 6 秒写入），以及在页面隐藏或离开时执行收尾 |
+| `createCoverTransition({ root, label, … })` | 用整片遮罩盖住画面，盖满时换内容。`label` 是函数，返回“跳过”按钮的文字。用 `run(kind, commitAction)` 播放。`kind` 是 `'fade'` 或 `'none'` 时不播动画。 |
+| `transitionCss(config?)` | 返回遮罩的 CSS 文字，要自己放进 `<style>`。 |
 
-## 常见问题
+### 立绘、配乐与图鉴
 
-**需要自己写剧本解析器吗？**
-需要。这个组件不绑定特定文字格式，卡片要把 AI 回复解析成场景、时间地点标头和对话段落（beats），再交给 `createSceneDirector` 和 `logRows`。
+| 函数 | 说明 |
+|---|---|
+| `createSpriteDiff({ layers })` | 在立绘上叠眨眼与张嘴的图。`bind(el, img, key)` 绑定，`talk(el, true)` 开始说话、`talk(el, false)` 停止。 |
+| `createMusicBinding({ scenes, fallback, … })` | 场景代号对应到配乐。`connect(load)` 接上你的播放器，播放器要有 `unlock()` 和 `music(scene, mix)`。 |
+| `createGallery(store, allowedEntries, { key })` | 记录解锁了哪些图。`store` 可以直接用 `sdk.save`，`allowedEntries` 是 `[{ id, actor }]`。 |
+| `createSwitch({ has, load, commit, clear })` | 换立绘或服装。连续切换时以最后选的为准。 |
 
-**可以直接把 `official/adaptive-music` 传给 `createMusicBinding` 吗？**
-需要先写一层小包装。`createMusicBinding` 预期播放器有 `{ unlock(), music(scene, mix), stop?() }` 方法，把音乐引擎对应到这几个方法即可。
+### 存档与回溯
 
-**背景少了某个时段的图（例如只有白天、没有夜晚）会怎样？**
-`createSceneDirector` 会自动回退：先找同一地点的其他时段，再找该地点的任意背景图，最后才退到 `fallbackFile`。遇到未知的场景键时，会维持上一个场景。
+| 函数 | 说明 |
+|---|---|
+| `createRewindHost({ on, isAllowed, archive })` | 记住当前是哪段对话、哪一句，供图鉴与存档使用。 |
+| `createViewSync({ read, producer, getContext })` | 把当前画面交给 `createRewindHost`。 |
+| `startIdentitySeed({ archive, producer, host })` | 打开页面时补上当前对话的编号。 |
+| `createArchiveSession(host, { isActive })` | 平台存档的操作：`list()`、`prepare(动作, 对象)`、`confirm(ticket)`。 |
+| `createHistoryReader({ history, reduce })` | 读完整段对话记录，算出当前进度。 |
+| `createSlotMeta(store, { key })` | 存档格的说明文字：日期、地点、最后一句。 |
+| `createShardStore({ save, prefix, hash, runOf, turnOf })` | 把每回合的状态分散存进 `sdk.save`。 |
+| `createReadPosition({ store, hash })` | 记住读到第几句。 |
+| `logRows(list, parse, { decodeUser })`、`latestOf(list, parse)` | 生成回顾列表、找出最后一句。 |
+| `onLeave(document, window, fn)` | 玩家离开页面时调用 `fn`，可能连续调用两次。 |
 
-**玩家还在流式输出时看到的图片，会被重复或提前记进图鉴吗？**
-不会。`createGallery` 只在该页完成显示，且对话、世代和回复 ID 都吻合、又符合该角色允许列表时才记录一次。
+另外导出 `clockHour(text)`（读出 `20:00` 的小时）与 `DURATIONS`（默认的转场时间）。
 
-**图鉴、历史扫描或分片存档出错时会中断游戏吗？**
-不会。`createGallery` 和 `createHistoryReader.refresh()` 都不会抛出异常，而是返回状态供卡片处理；`createShardStore` 遇到容量上限会自动缩减每片上限（最低 20,000 字节）并重试，遇到频率限制会于 5 秒后重试，并通过 `onWarn` 提醒一次。
+### 让图鉴记录玩家看过的图
 
-**存档、读档、开新档或分叉之后，画面会怎样？**
-这四个动作都会把玩家切换到另一段对话：`save` 把当前这段以标题存起来，再在副本里接着玩。`confirm` 返回 `status: 'ok'`，或返回 `status: 'stale'` 加 `settled: 'resolved'`，两种都算成功；拿到哪一种，看平台的返回和切换事件谁先到，两种的 `value` 都是平台的返回值。切换之后，原来的存档会话仍属于上一段对话，之后每次调用都返回 `stale`，面板标记也已被清除。请在 `conversation:switch` 的处理里结束旧的会话；面板如果还开着，就重新设置面板标记，再创建新的 `createArchiveSession`。平台每次切换也会关闭卡片舞台并发出 `stage:close`，请在同一个处理里再调用一次 `sdk.stage.open()`。存档动作一次只能进行一个，其余会收到 `BUSY`，而被 `BUSY` 拦下的调用也计入每分钟 10 次。
+图片要照这个顺序登记，才会记录：
+
+1. `createRewindHost` 创建 `host` 和 `producer`，再调用 `startIdentitySeed`。
+2. `host.on('performed', (event) => gallery.recordPerformed(event, host.getContext()))`。
+3. 显示一句时调用 `createViewSync` 的 `await captureBeat()`，拿到 `beat`。
+4. 先调用 `producer.watch(beat, { image, actor, itemId, isVisible })`，再设置图片的 `src`。顺序反过来就不会记录。
+
+## 错误处理
+
+必填的项目没给时，创建函数会抛出 `TypeError`：
+
+| 消息 | 原因与处理 |
+|---|---|
+| `scene table` | `createSceneTable` 少了 `places` 或 `backgrounds`。 |
+| `scene director ports` | `createSceneDirector` 六个必填项目少了一个。 |
+| `transition ports`、`transition:kind`、`transition:commit` | 遮罩转场少了 `root`、`label`，或 `run()` 的参数不对。 |
+| `gallery permission entry` | 图鉴代号要用小写英文开头，只能有小写英文、数字和连字符。 |
+| `rewind host ports`、`view sync ports`、`archive session ports` 等 | 那个函数的必填项目没给齐。 |
+
+存档操作不抛错，会返回 `{ status, code }`：
+
+| `code` | 处理 |
+|---|---|
+| `LIMIT_REACHED` | 平台存档格满了，请玩家删掉一格。 |
+| `BUSY` | 回复还在生成，或上一个动作还没完成。等一下再按。 |
+| `RATE_LIMITED` | 操作太频繁，稍后再试。 |
+| `INVALID_TARGET` | 打开、改名、删除之前要先调用 `list()`。 |
+
+## 限制与常见问题
+
+**换地点后画面一直是黑的？**
+`cancelLater` 要写成 `(id) => clearTimeout(id)`，不能直接传 `clearTimeout`，浏览器会拒绝执行。
+
+**同一地点有白天和晚上的图，为什么一直显示同一张？**
+有不带时段的背景（例如 `cafe`）时，会优先用它。改成只登记 `cafe@day` 和 `cafe@night`。
+
+**找不到背景图会怎样？**
+维持当前的背景。只有第一张就找不到时，才会用 `fallbackFile`。
+
+**玩家开了“减少动态”，转场会变短吗？**
+要自己传 `reduced: () => matchMedia('(prefers-reduced-motion: reduce)').matches`。遮罩转场 `createCoverTransition` 会自动处理。
+
+**`createShardStore` 用了几个存档键？**
+默认 6 个。每张卡最多 10 个，其他组件也要用，请先算好。
+
+**离开时要做什么？**
+有 `dispose()` 的对象，离开时都要调用它。`createShardStore` 和 `createReadPosition` 在离开前先调用 `flush()`。

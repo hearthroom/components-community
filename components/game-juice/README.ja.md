@@ -1,138 +1,151 @@
-# ゲーム手触り・演出キット
+# ヒット演出
 
-このコンポーネント（`community/game-juice`）は、スコア変化や衝突に手応えのある演出を加えます。画面シェイク、ヒットストップ（命中した瞬間に数十ミリ秒だけ画面の動きを止めて重みを出す演出）、被弾フラッシュ、オブジェクトプール式のフローティング数値、ボタンの弾むパンチ演出、トゥイーンを画像素材なしで利用できます。DOM、Canvas 2D、Phaser、Three.js に対応し、15 種のプリセットは `community/sfx-synth` や `community/particle-fx` と同じフレームで連動します。
+打撃、アイテム入手、クリアの手応えを強くします。画面の揺れ、命中の瞬間の一時停止、光、浮かぶ数字、ボタンの弾みです。`crit` のように名前を指定すると、ひとそろいの効果をまとめて再生します。
 
-すべての演出は表示層だけで完結し、`official/game-core` の `ctx.rng` や `game.state` には一切触れません。OS の視覚効果軽減設定にも自動で追従します。
+音は鳴らさず、粒子も描きません。一緒に出すには、`community/sfx-synth` と `community/particle-fx` を渡してください。
 
-**使いどころ**：DOM、Canvas 2D、Phaser、Three.js のゲームに画面揺れ、ヒットストップ、フラッシュ、ダメージや得点のポップ表示、ボタンの弾み演出を入れたいときに向いています。物理演算やカメラ追従には `official/engine-phaser` または `official/engine-three`、全画面のシーン切り替えには `community/adv-kit`、効果音の生成そのものには `community/sfx-synth` を使ってください。
+**使いどころ**：打撃、得点、レベルアップがあるゲームに向いています。Web ページ、Phaser、Three.js で使えます。文章だけのカードには必要ありません。
 
-![community/game-juice による画面シェイク・ヒットフラッシュ・フローティング数値の演出](media/preview.webp)
+![game-juice で再生したクリティカルの効果。光と浮かぶ数字と拡大](media/cover.webp)
 
-*`community/game-juice` による画面シェイク・ヒットフラッシュ・フローティング数値の演出*
+*game-juice で再生したクリティカルの効果。光と浮かぶ数字と拡大*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/game-juice --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core` への依存はありません。2 行目を実行したあと、素材マニフェストで `dist/index.mjs` に短いキー名（`game-juice` など）を付けてください。
-
 ## 最小サンプル
 
-```js
-const { createJuice } = await import(url('game-juice'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const juice = createJuice({
-  container: playArea,  // フローティング文字レイヤーの配置先
-  shakeTarget: host,    // 任意：applyShake() で揺らす DOM 要素
-  sfx,                  // 任意：community/sfx-synth インスタンス
-  particles: fx,        // 任意：community/particle-fx インスタンス
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-// 同じフレームで揺れ・発光・ポップ文字・パーティクル・効果音を同時再生：
-juice.cue('pickup', { x: 180, y: 220, text: '+30', punchTarget: scoreEl });
-juice.cue('hurt', { x: 180, y: 220, text: 'BUMP', flashTarget: playArea });
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/game-juice --dir my-game
 ```
 
-### 各レンダラーへの接続
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
 
 ```js
-// 1. DOM ゲーム（autoLoop: true にすると待機中は自動スリープ）
-const domJuice = createJuice({ container: root, shakeTarget: boardEl, autoLoop: true, sfx });
-domJuice.cue('stamp', { x: 160, y: 120, text: '許可', punchTarget: stampBtn });
+export async function start({ sdk, use }) {
+  const { createJuice } = await use('game-juice');
 
-// 2. Canvas 2D ループ
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-ctx.save();
-ctx.translate(off.x, off.y);
-ctx.rotate((off.angleDeg * Math.PI) / 180);
-drawScene(dt);
-ctx.restore();
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;display:grid;place-items:center;background:#1d2438">'
+    + '<button style="width:160px;height:160px;border-radius:24px;font-size:24px">叩く</button></div>';
+  const field = root.firstChild;
+  const target = field.firstChild;
 
-// 3. Phaser シーン update(time, delta)
-const dt = juice.step(delta);
-const off = juice.shakeOffset();
-this.cameras.main.setScroll(off.x, off.y);
-this.cameras.main.setRotation((off.angleDeg * Math.PI) / 180);
-fx.step(dt);
-
-// 4. Three.js tick(rawDtMs)
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-camera.position.set(baseX + off.x * 0.02, baseY + off.y * 0.02, baseZ);
-camera.rotation.z = (off.angleDeg * Math.PI) / 180;
-fx.step(dt);
+  const juice = createJuice({ container: field, shakeTarget: field, autoLoop: true });
+  target.onclick = () => juice.cue('crit', {
+    text: '-42',
+    x: field.clientWidth / 2,
+    y: field.clientHeight / 2 - 100,
+    flashTarget: target,
+    punchTarget: target,
+  });
+}
 ```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。`autoLoop: true` にすると、アニメーションを自分で動かします。すでにゲームループがある場合はこれを外し、毎フレーム `juice.step(ミリ秒)` を呼びます。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：暗い領域の中央に大きなボタンがあります。押すと画面が揺れ、ボタンが光って大きくなり、上に「-42」が浮かびます。
 
 ## API
 
 ### `createJuice(options)`
 
-演出コントローラーを作成します。
+オプションはすべて省略できます。
 
-| パラメータ | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `container` | いいえ | `null` | プール式のフローティング文字レイヤーを載せる要素 |
-| `shakeTarget` | いいえ | `null` | `applyShake()` が既定で変形を適用する DOM 要素 |
-| `reducedMotion` | いいえ | `'auto'` | `'auto'` で `prefers-reduced-motion: reduce` に追従。真偽値で固定も可 |
-| `maxShakePx`、`maxShakeDeg` | いいえ | `14`、`2.5` | 最大揺れ時の移動量（px）と回転角（度）の上限 |
-| `maxHitstopMs` | いいえ | `250` | 1 回のヒットストップの上限ミリ秒 |
-| `maxFloatingTexts` | いいえ | `40` | フローティング文字用 DOM ノードプールの固定サイズ |
-| `autoLoop` | いいえ | `false` | `true` で内部ループを起動し、演出がない間は自動で休止します |
-| `sfx`、`particles` | いいえ | `null` | `cue()` 実行時に連動させる `community/sfx-synth` と `community/particle-fx` |
-| `onCue(preset, payload)` | いいえ | — | `cue()` 呼び出しのたびに通知を受け取るコールバック |
+| オプション | 既定 | 説明 |
+|---|---|---|
+| `container` | なし | 浮かぶ文字をこの要素の中に出します。幅と高さが必要です。指定しないと文字は出ません。 |
+| `shakeTarget` | なし | 揺らす要素です。 |
+| `autoLoop` | `false` | アニメーションを自分で動かします。`false` の場合は毎フレーム `step()` を呼ばないと、効果が画面に止まったままになります。 |
+| `sfx`、`particles` | なし | `sfx-synth` と `particle-fx` で作ったオブジェクトです。 |
+| `reducedMotion` | `'auto'` | プレイヤーが動きを減らす設定にしていると、揺れと停止はなくなり、ほかの効果は控えめになります。 |
+| `maxShakePx`、`maxShakeDeg`、`shakeDecay` | `14`、`2.5`、`2.6` | 揺れの最大の距離と角度、収まる速さです。 |
+| `maxHitstopMs`、`maxFloatingTexts` | `250`、`40` | 停止の最長時間と、同時に出せる浮かぶ文字の数です。 |
+| `onCue(cue)` | なし | 再生のたびに `{ preset, sfx, particle, … }` を受け取ります。 |
 
-### 戻り値のメンバー
-
-| メソッド | 説明 |
+| メンバー | 説明 |
 |---|---|
-| `step(rawDtMs)` | 揺れ、フラッシュ、文字、パンチ、トゥイーンを進め、描画用の `dt`（ヒットストップ中は `0`）を返します |
-| `cue(preset, overrides?)` | 名前付きプリセットと対応する効果音・パーティクルを同フレームで発火します |
-| `impact(options)` | 揺れ・ヒットストップ・フラッシュ・文字・パンチを 1 回の呼び出しで組み合わせて発火します |
-| `shake(trauma, { dirX?, dirY?, decay? })`、`shakeOffset()`、`applyShake(el?)` | 揺れ強度（`0`〜`1`）の加算、現在の `{ x, y, angleDeg, trauma }` 取得、DOM 要素への CSS 反映 |
-| `hitstop(durationMs)` | 描画用 `dt` を一時停止します（上限 `maxHitstopMs`、連続ヒット時のデッドロック防止つき） |
-| `setTimeScale(scale, durationMs?)` | 描画時間の倍率を `[0.05, 4]` の範囲で変更し、実時間経過後に `1` へ戻します |
-| `flash(target, { color?, durationMs?, opacity? })` | DOM 要素の発光、または `(ratio) => void` コールバックの駆動 |
-| `floatingText({ text, x, y, preset?, color?, scale?, durationMs? })` | `textContent` でフローティング文字を表示します（`preset`：`'damage'`・`'crit'`・`'heal'`・`'coin'`・`'combo'`・`'info'`） |
-| `punch(target, { scale?, durationMs?, ease? })` | 要素または `(scale) => void` に弾むスケール演出を適用します |
-| `tween({ from, to, durationMs, ease?, onUpdate, onDone?, ignoreHitstop? })` | 数値トゥイーンを実行します（`'linear'`・`'outCubic'`・`'inOutQuad'`・`'outBack'`・`'outElastic'`・`'outBounce'`） |
-| `setSfx(sfx)`、`setParticles(fx)`、`setReducedMotion(on)`、`clear()`、`destroy()` | 連動エンジンの差し替え、演出のクリア、DOM とループの破棄 |
+| `cue(name, options?)` | ひとそろいの効果を再生します。下を見てください。 |
+| `impact(options)` | 項目ごとの強さを自分で指定します。 |
+| `shake(強さ)`、`hitstop(ミリ秒)`、`setTimeScale(倍率, ミリ秒?)` | 揺れ（0〜1）、停止、スローや早送りです。 |
+| `flash(要素, { color, durationMs, opacity })`、`punch(要素, { scale, durationMs })` | 光らせる、弾ませる効果です。関数を渡して、ゲームの物体に自分で反映することもできます。 |
+| `floatingText({ text, x, y, preset })` | 浮かぶ文字です。見た目は `damage`、`crit`、`heal`、`coin`、`combo`、`info` があります。 |
+| `tween({ from, to, durationMs, ease, onUpdate, onDone })` | 数値を少しずつ変化させます。 |
+| `step(ミリ秒)` | 1 フレーム進め、画面のアニメーションを進める時間を返します。停止中は 0 です。 |
+| `shakeOffset()`、`applyShake(要素?)` | 今の揺れのずれを取得する、要素に反映する操作です。 |
+| `setSfx`、`setParticles`、`setReducedMotion`、`clear()`、`destroy()` | 設定の変更、効果の消去、取り外しです。 |
 
-### 内蔵プリセットと CSS 変数
+### `cue()` に必要なもの
 
-| プリセット | 画面演出 | 対応 `sfx-synth` | 対応 `particle-fx` |
-|---|---|---|---|
-| `hit` | 中シェイク、55 ms ヒットストップ、白フラッシュ | `hit` | `spark` |
-| `crit` | 強シェイク、95 ms ヒットストップ、金フラッシュ | `crit` | `hitRing` |
-| `hurt` | 強シェイク、75 ms ヒットストップ、赤フラッシュ | `hurt` | `hitRing` |
-| `pickup` | 軽シェイク、金フラッシュ、得点ポップ | `pickup` | `coinShower` |
-| `comboUp` | コンボ揺れ、36 ms ヒットストップ、青緑フラッシュ、1.55 倍パンチ | `levelUp` | `comboBurst` |
-| `powerup` | 軽快な揺れ、40 ms ヒットストップ、青緑フラッシュ | `powerup` | `spark` |
-| `explode` | 最大シェイク、85 ms ヒットストップ、橙フラッシュ | `explosion` | `explosion` |
-| `heal` | 淡い緑フラッシュ、回復ポップ | `heal` | `heal` |
-| `slash` | 鋭い揺れ、45 ms ヒットストップ、白フラッシュ | `slash` | `slash` |
-| `stamp` | 重みのある揺れ、35 ms ヒットストップ | `stamp` | `dust` |
-| `levelUp` | 祝福シェイク、金フラッシュ | `levelUp` | `confetti` |
-| `victory` | 軽シェイク、金フラッシュ | `victory` | `confetti` |
-| `gameover` | 重シェイク、110 ms ヒットストップ、赤フラッシュ | `gameover` | `smoke` |
-| `click` | 1.12 倍の弾むパンチ | `click` | — |
-| `reject` | 短い揺れ、淡い赤フラッシュ | `cancel` | `dust` |
+| 出したい効果 | 渡すもの |
+|---|---|
+| 揺れ | 作成時の `shakeTarget` |
+| 光 | `flashTarget` |
+| 拡大 | `punchTarget` |
+| 浮かぶ文字 | `text`、`x`、`y` と、作成時の `container` |
+| 粒子 | `x`、`y` と、作成時の `particles` |
+| 効果音 | 作成時の `sfx` |
 
-フローティング文字の見た目は CSS カスタムプロパティ（`JUICE_CSS_VARS`：`--hr-juice-font`、`--hr-juice-stroke`、`--hr-juice-damage`、`--hr-juice-crit`、`--hr-juice-heal`、`--hr-juice-coin`、`--hr-juice-combo`、`--hr-juice-info`）で変更できます。定数として `JUICE_PRESETS`、`FLOATING_TEXT_PRESETS`、`EASINGS` もエクスポートされています。
+内蔵の名前：`hit`、`crit`、`hurt`、`slash`、`explode`、`pickup`、`comboUp`、`powerup`、`heal`、`levelUp`、`victory`、`gameover`、`stamp`、`click`、`reject`。このうち `heal` と `click` は揺れません。
 
-## よくある質問
+ほかに `JUICE_PRESETS`、`JUICE_PRESET_NAMES`、`FLOATING_TEXT_PRESETS`、`EASINGS`、`JUICE_CSS_VARS` を公開しています。
 
-**`juice.step(rawDtMs)` が返す `dt` を `official/game-core` のルール更新に使ってもいいですか？**
-使わないでください。`juice.step(rawDtMs)` の戻り値は見た目やパーティクルの更新専用です。固定ティックのゲームルールは元の経過時間で動かさないと、ヒットストップや視覚効果軽減の有無でリプレイ結果がずれてしまいます。
+## エラー処理
 
-**`game-juice` と `particle-fx` の両方に `sfx` を渡すと、`juice.cue()` で音が二重に鳴りませんか？**
-鳴りません。`juice.cue()` がパーティクルを発火する際は内部で `{ sfx: false }` を渡すため、効果音は同じフレームで 1 回だけ再生されます。
+| 状況 | 原因と対処 |
+|---|---|
+| `Unknown game-juice preset: …` | `cue()` の名前が間違っています。使える名前は `JUICE_PRESET_NAMES` にあります。 |
+| 文字が止まったまま、ボタンが大きいまま | `autoLoop` がオフで、毎フレームの `step()` も呼んでいません。 |
+| ある効果だけ出ない | 上の表のものが足りません。この場合はエラーになりません。 |
 
-**連続ヒットで `hitstop` が何度も呼ばれたとき、画面が固まったままになりませんか？**
-なりません。1 回の停止は `maxHitstopMs`（既定 `250` ms）に制限され、直近 1 秒間の累積停止時間にも上限があるため、連撃中でもループが止まり続けることはありません。
+## 制限とよくある質問
 
-**端末の「視差効果を減らす／視覚効果を減らす」が有効なときはどう動きますか？**
-`reducedMotion: 'auto'` の場合、画面揺れとヒットストップが自動で無効になりフラッシュも穏やかになりますが、数値表示と効果音はそのまま機能します。
+**命中した瞬間に画面を静止させたいです。**
+`step()` が返す時間で画面のアニメーションを進めてください。停止中は 0 を返すので、画面が止まります。ゲームのルールにはこの時間を使わないでください。使うと `game-core` のリプレイ結果が変わります。
+
+**もっと長く止められますか？**
+1 回は最大 250 ミリ秒、どの 1 秒間でも合計は約 360 ミリ秒です。これより長いと、固まったように見えます。
+
+**Phaser や Three.js ではどう使いますか？**
+`flash` と `punch` には関数を渡せます。受け取った値を物体に反映してください。揺れは `shakeOffset()` で取得し、カメラの位置に足します。
+
+**終了するときは何をしますか？**
+`destroy()` を呼びます。渡した `sfx` と `particles` は別に後片付けしてください。

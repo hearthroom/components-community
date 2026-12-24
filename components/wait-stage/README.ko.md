@@ -1,89 +1,148 @@
-# AI 대기 연출 및 오류 복구
+# AI 대기 화면
 
-`community/wait-stage`는 AI 답변을 기다리는 2~30초의 공백을 단계 안내(`preparing`, `summarizing`, `thinking`, `writing`), 3초 이후 경과 초 표시, 순환 대사, 가벼운 로컬 인터랙션이 있는 대기 무대로 바꿔 줘요. 전체 화면이나 오버레이 카드에서 생성이 실패하면 플랫폼 공식 복구 버튼(재시도, 모델 전환, 경로 전환 등)을 무대 안에 바로 표시하고 클릭 시 `sdk.generation.act`를 동기 호출해요.
+AI의 답변을 기다리는 동안 원하는 자리에 대기 패널을 보여줘요. 지금 무엇을 하는지, 몇 초를 기다렸는지, 번갈아 나오는 짧은 문구, 눌러 보며 놀 수 있는 작은 버튼이 나와요. 답변에 실패하면 재시도, 모델 변경처럼 플랫폼이 제공하는 버튼으로 바뀌어요.
 
-모든 대기 연출과 인터랙션은 로컬에서만 동작하며 AI를 호출하지 않고 `game-core` 상태나 난수에도 손대지 않아요. 라이트·다크 테마와 5개 언어(`zh-Hant`, `zh-Hans`, `en`, `ja`, `ko`)를 기본 지원해요.
+메시지를 보내거나 자동으로 재시도하지는 않아요. 짧은 문구와 작은 버튼의 내용은 직접 넣어야 해요.
 
-**언제 쓰나요**: 기본 채팅 목록을 덮는 비주얼 노벨(ADV), 대화 내 미니게임, 전체 화면 AI 게임에서 기다리는 시간을 자연스럽게 채우고 생성 실패 시 무대를 벗어나지 않고 복구하고 싶을 때 적합해요. 이미 `official/game-core`와 `community/game-turn-ux`를 쓰는 카드에서는 복구 버튼을 자동으로 `community/game-turn-ux`에 넘기고 대기 연출만 맡아요. 대기 인터랙션 없이 한 줄 상태 표시줄만 필요하면 `community/game-turn-ux`만 쓰면 돼요.
+**언제 쓰나요**: 플레이어가 AI 답변을 기다리게 되는 전체 화면 카드에 알맞아요. `official/game-core`로 AI 턴을 돌리고 상태 한 줄만 필요하다면 `community/game-turn-ux`를 쓰세요. 일반 채팅 화면에는 플랫폼의 대기 표시가 이미 있어서 필요하지 않아요.
 
-![community/wait-stage로 렌더링한 AI 대기 무대 화면](media/preview.webp)
+![경과 시간, 짧은 문구, 작은 버튼이 있는, wait-stage로 표시한 대기 화면](media/cover.webp)
 
-*`community/wait-stage`로 렌더링한 AI 대기 무대(요약 단계 경과 초, 커스텀 슬롯, 순환 대사, 로컬 인터랙션 표시)*
+*경과 시간, 짧은 문구, 작은 버튼이 있는, wait-stage로 표시한 대기 화면*
 
 ## 설치
 
-```sh
-hearthroom component add community/wait-stage --dir my-card
-hearthroom media manifest my-card
-```
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
-둘째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `wait-stage`)을 지정하세요.
+```sh
+hearthroom component add community/wait-stage --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 최소 예제
 
-```js
-const { createWaitStage } = await import(url('wait-stage'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const waitStage = createWaitStage({
-  sdk,
-  banters: {
-    default: ['함교에서 통신 신호를 확인하는 중…', '찻주전자에서 김이 올라오고 있어요.'],
-    summarizing: ['이전 장을 요약하고 있어요. 이야기가 길수록 시간이 더 걸려요.'],
-  },
-  interactions: [
-    { id: 'cheer', label: '동료 응원하기', reply: '동료가 환하게 웃으며 손을 흔들었어요!' },
-    { id: 'tea', label: '따뜻한 차 따르기', reply: '향긋한 차를 한 잔 따랐어요.' },
-  ],
-});
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-const unmount = waitStage.mount(document.querySelector('#wait-slot'), {
-  mode: 'card',
-});
-
-// 선택: 플레이어가 행동을 보낸 직후 즉시 로컬 반응 연출하기:
-// waitStage.start('preparing', { preview: '판정 성공! 함교가 환호하는 중…', previewMs: 2200 });
-
-// 떠날 때 정리:
-// unmount(); waitStage.dispose();
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/wait-stage --dir my-game
 ```
+
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createWaitStage } = await use('wait-stage');
+  const waitStage = createWaitStage({
+    sdk,
+    banters: ['난롯불이 타닥타닥 타올라요.', '멀리서 종소리가 들려와요.'],
+    interactions: [{ id: 'tea', label: '차 한 잔 따르기', reply: '차향이 천천히 퍼져요.' }],
+  });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  waitStage.mount(root);
+
+  const button = document.createElement('button');
+  button.textContent = '8초 대기 체험하기';
+  button.style.minHeight = '44px';
+  button.onclick = () => {
+    waitStage.start('thinking');
+    setTimeout(() => waitStage.stop(), 8000);
+  };
+  root.append(button);
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요. 실제로 쓸 때는 `sdk`를 넘기면 AI가 답변을 시작할 때 자동으로 나타나고 끝나면 닫혀요. `start()`나 `stop()`을 직접 호출하지 않아도 돼요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 버튼 하나가 보여요. 누르면 위에 ‘AI가 생각하는 중’ 표시가 나타나고, 3초 뒤부터 경과 시간이 보여요. ‘차 한 잔 따르기’ 버튼을 누르면 한마디가 나오고, 8초 뒤에 닫혀요.
 
 ## API
 
 ### `createWaitStage(options)`
 
-대기 무대 컨트롤러를 만들고 동결된 객체를 반환해요.
+모든 옵션은 생략할 수 있어요.
 
-| 옵션 | 필수 | 기본값 | 설명 |
-|---|---|---|---|
-| `sdk` | 아니오 | `null` | `sdk.generation.get()`, `generation:phase`, `generation:outcome`, `conversation:switch`, `dispose`를 자동 연결 |
-| `game` | 아니오 | `null` | 선택적 `official/game-core` 인스턴스(`state`나 `rng`에 손대지 않고 `turn:step` / `turn:done` / `turn:needs-attention`만 반영; 전달 시 `recovery: 'auto'`가 복구 버튼을 자동 비활성화해 `community/game-turn-ux`에 위임) |
-| `recovery` | 아니오 | `'auto'` | `wait-stage`가 플랫폼 실패 복구 버튼을 그릴지 여부: `false`는 대기 연출만 수행; `'auto'`는 `game`이 전달되거나 문서에 `community/game-turn-ux`(`.hr-turn-bar`)가 있으면 자동으로 양보해 중복 버튼을 방지 |
-| `locale`, `copy` | 아니오 | 자동 | 언어 고정 또는 `WAIT_TEXT` 문구 재정의 |
-| `elapsedThresholdSec` | 아니오 | `3` | 경과 초 타이머를 표시하기 시작할 기준 초 |
-| `rotateMs` | 아니오 | `3800` | 로컬 대기 대사가 바뀌는 간격(밀리초) |
-| `banters` | 아니오 | `[]` | 대사 배열 또는 단계별 맵(`default`, `preparing`, `summarizing`, `thinking`, `writing`) |
-| `interactions` | 아니오 | `[]` | 대기 중 누를 수 있는 로컬 인터랙션(`{ id, label, reply?, onTap? }`) |
-| `onStateChange(state)` | 아니오 | — | 단계, 경과 초, 대사, 인터랙션 반응, 실패 결과 변경 시 호출 |
-| `onInteraction(item, ctx)` | 아니오 | — | 플레이어가 로컬 인터랙션을 눌렀을 때 호출 |
-
-### 메서드 및 내보내기
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `sdk` | 없음 | AI가 언제 시작하고 끝나는지 알아내는 데 써요. `sdk`, `game` 둘 다 넘기지 않으면 `start()`, `stop()`을 직접 호출해야만 해요. |
+| `game` | 없음 | `game-core` 게임이에요. 이 게임의 AI 턴에 맞춰 표시해요. |
+| `recovery` | `'auto'` | 실패했을 때 플랫폼 버튼을 보여줄지 정해요. `'auto'` 설정에서는 `game`을 넘기면 보여주지 않아요. |
+| `banters` | `[]` | 번갈아 보여줄 짧은 문구예요. `{ default, preparing, summarizing, thinking, writing }`처럼 단계별로 나눌 수도 있고, 해당 단계의 문구가 있으면 그것만 써요. |
+| `interactions` | `[]` | 작은 버튼: `{ id, label, reply, onTap }`. `reply`는 눌렀을 때의 반응이고, 문자열이나 함수를 쓸 수 있어요. |
+| `elapsedThresholdSec` | `3` | 몇 초를 기다린 뒤에 경과 시간을 보여줄지 정해요. |
+| `rotateMs` | `3800` | 짧은 문구를 바꾸는 간격이에요. |
+| `locale`, `copy` | 플레이어의 언어 | 화면 언어와 문구예요. |
+| `onStateChange(state)`, `onInteraction(item, ctx)` | 없음 | 상태가 바뀌거나 플레이어가 작은 버튼을 눌렀을 때 호출돼요. |
 
 | 멤버 | 설명 |
 |---|---|
-| `mount(container, { mode?, renderSlot? })` | 대기 UI(`'card'`, `'overlay'`, `'bar'`)와 선택적 커스텀 연출 슬롯을 마운트하고 해제 함수를 반환 |
-| `start(phase?, { since?, preview?, previewMs?, actorLabel? })` | 수동으로 대기 상태 진입(전송 직후 선행 연출에 적합) |
-| `setPhase(phase, since?)` / `stop()` | 단계 변경 또는 `idle`로 복귀해 숨김 |
-| `setPreview(text, durationMs?)` | 짧은 선행 반응 문구를 보여 준 뒤 순환 대사로 전환 |
-| `setOutcome(outcome)` / `dismissOutcome()` | 플랫폼 실패 복구 카드 표시 또는 닫기 |
-| `nextBanter()` / `triggerInteraction(id)` | 다음 대사로 넘기거나 로컬 인터랙션 실행 |
-| `act(action)` | 클릭 작업 안에서 `sdk.generation.act(action)`을 동기 호출하고 오류 코드를 읽기 쉬운 문구로 변환 |
-| `getState()` / `dispose()` | 현재 상태 스냅샷 읽기 또는 모든 타이머·구독 해제 |
-| `createWaitStageCore`, `WAIT_PHASES`, `WAIT_TEXT`, `waitLocale`, `phaseCopy`, `mapActionError` | 헤드리스 코어 및 다국어 도우미 |
+| `mount(container, { mode, renderSlot })` | 대기 패널을 그리고, 제거할 때 쓰는 함수를 돌려줘요. `mode` 값은 `'card'`(세로 배치), `'bar'`(가로 배치), `'overlay'`(세로 배치에 그림자) 중 하나예요. `renderSlot(element, state)`에서는 원하는 내용을 넣을 수 있고, 기다리는 동안 1초마다 호출돼요. |
+| `start(phase, options?)`, `stop()` | 직접 띄우고 닫아요. 단계는 `preparing`, `summarizing`, `thinking`, `writing`이 있어요. |
+| `setPhase(phase)`, `setPreview(text, ms)` | 단계를 바꾸거나 한마디를 잠깐 보여줘요. |
+| `setOutcome(outcome)`, `dismissOutcome()` | 실패 화면을 띄우거나 닫아요. |
+| `nextBanter()`, `triggerInteraction(id)` | 다음 문구로 넘기거나 작은 버튼을 실행해요. |
+| `await act(action)` | 실패 화면의 동작을 실행해요. 플레이어가 클릭했을 때 호출하세요. |
+| `getState()`, `dispose()` | 현재 상태 읽기, 그리고 작동 중지예요. |
 
-## 자주 묻는 질문
+`createWaitStageCore(options)` 함수는 화면이 없는 버전이에요.
 
-**`community/game-turn-ux`와 함께 쓸 때 실패 복구 버튼은 누가 그리나요?**
-단일 소유 원칙: 카드가 `official/game-core`와 `community/game-turn-ux`를 함께 쓸 때는 **실패 복구 버튼을 `community/game-turn-ux`(및 `community/game-barrier`)가 전담**하고, `community/wait-stage`는 대기 연출만 맡아요. 기본값 `recovery: 'auto'`는 `{ game }`을 넘기거나 같은 문서에 `.hr-turn-bar`가 마운트되어 있으면 복구 버튼을 자동으로 숨기며(`recovery: false` 명시도 가능), 재시도 버튼이 두 벌 생겨 분당 3회 제한을 중복 소모하는 일을 막아 줘요. `game-core`가 없는 메인 대화 ADV 카드에서는 `community/wait-stage`가 공식 복구 버튼을 직접 표시해요.
+## 오류 처리
 
-**복구 버튼이 클릭 안에서 `sdk.generation.act`를 동기 호출해야 하는 이유는 무엇인가요?**
-플랫폼은 사용자의 직접 클릭 제스처 밖에서 호출된 `sdk.generation.act`를 `UNAUTHORIZED`로 거부해요. 이 컴포넌트는 `await` 없이 즉시 호출하고 처리 중 중복 클릭을 막아 분당 3회 제한을 지켜요.
+`act()`는 오류를 던지지 않아요. 실패하면 `{ ok: false, code }` 형태를 돌려줘요. 플랫폼이 알려준 실패는 화면에도 표시되지만, `RECOVERY_DISABLED`, `INVALID_ARGS`는 반환값으로만 알려줘요.
+
+| `code` | 원인과 해결 |
+|---|---|
+| `BUSY` | 이전 동작이 아직 끝나지 않았어요. |
+| `NOT_SUPPORTED` | 플랫폼이 이 동작을 제공하지 않아요. |
+| `RATE_LIMITED` | 너무 여러 번 눌렀어요. 잠시 뒤에 다시 시도하세요. |
+| `RECOVERY_DISABLED` | `game`을 넘겼거나 `recovery` 옵션을 껐어요. 플랫폼 버튼이 필요하면 `recovery: true`로 설정하세요. |
+| `INVALID_ARGS` | 동작을 지정하지 않았거나, 컴포넌트가 이미 멈췄어요. |
+
+`mount()`에 없는 요소를 넘기면 `TypeError`가 발생해요. `renderSlot`, `onTap` 안에서 난 오류는 그대로 밖으로 던져져요.
+
+## 제한과 자주 묻는 질문
+
+**마운트했는데 왜 아무것도 안 보이나요?**
+기다릴 것이 없을 때는 숨겨져 있어요. AI가 답변을 시작하면 나타나요.
+
+**대기 패널이 닫히지 않나요?**
+`start()`를 직접 호출했다면 `stop()`도 직접 호출해야 해요. 메시지를 보낼 때 `try { … } finally { waitStage.stop() }` 형태로 쓰면 전송이 막혀도 닫혀요. 실패 화면은 `dismissOutcome()`으로 닫으세요.
+
+**`'overlay'` 모드는 왜 화면을 덮지 않나요?**
+그림자와 쌓임 순서만 더해요. 페이지 전체를 덮으려면 바깥 컨테이너에 `position: fixed`를 지정하세요.
+
+**`renderSlot` 내용이 계속 쌓이나요?**
+1초마다 호출되니, 요소를 계속 추가하지 말고 내용을 덮어쓰세요.
+
+**화면을 벗어날 때는 무엇을 해야 하나요?**
+`mount`가 돌려준 함수를 호출한 다음 `dispose()`를 호출하세요.

@@ -1,199 +1,191 @@
-# RPG 背包、關係與任務帳本
+# 背包、關係與任務面板
 
-這個組件（`community/rpg-sheet-kit`）幫文字冒險、跑團與混合遊戲卡備齊一整套角色帳本：支援數量疊加、消耗與裝備加成的背包；支援精確值、隱藏區間與模糊估計的多角色多維關係儀表；以及帶步驟清單、倒數期限與橫向日程時間軸的任務帳本。
+替文字冒險卡加上角色面板：數值、背包與裝備、人物關係、任務與倒數。玩家按道具上的按鈕，對應的行動文字會填進聊天輸入框，要不要送出由玩家決定。
 
-點一下背包裡的道具或進行中的任務，會把可編輯的行動草稿填入對話輸入框（`sdk.input`）並自動聚焦，不會替玩家自動送出訊息。當劇情裡 AI 說撿到道具或好感變動時，可透過 `buildSheetToolSchema` 與 `sheet.applyOps` 讓模型提議變更、再由程式驗證記帳：沒有的道具不能消耗、數值自動夾限、未知 ID 一律擋下。純資料核心零 DOM 與第三方依賴、不呼叫 AI，介面內建五種語言並跟隨對話頁深淺色主題。
+它也能檢查 AI 提出的變更，例如撿到道具或好感上升，合理的才記進面板。它不會存檔，重新整理就回到初始值；要保存請看常見問題。
 
-**什麼時候用**：適合文字冒險、懸疑調查、宮廷養成或跑團卡用來管理道具、裝備加減成、人物好感與限時任務，避免光靠聊天氣泡記帳出錯。跨對話回溯與分支的快照同步交給 `community/chat-state-sync`，本組件以 `applyOps` 與 `buildSheetToolSchema` 為界；如果卡片沒有道具、關係或任務狀態要追蹤，就不需要裝。
+**什麼時候用**：需要記道具、數值、好感或任務的文字冒險與跑團卡。要讓面板跟著回溯和分支一起變，搭配 `community/chat-state-sync`。沒有這些資料要記的卡不需要它。
 
-![使用 community/rpg-sheet-kit 呈現的角色數值、背包裝備與三頁籤帳本面板](media/preview.webp)
+![用 rpg-sheet-kit 顯示的角色面板，有數值、背包、關係與任務](media/cover.webp)
 
-*使用 `community/rpg-sheet-kit` 呈現的角色數值、背包裝備與三頁籤帳本面板*
+*用 rpg-sheet-kit 顯示的角色面板，有數值、背包、關係與任務*
 
 ## 安裝
 
-```sh
-hearthroom component add community/rpg-sheet-kit --dir my-card
-hearthroom media manifest my-card
-```
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
-跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `rpg-sheet-kit`）。
+```sh
+hearthroom component add community/rpg-sheet-kit --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 最小範例
 
-```js
-const { createRpgSheet, createRpgSheetPanel } = await import(url('rpg-sheet-kit'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-const sheet = createRpgSheet({
-  stats: [
-    { id: 'hp', label: '體力', value: 18, min: 0, max: 20, tone: 'positive' },
-    { id: 'san', label: '理智', value: 64, min: 0, max: 99, tone: 'warn' },
-  ],
-  inventory: {
-    items: [
-      { id: 'copper-key', name: '銅鑰匙', qty: 1, category: '線索', actionDraft: '我拿出{name}試探地下室門鎖。' },
-      { id: 'tonic', name: '鎮靜劑', qty: 2, category: '消耗品', consumable: true, actionDraft: '我服下一瓶{name}穩住心神。' },
-      { id: 'coat', name: '長大衣', qty: 1, category: '裝備', slot: 'armor', modifiers: { def: 2 } },
-    ],
-  },
-  relations: {
-    axes: [
-      {
-        id: 'trust',
-        label: '信任',
-        min: 0,
-        max: 100,
-        display: 'band',
-        bands: [
-          { min: 0, max: 39, label: '戒備', tone: 'danger' },
-          { min: 40, max: 69, label: '觀望', tone: 'mid' },
-          { min: 70, max: 100, label: '交心', tone: 'high' },
-        ],
-      },
-      { id: 'favor', label: '揣測好感', min: 0, max: 100, display: 'fuzzy', fuzzRadius: 10 },
-    ],
-    characters: [
-      { id: 'lin', name: '林掌櫃', role: '古董店老闆', values: { trust: 58, favor: 63 } },
-    ],
-    meters: [
-      {
-        id: 'tension',
-        title: '局勢張力',
-        segments: [
-          { label: '安全', value: 45, tone: 'positive' },
-          { label: '疑雲', value: 35, tone: 'warn' },
-          { label: '異變', value: 20, tone: 'danger' },
-        ],
-      },
-    ],
-  },
-  quests: {
-    timeline: {
-      title: '雨夜調查日程',
-      currentIndex: 1,
-      nodes: [{ label: '入店' }, { label: '搜證' }, { label: '對質' }, { label: '破曉' }],
-    },
-    quests: [
-      {
-        id: 'cellar',
-        title: '查明古董店地下室',
-        priority: 'main',
-        steps: [
-          { id: 's1', label: '取得銅鑰匙', status: 'past' },
-          { id: 's2', label: '打開地下室門鎖', status: 'now' },
-        ],
-        countdown: { remaining: 3, total: 5, unit: '回合', onExpire: 'fail' },
-      },
-    ],
-  },
-}, { locale: sdk?.user?.get?.()?.locale });
+**1. 建一張新卡，並安裝組件。**
 
-const panel = createRpgSheetPanel({
-  container: sheetHost,
-  sheet,
-  sdk,
-  slotLabels: { armor: '防具', weapon: '武器' },
-});
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/rpg-sheet-kit --dir my-game
 ```
 
-### 從 AI 回覆更新帳本
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
 
-寫卡／建置時把 `buildSheetToolSchema(sheet)` 產出的靜態工具定義寫進 `card.json` 的 `tools[]`（預設工具名 `update_rpg_sheet`）。執行期只處理 AI 訊息並以 `msg.serverId ?? msg.id` 去重防重播重複套用，把 `toolCall.args.ops`（或無工具模型降級的 `parseSheetOpsBlock` 結果）交給 `sheet.applyOps` 驗證後才寫入帳本：
-
-```js
-const { buildSheetToolSchema, parseSheetOpsBlock } = await import(url('rpg-sheet-kit'));
-
-// 寫卡／建置階段：把 toolDecl 寫成靜態 JSON 放進 card.json -> tools[]
-const toolDecl = buildSheetToolSchema(sheet, { maxOps: 16 });
-const TOOL_NAME = 'update_rpg_sheet';
-
-// 1) 對話卡執行期：檢查 AI 身分並去重重播的 message:done
-const appliedTurns = new Set();
-sdk.on('message:done', (msg) => {
-  if (msg?.role && msg.role !== 'ai') return;
-  const turnKey = msg?.serverId ?? msg?.id;
-  if (turnKey && appliedTurns.has(turnKey)) return;
-  let ops = null;
-  if (msg?.toolCall?.name === TOOL_NAME && msg.toolCall.valid) {
-    ops = msg.toolCall.args?.ops;
-  } else if (typeof msg?.content === 'string') {
-    const parsed = parseSheetOpsBlock(msg.content); // 解析 ```rpg-ops { "ops": [...] } ```
-    if (parsed.ok) ops = parsed.ops;
-  }
-  if (!ops) return;
-  if (turnKey) appliedTurns.add(turnKey);
-  const { applied, rejected } = sheet.applyOps(ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-  // 合法變更進 applied（自動夾限），幻覺消耗或未知 ID 全部擋在 rejected。
-});
-
-// 2) 全頁遊戲 official/game-core：在 commands[TOOL_NAME].apply(draft, args) 裡
-// commands: {
-//   [TOOL_NAME]: {
-//     apply(draft, args) {
-//       const s = createRpgSheet(draft.sheet);
-//       const res = s.applyOps(args?.ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-//       draft.sheet = s.getSnapshot();
-//       return [{ type: 'sheet:updated', applied: res.applied.length, rejected: res.rejected.length }];
-//     },
-//   },
-// }
-
-// 3) 跨回溯／分支同步：與 community/chat-state-sync（B1）共用同一套 op 名稱
-// const adapter = createRpgSheetAdapter(sheet, { field: 'sheet' });
-// sync.applyOps(ops, { idempotencyKey: String(turnKey) });
-```
-
-## API
-
-### 純資料核心（零 DOM 依賴）
-
-| 匯出 | 說明 |
-|---|---|
-| `createRpgSheet(initial?, options?)` | 整合 `stats`、`inventory`、`relations` 與 `quests` 的角色表核心；提供 `applyOps(ops, opts?)`、`getSnapshot()`／`loadSnapshot(snap)`、`getPublicSummary()`、`setStat()`／`adjustStat()` 與 `onChange(fn)`。 |
-| `applySheetOps(sheet, ops, options?)` | 驗證並批次套用 AI 提議的帳本變更（`item.add`/`remove`/`consume`/`setQty`/`equip`/`unequip`、`stat.adjust`/`set`、`relation.adjust`/`set`、`quest.add`/`advance`/`complete`/`fail`/`tick`、`timeline.advance`），與 `community/chat-state-sync` 完全對齊，回傳 `{ ok, applied, rejected, publicSummary }`。 |
-| `buildSheetToolSchema(sheet, options?)` | 依帳本目前公開 ID 產出 Hearthroom 卡片工具定義（`{ name, description, schema }`），絕不外洩 `band`／`fuzzy` 隱藏數值。 |
-| `parseSheetOpsBlock(text, tag?)` | 給不支援強制工具的模型降級使用：從回覆正文抽出 ```` ```rpg-ops ```` 狀態塊並回傳 `{ ok, ops, cleanText }`。 |
-| `createInventory(initial?, options?)` | 背包與裝備管理：`add`、`remove`、`consume`、`setQty`、`equip`、`unequip`、`isEquipped`、`getEquipped`、`getModifiers`、`formatActionDraft`、`get`、`list`、`count`、`totalQty`、`toJSON`／`fromJSON`、`onChange`。 |
-| `createRelations(initial?, options?)` | 多角色多維關係：`defineAxis`、`setCharacter`、`removeCharacter`、`setValue`、`adjust`（含 `crossedBand` 跨區間通知）、`getExactValue`、`getPublicView`、`listPublicViews`、`setMeters`／`getMeters`、`toJSON`／`toPublicJSON`／`fromJSON`、`onChange`。 |
-| `createQuestLedger(initial?, options?)` | 任務與倒數時間軸：`addQuest`、`updateQuest`、`removeQuest`、`advanceStep`、`setStepStatus`、`completeQuest`、`failQuest`、`tickCountdown`、`formatActionDraft`、`setTimeline`、`advanceTimeline`、`getTimeline`、`getQuest`、`listQuests`、`toJSON`／`fromJSON`、`onChange`。 |
-| `normalizeSegments(segments)`、`SHEET_OPS` | 將多段陣營或張力數值正規化為總和 100% 的比例段；列出所有支援的 op 名稱。 |
-| `fillInputDraft(sdk, text, options?)` | 透過 `sdk.input`（支援 `set`／`append`／`insert`）填入草稿並聚焦，絕不自動送出訊息；遇到輸入法組字中會安全回報而不報錯。 |
-
-### 介面面板與獨立元件
-
-| 匯出 | 說明 |
-|---|---|
-| `createRpgSheetPanel(options)` | 建立含背包、關係、任務三頁籤與數值列的響應式面板（支援 `slotLabels` 槽位譯名）；回傳 `{ root, render, setTab, getTab, setFeedback, destroy }`。 |
-| `renderCrossingMeter(doc, meter)` | 單獨渲染多段橫向分區比例條。 |
-| `renderTimelineTrack(doc, timeline)` | 單獨渲染 `past`／`now`／`future` 日程時間軸。 |
-| `SHEET_CSS_VARS`、`SHEET_TEXT`、`sheetLocale`、`formatCopy` | 主題變數清單與五語文案工具。 |
-
-### 自訂外觀變數
-
-在卡片根元素或任一父元素設定 `--hr-sheet-*` 即可換色；未設定的變數會自動跟隨對話頁 `--chat-*` 深淺色主題。
-
-```css
-.my-sheet {
-  --hr-sheet-bg: #121722;
-  --hr-sheet-surface: #1b2232;
-  --hr-sheet-fg: #f3f0e6;
-  --hr-sheet-muted: #98a4bc;
-  --hr-sheet-border: #2c3852;
-  --hr-sheet-accent: #f0a848;
-  --hr-sheet-positive: #34b37e;
-  --hr-sheet-warn: #e5a03b;
-  --hr-sheet-danger: #e5484d;
-  --hr-sheet-radius: 10px;
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
 }
 ```
 
-## 常見問題
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
 
-**為什麼點背包裡的道具只會填入輸入框，不直接送出？**
-玩家常會在動作後補一句台詞或微調做法；先填進輸入框並聚焦，既省打字又不會誤觸送出。
+```js
+export async function start({ sdk, use }) {
+  const { createRpgSheet, createRpgSheetPanel } = await use('rpg-sheet-kit');
+  const { locale } = sdk.user.get();
 
-**`band` 和 `fuzzy` 模式怎麼確保不劇透真實數值？**
-`band` 模式只在畫面、`getPublicSummary()` 與 `applyOps()` 回傳值輸出區間名稱與階段格點；`fuzzy` 模式把同一個量化桶裡的相鄰分數對應到完全相同的估計範圍、區間標籤、色調與光帶位置，檢視畫面也不會反推出精確整數。
+  const sheet = createRpgSheet({
+    stats: [{ id: 'hp', label: '體力', value: 18, max: 20 }],
+    inventory: {
+      items: [
+        { id: 'key', name: '銅鑰匙', actionDraft: '我拿出{name}，試著打開地下室的門。' },
+        { id: 'tonic', name: '鎮靜劑', qty: 2, consumable: true, actionDraft: '我喝下一瓶{name}。' },
+      ],
+    },
+    quests: {
+      quests: [{
+        id: 'cellar',
+        title: '查明地下室',
+        steps: [{ id: 's1', label: '找到鑰匙', status: 'past' }, { id: 's2', label: '打開地下室的門', status: 'now' }],
+      }],
+    },
+  }, { locale });
 
-**這個組件和 `community/chat-state-sync` 怎麼分工？**
-本組件負責帳本本身與 AI 變更驗證（`buildSheetToolSchema`、`sheet.applyOps`、`getSnapshot`／`loadSnapshot`）；把快照按訊息輪次保存並在對話回溯或分支時自動還原，則交給 `community/chat-state-sync`。
+  sdk.stage.open('full');
+  createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
+
+  sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
+}
+```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：角色面板上的體力是 15/20，背包裡有銅鑰匙和兩瓶鎮靜劑，任務頁籤有一個進行中的任務。按「填入輸入框」，草稿會出現在聊天輸入框。
+
+## API
+
+### `createRpgSheet(initial, { locale })`
+
+建立角色資料。`initial` 有四個部分，都可以不填：
+
+| 部分 | 內容 |
+|---|---|
+| `stats` | 數值清單：`{ id, label, value, min, max, unit }`。沒填 `max` 就沒有上限。 |
+| `inventory` | `items` 是道具：`{ id, name, qty, category, slot, consumable, modifiers, description, actionDraft }`。`equipped` 是一開始就穿著的裝備，例如 `{ armor: 'coat' }`。 |
+| `relations` | `axes` 是關係種類，`characters` 是人物與數值，`meters` 是比例條。 |
+| `quests` | `quests` 是任務，`timeline` 是日程。 |
+
+草稿文字 `actionDraft` 可以用 `{name}` 和 `{qty}`。關係種類的 `display` 決定玩家看到多少：`exact` 顯示數字，`band` 只顯示階段名稱，`fuzzy` 只顯示大概範圍。
+
+| 成員 | 說明 |
+|---|---|
+| `applyOps(ops, options?)` | 套用一批變更。回傳 `{ ok, applied, rejected, publicSummary }`；不合理的那幾筆放在 `rejected`，其他照樣生效。 |
+| `setStat(id, value)`、`adjustStat(id, delta)`、`getStats()`、`setStats(list)` | 讀寫數值。 |
+| `inventory`、`relations`、`quests` | 三個部分各自的操作，見下。 |
+| `getSnapshot()`、`loadSnapshot(data)` | 取出與還原全部資料，用來存檔。 |
+| `getPublicSummary()` | 可以給 AI 看的摘要，不含隱藏的精確數值。 |
+| `onChange(fn)` | 資料改變時呼叫。 |
+
+| 部分 | 常用函式 |
+|---|---|
+| `inventory` | `add`、`remove`、`consume`、`setQty`、`equip`、`unequip`、`getModifiers`、`list`、`get` |
+| `relations` | `defineAxis`、`setCharacter`、`setValue`、`adjust`、`getPublicView`、`setMeters` |
+| `quests` | `addQuest`、`updateQuest`、`advanceStep`、`completeQuest`、`failQuest`、`tickCountdown`、`setTimeline`、`advanceTimeline` |
+
+`applyOps` 認得的變更：
+
+| 種類 | 名稱 |
+|---|---|
+| 道具 | `item.add`、`item.remove`、`item.consume`、`item.setQty`、`item.equip`、`item.unequip` |
+| 數值 | `stat.adjust`、`stat.set` |
+| 關係 | `relation.adjust`、`relation.set` |
+| 任務 | `quest.add`、`quest.advance`、`quest.complete`、`quest.fail`、`quest.tick`、`timeline.advance` |
+
+`applyOps` 選項：`maxOps`（預設 32）、`maxStatDelta` 和 `maxRelationDelta`（每筆最多改多少，預設不限）、`allowedOps`（只接受哪幾種）、`allowNewStats`（可不可以新增數值，預設不行）。
+
+### `createRpgSheetPanel(options)`
+
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `container`、`sheet` | 必填 | 放在哪裡、用哪份資料。 |
+| `sdk` | 無 | 要把草稿填進輸入框就得給。 |
+| `locale`、`title`、`copy` | 玩家的語言 | 介面語言與文字。 |
+| `tabs`、`initialTab` | 三個頁籤 | 要顯示哪些：`inventory`、`relations`、`quests`。 |
+| `allowUse`、`allowEquip` | `true` | 要不要有「使用」和「裝備」按鈕。 |
+| `draftMode` | `'set'` | `'set'` 取代輸入框原本的字，`'append'` 接在後面，`'insert'` 插在游標處。 |
+| `slotLabels` | `{}` | 裝備部位的名稱，例如 `{ armor: '防具' }`。 |
+| `onDraft`、`onUseItem`、`onEquipChange`、`onTabChange` | 無 | 玩家操作後的通知。 |
+
+回傳 `root`、`render()`、`setTab()`、`getTab()`、`setFeedback()`、`destroy()`。
+
+### 讓 AI 更新面板
+
+| 函式 | 說明 |
+|---|---|
+| `buildSheetToolSchema(sheet, { name, maxOps })` | 產生卡片工具的定義，放進 `card.json` 的 `tools`。送訊息時要指定工具：`sdk.message.send(text, { tool: 'update_rpg_sheet' })`，AI 才會用它。 |
+| `parseSheetOpsBlock(text)` | 讀出回覆裡 `rpg-ops` 區塊的變更。要先在角色設定裡教 AI 寫這個區塊。 |
+
+收到結果後，把 `ops` 交給 `sheet.applyOps`。工具定義裡沒有道具代號，要讓 AI 改既有道具，請把 `getPublicSummary()` 一起給它。
+
+其他匯出：`applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments`，以及常數 `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT`。改顏色時，在外層元素設定 `--hr-sheet-accent` 這類變數，完整清單在 `SHEET_CSS_VARS`。
+
+## 錯誤處理
+
+操作失敗時大多不丟錯，而是回傳 `{ ok: false, reason }`：
+
+| `reason` | 原因與處理 |
+|---|---|
+| `not_found` | 沒有這個道具或任務；直接呼叫 `adjustStat` 時也包括數值。檢查代號。 |
+| `unknown_stat`、`unknown_character`、`unknown_axis` | `applyOps` 找不到這個數值、人物或關係種類。檢查代號。 |
+| `insufficient_qty` | 數量不夠，沒有扣。 |
+| `not_consumable`、`not_equippable` | 道具沒有設定 `consumable` 或 `slot`。 |
+| `stack_full`、`bag_full` | 超過堆疊上限或背包格數。 |
+| `too_many_ops` | 一次給太多變更，提高 `maxOps`。 |
+
+會丟出 `TypeError` 的情況：`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`，以及 `buildSheetToolSchema` 的名稱不合規定。初始資料裡沒有 `id` 或數量不對的項目會直接略過，不會提示。
+
+## 限制與常見問題
+
+**怎麼存檔？**
+自己把 `sheet.getSnapshot()` 存起來，打開頁面時用 `loadSnapshot()` 還原。要跟著對話回溯，用 `community/chat-state-sync`。
+
+**按「使用」會發生什麼？**
+數量馬上減一，再填入草稿，玩家沒送出也一樣。不想要就設 `allowUse: false`，改在劇情裡扣。
+
+**裝備的加成會加到數值上嗎？**
+不會。`inventory.getModifiers()` 給你合計，要怎麼套用由你決定。
+
+**AI 能自己新增道具嗎？**
+可以。`item.add` 接受任何新代號，用既有代號還能改掉名稱。不想開放，就不要把它列進 `allowedOps`。
+
+**`band` 和 `fuzzy` 真的看不到數字嗎？**
+畫面、`getPublicSummary()` 和 `applyOps()` 的結果都不含精確值。`getSnapshot()` 有，不要拿給玩家或 AI 看。`fuzzRadius` 設得太小，範圍會窄到猜得出來。

@@ -1,110 +1,149 @@
-# 零素材 2D 粒子特效
+# 2D 粒子特效
 
-這個組件（`community/particle-fx`）在任何 DOM、Canvas 2D、Phaser 或 Three.js 畫面上疊一層透明 2D 畫布，不用準備任何圖片貼圖，就能畫出火花、爆炸、彩帶、金幣雨、衝擊波環、刀光、治療光點與環境天氣。底層採用預先配置的 `TypedArray` 物件池（固定記憶體槽位重複回收，避免頻繁產生垃圾回收卡頓），在手機上也能穩定維持 60 fps；內建爆裂預設並對應 `community/sfx-synth` 音效名，畫面與聲音同幀落下。
+在畫面上播放粒子：爆炸、彩帶、金幣、火花，或一直飄落的雪。圖形都是程式畫的，不需要準備圖片。
 
-所有粒子都留在表現層並使用獨立的視覺隨機流，不會讀寫 `official/game-core` 的 `ctx.rng` 與 `game.state`；偵測到系統開啟減少動態時，會自動將粒子數降為兩成並停用閃光環。
+它畫在一層透明的畫布上，不會擋住點擊。它只有 2D，不能讓粒子出現在 3D 物件後面。
 
-**什麼時候用**：適合 DOM、Canvas 2D、Phaser 或 Three.js 遊戲想加入爆裂特效或環境天氣粒子，又不想管理精靈圖與貼圖檔時。如果需要會被 3D 模型前後遮擋的 3D 空間貼圖粒子，改用 `official/engine-three`；需要畫面震動、頓幀或飄字，請搭配 `community/game-juice`。
+**什麼時候用**：過關慶祝、打擊、撿到寶物，或想要下雪這類氣氛。要連震動和飄字一起播，搭配 `community/game-juice`。
 
-![使用 community/particle-fx 繪製的零素材爆裂粒子與環境特效畫面](media/preview.webp)
+![用 particle-fx 同時播放彩帶、連擊、金幣與下雪](media/cover.webp)
 
-*使用 `community/particle-fx` 繪製的零素材爆裂粒子與環境特效畫面*
+*用 particle-fx 同時播放彩帶、連擊、金幣與下雪*
 
 ## 安裝
+
+已經有卡片時，直接執行這兩行。它需要的其他組件會一起裝好。
 
 ```sh
 hearthroom component add community/particle-fx --dir my-game
 hearthroom media manifest my-game
 ```
 
-這個組件不依賴 `official/game-core`。跑完第二行後，在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `particle-fx`）。
-
 ## 最小範例
 
-```js
-const { createParticleFx } = await import(url('particle-fx'));
+照下面四步，從空資料夾做到在本機預覽裡跑起來，過程不花積分。
 
-// 獨立使用（預設 autoLoop: true，場上無粒子時自動休眠）：
-const fx = createParticleFx({ container: playArea, maxParticles: 360, dprCap: 2, sfx });
-fx.burst('coinShower', 195, 320);
-fx.burst('hitRing', 195, 320, { colors: ['#ff4d6d', '#ffffff'] });
-const weather = fx.ambient('embers', { rate: 12 });
+**1. 建一張新卡，並安裝組件。**
 
-// 停止環境粒子或離開時清理：
-weather.stop();
-fx.destroy();
+```sh
+hearthroom game init my-game --engine dom --language zh-Hant
+hearthroom component add community/particle-fx --dir my-game
 ```
 
-### 與 `community/game-juice` 共用頓幀 `dt`
+**2. 把 `my-game/rules.json` 整份換成下面的內容。** 這條規則負責啟動你的程式，只要設定一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新增 `my-game/assets/game/main.mjs`，貼上這段程式。**
 
 ```js
-const fx = createParticleFx({ container: playArea, autoLoop: false });
-const juice = createJuice({ container: playArea, particles: fx, sfx });
+export async function start({ sdk, use }) {
+  const { createParticleFx } = await use('particle-fx');
 
-// 在 requestAnimationFrame、Phaser update(time, delta) 或 Three tick(rawDtMs) 內：
-const dt = juice.step(rawDtMs);
-fx.step(dt); // 頓幀期間粒子會同步定格在空中
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;background:#141a2c"></div>';
+  const field = root.firstChild;
+
+  const fx = createParticleFx({ container: field });
+  fx.ambient('snow');
+  field.onclick = (event) => {
+    const box = field.getBoundingClientRect();
+    fx.burst('confetti', event.clientX - box.left, event.clientY - box.top);
+  };
+}
 ```
+
+`sdk` 是平台提供給每張卡片的介面。`use('代號')` 依素材清單載入已安裝的組件，不用寫版本號，所以更新組件時程式不必改。
+
+**4. 更新素材清單，打開預覽。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**會看到什麼**：深色區塊裡一直下雪。點任何地方，會從那一點噴出彩帶。
 
 ## API
 
 ### `createParticleFx(options)`
 
-在 `container` 內建立透明粒子疊加畫布並回傳控制器。
-
-| 參數 | 必填 | 預設值 | 說明 |
-|---|---|---|---|
-| `container` | 是 | — | 承載粒子畫布的容器元素，畫布會自動對齊其尺寸 |
-| `maxParticles` | 否 | `360` | 固定粒子池容量上限（手機版面建議維持 `<= 360`） |
-| `dprCap` | 否 | `2` | 粒子畫布的裝置像素比上限 |
-| `reducedMotion` | 否 | `'auto'` | `'auto'` 自動跟隨系統 `prefers-reduced-motion: reduce`，亦可傳布林值 |
-| `autoLoop` | 否 | `true` | 內部自動跑繪製迴圈並在無粒子時零耗電休眠；自行呼叫 `fx.step(dt)` 時設為 `false` |
-| `sfx` | 否 | `null` | 選接 `community/sfx-synth`，噴發有配對音效的預設時自動同幀發聲 |
-
-### 回傳物件的成員
-
-| 方法 | 說明 |
-|---|---|
-| `burst(preset, x, y, overrides?)` | 在相對於 `container` 左上角的 CSS 像素座標 `(x, y)` 噴發粒子，回傳 `{ spawned, sfx }`；傳 `{ sfx: false }` 可單次靜音 |
-| `ambient(preset, { rate?, colors?, scale?, speed? })` | 啟動持續環境粒子發射器，回傳 `{ stop() }` |
-| `step(dtMs)` | 手動推進物理並重繪畫布（回傳目前場上存活粒子數） |
-| `pause()`、`resume()` | 暫停或恢復內部繪製迴圈 |
-| `resize()` | 立刻將疊加畫布尺寸對齊 `container` |
-| `setSfx(sfx)`、`setReducedMotion(on)`、`clear()`、`destroy()` | 更新音效實例、切換減少動態、清空場上粒子，或移除畫布與監聽 |
-
-`burst()` 的 `overrides` 支援覆寫 `count`、`colors`、`scale`、`speed`、`gravity`、`spreadDeg`、`angleDeg`、`shape`、`glyph`、`lifeMs`、`drag`、`sfx` 與 `sfxOpts`。
-
-### 內建預設與幾何形狀
-
-| 爆裂預設 | 畫面效果 | 配對 `sfx-synth` |
+| 選項 | 預設 | 說明 |
 |---|---|---|
-| `spark` | 高速放射光線與星芒 | `hit` |
-| `explosion` | 擴張衝擊波環、火焰方塊與上升煙霧 | `explosion` |
-| `confetti` | 多色翻轉彩帶與飄落擺動 | `victory` |
-| `coinShower` | 向上噴發的金幣光點與閃耀星芒 | `coin` |
-| `comboBurst` | 雙層霓虹環、星芒與慶祝彩帶 | `levelUp` |
-| `smoke` | 膨脹緩升的柔和煙塵 | `explosion` |
-| `hitRing` | 快速打擊衝擊環與放射火花 | `hit` |
-| `dust` | 踏步與落地用的輕柔散煙 | `step` |
-| `heal` | 上升翠綠光點與 `+` 符號 | `heal` |
-| `slash` | 集中斜向刀光線條與星芒 | `slash` |
-| `hearts` | 輕擺上升的粉紅 `♥` 符號 | `powerup` |
-| `snow` | 柔和飄落雪花 | — |
-| `embers` | 緩緩升起的暖色餘燼 | — |
-| `trail` | 移動尾跡用的淡出光點 | — |
+| `container` | 必填 | 粒子畫在這個元素上，它要有寬高。 |
+| `maxParticles` | `360` | 同時最多幾顆，16 到 1200。 |
+| `dprCap` | `2` | 畫布解析度上限，手機跑不動時設 1。 |
+| `reducedMotion` | `'auto'` | 玩家開了減少動態時，數量變少、速度變慢。 |
+| `autoLoop` | `true` | 自己跑動畫。設 `false` 就要每一格呼叫 `step()`。 |
+| `sfx` | 無 | `community/sfx-synth` 建立的物件，噴發時一起播音效。 |
 
-環境持續預設（`AMBIENT_PRESETS`，供 `fx.ambient` 使用）：`'snow'`、`'embers'`、`'dust'`、`'bubbles'`。零素材形狀（`PARTICLE_SHAPES`）：`'circle'`、`'square'`、`'star'`、`'line'`、`'ring'`、`'glyph'`。另匯出 `PARTICLE_PRESETS` 與 `PARTICLE_SFX_MAP`。
+| 成員 | 說明 |
+|---|---|
+| `burst(name, x?, y?, options?)` | 噴一次。位置是容器左上角算起的像素，不填就在正中央。 |
+| `ambient(name, { rate, colors, scale, speed })` | 持續飄落，回傳 `{ stop() }`。`rate` 是每秒幾顆。 |
+| `step(毫秒)` | 推進一格。 |
+| `pause()`、`resume()` | 暫停、繼續。暫停時 `step()` 也不會動。 |
+| `clear()` | 清掉畫面上的粒子。持續飄落的要另外呼叫 `stop()`。 |
+| `resize()`、`setSfx()`、`setReducedMotion()` | 重新量尺寸、更換設定。 |
+| `activeCount`、`maxParticles`、`reducedMotion` | 目前幾顆、上限、是否減少動態。 |
+| `destroy()` | 移除。 |
 
-## 常見問題
+一次噴發：`spark`、`explosion`、`confetti`、`coinShower`、`comboBurst`、`smoke`、`hitRing`、`dust`、`heal`、`slash`、`hearts`、`snow`、`embers`、`trail`。
 
-**疊在最上層的粒子畫布會擋住底下按鈕的點擊或觸控嗎？**
-不會。粒子 `<canvas>` 自動設定 `pointer-events: none` 與 `aria-hidden="true"`，點擊事件與螢幕閱讀器都會直接穿透到底下的遊戲介面。
+持續飄落：`snow`、`embers`、`dust`、`bubbles`。
 
-**`fx.burst(preset, x, y)` 的 `x` 與 `y` 是什麼座標單位？**
-以 `container` 左上角為原點的 CSS 像素座標（不必自己乘上裝置像素比 DPR）。
+`burst` 的選項：
 
-**噴發粒子的隨機方向與速度會影響 `official/game-core` 的重播一致性嗎？**
-不會。粒子使用組件內部獨立的視覺隨機流，不會讀取 `ctx.rng`，也不會改動 `game.state`。
+| 選項 | 說明 |
+|---|---|
+| `count` | 幾顆。 |
+| `scale` | 大小倍率，0.25 到 4。 |
+| `speed` | 最快速度，單位是每秒像素，例如 `400`。不是倍率。 |
+| `angleDeg`、`spreadDeg` | 方向與散開角度，0 是向右，-90 是向上。 |
+| `gravity`、`drag`、`lifeMs` | 重力、減速、存在多久。 |
+| `colors`、`shape`、`glyph` | 顏色、形狀、要噴的文字。形狀是 `'glyph'` 時才會用 `glyph`。 |
+| `sfx` | `false` 不播音效，或指定另一個音效名稱。 |
 
-**玩家在系統開啟「減少動態」時會怎樣？**
-預設 `reducedMotion: 'auto'` 會自動將每次噴發的粒子數量降為約兩成，並略過擴張閃光環，維持溫和清楚的回饋。
+另外匯出 `PARTICLE_PRESETS`、`PARTICLE_PRESET_NAMES`、`AMBIENT_PRESETS`、`AMBIENT_PRESET_NAMES`、`PARTICLE_SHAPES`、`PARTICLE_SFX_MAP`。
+
+## 錯誤處理
+
+| 訊息或情況 | 原因與處理 |
+|---|---|
+| `createParticleFx requires a container element` | 容器不存在，先確認它已經在頁面上。 |
+| `Unknown particle-fx preset: …` | `burst()` 的名稱打錯。 |
+| `Unknown ambient preset: …` | `ambient()` 的名稱打錯。 |
+| 什麼都沒出現 | 容器沒有寬高，或已經呼叫 `destroy()`。這種情況不會報錯。 |
+
+## 限制與常見問題
+
+**噴出來幾乎不動？**
+`speed` 是每秒幾像素，寫 `1.5` 會幾乎停在原地。想快一點就給 `400` 以上。
+
+**淺色背景看不清楚？**
+內建顏色偏淺，用 `colors` 換成深一點的顏色。
+
+**怎麼換斬擊的方向？**
+`slash` 預設朝右上，用 `angleDeg` 改。
+
+**粒子太多會怎樣？**
+超過上限時，新的會取代最快消失的那顆。
+
+**跟 `game-juice` 一起用要注意什麼？**
+想讓粒子跟著停頓，把 `autoLoop` 設成 `false`，每一格呼叫 `fx.step(juice.step(毫秒))`。

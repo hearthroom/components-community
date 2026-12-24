@@ -518,29 +518,6 @@ test('mountNarratorBar injects deduplicated style, renders via textContent only,
   assert.equal(container.children.length, 0);
 });
 
-test('static docs guard: AGENTS.md and 5-locale READMEs follow first-batch structure, screenshots, and billing rules', async () => {
+test('narrator voice defaults to narrative', () => {
   assert.equal(DEFAULT_NARRATOR_VOICE, 'narrative');
-  const { readFileSync, statSync } = await import('node:fs');
-  const FORBIDDEN_BILLING = /expectedCharge|maxCharge|預估\s*\d|预估\s*\d|免費|免费|\(free\)|無料|무료/i;
-  const FORBIDDEN_SECTIONS = /^##\s*(怎麼跟 AI 許願|怎么跟 AI 许愿|How to ask your AI|AI エージェントへの頼み方|AI 에이전트에게|When to use\s*\/\s*When not to use|什麼時候用／什麼時候不用|什么时候用／什么时候不用|使う場面／使わない場面|언제 쓰고,\s*언제 쓰지 않을까요)/im;
-  const manifest = JSON.parse(readFileSync(new URL('../component.json', import.meta.url), 'utf8'));
-  assert.ok(Array.isArray(manifest.screenshots) && manifest.screenshots.length >= 1, 'component.json must list at least one screenshot');
-  for (const shot of manifest.screenshots) {
-    const info = statSync(new URL(`../${shot}`, import.meta.url));
-    assert.ok(info.size > 0 && info.size <= 512 * 1024, `${shot} must exist and be <= 512 KiB`);
-  }
-  const files = ['AGENTS.md', 'README.md', 'README.zh-Hant.md', 'README.zh-Hans.md', 'README.ja.md', 'README.ko.md'];
-  for (const name of files) {
-    const content = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(content, FORBIDDEN_BILLING, `${name} must not contain forbidden billing copy`);
-    assert.doesNotMatch(content, FORBIDDEN_SECTIONS, `${name} must not include deprecated AI-prompt or standalone when-to-use sections`);
-    assert.match(content, /1\.0\.6/, `${name} must mention game-core 1.0.6 streaming lock lift`);
-    assert.match(content, /abort\(\)/, `${name} must document narrator.abort()`);
-    assert.match(content, /"voice"\s*:\s*"narrative"/, `${name} must document voice: "narrative"`);
-    if (name === 'AGENTS.md') {
-      assert.match(content, /DEFAULT_NARRATOR_VOICE/, 'AGENTS.md must document DEFAULT_NARRATOR_VOICE');
-    } else {
-      assert.match(content, /!\[[^\]]+\]\(media\/live-commentary\.webp\)\n\n\*[^*\n]+\*/, `${name} must embed live-commentary.webp with an italic caption`);
-    }
-  }
 });

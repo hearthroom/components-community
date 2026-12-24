@@ -1,138 +1,151 @@
-# 游戏手感与反馈核心
+# 打击感效果
 
-这个组件（`community/game-juice`）帮你把单纯的分数变化与碰撞做成有分量的打击反馈：画面震动、顿帧（hitstop，命中瞬间让画面短暂定格几十毫秒以凸显力道的效果）、受击闪光、对象池飘字、按钮弹性缩放与补间动画。适用于 DOM、Canvas 2D、Phaser 与 Three.js，不需要准备任何图片素材；内置 15 组手感预设都对应 `community/sfx-synth` 与 `community/particle-fx`，让画面、粒子与声音在同一帧落下。
+让打击、捡东西、过关更有感觉：画面震动、命中瞬间停一下、闪光、飘出数字、按钮弹一下。给一个名称，例如 `crit`，就会一次播出整组效果。
 
-所有效果都留在表现层，不会读写 `official/game-core` 的 `ctx.rng` 与 `game.state`，并自动适配系统的减少动态设置。
+它不发出声音，也不画粒子；要一起播，把 `community/sfx-synth` 和 `community/particle-fx` 传进来。
 
-**什么时候用**：适合任何 DOM、Canvas 2D、Phaser 或 Three.js 游戏需要画面震动、顿帧、受击闪光、伤害或得分飘字，以及按钮弹性反馈时。如果是物理模拟与场景镜头跟随，改用 `official/engine-phaser` 或 `official/engine-three`；全画面剧情转场改用 `community/adv-kit`；音效合成本身请搭配 `community/sfx-synth`。
+**什么时候用**：有打击、得分或升级的游戏，网页、Phaser 和 Three.js 都能用。只有文字的卡片不需要它。
 
-![由 community/game-juice 驱动的画面震动、受击闪光与得分飘字反馈](media/preview.webp)
+![用 game-juice 播出暴击效果：闪光、飘字与放大](media/cover.webp)
 
-*由 `community/game-juice` 驱动的画面震动、受击闪光与得分飘字反馈*
+*用 game-juice 播出暴击效果：闪光、飘字与放大*
 
 ## 安装
+
+已经有卡片时，直接执行这两行。它需要的其他组件会一起装好。
 
 ```sh
 hearthroom component add community/game-juice --dir my-game
 hearthroom media manifest my-game
 ```
 
-这个组件不依赖 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 起个短键名（例如 `game-juice`）。
-
 ## 最小示例
 
-```js
-const { createJuice } = await import(url('game-juice'));
+照下面四步，从空文件夹做到在本机预览里跑起来，过程不花积分。
 
-const juice = createJuice({
-  container: playArea,  // 挂载对象池飘字层
-  shakeTarget: host,    // 选填：供 applyShake() 套用震动的 DOM 元素
-  sfx,                  // 选填：接上 community/sfx-synth 同帧播音
-  particles: fx,        // 选填：接上 community/particle-fx 同帧喷发粒子
-});
+**1. 新建一张卡，并安装组件。**
 
-// 同一帧触发震动、闪光、飘字、粒子与对应音效：
-juice.cue('pickup', { x: 180, y: 220, text: '+30', punchTarget: scoreEl });
-juice.cue('hurt', { x: 180, y: 220, text: '撞击', flashTarget: playArea });
+```sh
+hearthroom game init my-game --engine dom --language zh-Hans
+hearthroom component add community/game-juice --dir my-game
 ```
 
-### 四种渲染器接线方式
+**2. 把 `my-game/rules.json` 整份换成下面的内容。** 这条规则负责启动你的程序，只要设置一次。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. 新建 `my-game/assets/game/main.mjs`，粘贴这段代码。**
 
 ```js
-// 1. DOM 游戏（开启 autoLoop: true，闲置时自动休眠）
-const domJuice = createJuice({ container: root, shakeTarget: boardEl, autoLoop: true, sfx });
-domJuice.cue('stamp', { x: 160, y: 120, text: '放行', punchTarget: stampBtn });
+export async function start({ sdk, use }) {
+  const { createJuice } = await use('game-juice');
 
-// 2. Canvas 2D 主循环
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-ctx.save();
-ctx.translate(off.x, off.y);
-ctx.rotate((off.angleDeg * Math.PI) / 180);
-drawScene(dt);
-ctx.restore();
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div style="height:60vh;display:grid;place-items:center;background:#1d2438">'
+    + '<button style="width:160px;height:160px;border-radius:24px;font-size:24px">打一下</button></div>';
+  const field = root.firstChild;
+  const target = field.firstChild;
 
-// 3. Phaser 场景 update(time, delta)
-const dt = juice.step(delta);
-const off = juice.shakeOffset();
-this.cameras.main.setScroll(off.x, off.y);
-this.cameras.main.setRotation((off.angleDeg * Math.PI) / 180);
-fx.step(dt);
-
-// 4. Three.js tick(rawDtMs)
-const dt = juice.step(rawDtMs);
-const off = juice.shakeOffset();
-camera.position.set(baseX + off.x * 0.02, baseY + off.y * 0.02, baseZ);
-camera.rotation.z = (off.angleDeg * Math.PI) / 180;
-fx.step(dt);
+  const juice = createJuice({ container: field, shakeTarget: field, autoLoop: true });
+  target.onclick = () => juice.cue('crit', {
+    text: '-42',
+    x: field.clientWidth / 2,
+    y: field.clientHeight / 2 - 100,
+    flashTarget: target,
+    punchTarget: target,
+  });
+}
 ```
+
+`sdk` 是平台提供给每张卡片的接口。`use('代号')` 按素材清单加载已安装的组件，不用写版本号，所以更新组件时代码不必改。`autoLoop: true` 让它自己播放动画。已经有游戏循环时，拿掉它，改成每一帧调用 `juice.step(毫秒)`。
+
+**4. 更新素材清单，打开预览。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**会看到什么**：深色区块中央有一个大按钮。按下去，画面震一下，按钮闪光并放大，上方飘出“-42”。
 
 ## API
 
 ### `createJuice(options)`
 
-创建表现层反馈控制器。
+所有选项都可以不填。
 
-| 参数 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `container` | 否 | `null` | 挂载对象池飘字层的容器元素 |
-| `shakeTarget` | 否 | `null` | `applyShake()` 默认套用位移的 DOM 元素 |
-| `reducedMotion` | 否 | `'auto'` | `'auto'` 自动跟随系统 `prefers-reduced-motion: reduce`，也可传布尔值 |
-| `maxShakePx`、`maxShakeDeg` | 否 | `14`、`2.5` | 最大震动强度下的位移像素与旋转角度上限 |
-| `maxHitstopMs` | 否 | `250` | 单次顿帧定格的毫秒上限 |
-| `maxFloatingTexts` | 否 | `40` | 飘字 DOM 节点池的固定大小 |
-| `autoLoop` | 否 | `false` | 设为 `true` 时由内部驱动动画循环，无特效时自动休眠 |
-| `sfx`、`particles` | 否 | `null` | 选接 `community/sfx-synth` 与 `community/particle-fx`，调用 `cue()` 时同步触发 |
-| `onCue(preset, payload)` | 否 | — | 每次调用 `cue()` 时触发的监听回调 |
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `container` | 无 | 飘字放在这个元素里，它要有宽高。没给就没有飘字。 |
+| `shakeTarget` | 无 | 要震动的元素。 |
+| `autoLoop` | `false` | 自己播放动画。`false` 时一定要每帧调用 `step()`，不然效果会停在画面上。 |
+| `sfx`、`particles` | 无 | `sfx-synth` 和 `particle-fx` 创建的对象。 |
+| `reducedMotion` | `'auto'` | 玩家开了减少动态时，不震动也不停顿，其他效果变轻。 |
+| `maxShakePx`、`maxShakeDeg`、`shakeDecay` | `14`、`2.5`、`2.6` | 震动的最大距离、角度，以及停下来的速度。 |
+| `maxHitstopMs`、`maxFloatingTexts` | `250`、`40` | 停顿最长时间、同时最多几个飘字。 |
+| `onCue(cue)` | 无 | 每次播放时通知，收到 `{ preset, sfx, particle, … }`。 |
 
-### 返回对象的成员
-
-| 方法 | 说明 |
+| 成员 | 说明 |
 |---|---|
-| `step(rawDtMs)` | 推进震动、闪光、飘字、弹性缩放与补间，返回视觉用 `dt`（顿帧期间返回 `0`） |
-| `cue(preset, overrides?)` | 按名称触发手感预设，并同帧触发配对的音效与粒子 |
-| `impact(options)` | 一次自定义组合触发震动、顿帧、闪光、飘字与缩放 |
-| `shake(trauma, { dirX?, dirY?, decay? })`、`shakeOffset()`、`applyShake(el?)` | 叠加震动强度（`0`–`1`）、读取当前 `{ x, y, angleDeg, trauma }`，或套用 CSS 位移到元素 |
-| `hitstop(durationMs)` | 冻结视觉 `dt`（上限 `maxHitstopMs`，内置滑动时间窗防死锁保护） |
-| `setTimeScale(scale, durationMs?)` | 在 `[0.05, 4]` 范围缩放视觉时间流速，到期后按真实时间恢复为 `1` |
-| `flash(target, { color?, durationMs?, opacity? })` | 让指定 DOM 元素闪光，或驱动 `(ratio) => void` 自定义回调 |
-| `floatingText({ text, x, y, preset?, color?, scale?, durationMs? })` | 以 `textContent` 显示池化飘字（`preset`：`'damage'`、`'crit'`、`'heal'`、`'coin'`、`'combo'`、`'info'`） |
-| `punch(target, { scale?, durationMs?, ease? })` | 对元素或 `(scale) => void` 回调套用弹性点击缩放 |
-| `tween({ from, to, durationMs, ease?, onUpdate, onDone?, ignoreHitstop? })` | 执行数值补间（支持 `'linear'`、`'outCubic'`、`'inOutQuad'`、`'outBack'`、`'outElastic'`、`'outBounce'`） |
-| `setSfx(sfx)`、`setParticles(fx)`、`setReducedMotion(on)`、`clear()`、`destroy()` | 更新关联引擎、清空进行中特效，或卸载节点与循环 |
+| `cue(name, options?)` | 播一整组效果，见下。 |
+| `impact(options)` | 自己指定每一项的强度。 |
+| `shake(强度)`、`hitstop(毫秒)`、`setTimeScale(倍率, 毫秒?)` | 震动（0 到 1）、停顿、放慢或加快。 |
+| `flash(元素, { color, durationMs, opacity })`、`punch(元素, { scale, durationMs })` | 闪光、弹一下。也可以传函数，自己应用到游戏对象上。 |
+| `floatingText({ text, x, y, preset })` | 飘字。样式有 `damage`、`crit`、`heal`、`coin`、`combo`、`info`。 |
+| `tween({ from, to, durationMs, ease, onUpdate, onDone })` | 数值慢慢变化。 |
+| `step(毫秒)` | 推进一帧，返回画面动画该前进的时间，停顿时是 0。 |
+| `shakeOffset()`、`applyShake(元素?)` | 当前的震动位移、应用到元素。 |
+| `setSfx`、`setParticles`、`setReducedMotion`、`clear()`、`destroy()` | 更换设置、清掉效果、移除。 |
 
-### 内置手感预设与 CSS 变量
+### `cue()` 需要什么
 
-| 预设名称 | 画面反馈 | 配对 `sfx-synth` | 配对 `particle-fx` |
-|---|---|---|---|
-| `hit` | 中度震动、55 ms 顿帧、白闪 | `hit` | `spark` |
-| `crit` | 重度震动、95 ms 顿帧、金闪 | `crit` | `hitRing` |
-| `hurt` | 强震动、75 ms 顿帧、红闪 | `hurt` | `hitRing` |
-| `pickup` | 轻震、金闪、得分飘字 | `pickup` | `coinShower` |
-| `comboUp` | 连击震动、36 ms 顿帧、青闪、1.55 倍缩放 | `levelUp` | `comboBurst` |
-| `powerup` | 干脆震动、40 ms 顿帧、青闪 | `powerup` | `spark` |
-| `explode` | 强震、85 ms 顿帧、橘闪 | `explosion` | `explosion` |
-| `heal` | 柔和绿闪、治疗飘字 | `heal` | `heal` |
-| `slash` | 短促震动、45 ms 顿帧、白闪 | `slash` | `slash` |
-| `stamp` | 沉稳落印震动、35 ms 顿帧 | `stamp` | `dust` |
-| `levelUp` | 升级震动、金闪 | `levelUp` | `confetti` |
-| `victory` | 轻震、金闪 | `victory` | `confetti` |
-| `gameover` | 重震、110 ms 顿帧、红闪 | `gameover` | `smoke` |
-| `click` | 1.12 倍弹性缩放 | `click` | — |
-| `reject` | 短震、淡红闪光 | `cancel` | `dust` |
+| 想看到的效果 | 要传的东西 |
+|---|---|
+| 震动 | 创建时的 `shakeTarget` |
+| 闪光 | `flashTarget` |
+| 放大 | `punchTarget` |
+| 飘字 | `text`、`x`、`y`，以及创建时的 `container` |
+| 粒子 | `x`、`y`，以及创建时的 `particles` |
+| 音效 | 创建时的 `sfx` |
 
-飘字配色与字体可通过 CSS 自定义属性（`JUICE_CSS_VARS`）调整：`--hr-juice-font`、`--hr-juice-stroke`、`--hr-juice-damage`、`--hr-juice-crit`、`--hr-juice-heal`、`--hr-juice-coin`、`--hr-juice-combo`、`--hr-juice-info`。另导出常数 `JUICE_PRESETS`、`FLOATING_TEXT_PRESETS` 与 `EASINGS`。
+内置名称：`hit`、`crit`、`hurt`、`slash`、`explode`、`pickup`、`comboUp`、`powerup`、`heal`、`levelUp`、`victory`、`gameover`、`stamp`、`click`、`reject`。其中 `heal` 和 `click` 不会震动。
 
-## 常见问题
+另外导出 `JUICE_PRESETS`、`JUICE_PRESET_NAMES`、`FLOATING_TEXT_PRESETS`、`EASINGS`、`JUICE_CSS_VARS`。
 
-**可以把 `juice.step(rawDtMs)` 返回的 `dt` 拿去跑 `official/game-core` 的游戏规则吗？**
-不要。`juice.step(rawDtMs)` 的返回值只给画面动画与粒子使用；固定步长的游戏规则请保持使用原始时间，避免顿帧或减少动态设置导致回放结果不一致。
+## 错误处理
 
-**`game-juice` 和 `particle-fx` 都接了同一个 `sfx` 时，调用 `juice.cue()` 会重复播两次音效吗？**
-不会。`juice.cue()` 触发粒子时会自动传入 `{ sfx: false }`，确保同一帧只发出一声配对音效。
+| 情况 | 原因与处理 |
+|---|---|
+| `Unknown game-juice preset: …` | `cue()` 的名称写错。可用的名称在 `JUICE_PRESET_NAMES`。 |
+| 飘字停住不动，按钮一直放大 | 没有开 `autoLoop`，也没有每帧调用 `step()`。 |
+| 没有某个效果 | 少传了上表的东西。这种情况不会报错。 |
 
-**高频连击连续触发 `hitstop` 时，画面会不会一直被定格卡死？**
-不会。单次定格受 `maxHitstopMs`（默认 `250` ms）限制，且内置一秒滑动时间窗的累积上限，密集命中也不会锁死画面循环。
+## 限制与常见问题
 
-**玩家在系统开启“减少动态”时会发生什么？**
-默认 `reducedMotion: 'auto'` 会自动关闭画面震动与顿帧并柔化闪光，原地显示的飘字与音效则照常运行。
+**命中时想让画面定格？**
+用 `step()` 返回的时间推进画面动画。停顿时它返回 0，画面就会定格。游戏规则不要用这个时间，否则 `game-core` 重播的结果会不一样。
+
+**可以停久一点吗？**
+一次最多 250 毫秒，一秒内加起来约 360 毫秒，再久看起来就像卡死。
+
+**在 Phaser 或 Three.js 里怎么用？**
+`flash` 和 `punch` 可以传函数，收到数值后应用到对象上；震动用 `shakeOffset()` 读出来，加到镜头位置。
+
+**离开时要做什么？**
+调用 `destroy()`。传进来的 `sfx` 和 `particles` 要另外处理。

@@ -1,132 +1,140 @@
-# ゲームヘッダーとコンポーネント一覧
+# ゲーム上部バー
 
-このコンポーネント（`community/game-hud-kit`）は、全画面のゲームカードに専用のヘッダーを付けます。戻るボタン、ゲームタイトル、必要に応じて操作設定ボタンとサウンドボタン、そして**コンポーネント**ボタンです。押すとドロワーが開き、カードが使っている公式コンポーネントが並びます。各行にはワンタップでコピーできるインストールコマンドとコンポーネントページへのリンクがあるので、遊んだプレイヤーが作者でもあれば、その機能をそのまま自分のカードに使えます。ほかに、ターン状況バーの置き場所、プレイ画面上の 1 行ガイド、短いフェーズ表示も備えています。
+全画面ゲームの上に置く上部バーです。ゲーム名、現在の段階、設定、音、そして「コンポーネント」ボタンがあり、押すとこのカードで使っているコンポーネントが一覧で表示されます。操作のヒントや段階の見出しも表示できます。
 
-UI 文言は 5 言語（繁・簡・英・日・韓）を内蔵し、配色は会話ページのテーマに合わせてライト・ダークの両方に対応します。
+点数や体力は表示せず、音も鳴らしません。音のボタンが押されたら、ミュートするようにコード側へ知らせます。
 
-**使いどころ**：全画面のゲームカード、とくに他の作者にコンポーネントを紹介したいデモカードやテンプレートカードに向いています。カードが自前のヘッダーを描いている場合や、全画面を開かず会話の中だけで動く場合は不要です。
+**使いどころ**：上部バーをそろえたい全画面のゲームに向いています。タイトル・一時停止・結果の画面には `community/game-flow-shell` を使います。
 
-![community/game-hud-kit で表示した全画面ゲームのヘッダーとコンポーネント一覧ドロワー](media/preview.webp)
+![game-hud-kit で表示したゲームの上部バーと、開いたコンポーネント一覧](media/cover.webp)
 
-*`community/game-hud-kit` で表示した全画面ゲームのヘッダーとコンポーネント一覧ドロワー*
+*game-hud-kit で表示したゲームの上部バーと、開いたコンポーネント一覧*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/game-hud-kit --dir my-game
 hearthroom media manifest my-game
 ```
 
-`community/game-barrier` が必要です（ヘッダーの戻るボタンはバリアの閉じるボタンです）。2 行目の実行後、素材マニフェストで `dist/index.mjs` に短いキー名（例：`game-hud-kit`）を付けてください。
-
 ## 最小サンプル
 
-```js
-const { createGameHud } = await import(url('game-hud-kit'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const hud = createGameHud({
-  container: root,          // ステージ内のカードのルート要素
-  barrier,                  // community/game-barrier から
-  sdk,
-  field: playArea,          // ガイドとフェーズ表示はこの要素の上に重なります
-  title: 'スターポート演習場',
-  components: [
-    { id: 'community/virtual-input', name: 'バーチャル入力', role: '1 つの操作定義でスティック・ダッシュ・キー設定を動かします。' },
-    { id: 'official/game-core', name: 'ゲームコア', role: '入力を記録し、終了後に軌跡を再生します。' },
-  ],
-  settingsAction: { onClick: () => input.openSettings() },
-  audio: { muted: false, onToggle: (muted) => adapter.setMuted(muted) },
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-hud.showTip('WASD で船を動かし、光るコアを取りましょう', { autoHideMs: 0 });
-// プレイヤーが最初に操作したとき：
-hud.playerActed();
-// ドロワーが開いている間はゲームループを止めます：
-if (hud.drawerOpen) return;
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/game-hud-kit --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createGameHud } = await use('game-hud-kit');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+
+  const hud = createGameHud({
+    container: root,
+    sdk,
+    title: '星港の操縦演習場',
+    audio: { muted: false, onToggle: (muted) => console.log(muted) },
+    components: [
+      { id: 'community/game-hud-kit', name: 'ゲーム上部バー', role: 'この上部バーとコンポーネント一覧です。' },
+    ],
+  });
+  hud.setPhase('第 1 ウェーブ');
+  hud.showTip('右上の「コンポーネント」を押してみてください', { autoHideMs: 0 });
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：上にバーがあり、ゲーム名と「第 1 ウェーブ」が表示され、その下にヒントが 1 つ出ます。「コンポーネント」を押すと一覧が開き、各項目のインストールコマンドをコピーできます。
 
 ## API
 
 ### `createGameHud(options)`
 
-`container` の先頭にヘッダーと状況バーの置き場所を挿入し、制御オブジェクトを返します。`container` がないと `TypeError` を投げます。
-
-| パラメーター | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `container` | はい | — | カードのルート要素。先頭にヘッダーと `statusSlot` を置き、ドロワーは要素全体を覆います |
-| `title` | いいえ | `''` | ヘッダーに出すゲームタイトル |
-| `components` | いいえ | `[]` | `[{ id, name, role, installCmd? }]`：カタログ ID と、プレイヤーの言語での名前、このカードでの役目を 1 文で |
-| `barrier` | いいえ | — | `community/game-barrier` の制御オブジェクト。その閉じるボタンがヘッダーの戻るボタンになります |
-| `field` | いいえ | `container` | プレイ画面の要素。ガイドとフェーズ表示はこの上に重なります |
-| `settingsAction` | いいえ | — | `{ onClick, label? }`：⚙ ボタンを表示します。ふつうは操作設定を開きます |
-| `audio` | いいえ | — | `{ muted, onToggle(muted) }`：サウンドボタンを表示します |
-| `drawerToggle` | いいえ | — | `{ label, checked, onChange(on) }`：ドロワー上部のスイッチ 1 つ |
-| `header` | いいえ | `true` | `false` でヘッダーを描きません。`barrier.closeButton()` と `openComponentsDrawer()` を呼ぶボタンを自分で置きます |
-| `buttons` | いいえ | `{}` | `{ settings?, sound?, components? }`：`false` でそのボタンを隠します（戻るボタンは隠せません） |
-| `icons` | いいえ | `{}` | `{ settings?, sound?, muted?, components? }`：内蔵アイコンの代わりに使う SVG 文字列または要素 |
-| `sdk`・`locale`・`copy` | いいえ | 自動判定 | 言語の取得元、言語の指定、または `HUD_TEXT` の任意の文言の上書き |
-| `hostname` | いいえ | `location.hostname` | コンポーネントページとガイドのリンクに使うサイト |
-
-### 戻り値とその他のエクスポート
+| オプション | 初期値 | 説明 |
+|---|---|---|
+| `container` | 必須 | バーはこの要素の一番上に置かれ、コンポーネント一覧は全体を覆うので、高さが必要です。 |
+| `title` | 空欄 | ゲーム名です。 |
+| `components` | `[]` | 自分で記入するコンポーネント一覧：`{ id, name, role }`。`id` は `community/game-hud-kit` のように省略せずに書きます。 |
+| `barrier` | なし | `community/game-barrier` の `createBarrier()` で作ったオブジェクトです。渡した場合にだけ戻るボタンが表示されます。 |
+| `field` | `container` と同じ | ヒントと見出しを表示する要素です。 |
+| `settingsAction` | なし | `{ onClick, label }`。渡した場合にだけ設定ボタンが表示されます。 |
+| `audio` | なし | `{ muted, onToggle(muted) }`。渡した場合にだけ音のボタンが表示されます。 |
+| `drawerToggle` | なし | 一覧の一番上に置くスイッチ：`{ label, checked, onChange }`。 |
+| `header`、`buttons` | すべて表示 | `header` を `false` にするとバー全体を隠し、`{ sound: false }` のように指定すると特定のボタンを隠します。 |
+| `icons` | 内蔵 | アイコンを差し替えます。SVG の文字列か要素を指定します。 |
+| `sdk`、`locale`、`copy` | プレイヤーの言語 | 画面の言語と文言です。`sdk` も `locale` も渡さないと英語になります。 |
 
 | メンバー | 説明 |
 |---|---|
-| `statusSlot` | ヘッダー下の空要素。ターン状況バー（`community/game-turn-ux`）を入れます |
-| `setTitle(text)`・`setPhase(text)` | タイトルを変える、またはタイトルの後に短いフェーズ名を出します |
-| `setMuted(on)` | `onToggle` を呼ばずにサウンドボタンを更新します |
-| `showTip(text, { autoHideMs?, dismissOnAction?, inline?, host? })` | プレイ画面上に 1 行ガイドを出します（既定 5 秒、`0` で自動では消えません）。`inline` なら `host` の先頭に置きます |
-| `hideTip()`・`playerActed()` | ガイドを閉じます。`playerActed` は `dismissOnAction: false` で出したもの以外を閉じます |
-| `showBanner(text, subtitle?, ms?)` | 中央のフェーズ表示を `ms` ミリ秒（既定 1200）出します。視差効果を減らす設定では静かに消えます |
-| `openComponentsDrawer()`・`closeComponentsDrawer()`・`drawerOpen` | ドロワーの開閉、またはゲームを覆っているかの確認 |
-| `destroy()` | 追加したすべての要素とリスナーを取り除きます |
-| `HUD_CSS_VARS`・`headerButtons`・`iconSource`・`HUD_BUTTONS` | テーマ変数の名前と、`buttons`・`icons` を支える補助関数 |
-| `siteOf`・`componentUrl`・`guideUrl`・`drawerItems`・`installCommand`・`copyText`・`HUD_TEXT`・`hudLocale` | ドロワーが使うリンク生成と補助関数 |
+| `setTitle(text)`、`setPhase(text)` | 名前や段階を変えます。段階は空欄にすると非表示になります。 |
+| `setMuted(on)` | 音のボタンの見た目を更新します。 |
+| `showTip(text, { autoHideMs, dismissOnAction, inline, host })` | ヒントを表示します。一度に 1 つ、最大 2 行です。初期設定では 5 秒で閉じ、0 にすると自動では閉じません。 |
+| `hideTip()`、`playerActed()` | ヒントを閉じます。プレイヤーが操作したときに `playerActed()` を呼ぶと、ヒントが自然に閉じます。 |
+| `showBanner(text, subtitle?, ms?)` | 見出しを表示します。初期設定は 1.2 秒です。 |
+| `openComponentsDrawer()`、`closeComponentsDrawer()`、`drawerOpen` | 一覧の開閉と、今開いているかどうかです。 |
+| `statusSlot` | バーの下の空きスペースです。`community/game-turn-ux` のような独自の状態表示を置けます。 |
+| `destroy()` | 取り除きます。 |
 
-### 見た目とボタンのカスタマイズ
+ほかに `installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale` と、`HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（`--hr-hud-bg` など、変更できる色の変数）もエクスポートしています。
 
-CSS カスタムプロパティで見た目を変えられます。値はページのカスケードで読まれるので、カードのライト・ダーク用セレクターごとに別の値を設定できます。
+## エラー処理
 
-```css
-/* Set on the card root or any ancestor; anything left unset follows the chat theme. */
-.my-game {
-  --hr-hud-bg: #10192b;        /* header background */
-  --hr-hud-fg: #f4f1e8;        /* header text and icons */
-  --hr-hud-muted: #9aa6bd;     /* phase text, muted sound button */
-  --hr-hud-border: #2b3954;    /* header line and button borders */
-  --hr-hud-surface: #18233a;   /* header buttons */
-  --hr-hud-accent: #ffb547;    /* focus rings, drawer links and switch */
-  --hr-hud-font: "Noto Sans TC", system-ui, sans-serif;
-  --hr-hud-radius: 8px;        /* header buttons */
-  --hr-hud-height: 48px;       /* keep 44px or more for touch */
-}
-```
+| メッセージや状況 | 原因と対処 |
+|---|---|
+| `createGameHud needs a container` | コンテナがありません。 |
+| `Component ids look like official/<name>` | いずれかのコンポーネントの `id` に `official/` か `community/` が付いていません。このエラーは「コンポーネント」を押したときに初めて出るので、先に自分で一度押してください。 |
+| `components must be an array` | `components` が配列ではありません。このエラーも「コンポーネント」を押したときに初めて出ます。 |
+| コピーの失敗 | エラーは投げず、画面が選択できるテキストに切り替わります。 |
 
-`buttons` で右側のボタンを個別に消したり、`icons` でアイコンを差し替えたりできます（`settings`・`sound`・`muted`・`components`）。戻るボタンは `community/game-barrier` のもので、ヘッダーを表示している限り常に残ります。`header: false` にするとヘッダーを描かず、状況バーの置き場所・ガイド・フェーズ表示・ドロワーはそのまま使えます。
+## 制限とよくある質問
 
-```js
-createGameHud({
-  container: root, barrier, sdk, title, components,
-  audio: { muted: false, onToggle },
-  buttons: { sound: false },                       // hide one right-hand button
-  icons: { components: '<svg viewBox="0 0 18 18">…</svg>' },  // SVG markup or an element
-});
+**戻るボタンがないのはなぜですか？**
+戻るボタンは `community/game-barrier` が提供します。このコンポーネントを入れると一緒に入るので、作成して `barrier` に渡してください。
 
-// No header at all: place your own entry points.
-const hud = createGameHud({ container: root, sdk, components, header: false });
-myBar.append(barrier.closeButton());
-myMenuItem.onclick = () => hud.openComponentsDrawer();
-```
+**一覧は、カードに入っているコンポーネントを自動で見つけますか？**
+いいえ。`components` は自分で記入してください。
 
-## よくある質問
+**一覧を開いている間、ゲームは止まりますか？**
+止まりません。ゲームループの中で `hud.drawerOpen` を確認してください。
 
-**ヘッダーにモデル・ポイント・録画ボタンがないのはなぜですか？**
-カード上部のホストの操作列にすでに表示されているからです。ヘッダーにも置くと、食い違うかもしれない場所が 2 つになります。
-
-**コンポーネントのリンクはどこを開きますか？**
-カードを遊んでいるサイトのコンポーネントページを、プレイヤーの言語で開きます。ローカルのプレビューでは公開サイトを開きます。
-
-**クリップボードが使えないときは？**
-その行に読み取り専用の欄が出て、インストールコマンドが選択された状態になるので、手動でコピーできます。
-
-**ドロワーが開いているとき、Esc はゲームに届きますか？**
-届きません。Esc でドロワーが閉じ、キーはそこで止まるので、入力レイヤーで Esc に割り当てた操作が同時に動くことはありません。同じ対象のリスナーは登録順に動くので、入力コンポーネントより先にヘッダーを作るか、自前の Esc 処理で `hud.drawerOpen` を確認してください。
+**途中で言語を変えられますか？**
+先に `destroy()` してから、新しい `locale` で作り直します。

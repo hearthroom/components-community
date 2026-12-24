@@ -1,119 +1,161 @@
-# Title, Pause, Result & Loading Screens
+# Title and result screens
 
-This component (`community/game-flow-shell`) provides the four standard overlay screens most finished game cards need: an asset loading bar, a title screen (start, continue save, difficulty picker, and rules), a pause menu (resume, restart confirmation, settings, and save code export/import), and a victory/defeat/complete result screen with one-click plain-text score sharing. While an overlay is open, background elements are marked `inert` so keyboard focus stays trapped inside the dialog, and dark/light themes, phone/desktop layouts, and five languages work out of the box.
+Four screens every small game needs: title, pause, result and loading. Buttons, difficulty choice, how-to-play notes, save code export and import, and result copying are already built.
 
-**When to use it**: Use this whenever your game needs pre-run title, loading, mid-run pause, or post-run result screens without writing overlay boilerplate by hand. For the 44px in-play top bar or component drawer, use `community/game-hud-kit`. For system chat-return and capability barriers, use `community/game-barrier`. For turn-phase locking and cooldown logic, use `community/game-fsm`.
+It only handles the screens. Your code decides how the game plays, how it scores and when it pauses.
 
-![Title screen of Lighthouse Guard rendered with community/game-flow-shell.](media/flow-shell-preview.webp)
+**When to use it**: Full-page games with a beginning and an end. For a top bar during play, pair it with `community/game-hud-kit`. Chat-only cards don’t need it.
 
-*Title screen of Lighthouse Guard rendered with `community/game-flow-shell`.*
+![A game title screen shown with game-flow-shell, with difficulty, how to play and a start button](media/cover.webp)
+
+*A game title screen shown with game-flow-shell, with difficulty, how to play and a start button*
 
 ## Install
+
+Run this for a card you already have. Components it depends on are installed with it.
 
 ```sh
 hearthroom component add community/game-flow-shell --dir my-game
 hearthroom media manifest my-game
 ```
 
-Files land under `assets/components/community/game-flow-shell@<version>/`. Give `dist/index.mjs` a short key in your asset manifest (for example `game-flow-shell`) so future component upgrades do not require code changes.
-
 ## Minimal example
 
-```js
-const { createFlowShell } = await import(url('game-flow-shell'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const shell = createFlowShell({
-  container: stageRoot,
-  game, // optional: wires game.save slots/restore/export/import and game.assets.preload
-  sdk,  // optional: reads player locale automatically
-  title: 'Harbor Tactics',
-  subtitle: 'Clear 3 waves before hull reaches zero',
-  rules: [
-    'Choose a skill on your turn',
-    'Heavy skills enter a multi-turn cooldown',
-    'Clear all enemy waves to win',
-  ],
-  difficulties: [
-    { id: 'normal', label: 'Normal' },
-    { id: 'hard', label: 'Hard' },
-  ],
-  onStart({ mode, difficulty }) {
-    if (mode === 'new') startNewMatch(difficulty);
-    renderGame();
-  },
-  onRestart() {
-    startNewMatch(shell.difficulty);
-    renderGame();
-  },
-  onPauseChange(paused) {
-    setAudioPaused(paused);
-  },
-  onSaveImport() {
-    renderGame();
-  },
-});
+**1. Create a card and install the component.**
 
-game.on('state:change', () => renderGame()); // keeps UI in sync on restore, save import, and commands
-
-await shell.loadAssetGroup('boot', { tips: ['Guard raises a shield that absorbs the next enemy hit.'] });
-shell.showTitle();
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/game-flow-shell --dir my-game
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `game` is an optional `createGame` instance from `official/game-core`.
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createFlowShell } = await use('game-flow-shell');
+
+  sdk.stage.open('full');
+  const root = document.createElement('div');
+  root.style.height = '100dvh';
+  sdk.stage.el().append(root);
+  root.innerHTML = '<p></p><button data-act="pause" style="min-height:44px">Pause</button> <button data-act="end" style="min-height:44px">End this run</button>';
+  const score = root.querySelector('p');
+
+  let points = 0;
+  const play = () => {
+    points = Math.ceil(Math.random() * 100);
+    score.textContent = `Score ${points}`;
+  };
+
+  const shell = createFlowShell({
+    container: root,
+    sdk,
+    title: 'Lighthouse Defense',
+    subtitle: 'Hold out until dawn',
+    rules: ['You can act twice each turn.'],
+    onStart: play,
+    onRestart: play,
+  });
+
+  root.querySelector('[data-act=pause]').onclick = () => shell.openPause();
+  root.querySelector('[data-act=end]').onclick = () => shell.showResult({
+    outcome: 'victory',
+    stats: [{ label: 'Score', value: points }],
+  });
+  shell.showTitle();
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** The title screen. Press “Start game” to show a score, “Pause” to open the pause menu, and “End this run” to see the result, where you can play again.
 
 ## API
 
 ### `createFlowShell(options)`
 
-Mounts the layered overlay shell inside `container` and returns a frozen controller object.
-
-| Parameter | Required | Description |
+| Option | Default | Description |
 |---|---|---|
-| `container` | Yes | Host element where the shell mounts (`.hr-flow-root` and its overlay layer) |
-| `onStart` | Yes | Called after clicking Start, New run, or Continue with `{ mode: 'new' \| 'continue', difficulty? }` |
-| `onRestart` | Yes | Called after confirming Restart from Pause or clicking Play again on Result |
-| `title` | No | Game title displayed on the title screen and as secondary context on pause/result |
-| `subtitle` | No | Subtitle shown under the title |
-| `rules` | No | Array of short rule strings (up to 3 shown on both the title screen and pause rules panel) |
-| `difficulties` | No | Array of `{ id, label }` choices with keyboard arrow switching |
-| `defaultDifficulty` | No | Initial difficulty `id` (defaults to the first entry) |
-| `game` | No | `official/game-core` instance for save detection, auto-restore, save-code export/import, and asset preload |
-| `sdk` | No | Card SDK; used to read `sdk.user.get().locale` when `locale` is omitted |
-| `locale` | No | UI language (`zh-Hant`, `zh-Hans`, `en`, `ja`, or `ko`) |
-| `onPauseChange` | No | Symmetrically invoked with `(paused: boolean)` whenever pause opens or closes |
-| `onOpenSettings` | No | Adds a Settings button to title and pause; releases `.hr-vi` `inert` before firing |
-| `onSaveImport` | No | Called after `game.save.import()` succeeds in the pause menu so you can re-render or clear timers |
-| `canContinue`, `autoRestore`, `confirmRestart`, `showSaveTransfer`, `showBackToTitle`, `copy` | No | Optional toggles for Continue visibility, auto `save.restore()`, restart confirmation, save-code panel, back-to-title button, and copy overrides |
+| `container` | Required | The screens cover this element, so it needs a height. |
+| `onStart({ mode, difficulty })` | Required | The player pressed start. `mode` is `'new'` or `'continue'`. The screen closes by itself when this finishes. |
+| `onRestart()` | Required | The player pressed restart or play again. |
+| `title`, `subtitle` | Empty | Game name and subtitle. |
+| `rules` | `[]` | How-to-play lines. At most three are shown. |
+| `difficulties`, `defaultDifficulty` | None, the first one | Difficulty levels: `[{ id, label }]`. |
+| `game` | None | A `game-core` game. “Continue” and save codes appear only when you pass it. |
+| `sdk`, `locale`, `copy` | The player’s language | Interface language and text. English if neither `sdk` nor `locale` is given. |
+| `canContinue` | Checks for a save | Lets you decide whether to show “Continue”. |
+| `autoRestore` | `true` | When “Continue” is pressed, loads the save first. |
+| `confirmRestart` | `true` | Asks before restarting. |
+| `showSaveTransfer`, `showBackToTitle` | `true` | Whether to offer save codes and a way back to the title. |
+| `onPauseChange(paused)` | None | The pause menu opened or closed. |
+| `onOpenSettings()` | None | The settings button appears only when you pass this. |
+| `onSaveImport()` | None | Called after a save code is imported. |
 
-### Returned object
-
-| Method / Property | Description |
+| Member | Description |
 |---|---|
-| `showLoading({ tip?, progress? })` | Displays or updates the loading bar (`0..100`, or indeterminate when `progress` is omitted) |
-| `loadAssetGroup(group, { tips?, tipIntervalMs?, loader?, onLoaded?, waitForRetry? })` | Preloads `game.assets.preload(group)` or a custom `loader` with rotating tips and retry on failure |
-| `showTitle()` | Opens the title screen; automatically shows Continue + New run when `game.save.slots()` is non-empty |
-| `openPause()`, `closePause()` | Opens or closes the pause menu; supports `Escape` and backdrop clicks |
-| `showResult({ outcome, headline?, grade?, stats, summary?, shareText? })` | Shows a `victory`, `defeat`, or `complete` screen with stat cards, plain-text summary, and one-click share copy |
-| `hideAll()` | Hides the active overlay, releases background `inert`, and restores focus |
-| `setGame(nextGame)` | Rebinds a freshly created `game` instance without destroying and recreating `shell` |
-| `setLocale(locale)` | Switches between the five supported locales live |
-| `screen`, `paused`, `difficulty` | Read-only current state (`'none' \| 'loading' \| 'title' \| 'pause' \| 'result'`, boolean, selected id) |
-| `destroy()` | Removes DOM nodes, window `Escape` listeners, and timers cleanly |
+| `showTitle()` | Shows the title screen. |
+| `openPause()`, `closePause()` | Open and close the pause menu. |
+| `showResult({ outcome, headline, grade, stats, summary, shareText })` | Shows the result. `outcome` is required: `'victory'`, `'defeat'` or `'complete'`. `stats` is `[{ label, value }]`. The copy button appears only with `shareText`. |
+| `showLoading({ tip, progress })` | Shows the loading screen. `progress` runs from 0 to 100; `null` means unknown. |
+| `await loadAssetGroup(group, options?)` | Loads a group of assets and shows progress. Options are `tips`, `tipIntervalMs`, `loader(report)`, `onLoaded()` and `waitForRetry`. |
+| `hideAll()` | Closes the screen. |
+| `setGame(game)`, `setLocale(locale)` | Change the game or the language. |
+| `screen`, `paused`, `difficulty` | Which screen is showing, whether the game is paused, and the chosen difficulty. |
+| `destroy()` | Removes it. |
 
-### Styling & helper exports
+It also exports the helpers `normalizeProgress`, `sanitizeOutcome`, `hasAvailableSave`, `formatResultStats`, `copyPlainText` and `flowLocale`, plus `FLOW_TEXT`, `OUTCOMES` and `FLOW_CSS_VARS` (color variables you can change).
 
-Override any of the 12 `FLOW_CSS_VARS` (`--hr-flow-bg`, `--hr-flow-backdrop`, `--hr-flow-surface`, `--hr-flow-fg`, `--hr-flow-muted`, `--hr-flow-border`, `--hr-flow-accent`, `--hr-flow-accent-fg`, `--hr-flow-danger`, `--hr-flow-font`, `--hr-flow-radius`, `--hr-flow-top-offset`) on your card root; unset variables follow the sandbox `--chat-*` dark/light palette. The module also exports `FLOW_TEXT`, `OUTCOMES`, `flowLocale`, `normalizeProgress`, `sanitizeOutcome`, `hasAvailableSave`, `formatResultStats`, and `copyPlainText`.
+## Errors
 
-## FAQ
+| Message or situation | Cause and fix |
+|---|---|
+| `createFlowShell requires a container element` | The container does not exist. Check that it is already on the page. |
+| `createFlowShell requires an onStart callback`, `… onRestart callback` | A required function is missing. |
+| `showResult outcome must be one of victory, defeat, complete` | `outcome` is misspelled. |
+| `loadAssetGroup` fails | The screen offers “Retry loading”, but your `await` throws right away. Add `waitForRetry: true` to wait until the player’s retry succeeds before going on. |
+| `onStart` or `onRestart` throws | The error is not passed on. The screen shows “That action did not complete. Please try again.” |
 
-**Should I destroy and recreate `shell` when creating a new `game` instance inside `onStart` or `onRestart`?**
-No. Call `shell.setGame(nextGame)` instead. Destroying and recreating `shell` inside `onStart` can leave the title overlay open over the new match.
+When a save code is wrong or no save is found, the screen tells the player.
 
-**Why did the pause menu say the save code was imported while my screen still showed old values?**
-`game.save.import()` updates state in memory and emits `state:change`. Subscribe via `game.on('state:change', render)` or pass your redraw function to `onSaveImport`.
+## Limits and FAQ
 
-**Does the pause `Escape` handler conflict with higher overlays or `community/virtual-input`?**
-No. Styles live in `@layer hr-comp` at `z-index: 18` (below `game-barrier` at 20 and `game-hud-kit` drawers at 30), and `Escape` automatically yields when a higher overlay is open. When pairing with `community/virtual-input`, pass `onPauseChange: (paused) => input.setEnabled(!paused)` and `onOpenSettings: () => input.openSettings()`.
+**The pause menu is open but the game keeps running?**
+Stop your game in `onPauseChange`. It is not called when the title or result screen opens, so check `shell.screen !== 'none'` as well.
 
-**Can `summary` on the result screen execute HTML from an AI narrator?**
-No. All rules, stats, and summaries render strictly via `textContent`, and the shell never touches `ctx.rng` or mutates `game.state`.
+**Can Esc open the pause menu?**
+Esc only closes it. To open it with a key, listen for the key yourself and call `openPause()`.
+
+**I load assets in `onStart` and the screen doesn’t close?**
+Once a loading screen has been shown, it no longer closes by itself. Call `hideAll()` when loading is done.
+
+**The screen doesn’t appear?**
+The container has no height, or you used `sdk.stage.el()` directly. Add an element inside it and give that a height, as the example does.

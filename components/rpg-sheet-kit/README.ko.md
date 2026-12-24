@@ -1,199 +1,191 @@
-# RPG 가방·관계·임무 시트
+# 인벤토리, 관계, 퀘스트 창
 
-이 컴포넌트(`community/rpg-sheet-kit`)는 텍스트 어드벤처, TRPG, 하이브리드 게임 카드에 바로 붙일 수 있는 캐릭터 시트를 제공해요. 수량 중첩·소모품·장비 보정이 지원되는 가방, 정확한 수치뿐 아니라 스포일러를 가리는 구간(`band`)과 모호 범위(`fuzzy`)를 지원하는 다축 인물 관계 게이지, 단계 체크리스트·카운트다운·가로 일정표가 있는 임무 장부를 함께 쓸 수 있어요.
+텍스트 모험 카드에 능력치, 가방과 장비, 인물 관계, 임무, 카운트다운을 담은 캐릭터 패널을 붙여요. 플레이어가 아이템의 버튼을 누르면 알맞은 행동 문장이 채팅 입력창에 들어가고, 보낼지는 플레이어가 정해요.
 
-가방의 물건이나 진행 중인 임무를 누르면 편집 가능한 행동 초안이 채팅 입력창(`sdk.input`)에 채워지고 포커스가 맞춰지며, 메시지를 자동으로 보내지 않아요. AI 응답에서 아이템 획득이나 호감도 변화가 나오면 `buildSheetToolSchema`와 `sheet.applyOps`로 모델이 변경을 제안하고 코드가 검증해 기록해요. 없는 아이템 소비나 알 수 없는 ID는 코드가 바로 걸러 내며, 순수 데이터 코어는 DOM·외부 의존성이 없고 AI 호출도 하지 않아요.
+아이템 획득이나 호감도 상승처럼 AI가 제안한 변경을 검사해서 말이 되는 것만 패널에 기록할 수도 있어요. 저장은 하지 않아서 새로고침하면 처음 값으로 돌아가요. 보관하는 방법은 자주 묻는 질문을 보세요.
 
-**언제 쓰나요**: 소지품, 장비 보정, 인물 호감도, 기한 있는 임무를 채팅 말풍선만으로 관리하면 계산이 어긋나기 쉬운 텍스트 어드벤처, 추리, TRPG 카드에 잘 맞아요. 대화 되감기·분기 동기화는 `community/chat-state-sync`가 맡고, 이 키트는 `applyOps`와 `buildSheetToolSchema`까지 담당해요. 추적할 소지품이나 관계·임무가 없는 카드에는 필요 없어요.
+**언제 쓰나요**: 아이템, 능력치, 호감도, 임무를 기록하는 텍스트 모험이나 TRPG 카드에 알맞아요. 되돌리기와 분기에 맞춰 패널도 바뀌게 하려면 `community/chat-state-sync`와 함께 쓰세요. 이런 정보를 기록할 일이 없는 카드에는 필요 없어요.
 
-![community/rpg-sheet-kit으로 표시한 캐릭터 능력치, 가방 장비, 3탭 장부 패널](media/preview.webp)
+![rpg-sheet-kit으로 능력치, 가방, 관계, 임무를 보여주는 캐릭터 패널](media/cover.webp)
 
-*`community/rpg-sheet-kit`으로 표시한 캐릭터 능력치, 가방 장비, 3탭 장부 패널*
+*rpg-sheet-kit으로 능력치, 가방, 관계, 임무를 보여주는 캐릭터 패널*
 
 ## 설치
 
-```sh
-hearthroom component add community/rpg-sheet-kit --dir my-card
-hearthroom media manifest my-card
-```
+이미 카드가 있다면 이 두 줄을 실행하세요. 필요한 다른 컴포넌트도 함께 설치돼요.
 
-둘째 줄을 실행한 뒤 에셋 목록에서 `dist/index.mjs`에 짧은 키 이름(예: `rpg-sheet-kit`)을 지정해요.
+```sh
+hearthroom component add community/rpg-sheet-kit --dir my-game
+hearthroom media manifest my-game
+```
 
 ## 최소 예제
 
-```js
-const { createRpgSheet, createRpgSheetPanel } = await import(url('rpg-sheet-kit'));
+빈 폴더에서 시작해 내 컴퓨터의 미리보기에서 실행하는 것까지 네 단계로 진행해요. 포인트는 쓰지 않아요.
 
-const sheet = createRpgSheet({
-  stats: [
-    { id: 'hp', label: '체력', value: 18, min: 0, max: 20, tone: 'positive' },
-    { id: 'san', label: '이성', value: 64, min: 0, max: 99, tone: 'warn' },
-  ],
-  inventory: {
-    items: [
-      { id: 'copper-key', name: '구리 열쇠', qty: 1, category: '단서', actionDraft: '{name}로 지하실 자물쇠를 열어 본다.' },
-      { id: 'tonic', name: '진정제', qty: 2, category: '소모품', consumable: true, actionDraft: '{name}를 마신다.' },
-      { id: 'coat', name: '두꺼운 코트', qty: 1, category: '장비', slot: 'armor', modifiers: { def: 2 } },
-    ],
-  },
-  relations: {
-    axes: [
-      {
-        id: 'trust',
-        label: '신뢰',
-        min: 0,
-        max: 100,
-        display: 'band',
-        bands: [
-          { min: 0, max: 39, label: '경계', tone: 'danger' },
-          { min: 40, max: 69, label: '관망', tone: 'mid' },
-          { min: 70, max: 100, label: '신뢰', tone: 'high' },
-        ],
-      },
-      { id: 'favor', label: '추측 호감', min: 0, max: 100, display: 'fuzzy', fuzzRadius: 10 },
-    ],
-    characters: [
-      { id: 'lin', name: '린 사장', role: '골동품점 주인', values: { trust: 58, favor: 63 } },
-    ],
-    meters: [
-      {
-        id: 'tension',
-        title: '분위기 균형',
-        segments: [
-          { label: '평온', value: 45, tone: 'positive' },
-          { label: '소문', value: 35, tone: 'warn' },
-          { label: '이변', value: 20, tone: 'danger' },
-        ],
-      },
-    ],
-  },
-  quests: {
-    timeline: {
-      title: '빗속 조사 일정',
-      currentIndex: 1,
-      nodes: [{ label: '입장' }, { label: '수색' }, { label: '대면' }, { label: '새벽' }],
-    },
-    quests: [
-      {
-        id: 'cellar',
-        title: '지하실 조사하기',
-        priority: 'main',
-        steps: [
-          { id: 's1', label: '구리 열쇠 찾기', status: 'past' },
-          { id: 's2', label: '지하실 문 열기', status: 'now' },
-        ],
-        countdown: { remaining: 3, total: 5, unit: '턴', onExpire: 'fail' },
-      },
-    ],
-  },
-}, { locale: sdk?.user?.get?.()?.locale });
+**1. 새 카드를 만들고 컴포넌트를 설치하세요.**
 
-const panel = createRpgSheetPanel({
-  container: sheetHost,
-  sheet,
-  sdk,
-  slotLabels: { armor: '방어구', weapon: '무기' },
-});
+```sh
+hearthroom game init my-game --engine dom --language ko
+hearthroom component add community/rpg-sheet-kit --dir my-game
 ```
 
-### AI 응답에서 장부 갱신하기
+**2. `my-game/rules.json` 전체를 아래 내용으로 바꾸세요.** 코드를 시작하는 규칙이고, 한 번만 설정하면 돼요.
 
-제작·빌드 시 `buildSheetToolSchema(sheet)` 결과를 정적 JSON으로 `card.json`의 `tools[]`에 넣어요(기본 이름 `update_rpg_sheet`). 실행 시에는 AI 발화만 받고 `msg.serverId ?? msg.id`로 재생 중복을 막은 뒤 `toolCall.args.ops`(도구 미지원 모델은 `parseSheetOpsBlock`)를 `sheet.applyOps`에 넘겨요.
-
-```js
-const { buildSheetToolSchema, parseSheetOpsBlock } = await import(url('rpg-sheet-kit'));
-
-// 제작·빌드 단계: toolDecl을 정적 JSON으로 card.json -> tools[]에 등록
-const toolDecl = buildSheetToolSchema(sheet, { maxOps: 16 });
-const TOOL_NAME = 'update_rpg_sheet';
-
-// 1) 채팅 카드 실행 시: role === 'ai' 확인 및 재생 중복 방지
-const appliedTurns = new Set();
-sdk.on('message:done', (msg) => {
-  if (msg?.role && msg.role !== 'ai') return;
-  const turnKey = msg?.serverId ?? msg?.id;
-  if (turnKey && appliedTurns.has(turnKey)) return;
-  let ops = null;
-  if (msg?.toolCall?.name === TOOL_NAME && msg.toolCall.valid) {
-    ops = msg.toolCall.args?.ops;
-  } else if (typeof msg?.content === 'string') {
-    const parsed = parseSheetOpsBlock(msg.content); // ```rpg-ops { "ops": [...] } ```
-    if (parsed.ok) ops = parsed.ops;
-  }
-  if (!ops) return;
-  if (turnKey) appliedTurns.add(turnKey);
-  const { applied, rejected } = sheet.applyOps(ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-  // 유효한 변경만 applied에 반영되고, 없는 아이템 소비나 알 수 없는 ID는 rejected로 걸러져요.
-});
-
-// 2) official/game-core: commands[TOOL_NAME].apply(draft, args) 안에서 적용
-// commands: {
-//   [TOOL_NAME]: {
-//     apply(draft, args) {
-//       const s = createRpgSheet(draft.sheet);
-//       const res = s.applyOps(args?.ops, { maxStatDelta: 20, maxRelationDelta: 15 });
-//       draft.sheet = s.getSnapshot();
-//       return [{ type: 'sheet:updated', applied: res.applied.length, rejected: res.rejected.length }];
-//     },
-//   },
-// }
-
-// 3) 되감기·분기 동기화: community/chat-state-sync와 동일한 op 이름 공유
-// const adapter = createRpgSheetAdapter(sheet, { field: 'sheet' });
-// sync.applyOps(ops, { idempotencyKey: String(turnKey) });
-```
-
-## API
-
-### 순수 데이터 코어 (DOM 의존성 없음)
-
-| 내보내기 | 설명 |
-|---|---|
-| `createRpgSheet(initial?, options?)` | `stats`, `inventory`, `relations`, `quests`를 하나로 묶어요. `applyOps(ops, opts?)`, `getSnapshot()`/`loadSnapshot(snap)`, `getPublicSummary()`, `setStat()`/`adjustStat()`, `onChange(fn)`을 제공해요. |
-| `applySheetOps(sheet, ops, options?)` | AI가 제안한 변경 목록(`item.*`, `stat.*`, `relation.*`, `quest.*`, `timeline.advance`)을 검증해 적용하고 `{ ok, applied, rejected, publicSummary }`를 반환해요. |
-| `buildSheetToolSchema(sheet, options?)` | 시트의 공개 ID로 Hearthroom 카드 도구 선언(`{ name, description, schema }`)을 만들어요. 숨겨진 `band`/`fuzzy` 수치는 넣지 않아요. |
-| `parseSheetOpsBlock(text, tag?)` | 강제 도구를 쓰지 않는 모델용 폴백으로 본문 안의 ```` ```rpg-ops ```` 블록을 꺼내 `{ ok, ops, cleanText }`를 반환해요. |
-| `createInventory(initial?, options?)` | 가방과 장비 관리: `add`, `remove`, `consume`, `setQty`, `equip`, `unequip`, `isEquipped`, `getEquipped`, `getModifiers`, `formatActionDraft`, `get`, `list`, `count`, `totalQty`, `toJSON`/`fromJSON`, `onChange`. |
-| `createRelations(initial?, options?)` | 다축 인물 관계: `defineAxis`, `setCharacter`, `removeCharacter`, `setValue`, `adjust`(구간 전환 감지 포함), `getExactValue`, `getPublicView`, `listPublicViews`, `setMeters`/`getMeters`, `toJSON`/`toPublicJSON`/`fromJSON`, `onChange`. |
-| `createQuestLedger(initial?, options?)` | 임무와 일정표: `addQuest`, `updateQuest`, `removeQuest`, `advanceStep`, `setStepStatus`, `completeQuest`, `failQuest`, `tickCountdown`, `formatActionDraft`, `setTimeline`, `advanceTimeline`, `getTimeline`, `getQuest`, `listQuests`, `toJSON`/`fromJSON`, `onChange`. |
-| `normalizeSegments(segments)`, `SHEET_OPS` | 여러 구간 값을 합계 100% 비율로 정규화하고, 지원하는 op 목록을 제공해요. |
-| `fillInputDraft(sdk, text, options?)` | `sdk.input`에 행동 초안을 넣고 포커스해요(자동 전송 안 함). 입력기 조합 중 오류도 안전하게 처리해요. |
-
-### UI 패널과 단독 위젯
-
-| 내보내기 | 설명 |
-|---|---|
-| `createRpgSheetPanel(options)` | 가방·관계·임무 3탭 반응형 패널을 그려요(`slotLabels` 지원). `{ root, render, setTab, getTab, setFeedback, destroy }`를 반환해요. |
-| `renderCrossingMeter(doc, meter)` | 가로 다구간 비율 막대를 단독으로 그려요. |
-| `renderTimelineTrack(doc, timeline)` | `past`/`now`/`future` 가로 일정표를 단독으로 그려요. |
-| `SHEET_CSS_VARS`, `SHEET_TEXT`, `sheetLocale`, `formatCopy` | 테마 변수 목록과 5개 언어 텍스트 도우미예요. |
-
-### 테마 커스텀
-
-카드 루트나 상위 요소에 `--hr-sheet-*` 변수를 지정해 색을 바꿀 수 있어요. 비워 둔 변수는 `--chat-*` 라이트·다크 테마를 자동으로 따라가요.
-
-```css
-.my-sheet {
-  --hr-sheet-bg: #121722;
-  --hr-sheet-surface: #1b2232;
-  --hr-sheet-fg: #f3f0e6;
-  --hr-sheet-muted: #98a4bc;
-  --hr-sheet-border: #2c3852;
-  --hr-sheet-accent: #f0a848;
-  --hr-sheet-positive: #34b37e;
-  --hr-sheet-warn: #e5a03b;
-  --hr-sheet-danger: #e5484d;
-  --hr-sheet-radius: 10px;
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
 }
 ```
 
-## 자주 묻는 질문
+**3. `my-game/assets/game/main.mjs`를 만들고 이 코드를 붙여 넣으세요.**
 
-**물건을 눌러도 바로 전송되지 않는 이유는 무엇인가요?**
-플레이어가 대사나 세부 행동을 덧붙인 뒤 보낼 수 있게 입력창에 초안만 채우고 포커스를 맞춰요.
+```js
+export async function start({ sdk, use }) {
+  const { createRpgSheet, createRpgSheetPanel } = await use('rpg-sheet-kit');
+  const { locale } = sdk.user.get();
 
-**`band`와 `fuzzy` 모드는 내부 수치를 어떻게 숨기나요?**
-`band`는 구간 이름과 단계 칸 수만 DOM, `getPublicSummary()`, `applyOps()` 결과에 내보내요. `fuzzy`는 같은 양자화 버킷 안의 인접 점수를 똑같은 추정 범위·구간 라벨·톤·막대 위치로 묶어 화면에서 정확한 정수를 역추산할 수 없어요.
+  const sheet = createRpgSheet({
+    stats: [{ id: 'hp', label: '체력', value: 18, max: 20 }],
+    inventory: {
+      items: [
+        { id: 'key', name: '구리 열쇠', actionDraft: '{name} 하나를 꺼내 지하실 문을 열어 볼게요.' },
+        { id: 'tonic', name: '진정제', qty: 2, consumable: true, actionDraft: '{name} 한 병을 마실게요.' },
+      ],
+    },
+    quests: {
+      quests: [{
+        id: 'cellar',
+        title: '지하실 조사하기',
+        steps: [{ id: 's1', label: '열쇠 찾기', status: 'past' }, { id: 's2', label: '지하실 문 열기', status: 'now' }],
+      }],
+    },
+  }, { locale });
 
-**`community/chat-state-sync`와는 역할을 어떻게 나누나요?**
-이 컴포넌트는 장부 상태 유지와 AI 제안 검증(`buildSheetToolSchema`, `sheet.applyOps`, `getSnapshot()`/`loadSnapshot()`)을 맡아요. 메시지별 스냅샷 저장과 대화 되감기·분기 시 자동 복원은 `community/chat-state-sync`가 담당해요.
+  sdk.stage.open('full');
+  createRpgSheetPanel({ container: sdk.stage.el(), sheet, sdk, locale });
+
+  sheet.applyOps([{ op: 'stat.adjust', id: 'hp', delta: -3 }]);
+}
+```
+
+`sdk`는 모든 카드에 주어지는 플랫폼 인터페이스예요. `use('이름')`은 에셋 목록에서 설치된 컴포넌트를 불러와요. 버전 번호를 쓰지 않으니 컴포넌트를 업데이트해도 코드를 고칠 필요가 없어요.
+
+**4. 에셋 목록을 갱신하고 미리보기를 여세요.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**보이는 화면:** 캐릭터 패널의 체력은 15/20이고, 가방에는 구리 열쇠와 진정제 두 병이 있고, 임무 탭에는 진행 중인 임무가 하나 있어요. '입력창에 넣기' 버튼을 누르면 초안이 채팅 입력창에 나타나요.
+
+## API
+
+### `createRpgSheet(initial, { locale })`
+
+캐릭터 데이터를 만들어요. `initial`은 네 부분으로 되어 있고 모두 생략할 수 있어요.
+
+| 부분 | 내용 |
+|---|---|
+| `stats` | 능력치 목록이에요: `{ id, label, value, min, max, unit }`. `max` 값을 비우면 상한이 없어요. |
+| `inventory` | `items`는 아이템이에요: `{ id, name, qty, category, slot, consumable, modifiers, description, actionDraft }`. `equipped`는 처음부터 착용한 장비로, 예를 들면 `{ armor: 'coat' }`예요. |
+| `relations` | `axes`는 관계의 종류, `characters`는 인물과 수치, `meters`는 비율 막대예요. |
+| `quests` | `quests`는 임무, `timeline`은 일정이에요. |
+
+초안 문장인 `actionDraft`에는 `{name}`과 `{qty}`를 쓸 수 있어요. 관계 종류의 `display` 설정이 플레이어에게 얼마나 보여줄지 정해요. `exact`는 숫자를 보여주고, `band`는 단계 이름만, `fuzzy`는 대략적인 범위만 보여줘요.
+
+| 멤버 | 설명 |
+|---|---|
+| `applyOps(ops, options?)` | 변경 여러 건을 한 번에 적용해요. `{ ok, applied, rejected, publicSummary }` 객체를 돌려줘요. 말이 안 되는 건은 `rejected`에 담기고 나머지는 그대로 반영돼요. |
+| `setStat(id, value)`, `adjustStat(id, delta)`, `getStats()`, `setStats(list)` | 능력치를 읽고 써요. |
+| `inventory`, `relations`, `quests` | 세 부분 각각의 기능이에요. 아래를 보세요. |
+| `getSnapshot()`, `loadSnapshot(data)` | 모든 데이터를 꺼내고 되돌려요. 저장할 때 써요. |
+| `getPublicSummary()` | AI에게 보여줘도 되는 요약이에요. 숨긴 정확한 수치는 들어 있지 않아요. |
+| `onChange(fn)` | 데이터가 바뀌면 불려요. |
+
+| 부분 | 자주 쓰는 함수 |
+|---|---|
+| `inventory` | `add`, `remove`, `consume`, `setQty`, `equip`, `unequip`, `getModifiers`, `list`, `get` |
+| `relations` | `defineAxis`, `setCharacter`, `setValue`, `adjust`, `getPublicView`, `setMeters` |
+| `quests` | `addQuest`, `updateQuest`, `advanceStep`, `completeQuest`, `failQuest`, `tickCountdown`, `setTimeline`, `advanceTimeline` |
+
+`applyOps`에서 쓸 수 있는 변경은 다음과 같아요.
+
+| 종류 | 이름 |
+|---|---|
+| 아이템 | `item.add`, `item.remove`, `item.consume`, `item.setQty`, `item.equip`, `item.unequip` |
+| 능력치 | `stat.adjust`, `stat.set` |
+| 관계 | `relation.adjust`, `relation.set` |
+| 임무 | `quest.add`, `quest.advance`, `quest.complete`, `quest.fail`, `quest.tick`, `timeline.advance` |
+
+`applyOps` 옵션은 `maxOps`(기본 32), `maxStatDelta`와 `maxRelationDelta`(한 건에 바꿀 수 있는 최댓값, 기본은 제한 없음), `allowedOps`(받아들일 종류), `allowNewStats`(새 능력치 추가 허용 여부, 기본은 허용 안 함)예요.
+
+### `createRpgSheetPanel(options)`
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `container`, `sheet` | 필수 | 패널을 둘 곳과 사용할 데이터예요. |
+| `sdk` | 없음 | 초안을 입력창에 넣으려면 넘겨야 해요. |
+| `locale`, `title`, `copy` | 플레이어의 언어 | 화면의 언어와 문구예요. |
+| `tabs`, `initialTab` | 탭 세 개 | 보여줄 탭이에요: `inventory`, `relations`, `quests`. |
+| `allowUse`, `allowEquip` | `true` | '사용'과 '장착' 버튼을 둘지 정해요. |
+| `draftMode` | `'set'` | `'set'`은 입력창의 글을 바꾸고, `'append'`는 뒤에 붙이고, `'insert'`는 커서 위치에 끼워 넣어요. |
+| `slotLabels` | `{}` | 장비 부위의 이름이에요. 예: `{ armor: '방어구' }`. |
+| `onDraft`, `onUseItem`, `onEquipChange`, `onTabChange` | 없음 | 플레이어가 조작한 뒤에 알려줘요. |
+
+`root`, `render()`, `setTab()`, `getTab()`, `setFeedback()`, `destroy()`를 돌려줘요.
+
+### AI가 패널을 갱신하게 하기
+
+| 함수 | 설명 |
+|---|---|
+| `buildSheetToolSchema(sheet, { name, maxOps })` | 카드 도구 정의를 만들어요. `card.json`의 `tools`에 넣으세요. 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 도구를 지정해야 AI가 사용해요. |
+| `parseSheetOpsBlock(text)` | 답변의 `rpg-ops` 블록에 담긴 변경을 읽어요. 먼저 캐릭터 설정에서 AI에게 이 블록을 쓰는 법을 알려줘야 해요. |
+
+결과를 받으면 `ops` 값을 `sheet.applyOps`에 넘기세요. 도구 정의에는 아이템 ID가 없어서, AI가 기존 아이템을 바꾸게 하려면 `getPublicSummary()` 결과도 함께 줘야 해요.
+
+그 밖에 `applySheetOps`, `createInventory`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments` 함수와 `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT` 상수를 내보내요. 색을 바꾸려면 바깥 요소에 `--hr-sheet-accent` 같은 변수를 지정하세요. 전체 목록은 `SHEET_CSS_VARS`에 있어요.
+
+## 오류 처리
+
+작업이 실패해도 대부분은 오류를 던지지 않고 `{ ok: false, reason }` 객체를 돌려줘요.
+
+| `reason` | 원인과 해결 |
+|---|---|
+| `not_found` | 해당 아이템이나 임무가 없어요. `adjustStat` 함수를 직접 호출한 경우에는 능력치가 없을 때도 포함돼요. ID를 확인하세요. |
+| `unknown_stat`, `unknown_character`, `unknown_axis` | `applyOps`에서 해당 능력치, 인물, 관계 종류를 찾지 못해요. ID를 확인하세요. |
+| `insufficient_qty` | 수량이 모자라요. 아무것도 줄지 않았어요. |
+| `not_consumable`, `not_equippable` | 아이템에 `consumable`이나 `slot` 설정이 없어요. |
+| `stack_full`, `bag_full` | 겹칠 수 있는 한도나 가방 칸 수를 넘었어요. |
+| `too_many_ops` | 한 번에 넘긴 변경이 너무 많아요. `maxOps` 값을 올리세요. |
+
+`TypeError`가 발생하는 경우는 `createRpgSheetPanel needs a container`, `createRpgSheetPanel needs a sheet`, 그리고 `buildSheetToolSchema`의 이름이 규칙에 맞지 않을 때예요. 처음 데이터에서 `id` 값이 없거나 수량이 잘못된 항목은 알림 없이 건너뛰어요.
+
+## 제한과 자주 묻는 질문
+
+**어떻게 저장하나요?**
+`sheet.getSnapshot()` 결과를 직접 저장해 두고, 페이지를 열 때 `loadSnapshot()`으로 되돌리세요. 대화 되돌리기에 맞추려면 `community/chat-state-sync`를 쓰세요.
+
+**'사용' 버튼을 누르면 어떻게 되나요?**
+수량이 바로 하나 줄고 초안이 입력돼요. 플레이어가 보내지 않아도 마찬가지예요. 원하지 않으면 `allowUse: false`로 설정하고 이야기 속에서 줄이세요.
+
+**장비 효과가 능력치에 더해지나요?**
+아니요. `inventory.getModifiers()`가 합계를 알려주고, 어떻게 적용할지는 직접 정하세요.
+
+**AI가 새 아이템을 마음대로 추가할 수 있나요?**
+네. `item.add`는 새 ID를 모두 받아들이고, 기존 ID를 쓰면 이름까지 바꿀 수 있어요. 막고 싶으면 `allowedOps`에 넣지 마세요.
+
+**`band`와 `fuzzy`에서는 정말 숫자가 안 보이나요?**
+화면, `getPublicSummary()`, `applyOps()`의 결과에는 정확한 값이 없어요. `getSnapshot()`에는 있으니 플레이어나 AI에게 보여주지 마세요. `fuzzRadius` 값이 너무 작으면 범위가 좁아져서 짐작할 수 있어요.

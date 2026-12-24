@@ -1,6 +1,6 @@
 {
   "id": "community/beat-pager",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -38,7 +38,7 @@
   "rating": "G",
   "cover": "media/cover.webp",
   "screenshots": [
-    "media/preview.webp"
+    "media/cover.webp"
   ],
   "requires": {
     "protocol": 1,
@@ -58,8 +58,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 24473,
-      "sha256": "502b48ae39ae92e5129b003c29339442c4359b9a8d9268b638c203d87637d7f2",
+      "bytes": 24477,
+      "sha256": "b914e906c421efc5901bd3f160106f6f7edbe3c1dec7104e3600c8d3bf7f8f10",
       "license": "MIT"
     }
   ]

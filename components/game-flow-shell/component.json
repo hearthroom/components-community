@@ -1,6 +1,6 @@
 {
   "id": "community/game-flow-shell",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "kind": "ui",
   "engine": "none",
   "license": "MIT",
@@ -39,7 +39,7 @@
   "rating": "G",
   "cover": "media/cover.webp",
   "screenshots": [
-    "media/flow-shell-preview.webp"
+    "media/cover.webp"
   ],
   "requires": {
     "protocol": 1,

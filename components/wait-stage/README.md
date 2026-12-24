@@ -1,89 +1,148 @@
-# AI wait stage & recovery
+# AI waiting screen
 
-`community/wait-stage` turns the 2–30 second wait for an AI reply into an interactive staging area with live phase guidance (`preparing`, `summarizing`, `thinking`, `writing`), an elapsed timer after 3 seconds, rotating local banters, and clickable idle activities. When a turn fails inside a full-page or overlay card, it draws the platform's native recovery buttons (retry, switch model, switch lane) right inside your stage and invokes `sdk.generation.act` synchronously on tap.
+While players wait for the AI to reply, this shows a waiting panel wherever you choose: what is happening, how many seconds have passed, short lines that take turns, and small buttons to play with. If the reply fails, it switches to the platform’s own buttons, such as retry or change model.
 
-All wait-stage activities run purely locally with zero AI calls and never touch `game-core` state or RNG. Styles follow the play page's light and dark themes, and all five languages (`en`, `zh-Hant`, `zh-Hans`, `ja`, `ko`) are built in.
+It sends no messages and never retries on its own. You supply the short lines and the small buttons.
 
-**When to use it**: Choose this for visual-novel (ADV) shells, dialogue minigames, and full-page AI games that cover the default chat list and want engaging wait staging plus native failure recovery. On cards that already use `official/game-core` and `community/game-turn-ux`, `wait-stage` automatically yields recovery buttons to `community/game-turn-ux` and handles wait staging only; if you only want a compact single-line turn status bar without wait activities, use `community/game-turn-ux` alone.
+**When to use it**: Full-page cards that make players wait for AI replies. If you run AI turns with `official/game-core` and only need a one-line status, use `community/game-turn-ux`. The regular chat page already shows a waiting indicator, so it doesn’t need this.
 
-![AI wait stage rendered with community/wait-stage showing phase progress, elapsed timer, banter, and local interactions.](media/preview.webp)
+![A waiting screen shown with wait-stage, with a timer, a short line and small buttons](media/cover.webp)
 
-*AI wait stage rendered with `community/wait-stage`, showing summarizing progress, elapsed timer, custom stage slot, rotating banter, and local interactions.*
+*A waiting screen shown with wait-stage, with a timer, a short line and small buttons*
 
 ## Install
 
-```sh
-hearthroom component add community/wait-stage --dir my-card
-hearthroom media manifest my-card
-```
+Run this for a card you already have. Components it depends on are installed with it.
 
-After running the second command, assign a short key (such as `wait-stage`) to `dist/index.mjs` in your asset manifest.
+```sh
+hearthroom component add community/wait-stage --dir my-game
+hearthroom media manifest my-game
+```
 
 ## Minimal example
 
-```js
-const { createWaitStage } = await import(url('wait-stage'));
+These steps start from an empty folder and give you something running in the local preview. No credits are used.
 
-const waitStage = createWaitStage({
-  sdk,
-  banters: {
-    default: ['The crew is scanning the channel…', 'Steam rises from the teapot.'],
-    summarizing: ['Compressing earlier chapters—longer stories take a little longer.'],
-  },
-  interactions: [
-    { id: 'cheer', label: 'Cheer team', reply: 'Your teammate grins and raises a fist!' },
-    { id: 'tea', label: 'Pour tea', reply: 'Warm tea poured.' },
-  ],
-});
+**1. Create a card and install the component.**
 
-const unmount = waitStage.mount(document.querySelector('#wait-slot'), {
-  mode: 'card',
-});
-
-// Optional: show an instant local reaction the moment the player submits:
-// waitStage.start('preparing', { preview: 'Roll succeeded! Bridge reacting…', previewMs: 2200 });
-
-// Clean up when leaving:
-// unmount(); waitStage.dispose();
+```sh
+hearthroom game init my-game --engine dom --language en
+hearthroom component add community/wait-stage --dir my-game
 ```
+
+**2. Replace the whole of `my-game/rules.json`.** This rule starts your code and only needs to be written once.
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**3. Create `my-game/assets/game/main.mjs` with this code.**
+
+```js
+export async function start({ sdk, use }) {
+  const { createWaitStage } = await use('wait-stage');
+  const waitStage = createWaitStage({
+    sdk,
+    banters: ['The fire crackles in the hearth.', 'A bell rings somewhere far away.'],
+    interactions: [{ id: 'tea', label: 'Pour a cup of tea', reply: 'The scent of tea slowly fills the air.' }],
+  });
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  waitStage.mount(root);
+
+  const button = document.createElement('button');
+  button.textContent = 'Simulate an 8-second wait';
+  button.style.minHeight = '44px';
+  button.onclick = () => {
+    waitStage.start('thinking');
+    setTimeout(() => waitStage.stop(), 8000);
+  };
+  root.append(button);
+}
+```
+
+`sdk` is the platform interface every card gets. `use('name')` loads an installed component from the asset list; it takes no version number, so updating a component does not change your code. In real use, once you pass `sdk` the panel appears when the AI starts replying and closes when it finishes, so you don’t call `start()` or `stop()` yourself.
+
+**4. Refresh the asset list and open the preview.**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**What you see:** One button. Press it and “AI is thinking” appears above it. The seconds start showing after three, “Pour a cup of tea” brings up a reply, and the panel closes after eight seconds.
 
 ## API
 
 ### `createWaitStage(options)`
 
-Creates the wait-stage controller and returns a frozen object.
+All options are optional.
 
-| Option | Required | Default | Description |
-|---|---|---|---|
-| `sdk` | No | `null` | Automatically binds `sdk.generation.get()`, `generation:phase`, `generation:outcome`, `conversation:switch`, and `dispose` |
-| `game` | No | `null` | Optional `official/game-core` instance; reflects `turn:step` / `turn:done` / `turn:needs-attention` without touching `state` or `rng`. Passing `game` automatically disables `wait-stage` recovery buttons under `recovery: 'auto'` so `community/game-turn-ux` stays the single owner |
-| `recovery` | No | `'auto'` | Controls whether `wait-stage` renders platform failure recovery buttons: `false` runs wait staging only; `'auto'` yields automatically when `game` is provided or `community/game-turn-ux` (`.hr-turn-bar`) is mounted in the document |
-| `locale`, `copy` | No | Auto | Force a locale or override strings in `WAIT_TEXT` |
-| `elapsedThresholdSec` | No | `3` | Seconds waited before displaying the elapsed timer |
-| `rotateMs` | No | `3800` | Interval in milliseconds for rotating local banter lines |
-| `banters` | No | `[]` | Array of lines or phase map (`{ default, preparing, summarizing, thinking, writing }`) |
-| `interactions` | No | `[]` | Zero-cost clickable idle activities (`{ id, label, reply?, onTap? }`) |
-| `onStateChange(state)` | No | — | Called whenever phase, timer, banter, interaction feedback, or outcome changes |
-| `onInteraction(item, ctx)` | No | — | Called when a player clicks a local idle activity |
-
-### Controller methods & exports
+| Option | Default | Description |
+|---|---|---|
+| `sdk` | None | Tells the component when the AI starts and finishes. With neither `sdk` nor `game`, you can only use `start()` and `stop()` by hand. |
+| `game` | None | A `game-core` game. The panel follows its AI turns. |
+| `recovery` | `'auto'` | Whether to show the platform’s buttons on failure. With `'auto'`, they are hidden when you pass `game`. |
+| `banters` | `[]` | Short lines shown in turn. They can also be split by phase: `{ default, preparing, summarizing, thinking, writing }`. A phase with its own list uses only that list. |
+| `interactions` | `[]` | Small buttons: `{ id, label, reply, onTap }`. `reply` is the response after a tap, as text or a function. |
+| `elapsedThresholdSec` | `3` | Seconds to wait before the timer shows. |
+| `rotateMs` | `3800` | How often the short line changes. |
+| `locale`, `copy` | The player’s language | Interface language and text. |
+| `onStateChange(state)`, `onInteraction(item, ctx)` | None | Called when the state changes and when the player taps a small button. |
 
 | Member | Description |
 |---|---|
-| `mount(container, { mode?, renderSlot? })` | Mounts the UI (`'card'`, `'overlay'`, or `'bar'`) and optional custom animation slot; returns an unmount function |
-| `start(phase?, { since?, preview?, previewMs?, actorLabel? })` | Manually enters a wait state (ideal for instant local reaction on submit) |
-| `setPhase(phase, since?)` / `stop()` | Updates the active wait phase or returns to `idle` |
-| `setPreview(text, durationMs?)` | Shows a temporary lead-in reaction line before banter rotation resumes |
-| `setOutcome(outcome)` / `dismissOutcome()` | Shows or hides a platform failure outcome card |
-| `nextBanter()` / `triggerInteraction(id)` | Cycles banter or runs a local activity programmatically |
-| `act(action)` | Synchronously invokes `sdk.generation.act(action)` inside the click task and maps refusal codes to readable copy |
-| `getState()` / `dispose()` | Reads current snapshot or stops all timers and subscriptions |
-| `createWaitStageCore`, `WAIT_PHASES`, `WAIT_TEXT`, `waitLocale`, `phaseCopy`, `mapActionError` | Headless core and localization helpers |
+| `mount(container, { mode, renderSlot })` | Draws the waiting panel and returns a function that removes it. `mode` is `'card'` (stacked), `'bar'` (in a row) or `'overlay'` (stacked with a shadow). `renderSlot(element, state)` lets you add your own content and is called every second while waiting. |
+| `start(phase, options?)`, `stop()` | Show and hide by hand. The phases are `preparing`, `summarizing`, `thinking` and `writing`. |
+| `setPhase(phase)`, `setPreview(text, ms)` | Change phase; show a line briefly. |
+| `setOutcome(outcome)`, `dismissOutcome()` | Show or hide the failure screen. |
+| `nextBanter()`, `triggerInteraction(id)` | Move to the next line; trigger a small button. |
+| `await act(action)` | Runs an action on the failure screen. Call it from the player’s click. |
+| `getState()`, `dispose()` | Current state; shut down. |
 
-## FAQ
+`createWaitStageCore(options)` is the version without a screen.
 
-**Who renders retry/recovery buttons when used with `community/game-turn-ux`?**
-Single-owner rule: whenever a card uses `official/game-core` and `community/game-turn-ux`, **failure recovery belongs exclusively to `community/game-turn-ux` (and `community/game-barrier`)**, and `community/wait-stage` handles wait-time staging only. With the default `recovery: 'auto'`, passing `{ game }` or mounting `.hr-turn-bar` in the same document suppresses `wait-stage` recovery buttons automatically (or pass `recovery: false` explicitly) so duplicate retry buttons never appear or double-hit the 3/min rate limit. Main-chat ADV cards without `game-core` let `community/wait-stage` own the native `sdk.generation.act` recovery buttons.
+## Errors
 
-**Why must recovery buttons call `act(action)` directly inside a click handler?**
-The platform only allows `sdk.generation.act` inside a trusted player click (otherwise it rejects with `UNAUTHORIZED`). `wait-stage` invokes `sdk.generation.act` synchronously on button click with no preceding `await`, and prevents duplicate clicks while an action is running.
+`act()` does not throw. When it fails it returns `{ ok: false, code }`. Failures reported by the platform also show on screen, while `RECOVERY_DISABLED` and `INVALID_ARGS` are only returned:
+
+| `code` | Cause and fix |
+|---|---|
+| `BUSY` | The previous action has not finished. |
+| `NOT_SUPPORTED` | The platform does not offer this action. |
+| `RATE_LIMITED` | Too many presses. Wait a moment and try again. |
+| `RECOVERY_DISABLED` | You passed `game` or turned off `recovery`. Set `recovery: true` if you want the platform’s buttons. |
+| `INVALID_ARGS` | No action was given, or the component is already shut down. |
+
+`mount()` throws a `TypeError` if the element does not exist. Errors inside `renderSlot` or `onTap` are thrown straight through.
+
+## Limits and FAQ
+
+**Why is nothing visible after mounting?**
+The panel is hidden when there is nothing to wait for. It appears when the AI starts replying.
+
+**The waiting panel never closes?**
+After calling `start()` by hand, you have to call `stop()` yourself. When sending a message, use `try { … } finally { waitStage.stop() }` so the panel closes even if the message is blocked. Close the failure screen with `dismissOutcome()`.
+
+**Why doesn’t `'overlay'` cover the screen?**
+It only adds a shadow and a stacking level. To cover the whole page, give the outer container `position: fixed`.
+
+**Content from `renderSlot` keeps piling up?**
+It is called every second, so replace the content instead of adding more elements.
+
+**What should I do when leaving?**
+Call the function returned by `mount`, then call `dispose()`.

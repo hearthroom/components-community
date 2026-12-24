@@ -1,103 +1,184 @@
-# AI プレイヤー席ロビー
+# 対戦前の席決め
 
-このコンポーネント（`community/ai-player-roster`）は、複数 AI と対戦・協力するゲームカード向けの開始前ロビーを描画し、対局中いつでも 1 席だけのモデル選択メニューを開ける `pickModel(seatId)` も公開します（`community/game-turn-ux` の `onSwitchModel` とそのまま接続可能）。AI プレイヤーの増減、「観戦のみ（AI 同士）」の切替、各 AI 席ごとのモデルとスタイル選択をまとめて扱えます。個別指定していない席は画面上部のモデルに連動し、上部モデルを変えても個別指定した席はそのまま残ります。
+対戦前の席の一覧です。プレイヤーがどの席に座るか、AI を何人入れるか、AI ごとのモデルとスタイルを決められます。全部の席を AI にして、そばで観戦することもできます。
 
-ロビーの席一覧と選択メニューだけを担当します。対局中の体力表示や「開始」ボタンはカード側で描画してください。5 言語を内蔵し、配色は会話ページのテーマに自動で合わせます。
+席を並べるだけで、ゲームの開始も AI の呼び出しも行いません。席とスタイルは保存されず、開き直すと初期状態に戻ります。モデルの選択はプラットフォームが覚えています。
 
-**使いどころ**：ボードゲーム、人狼・推理、カード対戦など、2 人以上のプレイヤーや複数 AI に別々のモデルやスタイルを割り当てたいカードに向いています。AI が 1 人だけで席構成のないカードには不要です。
+**使いどころ**：何人もの AI と一緒に遊ぶボードゲーム、カードゲーム、推理ゲームに向いています。AI の対戦相手が 1 人だけの場合や、プレイヤーがモデルを選ぶ必要がない場合は不要です。
 
-![community/ai-player-roster で表示した、席ごとにモデルとスタイルを選べる開始前ロビー](media/preview.webp)
+![AI ごとにモデルとスタイルを選べる、ai-player-roster で表示した対戦前の席](media/cover.webp)
 
-*`community/ai-player-roster` で表示した、席ごとにモデルとスタイルを選べる開始前ロビー*
+*AI ごとにモデルとスタイルを選べる、ai-player-roster で表示した対戦前の席*
 
 ## インストール
+
+すでにカードがある場合は、この 2 行を実行します。必要なほかのコンポーネントも一緒に入ります。
 
 ```sh
 hearthroom component add community/ai-player-roster --dir my-game
 hearthroom media manifest my-game
 ```
 
-`official/game-core` への依存はありませんが、カード側で各 AI 席に対応する `contexts` を宣言しておく必要があります。2 行目の実行後、素材マニフェストで `dist/index.mjs` に短いキー名（例：`roster`）を付けてください。
-
 ## 最小サンプル
 
-```js
-const { createRoster } = await import(url('roster'));
+空のフォルダーから、手元のプレビューで動くところまでを 4 つの手順で進めます。ポイントは使いません。
 
-const roster = createRoster({
-  sdk,
-  minPlayers: 2,
-  maxPlayers: 4,
-  slots: [
-    { seatId: 's1', contextId: 'bot-1', allowHuman: true },
-    { seatId: 's2', contextId: 'bot-2' },
-    { seatId: 's3', contextId: 'bot-3' },
-    { seatId: 's4', contextId: 'bot-4' },
-  ],
-  personas: [
-    { id: 'bold', label: '強気', hint: '序盤から攻める', promptVars: { style: 'aggressive' } },
-    { id: 'calm', label: '堅実', hint: '守り重視', promptVars: { style: 'cautious' } },
-  ],
-  onChange: (state) => {
-    startButton.disabled = state.seats.filter((s) => s.kind !== 'empty').length < 2;
-  },
-});
+**1. 新しいカードを作り、コンポーネントを入れます。**
 
-await roster.mount(document.querySelector('#lobby'));
-// community/game-turn-ux の onSwitchModel から失敗した席だけ変更：
-// const picked = await roster.pickModel(failedSeatId, { title: 'モデルを変更' });
-// 開始時に各席のプロンプト変数を取得：const vars = roster.seatVars('s2');
-// 終了時に片付け：roster.unmount();
+```sh
+hearthroom game init my-game --engine dom --language ja
+hearthroom component add community/ai-player-roster --dir my-game
 ```
+
+**2. `my-game/rules.json` の中身をすべて次の内容に置き換えます。** コードを起動するためのルールで、設定は一度だけです。
+
+```json
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Launch game",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst url = (key) => new URL(manifest.assets[key].url, location.origin).href;\nconst use = (name, file = 'dist/index.mjs') => import(url(Object.keys(manifest.assets).find((k) => k.includes('/' + name + '@') && k.endsWith('/' + file))));\nconst { start } = await import(url('game/main.mjs'));\nawait start({ sdk: window.sdk, manifest, url, use });\n</script>"
+    }
+  ]
+}
+```
+
+**AI ごとに 1 つずつ、ファイルを 2 つ追加します。** `my-game/contexts/bot-2.json`：
+
+```json
+{ "id": "bot-2", "name": "AI 2", "preset": "contexts/starter.preset.json", "history": "none" }
+```
+
+`my-game/contexts/bot-3.json` も同じように書き、`2` をすべて `3` に変えます。`starter.preset.json` はカードを作った時点で用意されているファイルです。本番のカードでは AI ごとに専用の設定を書いてください。`community/context-kit` で生成できます。
+
+**3. `my-game/assets/game/main.mjs` を作り、次のコードを貼り付けます。**
+
+```js
+export async function start({ sdk, use }) {
+  const { createRoster } = await use('ai-player-roster');
+
+  sdk.stage.open('full');
+  const root = sdk.stage.el();
+  root.innerHTML = '<div></div><button style="min-height:44px">開始</button><p></p>';
+  const [lobby, begin, note] = root.children;
+
+  let bots = '';
+  const roster = createRoster({
+    sdk,
+    minPlayers: 2,
+    maxPlayers: 3,
+    slots: [
+      { seatId: 's1' },
+      { seatId: 's2', contextId: 'bot-2' },
+      { seatId: 's3', contextId: 'bot-3' },
+    ],
+    personas: [{ id: 'bold', label: '大胆' }, { id: 'calm', label: '冷静' }],
+    onChange: (state) => {
+      begin.disabled = state.seats.filter((seat) => seat.kind !== 'empty').length < 2;
+      // AI の席の顔ぶれが変わったときだけモデルを読み直し、無限ループを防ぐ
+      const now = state.seats.filter((seat) => seat.kind === 'bot').map((seat) => seat.seatId).join();
+      if (now !== bots) {
+        bots = now;
+        queueMicrotask(() => roster.syncFromHost());
+      }
+    },
+  });
+
+  await roster.mount(lobby);
+  begin.onclick = () => {
+    note.textContent = roster.getState().seats.map((seat) => `${seat.seatId}: ${seat.kind}`).join(' / ');
+  };
+}
+```
+
+`sdk` はどのカードにも用意されるプラットフォームの窓口です。`use('名前')` は素材リストを見て、入っているコンポーネントを読み込みます。バージョン番号を書かないので、更新してもコードを直す必要はありません。
+
+**4. 素材リストを更新して、プレビューを開きます。**
+
+```sh
+hearthroom media manifest my-game
+hearthroom game preview my-game --serve
+```
+
+**表示されるもの**：「あなた」と「AI 1」の 2 席です。「AI プレイヤーを追加」で 3 席目を足し、AI のスタイルとモデルを変えられます。「開始」を押すと、下に現在の席の割り当てが表示されます。
 
 ## API
 
 ### `createRoster(config)`
 
-ロビーコントローラーを作成し、凍結オブジェクトを返します。
+| オプション | 初期値 | 説明 |
+|---|---|---|
+| `slots` | 必須 | 席の一覧：`{ seatId, contextId, allowHuman }`。AI を置けるのは `contextId` がある席だけです。プレイヤーは最初の席に座ります。場所を変えるには、その席を `allowHuman: true`、最初の席を `false` にします。人間は最大 1 人です。 |
+| `minPlayers`、`maxPlayers` | 必須 | 人数の下限と上限です。 |
+| `personas` | 必須 | スタイル：`{ id, label, hint, promptVars }`。空の配列でもかまいません。 |
+| `sdk` | なし | モデルの取得と変更に使います。 |
+| `defaultActiveBots` | `1` | 最初にいる AI の人数です。 |
+| `allowSpectate` | `true` | 観戦の切り替えを表示するかどうかです。 |
+| `requiresTools` | `false` | AI がカードのツールを使う必要があるゲームでは `true` にします。対応していないモデルは選べなくなります。コンポーネント自身のメニューでのみ有効です。 |
+| `locale`、`copy` | プレイヤーの言語 | 画面の言語と文言です。 |
+| `onChange(state)` | なし | 席が変わると呼ばれます。作成時にも、AI が 1 人席に着くたびに 1 回呼ばれます。 |
 
-| パラメータ | 必須 | 既定値 | 説明 |
-|---|---|---|---|
-| `slots` | はい | — | 席の定義配列 `[{ seatId, contextId?, allowHuman? }]` |
-| `personas` | はい | — | スタイル配列 `[{ id, label, hint?, promptVars? }]`。画面に出るのは `label` と `hint` のみで、`promptVars` は DOM や読み上げ文に入りません |
-| `minPlayers`、`maxPlayers` | はい | — | 開始に必要な最小・最大人数 |
-| `sdk` | いいえ | `null` | 言語取得や利用可能モデル一覧の取得に使用 |
-| `container` | いいえ | `null` | ロビーを描画せず `pickModel()` を単体利用するときの基準コンテナ |
-| `requiresTools` | いいえ | `false` | `true` にするとツール非対応モデルを選択不可にします |
-| `defaultActiveBots` | いいえ | `1` | 初期状態で有効にする AI 席数 |
-| `allowSpectate` | いいえ | `true` | 「観戦のみ（AI 同士）」スイッチを表示するか |
-| `onChange(state)` | いいえ | — | 席・観戦・モデル・スタイルが変わるたびに呼び出し |
-| `locale`、`copy` | いいえ | 自動判定 | 言語指定、または `ROSTER_TEXT` の一部上書き |
-
-### 戻り値とその他のエクスポート
+席と画面：
 
 | メンバー | 説明 |
 |---|---|
-| `mount(el)`、`unmount()` | コンテナ `el` にロビーを描画、または片付け |
-| `getState()` | `{ spectating, seats }` を返します。各席は `seatId`・`kind`（`'human' \| 'bot' \| 'empty'`）・`contextId`・`name`・`modelKnown`・`modelId`・`modelName`・`modelLane`・`thinkingDepth`・`thinkingDepthLabel`・`personaId`・`error` を持ちます |
-| `addBot()`、`removeBot(seatId)` | AI 席を追加・削除 |
-| `setSpectating(on)` | 観戦モードを切り替え（オンにすると 1 番席も AI 席になります） |
-| `setSeatModel(seatId, modelId \| null)` | 席のモデルを指定（`null` で上部モデル連動へ戻す） |
-| `setSeatPersona(seatId, personaId)` | 席のスタイルを指定 |
-| `markSeatError(seatId, code \| null)` | 席のモデルエラー（`'MODEL_UNSUPPORTED'` など）をマーク・解除 |
-| `syncFromHost()` | 各席のモデル・推論の深さ・名前をステージから読み直します。ページを開いた直後などステージがまだ答えられない席は、少し待って自動で読み直します。`{ ok }` を返します |
-| `seatVars(seatId)` | AI 呼び出し用にその席の `promptVars` を取得 |
-| `pickModel(seatId, options?)` | 1 席分のモデルをプレイヤーに選んでもらい、その席の context だけを変更します。`sdk.capabilities().modelPicker` が true ならステージ標準のモデル選択（シリーズ、回線、推論の深さ）を開き、そうでなければコンポーネントのメニューを開きます。メニューはシリーズ別で、同じモデルの回線はモデルの下にまとまります（`mount()` 不要）。プレイヤーのクリック内で呼んでください。`{ ok, cancelled, seatId, contextId, modelId, modelName, lane, thinkingDepth?, thinkingDepthLabel?, error }` を返し、`thinkingDepth` はステージ標準の選択から来ます。`{ container?, title?, opener? }` 対応 |
-| `randomizeSeatModels()` | 各 AI 席にモデルをランダムに割り当てます。全シリーズから 1 つずつ選んでからシリーズが重複し、回線が複数あるモデルも 1 つと数え、`requiresTools` 指定時はツールを呼べないモデルを選びません。`{ ok, picks, error? }` を返します |
-| `clearSeatModels()` | すべての AI 席を上部のモデルに連動する状態に戻します |
-| `listModels(seatId)` | その席で選択できるモデル一覧を取得 |
-| `createRosterCore`、`groupModels`、`rosterView`、`modelMenuView`、`ROSTER_TEXT`、`rosterLocale`、`rosterCopy` | UI なしのコアと補助関数 |
+| `await mount(element)` | 席の一覧を描きます。要素の中身はいったん消去されます。 |
+| `getState()` | `{ spectating, seats }`。各席には `seatId`、`kind`（`human`、`bot`、`empty`）、`name`、`modelName`、`personaId` などがあります。 |
+| `addBot(seatId?)`、`removeBot(seatId)` | AI を追加または削除します。成功すると `true` を返します。 |
+| `setSpectating(on)`、`setSeatPersona(seatId, personaId)` | 観戦の切り替えと、スタイルの変更です。 |
+| `seatVars(seatId)` | この AI のスタイル情報です。AI を呼び出すときに一緒に渡します。 |
+| `markSeatError(seatId, code)` | 席に「このモデルではこの手番を進められません」と表示します。`null` を渡すと消えます。 |
+| `unmount()` | 画面を片付けて停止します。以後は使えません。 |
 
-## よくある質問
+モデル（すべて `await` が必要です）：
 
-**画面上部でモデルを変えると、各 AI 席で個別に選んだモデルも消えますか？**
-消えません。「連動」になっている席だけが切り替わり、個別指定した席はそのまま残ります。連動へ戻したいときは、その席のモデルメニューの先頭にある「上のモデルに合わせる」を選びます。
+| メンバー | 説明 |
+|---|---|
+| `syncFromHost()` | 各 AI の現在のモデルを読み直します。 |
+| `pickModel(seatId)` | モデルのメニューを開き、プレイヤーが選び終えてから戻ります。プレイヤーのクリック時に呼び出してください。 |
+| `setSeatModel(seatId, modelId)`、`listModels(seatId)` | モデルの直接指定と、使えるモデルの一覧取得です。`null` はメインの会話に連動します。 |
+| `randomizeSeatModels()`、`clearSeatModels()` | 全員のランダム設定と、全員を連動に戻す操作です。 |
 
-**`personas` の `promptVars` がプレイヤーに見えませんか？**
-見えません。画面とアクセシビリティ名に使われるのは `label` と `hint` だけで、`promptVars` は `seatVars(seatId)` 経由でコード内からのみ参照されます。
+`createRosterCore(config)` は画面のない版です。ほかに `groupModels`、`rosterView`、`modelMenuView`、`rosterLocale`、`rosterCopy`、`ROSTER_TEXT` もエクスポートしていますが、席の表を自分で描くときにだけ使います。
 
-**ロビー全体を描画せず、失敗した 1 席だけのモデル選択メニューを開けますか？**
-はい。各 AI 席の `slots`（必要なら `container: root` と `defaultActiveBots`）を渡して作成し、`game-turn-ux` の `onSwitchModel` から `await roster.pickModel(seatId, { title })` を呼ぶだけです。`sdk.context.models` の全カタログをシリーズ別に表示し、その席の context だけを切り替えます。
+## エラー処理
 
-**対局中に特定席のモデルが拒否されたときはどう表示しますか？**
-`roster.markSeatError(seatId, 'MODEL_UNSUPPORTED')` を呼ぶと、その席のモデルチップに赤い枠と案内が表示され、別のモデルを選び直すと自動で消えます。
+設定が正しくないと、すぐに `TypeError` が発生します。メッセージは `ai-player-roster:` で始まります：
+
+| メッセージ | 原因と対処 |
+|---|---|
+| `slots must list at least one seat`、`slot N needs a unique seatId` | 席がないか、ID が重複しているか、ID に英字、数字、`_`、`-` 以外の文字を使っています。 |
+| `need 1 <= minPlayers <= maxPlayers <= number of slots` | 人数の範囲が正しくありません。 |
+| `personas need id and label` | スタイルに ID か名前がありません。 |
+| `mount needs an element` | 渡した要素が存在しません。 |
+
+席の追加と削除は、失敗すると `false` を返します。モデルに関する操作はエラーを投げず、`{ ok: false, error }` を返します：
+
+| `error` | 原因と対処 |
+|---|---|
+| `INVALID_ARGS` | その席が AI ではないか、`contextId` がないか、すでに `unmount()` しています。 |
+| `NOT_SUPPORTED` | プラットフォームが AI ごとのモデル変更に対応していません。 |
+| `NO_MODELS` | 使えるモデルがありません。 |
+| `MODEL_UNSUPPORTED` | このモデルは使えません。席にお知らせが表示されます。 |
+
+`pickModel()` が `cancelled: true` を返すのは、プレイヤーがメニューを閉じた場合です。
+
+## 制限とよくある質問
+
+**AI のモデルがずっと「読み込み中」のままなのはなぜですか？**
+`syncFromHost()` を呼び出してください。新しい AI を追加した後も、もう一度呼び出す必要があります。サンプルの書き方なら自動で処理されます。`onChange` のたびに呼ぶと無限ループになります。
+
+**ゲーム開始後もモデルを変えられますか？**
+変えられます。ただし、先に `unmount()` しないでください。席の一覧を隠しておき、後で `pickModel(seatId)` を呼び出します。
+
+**AI を 1 人外すと、ほかの AI の名前が変わりました。**
+名前は順番に番号が振られます。どの AI かを覚えておくには `seatId` を使ってください。
+
+**観戦にすると席はどうなりますか？**
+プレイヤーの席は AI に変わり、`contextId` がなければ空席になります。そのうえで AI が 2 人以上になるまで追加され、`minPlayers` のほうが多い場合はその人数まで追加されます。観戦をオフにしても、追加された AI は残ります。
