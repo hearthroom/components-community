@@ -6,6 +6,7 @@ import { TURN_ERRORS } from './errors.mjs';
 export const TURN_TEXT = Object.freeze({
   'zh-Hant': Object.freeze({
     invalid_input: '內容還不完整',
+    rejoining: '連線不穩，正在接回上一步的結果…',
     stopping: '停止中…',
     running: '{actor} 思考中…',
     runningPlain: 'AI 思考中…',
@@ -54,6 +55,7 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI 在這一步已經連續 {n} 次沒有照遊戲規則行動，可以換模型或重試。",
     e_ai_too_long: "AI 的回應太長，在中途被截斷了，可以重試或換模型。",
     e_ai_failed: "沒有收到 AI 的回應，可以重試或換模型。",
+    e_line_down: "這條 AI 線路暫時不能用，可以換模型，或稍後再重試。",
     e_ai_stopped: "這次的 AI 回應已停止，可以重試。",
     e_ai_interrupted: "AI 的回應到一半中斷了，可以重試或換模型。",
     e_ai_moderated: "這次的回應受到內容規範限制，重試可能得到同樣的結果，可以換模型。",
@@ -79,6 +81,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   'zh-Hans': Object.freeze({
     invalid_input: '内容还不完整',
+    rejoining: '连接不稳，正在接回上一步的结果…',
     stopping: '正在停止…',
     running: '{actor} 思考中…',
     runningPlain: 'AI 思考中…',
@@ -127,6 +130,7 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI 在这一步已经连续 {n} 次没有按游戏规则行动，可以换模型或重试。",
     e_ai_too_long: "AI 的回复太长，中途被截断了，可以重试或换模型。",
     e_ai_failed: "没有收到 AI 的回复，可以重试或换模型。",
+    e_line_down: "这条 AI 线路暂时不能用，可以换模型，或稍后再重试。",
     e_ai_stopped: "这次的 AI 回复已停止，可以重试。",
     e_ai_interrupted: "AI 的回复到一半中断了，可以重试或换模型。",
     e_ai_moderated: "这次的回复受到内容规范限制，重试可能得到同样的结果，可以换模型。",
@@ -152,6 +156,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   en: Object.freeze({
     invalid_input: 'Something is still missing',
+    rejoining: 'Unstable connection. Recovering the last result…',
     stopping: 'Stopping…',
     running: '{actor} is thinking…',
     runningPlain: 'AI is thinking…',
@@ -200,6 +205,7 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "The AI hasn't made a valid move on this step {n} times in a row. Switch models, or retry.",
     e_ai_too_long: "The AI's reply ran too long and was cut off. Retry or switch models.",
     e_ai_failed: "No reply came from the AI. Retry or switch models.",
+    e_line_down: "This AI lane is unavailable right now. Switch models, or retry later.",
     e_ai_stopped: "The AI's reply was stopped. You can retry.",
     e_ai_interrupted: "The AI's reply was cut off partway. Retry or switch models.",
     e_ai_moderated: "Content rules stopped this reply. Retrying may give the same result, so try another model.",
@@ -225,6 +231,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   ja: Object.freeze({
     invalid_input: 'まだ入力が足りません',
+    rejoining: '接続が不安定です。前の結果を取得中…',
     stopping: '停止しています…',
     running: '{actor} が考え中…',
     runningPlain: 'AI が考え中…',
@@ -273,6 +280,7 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI がこのステップで {n} 回続けてゲームのルールどおりに行動できませんでした。モデルを変更するか、再試行してください。",
     e_ai_too_long: "AI の返答が長すぎて途中で切れました。再試行するか、モデルを変更してください。",
     e_ai_failed: "AI から返答を受け取れませんでした。再試行するか、モデルを変更してください。",
+    e_line_down: "この AI の回線は現在使えません。モデルを変更するか、しばらくしてから再試行してください。",
     e_ai_stopped: "AI の返答を停止しました。再試行できます。",
     e_ai_interrupted: "AI の返答が途中で途切れました。再試行するか、モデルを変更してください。",
     e_ai_moderated: "この返答はコンテンツ規約により止められました。再試行しても同じ結果になる場合があるため、モデルの変更をお試しください。",
@@ -298,6 +306,7 @@ export const TURN_TEXT = Object.freeze({
   }),
   ko: Object.freeze({
     invalid_input: '아직 입력이 부족해요',
+    rejoining: '연결이 불안정해요. 이전 결과를 받는 중…',
     stopping: '중지하는 중…',
     running: '{actor} 생각 중…',
     runningPlain: 'AI 생각 중…',
@@ -346,6 +355,7 @@ export const TURN_TEXT = Object.freeze({
     e_ai_repeat: "AI가 이 단계에서 {n}번 연속 게임 규칙대로 행동하지 못했어요. 모델을 바꾸거나 다시 시도해 보세요.",
     e_ai_too_long: "AI의 답변이 너무 길어서 중간에 잘렸어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_failed: "AI의 답변을 받지 못했어요. 다시 시도하거나 모델을 바꿔 보세요.",
+    e_line_down: "이 AI 회선은 지금 쓸 수 없어요. 모델을 바꾸거나 잠시 후 다시 시도해 보세요.",
     e_ai_stopped: "AI 답변이 중지됐어요. 다시 시도할 수 있어요.",
     e_ai_interrupted: "AI의 답변이 중간에 끊겼어요. 다시 시도하거나 모델을 바꿔 보세요.",
     e_ai_moderated: "콘텐츠 규정 때문에 이 답변이 멈췄어요. 다시 시도해도 결과가 같을 수 있으니 다른 모델을 써 보세요.",
@@ -387,6 +397,7 @@ export function turnLocale(locale) {
 export function sentence(state, text) {
   const s = state?.status;
   if (s === 'running' && state.stopping) return text.stopping;
+  if (s === 'running' && state.rejoining) return text.rejoining;
   if (s === 'running' && state.retryAttempt > 0) {
     const n = String(state.retryAttempt);
     return state.actorLabel ? text.retrying.replace('{actor}', state.actorLabel).replace('{n}', n) : text.retryingPlain.replace('{n}', n);

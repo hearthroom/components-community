@@ -166,6 +166,19 @@ slot taken, unless the 1 MB is used up or an older game-core took more keys. gam
 - startNew() restarts in the autosave. Use it for the player's own New game button.
   game.save.startNew() is for the game a card starts by itself when nothing was restored: it
   never passes over what "A conversation that cannot be played on" describes, so it cannot replace a save that way.
+- While restore() runs (a chat switch starts one by itself) no new game starts and no save is loaded
+  (1.9.9): what is on the screen is then another chat's game, or none. game.save.startNew() returns
+  false; game.slots.startNew() and load() reject with not_ready at once and are not kept for later.
+  Disable your New game button from route:invalidate until state:change (reason restore) or
+  save:missing, or say that the game is still loading and let the player press again.
+  game.save.import() resolves to false then too. A read that is not answered within 20 seconds
+  (60 for restore from Context history) ends as save:missing.
+  Changed for cards that only do `(await game.save.restore()) || game.save.startNew()`: when the
+  player turns to another chat while the page is still reading, that line gets false from both and
+  no game is there until something starts one. Start it from save:missing (when localSlotMismatch is
+  false) as well; that event also follows every chat switch that finds no save.
+- A save of this chat that cannot be taken out is reported as save:missing with localSlotMismatch.
+  A new game then takes a slot of its own; the unreadable save stays, and restore() tries it again.
 - remove(key) deletes a slot; 'legacy' deletes the 1.x keys. The playing slot
   cannot be removed.
 All of these run between turns and reject with err.code: BUSY, not_ready,
@@ -387,22 +400,78 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   with the game as it was then. When that request fails, the next retry() is a new one.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
   the first one was only late, both are charged. The same goes for games without { slots: true }.
+- The steps after the checked one that this page never sent keep their keys (1.9.7), and
+  retryable().unsent is true for them. With the game open on two pages, or a call that was still on
+  its way when its page went, whoever sends such a step sends the same request and it is charged once.
+
+### Going on without a press (1.9.8)
+
+- game-turn-ux 1.13.2 does this for a card. For a bar of your own:
+  `await game.turn.alone(() => game.turn.resume({ manual: true, keep: true }))`. alone(job) waits for a
+  restore under way, then runs job() only while no other page of this browser plays a turn of this game;
+  it resolves to whether job() ran, and to false as well where the browser has no Web Locks. Another
+  device is not seen.
+- keep: true ends nothing that is not certain: with no record of the call, or with progress made
+  elsewhere, the turn stays pending, and a resume without it does what it always did.
+- pending().own is true while the turn is this browser's to go on with: it was sent from here, no page
+  here has seen it end, and the player has not stopped or cancelled it. Without it, leave the turn to
+  the player: another device may be playing it. The other way round it cannot tell: a page left open
+  here does not see that another device has ended the turn, unless a call was made there since. It is kept in localStorage (hg-own:<game id>:<chat>), so
+  it is never set in an opaque frame.
+- Turning to another chat during a kept check only stops waiting for the answer; the call goes on. The
+  player's stop() and cancel() end it.
+- const end = game.turn.playing() tells the other pages of this browser that a turn is being played
+  here until end() is called. run(), retry() and resume() do it themselves; use it for a pause between
+  two tries.
+- createGame(definition, sdk, { locks: null }) turns alone() off; locks takes another object with request.
 
 ### Reloaded in the moment the call goes out (1.9.5)
 
 - hg-live is written while the call leaves, not before it, and needs about half a second to arrive.
   A page reloaded, closed or switched to another chat within that time lost the record, and the
-  game locked as newer_progress on every later reload. The record is now also put in the browser's
-  localStorage before the call is sent. That is done at once and the call does not wait for it.
+  game locked as newer_progress. The record is now also put in the browser's localStorage before
+  the call is sent. That is done at once and the call does not wait for it.
 - It serves the browser the turn was played in, for a day, and is removed there with hg-live. A chat
   played on elsewhere meanwhile leaves it behind: it counts only while it belongs to the save as it
   is, and hg-live comes first unless this browser's is of a later call of the same turns. An opaque
   frame has no localStorage, and another device does not see it: there, and in a browser that keeps
   no data, the game still locks as newer_progress. So does a game an older version left locked. The
   way on is a new chat; the stuck game stays as it is.
+- 1.9.5 still locks when the save before the call was on its way too (the next step sent right after
+  a turn or after a checkpoint the card did not wait for) and went down with the page. Use 1.9.6.
 - createGame(definition, sdk, { storage: null }) turns it off; storage takes another object with
   getItem, setItem and removeItem.
 - The key is hg-live:<game id>. A card should not use names starting with hg- there either.
+
+### Reloaded with the save before the call still on its way (1.9.6)
+
+- save.set shows the page the new value at once and the store has it about half a second later. The
+  browser's record named only that new value, so with the write lost it matched nothing. It now also
+  names the values the store may still hold instead, and the page opened next takes the call up from
+  any of them: the record carries the whole game as it was when the call went out. Nothing waits for
+  a write. A save another device made meanwhile is none of them and is never written over.
+- A page that stays open no longer locks itself when the next answer is there before a checkpoint
+  has been written (two or three writes, one after the other). That checkpoint is given up with
+  { ok: false, reason: 'denied' }, and the next one, or the turn's own save, holds the game as it
+  then is. Progress made by another page still locks.
+- The record of a call is removed only by a write that puts the call into the save: its journal, or a
+  checkpoint made after its turn had its outcome. Up to 1.9.5 the last write of a checkpoint, which
+  clears the journal of the turn before, removed the record of the next call too. A game that did not
+  wait for its checkpoint (at daybreak, say) locked when reloaded from then until that call was saved.
+- At more than 20 save writes a minute the writes wait in line, for up to a minute. Reloaded in that
+  time in the same browser, the game goes back to its last call and takes it up; moves made after that
+  call are gone. save:written is sent when a checkpoint has been stored, not when it is asked for.
+- The record is in this browser, so a game reloaded here is taken up; one opened on another device
+  before hg-live was stored still locks.
+- A turn started right after slots.startNew() or slots.load(), without waiting for them, waits until
+  the other game has been written, as it does after save.startNew().
+- Known limits. A second tab of the same chat, opened in the same browser while a call and its record
+  or the save before it are on their way, takes the call up as well. It is not charged twice, but what
+  the two tabs play from then on is not one game: the second locks, or saves the older game over free
+  moves of the first. Play a game in one tab. A call cancelled in the moment it leaves, within two
+  seconds of the answer before it, takes the record of that answer's turn along: a page gone before
+  the next save then loses that turn, and the game locks at the next call. A checkpoint made
+  while the outcome of a call is unknown and could not be saved locks the open page; reloaded, it goes on.
 
 ## When the server stops answering (1.2.0–1.2.2)
 

@@ -45,6 +45,9 @@ export const TURN_ERRORS = Object.freeze({
   ai_too_long: Object.freeze({ id: 'AI-TOO-LONG', kind: 'model', retry: true }),
   // The call ended with no reply at all. The platform does not say whether it was a timeout.
   ai_failed: Object.freeze({ id: 'AI-FAILED', kind: 'model', retry: true }),
+  // The platform says the model's line is out of service, and nothing had arrived. Another line or
+  // model is the likelier way on.
+  line_down: Object.freeze({ id: 'LINE-DOWN', kind: 'model', retry: true }),
   // Part of a reply (perhaps only thinking) had arrived when the call ended.
   ai_interrupted: Object.freeze({ id: 'AI-CUT-OFF', kind: 'model', retry: true }),
   // Stopped: by the player in the platform's AI call panel, or by the platform when the chat
@@ -85,7 +88,7 @@ const BY_CODE = Object.freeze({
   // the model call
   forced_tool_missing: 'ai_no_action', tool_missing: 'ai_no_action',
   wrong_tool: 'ai_bad_action', invalid_tool_args: 'ai_bad_action', command_rejected: 'ai_bad_action',
-  output_limit: 'ai_too_long', service_unavailable: 'ai_failed', failed: 'ai_failed',
+  output_limit: 'ai_too_long', service_unavailable: 'line_down', failed: 'ai_failed',
   interrupted: 'ai_interrupted', stopped: 'ai_stopped', moderated: 'ai_moderated',
   // outcome. A dropped call's entry is gone from the platform's record.
   discarded: 'no_record',

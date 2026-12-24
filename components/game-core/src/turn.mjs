@@ -155,7 +155,7 @@ function follow(...sources) {
     undo.push(() => source.removeEventListener('abort', pass));
   }
   sources.forEach(add);
-  return { signal: link.signal, add, release: () => { for (const off of undo) off(); } };
+  return { signal: link.signal, add, stop: (reason) => link.abort(reason), release: () => { for (const off of undo) off(); } };
 }
 
 function abortError(message = 'Narration aborted') {
@@ -216,6 +216,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   // game line, so the line alone does not tell this page's calls from that tab's.
   const sentOperations = runtime.sentOperations = new Set();
   let unsaved = null;
+  // The turn of a check that ends nothing it is not sure of: resume({ keep: true }).
+  let keeping = null;
   let wakeMain;
   let wakeMainPhase;
   const calls = [];
@@ -242,6 +244,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.disposed) return false;
     const current = [activeNarration?.stop, stopControl].filter(Boolean);
     for (const control of current) control.abort();
+    // At once: a page opened after this one must not go on by itself, also when the stop reached
+    // neither the platform nor the save before this page went.
+    runtime.presence.own.clear();
     return current.length > 0;
   }
   function clearRetryable() {
@@ -271,8 +276,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       turn: meta.turn,
       steps: clone(meta.steps),
       baseOffset: meta.baseOffset,
-      retryCount: Number.isSafeInteger(meta.retryCount) && (meta.retryCount > 0 || meta.resend) ? meta.retryCount : 1,
+      retryCount: Number.isSafeInteger(meta.retryCount) && (meta.retryCount > 0 || meta.resend || meta.unsent && meta.maxCharge == null) ? meta.retryCount : 1,
       ...(meta.resend ? { resend: clone(meta.resend) } : {}),
+      ...(meta.unsent === true ? { unsent: true } : {}),
       maxCharge: Number.isSafeInteger(meta.maxCharge) ? meta.maxCharge : null,
       error: typeof meta.error === 'string' ? meta.error : null,
       ...(meta.reason === 'context_full' || MODEL_REASONS.has(meta.reason) ? { reason: meta.reason } : {}),
@@ -292,6 +298,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       baseOffset: saved.baseOffset,
       retryCount: saved.retryCount,
       ...(saved.resend ? { resend: saved.resend } : {}),
+      ...(saved.unsent ? { unsent: true } : {}),
       maxCharge: saved.maxCharge,
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
@@ -309,6 +316,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       steps: saved.steps,
       offset: saved.baseOffset,
       retryCount: saved.retryCount,
+      ...(saved.unsent ? { unsent: true } : {}),
       error: saved.error,
       ...(saved.reason ? { reason: saved.reason } : {}),
       ...(saved.toolError ? { toolError: saved.toolError } : {}),
@@ -542,15 +550,23 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     let submitted = Boolean(operation.recovery);
     let wentOut = false;
     const sendVars = materializeOperationVars(operation, repairError);
+    // Nobody asked for this check: a page that turns to another chat, or closes the game, only stops
+    // waiting for the answer. The call goes on, for the player's stop or cancel alone to end.
+    const unasked = Boolean(keeping) && keeping === liveTurn?.task && operation.recovery;
     const invoke = async () => {
       // A call taken back is already running on the platform: it has to be taken back before it
       // can be stopped, so a stop reaches it only once it is. One asked for again is held back.
-      const link = follow(signal, operation.recovery && !askedAgain ? null : stopControl?.signal);
+      const link = follow(unasked ? null : signal, operation.recovery && !askedAgain ? null : stopControl?.signal);
+      const cancelled = () => { if (signal.reason === USER_CANCEL) link.stop(signal.reason); };
+      if (unasked) signal.addEventListener('abort', cancelled, { once: true });
       try {
-        return await metered(() => {
+        const answer = metered(() => {
+          // It waited for its turn under the page's own limit, and the page has gone on since.
+          if (unasked) signal.throwIfAborted();
           submitted = true;
           wentOut = true;
           sentOperations.add(operation.key);
+          if (!operation.recovery || askedAgain) runtime.presence.own.set(runtime.callsOfTurn());
           const running = sdk.context.run(operation.context, clone(sendVars), {
             ...(operation.batch ? { batch: operation.batch } : {}),
             ...(operation.tool ? { tool: operation.tool } : {}),
@@ -561,7 +577,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           if (operation.recovery && !askedAgain) link.add(stopControl?.signal);
           return running;
         }, link.signal);
-      } finally { link.release(); }
+        return await (unasked ? raceAbort(answer, signal, () => abortError('The page went on')) : answer);
+      } finally { link.release(); signal?.removeEventListener('abort', cancelled); }
     };
     const attempts = operation.recovery ? 1 : RECONCILE_ATTEMPTS;
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -1140,7 +1157,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     const remaining = task.steps.slice(start);
     if (!remaining.length) return null;
     const prevRetryCount = Number.isSafeInteger(task.retryCount) && task.retryCount > 0 ? task.retryCount : 0;
-    const advanceRetry = prevRetryCount === 0 || Boolean(task.admitted || task.batchOpened || task.batch);
+    // A key that was refused as another request, or whose answer left the list, answers nothing any more.
+    const advanceRetry = prevRetryCount === 0 || ['CONFLICT', 'discarded'].includes(task.failedAt.error) || Boolean(task.admitted || task.batchOpened || task.batch);
     return {
       execution: task.execution,
       turn: task.turn,
@@ -1148,8 +1166,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       steps: clone(remaining),
       baseOffset: (task.baseOffset ?? 0) + start,
       // The same request again is not another attempt.
-      retryCount: advanceRetry && !task.failedAt.resend ? prevRetryCount + 1 : prevRetryCount,
+      retryCount: advanceRetry && !task.failedAt.resend && !(task.failedAt.unsent && task.maxCharge == null) ? prevRetryCount + 1 : prevRetryCount,
       ...(task.failedAt.resend ? { resend: clone(task.failedAt.resend) } : {}),
+      ...(task.failedAt.unsent ? { unsent: true } : {}),
       maxCharge: task.maxCharge == null ? null : Math.max(0, task.maxCharge - task.spent),
       error: task.failedAt.error ?? null,
       ...(task.failedAt.reason ? { reason: task.failedAt.reason } : {}),
@@ -1456,6 +1475,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (runtime.restoring) throw busyError('A restore is in progress');
     const epoch = runtime.epoch;
     runtime.busy = true;
+    const leave = runtime.presence.playing();
     runtime.turns++;
     persistedInFlightKey = null;
     persistedLiveToken = null;
@@ -1482,16 +1502,19 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     } finally {
       controller = undefined;
       liveTurn = undefined;
+      keeping = null;
       persistedInFlightKey = null;
       persistedLiveToken = null;
       inFlightWasPersisted = false;
       runtime.busy = false;
+      leave();
+      if (epoch === runtime.epoch && !runtime.disposed && !pending()) runtime.presence.own.clear();
       saves.resumeCoalesce();
       runtime.afterTurn?.();
     }
   }
 
-  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK', resend = null) {
+  function transientOfflineResult(steps, execution, turn, baseOffset, retryCount, maxCharge, epoch, code = 'NETWORK', resend = null, neverSent = false) {
     const rows = steps.map((item, idx) => {
       const channel = getStep(item.step)?.channel ?? 'context';
       return {
@@ -1512,8 +1535,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         turn,
         steps: clone(steps),
         baseOffset,
-        retryCount: retryCount > 0 || resend ? retryCount : 1,
+        retryCount: retryCount > 0 || resend || neverSent ? retryCount : 1,
         ...(resend ? { resend } : {}),
+        ...(neverSent ? { unsent: true } : {}),
         maxCharge,
         error: code,
         channel: rows[0]?.channel ?? 'context',
@@ -1702,7 +1726,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
     // With a limit the request goes through a batch, which the first one did not: another request.
     const resend = maxCharge === null ? saved.resend ?? null : null;
-    const retryCount = saved.resend && !resend ? saved.retryCount + 1 : saved.retryCount;
+    const neverSent = maxCharge === null && saved.maxCharge === null && saved.unsent === true;
+    const retryCount = (saved.resend && !resend) || (saved.unsent && saved.maxCharge === null && !neverSent) ? saved.retryCount + 1 : saved.retryCount;
     const myCancel = cancelToken;
     const startEpoch = runtime.epoch;
     const startRevision = runtime.revision;
@@ -1745,7 +1770,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       if (!start) {
         if (transientNetwork) {
-          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, transientCode, resend);
+          return transientOfflineResult(saved.steps, saved.execution, saved.turn, saved.baseOffset, retryCount, maxCharge, epoch, transientCode, resend, neverSent);
         }
         return lockProgress('progress_unverified', { steps: saved.steps, offset: 0, rows: [] });
       }
@@ -1769,6 +1794,8 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         inFlight: null, rows: [], repairError: null, stopReason: null,
       };
       sending.started = true;
+      // Saved before the turn is reported as over, as any retry is.
+      resending = neverSent;
       if (resend) {
         // The very request again. The seats count as they were when it was first sent: a call that
         // has arrived since is this one.
@@ -1882,6 +1909,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.failedAt ??= { offset, error: 'discarded', channel: 'context' };
           note(task, row(task, offset, 'failed', lost, true, 'discarded'));
           status = 'done';
+        } else if (admission === 'missing' && !askedAgain && keeping === task) {
+          // Nobody asked for this check: the record may only be late, so the turn stays as it is.
+          task.batch = closing;
+          return unresolvedResult(task);
         } else if (admission === 'missing' && !askedAgain) {
           // The saved intent predates dispatch. Without proof of admission, request a new confirmation.
           task.inFlight = null;
@@ -1910,13 +1941,18 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         offset: task.offset,
         error: task.stopReason,
         channel: getStep(task.steps[task.offset].step)?.channel ?? 'context',
+        // This page never sent it, but another page of the game may, or a page that is gone may have
+        // with its record lost on the way: the step keeps its key, so it is charged once whoever
+        // asks. Under a limit the closed batch refuses the others. A step waiting to put a wrong
+        // answer right was sent already.
+        ...(task.stopReason === 'confirmation_required' && !task.attempt ? { unsent: true } : {}),
       };
     }
     return finishRemaining(task, epoch);
   }
 
   async function resumeTask(task, now, epoch, fromMemory = false) {
-    if (hasLaterAdmission(task, now)) return newerProgress(task);
+    if (hasLaterAdmission(task, now)) return keeping === task ? unresolvedResult(task) : newerProgress(task);
     if (!saves.positionMatches(task.position, now)) {
       if (!fromMemory) await saves.clearPending();
       return null;
@@ -1952,7 +1988,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     }
   }
 
-  async function resume({ manual = false } = {}) {
+  async function resume({ manual = false, keep = false } = {}) {
     if (runtime.progressLock) return reportProgressLock();
     if (!runtime.capabilities().saves) return null;
     if (manual !== true) {
@@ -1967,6 +2003,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       const saved = memory && saves.positionMatches(memory.position, now) ? memory : saves.pending(now.position);
       if (!saved) return null;
       const task = clone(saved);
+      if (keep) keeping = task;
       liveTurn = { task, epoch };
       if (saved === memory) {
         // Checked from memory: the journal was never saved, so it is marked as not persisted
@@ -1999,6 +2036,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     cancelToken += 1;
     retryState = null;
     if (discardPending && !controller) unsaved = null;
+    if (discardPending) runtime.presence.own.clear();
     if (controller) {
       controller.abort(discardPending ? USER_CANCEL : undefined);
       return;
@@ -2201,7 +2239,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     if (!channel) return null;
     const state = task.stopReason || task.inFlight?.admissionError || task.offset >= task.steps.length ? 'finished' :
       task.inFlight ? 'in-flight' : 'not-sent';
-    return { step, channel, state };
+    // own: this browser sent it, no page of it has seen the turn end, and the player did not stop it.
+    return { step, channel, state, ...(!task.cancelledPending && runtime.presence.own.has(callsOf(task)) ? { own: true } : {}) };
+  }
+  /** Runs job() once no restore is running and while no other page of this browser plays a turn of
+   * this game. Resolves to whether it ran: false also when the browser cannot tell. */
+  async function alone(job) {
+    await runtime.restored();
+    return runtime.presence.alone(job);
   }
 
   runtime.flushLiveTurn = ({ sync = true } = {}) => {
@@ -2233,6 +2278,9 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
     return false;
   };
   runtime.lockProgress = reason => lockProgress(reason, liveTurn?.task);
-  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, cancel, stop, retryQuote },
+  /** What the keys of the running turn's calls start with, while one runs. */
+  const callsOf = (task) => `${['hg', def.id, task.execution, task.turn].join(':')}:`;
+  runtime.callsOfTurn = () => (liveTurn?.epoch === runtime.epoch ? callsOf(liveTurn.task) : null);
+  return { turn: { plan, run: stoppable(run), retry: stoppable(retry), retryable, resume: stoppable(resume), pending, alone, playing: () => runtime.presence.playing(), cancel, stop, retryQuote },
     ai: { call: stoppable(call), narrate } };
 }

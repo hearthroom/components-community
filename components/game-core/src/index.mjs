@@ -1,3 +1,4 @@
+import { createPresence } from './presence.mjs';
 import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
 import { saveSystem } from './saves.mjs';
@@ -104,11 +105,17 @@ export function createGame(def, sdk, options = {}) {
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
   const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
+  let restoreEpoch = null;
+  const afterRestore = [];
   const runtime = {
     def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
-    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, restoreEpoch: null, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
+    execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
+    get restoreEpoch() { return restoreEpoch; },
+    set restoreEpoch(epoch) { restoreEpoch = epoch; if (epoch === null) for (const go of afterRestore.splice(0)) go(); },
+    /** Resolves once no restore is running. */
+    restored: async () => { while (runtime.restoring) await new Promise((resolve) => { afterRestore.push(resolve); }); },
     get restoring() { return runtime.restoreEpoch !== null && runtime.restoreEpoch === runtime.epoch; },
     adopt(next, base, rows = [], original = next, execution = executionId(), sentThrough = next.g, notify = true) {
       runtime.machine = next;
@@ -153,6 +160,10 @@ export function createGame(def, sdk, options = {}) {
     epoch: () => runtime.epoch });
   runtime.channel = channel;
   const saves = saveSystem(runtime);
+  runtime.presence = createPresence({ storage: options.storage, ...(options.locks === undefined ? {} : { locks: options.locks }), name: () => {
+    const conversation = slots?.active()?.conversation;
+    return conversation ? `hg:${def.id}:${conversation}` : null;
+  } });
   const { turn, ai } = turnSystem(runtime, saves, mainReplyTimeoutMs);
   const assets = assetApi(options.assetManifest, emit);
   runtime.onPlayerDispatch = () => saves.onPlayerDispatch();
@@ -177,7 +188,10 @@ export function createGame(def, sdk, options = {}) {
   }
   // For the conversation it was asked in: one that waited behind another while the player went
   // to another conversation does not touch the game there.
-  function replaceOp(run) {
+  // While the chat's save is still being read, what is on the screen is not the game that would be
+  // replaced: that of the chat before, or none yet. Refused at once, not kept for when it is there.
+  async function replaceOp(run) {
+    if (runtime.restoring || runtime.turning) throw turnError('not_ready', 'The save of this conversation is still being read');
     const { routes } = runtime;
     return slotOp(() => {
       if (routes !== runtime.routes) throw turnError('not_ready', 'Another conversation was opened meanwhile');
@@ -203,14 +217,25 @@ export function createGame(def, sdk, options = {}) {
   // further along, and the game just loaded or started usually is not, so a reload would
   // bring the replaced game back. Written first, so a failed write leaves the replaced game
   // whole rather than half gone.
+  // The player may turn to another chat while it is written: only the replaced game's own slot is
+  // tidied then, never the chat now on the screen, whose AI may be answering.
   async function replacePlaying() {
+    const { routes } = runtime;
+    const replaced = slots.active();
     await storePlaying();
-    await saves.clearPending(undefined, true);
+    if (routes === runtime.routes) await saves.clearPending(undefined, true);
+    else await slots.retire(replaced);
   }
   // The stream follows a load or a new game now when it can; if it cannot (a call still
   // stopping, the network), the next turn does it first.
   async function moveStream() {
     try { await channel.settle(); } catch { /* owed in the slot; the next turn settles it */ }
+  }
+  // A turn started while the new game is being written waits for that; the caller hears of a failure.
+  function writeReplaced(write) {
+    const written = (async () => { if (write) await replacePlaying(); await moveStream(); })();
+    runtime.replacing = written.catch(() => {});
+    return written;
   }
   // game.save.startNew() keeps its 1.x shape (sync, true or false). A chat that already
   // has a slot replaces its game there in the background; a chat only opening the card takes
@@ -273,8 +298,7 @@ export function createGame(def, sdk, options = {}) {
       channel.owe(saved.channel);
       // Written now so a reload resumes the loaded game; if this write fails, the loaded game
       // is still being played and its next turn writes it.
-      await replacePlaying();
-      await moveStream();
+      await writeReplaced(true);
     }),
     /** Start a new game in this conversation's slot, replacing the one being played. */
     startNew: ({ seed } = {}) => replaceOp(async () => {
@@ -284,8 +308,7 @@ export function createGame(def, sdk, options = {}) {
       if (!saves.startNewGame(seed, pass)) throw turnError('not_ready', 'A new game cannot start now');
       channel.owe(null);
       // A chat with no slot yet takes one at its first turn.
-      if (replacing) await replacePlaying();
-      await moveStream();
+      await writeReplaced(replacing);
     }),
     /** Delete a slot; 'legacy' deletes every 1.x save key. The playing game's slot stays. */
     remove: (key) => slotOp(async () => {
@@ -324,7 +347,10 @@ export function createGame(def, sdk, options = {}) {
     });
   }
 
+  // turning: from the moment the chat is left until the reading of the next one has begun (after the
+  // turn on its way was stopped, if there was one).
   function restoreAfterNavigation() {
+    runtime.turning = true;
     flushBeforeHideOrClose();
     saves.abortEpochWaits();
     runtime.routeReady = false;
@@ -338,13 +364,17 @@ export function createGame(def, sdk, options = {}) {
     if (runtime.busy) {
       queuedRestore = true;
       void turn.cancel({ discardPending: false });
-    } else void saves.api.restore();
+    } else restoreNow();
+  }
+  function restoreNow() {
+    void saves.api.restore();
+    runtime.turning = false;
   }
 
   runtime.afterTurn = () => {
     if (!queuedRestore) return;
     queuedRestore = false;
-    void saves.api.restore();
+    restoreNow();
   };
   sdk.on?.('conversation:switch', (payload) => {
     flushBeforeHideOrClose();

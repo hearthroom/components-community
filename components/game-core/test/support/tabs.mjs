@@ -1,5 +1,6 @@
 // Several pages (tabs, reloads) of one card over one store and one transcript. Each page reads
-// the store once when it opens, as the stage does; writes reach the shared store at once.
+// the store once when it opens, as the stage does; writes reach the shared store at once, or after
+// tab.travel ms.
 import { createGame } from '../../src/index.mjs';
 import { decodeSlot } from '../../src/slot-codec.mjs';
 import { definition, fixture } from '../../conformance/fixture.mjs';
@@ -19,7 +20,9 @@ const refused = (code, message) => Object.assign(new Error(message), { code });
 export function browser() {
   const kept = new Map();
   return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); },
-    removeItem: (key) => { kept.delete(key); }, kept };
+    removeItem: (key) => { kept.delete(key); }, kept,
+    /** The records of calls on their way it holds. */
+    records: () => [...kept.keys()].filter((key) => key.startsWith('hg-live')).length };
 }
 
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */
@@ -41,7 +44,9 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       const f = fixture({ stored: new Map(), transcript: p.transcript });
       const snapshot = new Map(structuredClone([...disk]));
       // fail(key): the error a write gets, if any. hang: calls stay open until settled by hand.
-      const tab = { f, sdk: f.sdk, fail: null, hang: false, afterList: null, close: () => f.emit('dispose') };
+      // travel: ms a write needs to arrive. As in the stage, the page itself reads the new value at once;
+      // a page that is gone by then takes the write with it.
+      const tab = { f, sdk: f.sdk, fail: null, travel: 0, hang: false, afterList: null, close: () => f.emit('dispose') };
       f.sdk.save = {
         get: (key) => structuredClone(snapshot.get(key)),
         keys: () => [...snapshot.keys()],
@@ -51,12 +56,25 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
           if (error) throw error;
           if ((!snapshot.has(key) && snapshot.size >= 10) || (!disk.has(key) && disk.size >= 10)) throw refused('INVALID_ARGS', 'too many save keys');
           if (total && bytes(value) + total - p.free() - (disk.has(key) ? bytes(disk.get(key)) : 0) > total) throw refused('INVALID_ARGS', 'save quota exceeded');
+          const had = snapshot.has(key);
+          const before = snapshot.get(key);
           snapshot.set(key, structuredClone(value));
+          if (tab.travel) {
+            await sleep(tab.travel);
+            const lost = tab.fail?.(key);
+            if (lost) { if (had) snapshot.set(key, before); else snapshot.delete(key); throw lost; }
+          }
           disk.set(key, structuredClone(value));
         },
         async remove(key) {
           const error = tab.fail?.(key);
           if (error) throw error;
+          // The page reads the value until the store has answered.
+          if (tab.travel) {
+            await sleep(tab.travel);
+            const lost = tab.fail?.(key);
+            if (lost) throw lost;
+          }
           snapshot.delete(key);
           disk.delete(key);
         },
@@ -77,8 +95,11 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
       return tab;
     },
     /** storage: the browser the page is open in; none by default, as in an opaque frame. */
-    async play(tab, def = definition(), { slots = true, storage = null } = {}) {
-      const game = createGame(def, tab.sdk, { seed: 'seed', storage, ...(slots ? { slots } : {}) });
+    async play(tab, def = definition(), { slots = true, storage = null, locks = null } = {}) {
+      const own = locks?.page?.() ?? null;
+      const { close } = tab;
+      if (own) tab.close = () => { close(); own.gone(); };
+      const game = createGame(def, tab.sdk, { seed: 'seed', storage, locks: own, ...(slots ? { slots } : {}) });
       await game.save.restore();
       return game;
     },
@@ -116,6 +137,34 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
   return p;
 }
 
+/** The Web Locks of one browser: shared or exclusive, and ifAvailable as the only way not to wait.
+ * page(): the locks as one page has them; gone() drops what it holds, as closing the page does. */
+export function webLocks() {
+  const held = new Map(), waiting = new Map();
+  const free = (name, mode) => { const now = held.get(name) ?? []; return !now.length || (mode === 'shared' && now.every((m) => m === 'shared')); };
+  const locks = {
+    page() {
+      let gone;
+      const over = new Promise((resolve) => { gone = resolve; });
+      return { gone, request: (name, options, job) => locks.request(name, options, (lock) => Promise.race([Promise.resolve(job(lock)), over])) };
+    },
+    held: (name) => [...(name ? held.get(name) ?? [] : [...held.values()].flat())],
+    async request(name, options, job) {
+      const mode = options.mode ?? 'exclusive';
+      while (!free(name, mode)) {
+        if (options.ifAvailable) return job(null);
+        await new Promise((resolve) => { waiting.set(name, [...(waiting.get(name) ?? []), resolve]); });
+      }
+      held.set(name, [...(held.get(name) ?? []), mode]);
+      try { return await job({ name, mode }); } finally {
+        const now = held.get(name);
+        now.splice(now.indexOf(mode), 1);
+        for (const go of (waiting.get(name) ?? []).splice(0)) go();
+      }
+    },
+  };
+  return locks;
+}
 export const offline = () => refused('NETWORK', 'down');
 export const storeError = (code, message) => refused(code, message);
 /** The page dies: nothing it writes from here on arrives. */
