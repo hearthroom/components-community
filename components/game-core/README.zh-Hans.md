@@ -4,7 +4,7 @@
 
 它不画画面。画面用普通网页元素写，或搭配 `community/engine-phaser`（2D）、`community/engine-three`（3D）。
 
-目前这个社区版不能和依赖 `official/game-core` 的组件装在同一张卡，多数组件都属于这一类。要搭配其他组件，请用新卡自带的官方版；只想单独试用社区版的最新功能时，才换成这一个。
+这个社区版和 `official/game-core` 在同一张卡只能留一个，其他组件搭配哪一个都可以（需要 `hearthroom` 0.13.43 以上）。
 
 **什么时候用**：有分数、回合、胜负、存档，或要让 AI 按规则行动的卡片。只靠 AI 写文字推进、没有程序规则的卡片不需要。
 
@@ -14,10 +14,9 @@
 
 ## 安装
 
-用 `hearthroom game init` 建的新卡已经自带官方版，不用另外安装。要换成社区版，先移除官方版再安装：
+用 `hearthroom game init` 建的新卡已经自带官方版，不用另外安装。要换成社区版，直接安装就会取代官方版：
 
 ```sh
-hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
 hearthroom media manifest my-game
 ```
@@ -188,7 +187,7 @@ hearthroom game preview my-game --serve
 | `await game.save.restore()` | 读取这段对话的存档，读到返回 `true`。 |
 | `game.save.startNew(seed?, { replace })` | 开新局。自己做的“开新局”按钮请传 `replace: true`，才会覆盖已有的存档。 |
 | `await game.save.checkpoint()` | 存档，返回 `{ ok, reason }`。AI 回合会自己存；玩家自己的动作不会，要在过关、结束回合这类时机调用。 |
-| `await game.save.restorable()` | 能不能从对话记录把游戏接回来：`true`、`false`，不确定时是 `null`。1.9.12 起才有，官方版 1.9.11 还没有。是 `true` 才显示还原按钮，按下时调用 `game.save.restore(undefined, { manual: true })`。 |
+| `await game.save.restorable()` | 能不能从对话记录把游戏接回来：`true`、`false`，不确定时是 `null`。1.9.12 起才有。是 `true` 才显示还原按钮，按下时调用 `game.save.restore(undefined, { manual: true })`。 |
 | `game.save.continueFromSave()` | 出现 `unsaved_progress` 时，改从存档接着玩。 |
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 多格存档：列出、另存、加载、开新局、删除、用量。要打开 `slots`。 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 获取素材网址、预先加载一组素材。 |
@@ -223,7 +222,7 @@ hearthroom game preview my-game --serve
 
 `game.locked` 有值时，请玩家刷新页面。不想自己做这些提示，可以装 `community/game-barrier` 和 `community/game-turn-ux`。
 
-安装时出现 `conflicting sources for game-core`，表示卡片里已经有官方版。卡片没有被改动，照常能用；两个只能留一个。
+安装时出现 `conflicting sources for game-core`，表示 `hearthroom` 是 0.13.42 以前的版本。运行 `hearthroom upgrade` 后再装一次。卡片没有被改动，照常能用。
 
 ## 限制与常见问题
 

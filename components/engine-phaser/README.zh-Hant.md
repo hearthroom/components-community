@@ -173,12 +173,11 @@ hearthroom game preview my-game --serve
 
 圖片或音效載入失敗不會讓遊戲停下，場景的 `onEvents` 會收到 `asset:error` 事件。
 
-**更新舊卡時出現 `conflicting sources for game-core`**：1.0.4 以前的版本用的是社群版核心，和現在的不能並存。依序執行下面三行就好。在這之前卡片沒有被改動，照常能用。
+**更新舊卡時出現 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才會這樣，更新 `hearthroom` 後再執行一次就好。在這之前卡片沒有被改動，照常能用。
 
 ```sh
-hearthroom component remove community/engine-phaser --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/engine-phaser --dir my-game
+hearthroom upgrade
+hearthroom component update community/engine-phaser --dir my-game
 ```
 
 ## 限制與常見問題

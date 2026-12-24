@@ -1,6 +1,6 @@
 {
   "id": "community/engine-phaser",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "kind": "engine-adapter",
   "engine": "phaser",
   "license": "MIT",

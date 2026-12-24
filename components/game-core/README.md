@@ -4,7 +4,7 @@ Rules and saves for game cards. You write the opening state and a rule for each 
 
 It does not draw the screen. Build the screen with ordinary web elements, or pair it with `community/engine-phaser` (2D) or `community/engine-three` (3D).
 
-For now, this community version cannot be installed on the same card as components that depend on `official/game-core`, and most components do. To combine it with other components, use the official version that comes with a new card. Switch to this one only to try the newest features of the community version on their own.
+A card keeps either this community version or `official/game-core`, not both. Other components work with either one (`hearthroom` 0.13.43 or later).
 
 **When to use it**: Cards with scores, turns, winning and losing, saves, or an AI that has to follow the rules. A card that moves forward only through AI writing, with no rules in code, does not need it.
 
@@ -14,10 +14,9 @@ For now, this community version cannot be installed on the same card as componen
 
 ## Install
 
-A new card made with `hearthroom game init` already includes the official version, so there is nothing to install. To switch to the community version, remove the official one first, then install:
+A new card made with `hearthroom game init` already includes the official version, so there is nothing to install. To switch to the community version, just install it; it replaces the official one:
 
 ```sh
-hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
 hearthroom media manifest my-game
 ```
@@ -188,7 +187,7 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 | `await game.save.restore()` | Loads the save of this chat. Returns `true` when one is loaded. |
 | `game.save.startNew(seed?, { replace })` | Starts a new game. From your own “New game” button, pass `replace: true` so that it replaces the existing save. |
 | `await game.save.checkpoint()` | Saves and returns `{ ok, reason }`. AI turns save by themselves; the player’s own actions don’t, so call it at moments such as clearing a stage or ending a turn. |
-| `await game.save.restorable()` | Whether the game can be picked up again from the chat history: `true`, `false`, or `null` when it is not certain. Available from 1.9.12; the official version 1.9.11 does not have it yet. Show a restore button only when it is `true`, and call `game.save.restore(undefined, { manual: true })` when it is pressed. |
+| `await game.save.restorable()` | Whether the game can be picked up again from the chat history: `true`, `false`, or `null` when it is not certain. Available from 1.9.12. Show a restore button only when it is `true`, and call `game.save.restore(undefined, { manual: true })` when it is pressed. |
 | `game.save.continueFromSave()` | When `unsaved_progress` appears, continues from the save instead. |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | Multiple save slots: list, save a copy, load, start new, delete and check usage. `slots` must be on. |
 | `game.assets.url(key)`, `game.assets.preload(group)` | Get the URL of an asset, or load a group of assets ahead of time. |
@@ -223,7 +222,7 @@ A command that breaks the rules does not throw. `game.dispatch` returns `{ ok: f
 
 When `game.locked` has a value, ask the player to reload the page. If you would rather not build these messages yourself, install `community/game-barrier` and `community/game-turn-ux`.
 
-If `conflicting sources for game-core` appears during installation, the card already has the official version. The card has not been changed and works as before. Only one of the two can be kept.
+If `conflicting sources for game-core` appears during installation, your `hearthroom` is 0.13.42 or earlier. Run `hearthroom upgrade` and install again. The card has not been changed and works as before.
 
 ## Limits and FAQ
 

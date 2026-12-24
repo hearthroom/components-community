@@ -301,7 +301,7 @@
     },
     {
       "id": "community/engine-phaser",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "kind": "engine-adapter",
       "engine": "phaser",
       "title": {
@@ -324,7 +324,7 @@
     },
     {
       "id": "community/engine-three",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "kind": "engine-adapter",
       "engine": "three",
       "title": {
@@ -370,7 +370,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.9.14",
+      "version": "1.9.15",
       "kind": "core",
       "engine": "none",
       "title": {
@@ -619,7 +619,7 @@
     },
     {
       "id": "community/multi-context-table",
-      "version": "1.5.3",
+      "version": "1.5.4",
       "kind": "core",
       "engine": "none",
       "title": {

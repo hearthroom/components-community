@@ -4,7 +4,7 @@
 
 화면은 그리지 않아요. 화면은 일반 웹 요소로 만들거나 `community/engine-phaser`(2D), `community/engine-three`(3D)를 함께 쓰세요.
 
-지금 이 커뮤니티 버전은 `official/game-core`에 의존하는 컴포넌트와 같은 카드에 설치할 수 없어요. 대부분의 컴포넌트가 여기에 해당해요. 다른 컴포넌트와 함께 쓰려면 새 카드에 들어 있는 공식 버전을 쓰세요. 커뮤니티 버전의 최신 기능만 따로 써 보고 싶을 때 이 버전으로 바꾸세요.
+이 커뮤니티 버전과 `official/game-core`는 카드 한 장에 하나만 둘 수 있어요. 다른 컴포넌트는 어느 쪽과도 함께 쓸 수 있어요(`hearthroom` 0.13.43 이상 필요).
 
 **언제 쓰나요**: 점수, 턴, 승패, 저장이 있거나 AI가 규칙에 따라 움직여야 하는 카드에 알맞아요. 코드로 된 규칙 없이 AI가 쓰는 글만으로 진행하는 카드에는 필요 없어요.
 
@@ -14,10 +14,9 @@
 
 ## 설치
 
-`hearthroom game init`으로 만든 새 카드에는 공식 버전이 이미 들어 있어서 따로 설치하지 않아도 돼요. 커뮤니티 버전으로 바꾸려면 공식 버전을 먼저 제거한 다음 설치하세요.
+`hearthroom game init`으로 만든 새 카드에는 공식 버전이 이미 들어 있어서 따로 설치하지 않아도 돼요. 커뮤니티 버전으로 바꾸려면 바로 설치하세요. 공식 버전이 이 버전으로 바뀌어요.
 
 ```sh
-hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
 hearthroom media manifest my-game
 ```
@@ -188,7 +187,7 @@ hearthroom game preview my-game --serve
 | `await game.save.restore()` | 이 대화의 저장을 불러와요. 불러왔으면 `true`를 돌려줘요. |
 | `game.save.startNew(seed?, { replace })` | 새 판을 시작해요. 직접 만든 ‘새 판 시작’ 버튼에서는 `replace: true`를 넘기세요. 그래야 기존 저장이 교체돼요. |
 | `await game.save.checkpoint()` | 저장하고 `{ ok, reason }` 값을 돌려줘요. AI 턴은 알아서 저장되지만 플레이어가 직접 한 동작은 저장되지 않아요. 스테이지를 깨거나 턴을 끝낼 때처럼 알맞은 시점에 호출하세요. |
-| `await game.save.restorable()` | 대화 기록에서 게임을 다시 이을 수 있는지 알려줘요. `true`나 `false`이고, 확실하지 않으면 `null`이에요. 1.9.12부터 있는 기능이고, 공식 버전 1.9.11에는 아직 없어요. `true`일 때만 복원 버튼을 보여주고, 누르면 `game.save.restore(undefined, { manual: true })`를 호출하세요. |
+| `await game.save.restorable()` | 대화 기록에서 게임을 다시 이을 수 있는지 알려줘요. `true`나 `false`이고, 확실하지 않으면 `null`이에요. 1.9.12부터 있는 기능이에요. `true`일 때만 복원 버튼을 보여주고, 누르면 `game.save.restore(undefined, { manual: true })`를 호출하세요. |
 | `game.save.continueFromSave()` | `unsaved_progress` 오류가 나오면 저장한 시점부터 이어서 해요. |
 | `game.slots.list()`, `saveAs(key?)`, `load(key)`, `startNew()`, `remove(key)`, `usage()` | 여러 저장 칸을 다뤄요. 목록 보기, 다른 칸에 저장, 불러오기, 새로 시작, 삭제, 사용량 확인이에요. `slots` 옵션을 켜야 해요. |
 | `game.assets.url(key)`, `game.assets.preload(group)` | 에셋 URL을 가져와요. 에셋 묶음을 미리 불러와요. |
@@ -223,7 +222,7 @@ hearthroom game preview my-game --serve
 
 `game.locked`에 값이 있으면 플레이어에게 페이지를 새로고침해 달라고 안내하세요. 이런 안내를 직접 만들고 싶지 않다면 `community/game-barrier`, `community/game-turn-ux`를 설치하세요.
 
-설치할 때 `conflicting sources for game-core` 메시지가 나오면 카드에 이미 공식 버전이 있다는 뜻이에요. 카드는 바뀌지 않았고 그대로 쓸 수 있어요. 둘 중 하나만 남길 수 있어요.
+설치할 때 `conflicting sources for game-core` 메시지가 나오면 `hearthroom`이 0.13.42 이하 버전이라는 뜻이에요. `hearthroom upgrade`를 실행한 뒤 다시 설치하세요. 카드는 바뀌지 않았고 그대로 쓸 수 있어요.
 
 ## 제한과 자주 묻는 질문
 

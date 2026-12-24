@@ -173,12 +173,11 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 
 An image or sound that fails to load does not stop the game. The scene’s `onEvents` receives an `asset:error` event.
 
-**If `conflicting sources for game-core` appears when you update an older card**: versions 1.0.4 and earlier used the community core, which cannot be installed alongside the current one. Run these three lines in order. Until then the card has not been changed and works as before.
+**If `conflicting sources for game-core` appears when you update an older card**: this only happens with `hearthroom` 0.13.42 or earlier. Upgrade it and run the update again. Until then the card has not been changed and works as before.
 
 ```sh
-hearthroom component remove community/engine-phaser --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/engine-phaser --dir my-game
+hearthroom upgrade
+hearthroom component update community/engine-phaser --dir my-game
 ```
 
 ## Limits and FAQ
