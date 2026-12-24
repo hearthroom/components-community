@@ -97,7 +97,24 @@ node --test test/wolf6-night.test.mjs test/wolf6-talk.test.mjs
 可以，程式採 MIT 授權，請保留授權檔。圖片由 AI 產生，也包含在內。
 
 **怎麼變成可以預覽、推送的卡片？**
-目前還不行，只能讀和改原始碼。[官方儲存庫](https://github.com/hearthroom/components)的 `scripts/build-demo-card.mjs` 建得出卡片資料夾，但不會放進遊戲主程式，打開是全黑畫面。規則可以照最小範例修改和測試，也可以把需要的檔案拿去用在自己的卡片。
+需要 Node.js 22 以上和 [Hearthroom CLI](https://cli.hearthroom.club)。兩個儲存庫下載到同一個資料夾，而且要完整下載，不加 `--depth 1`，卡片才會記下每個組件用的是哪個正式版本。
+
+```sh
+git clone https://github.com/hearthroom/components
+git clone https://github.com/hearthroom/components-community
+cd components
+npm ci
+node scripts/build-demo-card.mjs --card ../components-community/cards/wolf6 --engine dom --hosting library --out ../my-werewolf
+cd ../my-werewolf
+hearthroom card check
+hearthroom game preview --serve --open
+```
+
+最後一行會在你的電腦上打開遊戲，AI 的回覆是模擬的，不用登入，也不花積分。滿意之後執行 `hearthroom card push`，你的帳號裡會多一張私人試用卡，最後一次推送後保留三天。
+
+- 改過的檔案要先在 `components-community` 提交（commit）再建置，腳本不接受還沒提交的檔案。
+- 在 `cards/wolf6/card.json` 換上自己的名稱和簡介。
+- 遊戲主程式會成為一個有公開網址的檔案，任何人都讀得到。
 
 **包含其他作品的人物嗎？**
 不包含。同人角色包另外製作，不在這份原始碼裡。要做自己的一桌人物，看[角色包說明](https://github.com/hearthroom/components-community/blob/main/cards/wolf6/docs/character-packs.md)（英文）。
