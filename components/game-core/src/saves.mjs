@@ -1627,16 +1627,20 @@ export function saveSystem(runtime) {
 
   function contextAnchorsMatch(old, now) {
     const own = runtime.slots?.active()?.conversation === old.conversation;
-    return !now.contextRead || old.contexts.every(({ key, seq, callId }) => seq === 0 || now.contexts.some((scope) => (
-      contextKey(scope) === key && scope.entries.some((entry) => entry.seq === seq && (!callId || entry.callId === callId))
-    )) || Boolean(own && runtime.channel?.leftBehind(key, seq)));
+    return !now.contextRead || old.contexts.every(({ key, seq, callId }) => {
+      if (seq === 0) return true;
+      const listed = now.contexts.filter((scope) => contextKey(scope) === key).flatMap((scope) => scope.entries);
+      return listed.some((entry) => entry.seq === seq && (!callId || entry.callId === callId)) ||
+        Boolean(own && runtime.channel?.leftBehind(key, seq, listed.map((entry) => entry.seq)));
+    });
   }
 
-  /** The number of the last call this page knows of, per seat of the conversation being played. */
-  function lastCalls() {
+  /** The number of the last call this page knows of, per seat of the conversation being played.
+   * saved: only what the game being played names, not what the page has read of the chat since. */
+  function lastCalls({ saved = false } = {}) {
     const last = {};
     const conversation = runtime.slots?.active()?.conversation;
-    for (const position of [currentPosition, statePosition]) {
+    for (const position of [saved ? null : currentPosition, statePosition]) {
       if (!position || position.conversation !== conversation) continue;
       for (const { key, seq } of [...(position.contexts ?? []), ...(position.paid ?? [])]) {
         if (seq > (last[key] ?? 0)) last[key] = seq;

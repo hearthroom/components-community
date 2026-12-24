@@ -5,7 +5,7 @@
 //
 // How far the stream holds the game's events lives in the slot under MARK, beside the game
 // rather than in its state: state changes only through commands, and the replay checks hash it.
-// MARK = { seq, at?, token?, restore?, left? }:
+// MARK = { seq, at?, token?, restore?, left?, gaps? }:
 // - seq: the game's events up to this table seq are in the stream;
 // - at: what the game held at seq when it was written (the outbox's id for it), handed back
 //   to the outbox; when it says the state no longer holds that line (a new match, an
@@ -19,7 +19,12 @@
 //   not listed is as the game made it; any other is checked as ever, and one that goes means
 //   another page has moved the stream. Only that reading says so: without it nothing is
 //   excused, and a page opened on a mark that still owes its move, or on one written before
-//   1.9.1 (no `left`), reads the listing first, as its game may have moved the stream already.
+//   1.9.1 (no `left`), reads the listing first, as its game may have moved the stream already;
+// - gaps: { [seat]: [[from, to], ...] }, the calls left behind that are older than `kept`: the
+//   line moved to may hold newer calls than the one left. Apart from `left`, whose two numbers
+//   1.9.1 to 1.9.15 read; they drop this field when they write the mark. A mark that has `left`
+//   and no `gaps` is one of theirs: the listing is read once for its gaps, and only for calls
+//   older than one that is listed and known to the save. Calls missing after that stay noticed.
 // MARK changes in memory and goes out with the slot's next write. The stream has no
 // idempotency key: if the page dies after an append and before that write, the next call
 // sends those events again (a seat reads a few lines twice); nothing is skipped.
@@ -35,10 +40,24 @@ function readMark(value) {
   const restore = value && Object.hasOwn(value, 'restore') && (value.restore === null || typeof value.restore === 'string')
     ? { restore: value.restore } : {};
   const left = value?.left && typeof value.left === 'object' ? { left: value.left } : {};
-  return { seq, token, ...at, ...restore, ...left };
+  const gaps = value?.gaps && typeof value.gaps === 'object' ? { gaps: value.gaps } : {};
+  return { seq, token, ...at, ...restore, ...left, ...gaps };
 }
 
-/** seats(): the number of each seat's last call this page knows of, { [seat]: seq }.
+/** The runs of calls before `kept` that are not in the listing. */
+function gapsBefore(kept, listed) {
+  const runs = [];
+  let next = 1;
+  for (const seq of [...new Set(listed)].sort((a, b) => a - b)) {
+    if (seq > kept) break;
+    if (seq > next) runs.push([next, seq - 1]);
+    next = seq + 1;
+  }
+  return runs;
+}
+
+/** seats({ saved }): the number of each seat's last call this page knows of, { [seat]: seq }; saved:
+ * only the calls the game being played names itself.
  * listing(): the calls the platform lists now, { [seat]: [seq] }; rejects if they cannot be read.
  * epoch(): changes when another game or conversation is played. */
 export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = async () => ({}), epoch = () => 0 } = {}) {
@@ -62,9 +81,9 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
     const active = def.channel ? slots?.active() : null;
     if (!active) return;
     // What a move left behind stays on record until the next one. A mark from before `left`
-    // stays without it until the listing has been read.
-    const { seq, token, at, left = written() ? mark().left : {}, ...rest } = next;
-    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, ...(left ? { left } : {}) });
+    // stays without it until the listing has been read, and so does one from before `gaps`.
+    const { seq, token, at, left = written() ? mark().left : {}, gaps = written() ? mark().gaps : {}, ...rest } = next;
+    active.keys.set(CHANNEL_MARK, { seq, ...(seq > 0 && at ? { at } : {}), ...(token ? { token } : {}), ...rest, ...(left ? { left } : {}), ...(gaps ? { gaps } : {}) });
   }
 
   // One stream move at a time: two calls flushing together would both write the same events,
@@ -87,12 +106,13 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
 
   // While the listing is being read around a move, which calls it leaves behind is not known yet.
   let reading = null;
-  /** Make a move, if any, and put on record what the listing no longer has right after it. */
-  async function readAround(mine, move = null, tries = 1) {
+  /** Make a move, if any, and put on record what the listing no longer has right after it.
+   * gapsOnly: the move was made and noted by a version that did not look for gaps. */
+  async function readAround(mine, move = null, tries = 1, gapsOnly = false) {
     const { conversation } = slots.active();
-    const last = seats();
+    const last = seats({ saved: gapsOnly });
     for (const [seat, [, seq]] of Object.entries(mark().left ?? {})) if (seq > (last[seat] ?? 0)) last[seat] = seq;
-    reading = { conversation, last };
+    reading = { conversation, last, gapsOnly };
     try {
       let failure = null;
       if (move) {
@@ -113,11 +133,14 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
       }
       mine();
       const left = {};
+      const gaps = {};
       for (const [seat, seq] of Object.entries(last)) {
         const kept = Math.max(0, ...(listed[seat] ?? []).filter((n) => n <= seq));
         if (kept < seq) left[seat] = [kept, seq];
+        const runs = gapsBefore(kept, listed[seat] ?? []);
+        if (runs.length) gaps[seat] = runs;
       }
-      setMark({ ...mark(), left });
+      setMark({ ...mark(), ...(gapsOnly ? {} : { left }), gaps });
       if (failure) throw failure;
     } finally {
       reading = null;
@@ -157,18 +180,27 @@ export function channelSystem(def, sdk, slots, { seats = () => ({}), listing = a
   }
 
   /** Whether the game may have moved its stream without the listing having been read since. */
-  const unread = () => enabled() && Boolean(written()) && (Object.hasOwn(mark(), 'restore') || !mark().left);
+  const unread = () => enabled() && Boolean(written()) && (Object.hasOwn(mark(), 'restore') || !mark().left || !mark().gaps);
 
   /** A page that has just been opened reads the listing if its game may have moved the stream. */
   function reread() {
-    return unread() ? serial(async (mine) => { if (unread()) await readAround(mine); }) : Promise.resolve();
+    return unread() ? serial(async (mine) => {
+      if (!unread()) return;
+      const { left, restore } = mark();
+      await readAround(mine, null, 1, Boolean(left) && restore === undefined);
+    }) : Promise.resolve();
   }
 
-  /** Whether a move of this game left this seat's call behind. */
-  function leftBehind(seat, seq) {
+  /** Whether a move of this game left this seat's call behind. listed: the seat's calls now. */
+  function leftBehind(seat, seq, listed = []) {
     if (!enabled()) return false;
-    const [kept, last] = mark().left?.[seat] ?? [0, 0];
-    return (seq > kept && seq <= last) || (Boolean(reading) && reading.conversation === slots.active()?.conversation && seq <= (reading.last[seat] ?? 0));
+    const { left, gaps } = mark();
+    const [kept, last] = left?.[seat] ?? [0, 0];
+    if (seq > kept && seq <= last) return true;
+    if (gaps?.[seat]?.some(([from, to]) => seq >= from && seq <= to)) return true;
+    if (!reading || reading.conversation !== slots.active()?.conversation) return false;
+    const known = reading.last[seat] ?? 0;
+    return seq <= known && (!reading.gapsOnly || listed.some((n) => n > seq && n <= known));
   }
 
   /** Make the stream move a load or a new game owes. */
