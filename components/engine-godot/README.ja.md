@@ -16,7 +16,7 @@ Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot
 
 ```sh
 hearthroom auth login
-hearthroom card init my-game --language en
+hearthroom card init my-game --language ja
 hearthroom component add community/engine-godot@1.0.3 --dir my-game
 cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
@@ -31,7 +31,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.auth
 
 インストール先で直接プロジェクトを開くと、`.godot/` などの追加ファイルにより `component update` が停止する場合があります。変更を残すには、インストール済みのバージョンフォルダー全体をカードのフォルダーの外に移動します。`hearthroom component restore my-game` で検証済みの組み合わせに戻してから更新してください。編集は別のプロジェクトで続けます。
 
-エクスポート前に [Lantern Pier のカード設定（英語）](STARTER-CARD.md)（英語）を行います。ゲーム宣言、素材キー、起動ルールと AI コンテキストを作成します。
+エクスポート前に [Lantern Pier のカード設定（英語）](STARTER-CARD.md)を行います。ゲーム宣言、素材キー、起動ルールと AI コンテキストを作成します。
 
 1. 既存のプロジェクトに組み込む場合は、コンポーネントの `.author/addons/hearthroom/` をプロジェクトの `addons/hearthroom/` にコピーします。**Project → Project Settings → Plugins** で **Hearthroom Bridge** を有効にすると `Hearthroom` Autoload が登録されます。
 2. プロジェクト設定でレンダラーを **Compatibility**（`gl_compatibility`）にし、モバイルや Safari でのメモリ消費を抑えるため **ETC2/ASTC** VRAM テクスチャ圧縮を有効にします。

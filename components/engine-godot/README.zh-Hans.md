@@ -16,7 +16,7 @@ Godot 的 `.js` 加载器、`.wasm`、`.pck` 与音频 Worklet 必须来自同�
 
 ```sh
 hearthroom auth login
-hearthroom card init my-game --language en
+hearthroom card init my-game --language zh-Hans
 hearthroom component add community/engine-godot@1.0.3 --dir my-game
 cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
@@ -31,7 +31,7 @@ Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.auth
 
 如果直接打开已安装的项目，`component update` 可能因 `.godot/` 等额外文件停下。把整个已安装的版本文件夹移到卡片文件夹外，保留你的修改。执行 `hearthroom component restore my-game` 恢复已验证的组件，再更新。之后在外部项目继续编辑。
 
-导出前，先按 [Lantern Pier 卡片配置（英文）](STARTER-CARD.md)（英文） 配置新卡。示例会创建游戏声明、素材键、启动规则和 AI context。
+导出前，先按 [Lantern Pier 卡片配置（英文）](STARTER-CARD.md) 配置新卡。示例会创建游戏声明、素材键、启动规则和 AI context。
 
 1. 已有 Godot 项目时，把组件的 `.author/addons/hearthroom/` 复制到项目的 `addons/hearthroom/`，再到 **Project → Project Settings → Plugins** 启用 **Hearthroom Bridge**，注册 `Hearthroom` Autoload。
 2. 在项目设置中将渲染器设为 **Compatibility**（`gl_compatibility`），并开启 **ETC2/ASTC** 贴图压缩以降低移动设备与 Safari 的显存占用。
