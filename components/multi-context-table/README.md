@@ -6,9 +6,9 @@ It only handles who knows what. Your game rules decide the speaking order and th
 
 **When to use it**: Multiplayer games where each side has its own secrets, such as Werewolf, undercover games or negotiations. You do not need it with only one AI, or when everyone sees the same things.
 
-![Different seats at one table seeing different records](media/cover.webp)
+![Two AIs at one table see different records; only AI 1 knows the secret](media/cover.webp)
 
-*Different seats at one table seeing different records*
+*Two AIs at one table see different records; only AI 1 knows the secret*
 
 ## Install
 

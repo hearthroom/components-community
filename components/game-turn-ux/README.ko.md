@@ -101,7 +101,7 @@ export async function start({ sdk, manifest, use }) {
   render();
 
   button.onclick = async () => {
-    game.dispatch('collect', {});
+    if (game.dispatch('collect', {}).ok) await game.save.checkpoint();
     if (game.state.coins > 0) await ux.execute([{ step: 'slime', actorLabel: '슬라임' }]);
   };
 }

@@ -131,7 +131,9 @@ export async function start({ sdk, manifest, use }) {
 
   const render = () => { button.textContent = `攻撃 ${game.state.bossHp}`; };
   game.on('state:change', render);
-  button.onclick = () => game.dispatch('strike', {});
+  button.onclick = () => {
+    if (game.dispatch('strike', {}).ok) game.save.checkpoint();
+  };
   render();
 }
 ```

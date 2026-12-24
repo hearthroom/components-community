@@ -6,9 +6,9 @@ The other mode is for puzzles: the player asks a question, and the AI checks it 
 
 **When to use it**: Writing challenges, debates, cooking contests, lateral thinking puzzles and other games where an AI has to decide how good or how correct something is. If code can check the answer by comparing it, just compare it. That costs no credits.
 
-![Illustration of an AI judge: hand in a piece, get a score](media/cover.webp)
+![An AI judge's result: a score for each item, the total, the grade and a comment](media/cover.webp)
 
-*Illustration of an AI judge: hand in a piece, get a score*
+*An AI judge's result: a score for each item, the total, the grade and a comment*
 
 ## Install
 

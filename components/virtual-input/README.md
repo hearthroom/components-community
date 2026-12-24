@@ -4,9 +4,9 @@ One setup that supports both touch on phones and keyboard and mouse on computers
 
 **When to use it**: Games with real-time controls, such as moving, jumping or shooting. Cards with only menus and buttons do not need it.
 
-![A small game played with the stick at the lower left and the buttons at the lower right](media/preview.webp)
+![The same game: a stick and buttons on a phone, key hints on a computer](media/cover.webp)
 
-*A small game played with the stick at the lower left and the buttons at the lower right*
+*The same game: a stick and buttons on a phone, key hints on a computer*
 
 ## Install
 
