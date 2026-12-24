@@ -244,7 +244,7 @@
     },
     {
       "id": "community/engine-godot",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "engine-adapter",
       "engine": "godot",
       "title": {
@@ -267,7 +267,7 @@
     },
     {
       "id": "community/engine-phaser",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "kind": "engine-adapter",
       "engine": "phaser",
       "title": {
@@ -290,7 +290,7 @@
     },
     {
       "id": "community/engine-three",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "kind": "engine-adapter",
       "engine": "three",
       "title": {
@@ -585,7 +585,7 @@
     },
     {
       "id": "community/multi-context-table",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "kind": "core",
       "engine": "none",
       "title": {

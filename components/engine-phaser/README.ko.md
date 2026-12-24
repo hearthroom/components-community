@@ -1,6 +1,6 @@
 # Phaser 2D 게임 엔진
 
-이 컴포넌트(`community/engine-phaser`)를 쓰면 널리 쓰이는 2D 웹 게임 엔진인 Phaser로 전체 화면 게임을 그릴 수 있어요. 점수, 규칙, 저장은 `community/game-core`가 맡고, Phaser는 현재 상태를 화면에 그리며 클릭을 조작 명령으로 바꾸는 역할만 담당해요. 화면 크기 조절, 백그라운드 일시 정지, 모바일 첫 탭 오디오 잠금 해제, 종료 시 정리까지 알아서 처리해 줘요.
+이 컴포넌트(`community/engine-phaser`)를 쓰면 널리 쓰이는 2D 웹 게임 엔진인 Phaser로 전체 화면 게임을 그릴 수 있어요. 점수, 규칙, 저장은 `official/game-core`가 맡고, Phaser는 현재 상태를 화면에 그리며 클릭을 조작 명령으로 바꾸는 역할만 담당해요. 화면 크기 조절, 백그라운드 일시 정지, 모바일 첫 탭 오디오 잠금 해제, 종료 시 정리까지 알아서 처리해 줘요.
 
 패키지에는 Phaser 4.3.0 본체, 연동 래퍼, 바로 플레이할 수 있는 항구 예제 화면(`dist/templates/harbor.mjs`에서 `harborScene`과 항구 게임 정의를 내보냄, 자세한 내용은 `community/template-harbor` 참고)이 함께 들어 있어요.
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-설치하면 `community/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-phaser@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/phaser.esm.min.js`는 `engine/phaser`, `dist/index.mjs`는 `engine/adapter`처럼 짧은 키 이름으로 바꿔 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
+설치하면 `official/game-core`도 자동으로 함께 들어가요. 파일은 `assets/components/community/engine-phaser@<버전>/` 아래에 놓여요. 에셋 매니페스트에서 `dist/phaser.esm.min.js`는 `engine/phaser`, `dist/index.mjs`는 `engine/adapter`처럼 짧은 키 이름으로 바꿔 두면 나중에 컴포넌트를 올려도 코드를 고치지 않아도 돼요.
 
 ## 최소 예제
 
@@ -42,7 +42,7 @@ const adapter = createPhaserAdapter({ Phaser, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `community/game-core`의 `createGame`으로 만든 인스턴스예요.
+`url(key)`는 카드의 에셋 매니페스트에서 URL을 찾는 함수이며, `game`은 `official/game-core`의 `createGame`으로 만든 인스턴스예요.
 
 ## API
 

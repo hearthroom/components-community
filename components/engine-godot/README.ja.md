@@ -1,6 +1,6 @@
 # Godot 4 ゲームエンジン
 
-このコンポーネント（`community/engine-godot`）を使うと、Godot 4.3 以降からシングルスレッドで Web 出力したゲームをカードの全画面で動かせます。ルール、AI の手番、セーブは `community/game-core` に任せ、Godot 側はシーンの描画と操作を担当し、同梱の GDScript プラグイン（Autoload `Hearthroom`）経由でコマンドと状態をやり取りします。キャンバスのサイズ調整、出力ファイルの URL 対応付け、バックグラウンド時の一時停止、初回タップでの音声アンロック、終了時の WebGL 2 リソース解放まで自動で管理します。
+このコンポーネント（`community/engine-godot`）を使うと、Godot 4.3 以降からシングルスレッドで Web 出力したゲームをカードの全画面で動かせます。ルール、AI の手番、セーブは `official/game-core` に任せ、Godot 側はシーンの描画と操作を担当し、同梱の GDScript プラグイン（Autoload `Hearthroom`）経由でコマンドと状態をやり取りします。キャンバスのサイズ調整、出力ファイルの URL 対応付け、バックグラウンド時の一時停止、初回タップでの音声アンロック、終了時の WebGL 2 リソース解放まで自動で管理します。
 
 Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot バージョンから出力された組でそろえる必要があるため、このコンポーネント自体には `.wasm` 本体を同梱せず、カードの `assets/` に配置する仕組みになっています。パッケージには JavaScript 連携ラッパー（`dist/index.mjs`）、スターター起動モジュール（`dist/templates/starter.mjs`）、GDScript プラグイン（`addons/hearthroom/`）、最小構成の Godot 4 入門プロジェクト（`templates/starter/godot/`）が入っています。
 
@@ -14,7 +14,7 @@ Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot
 hearthroom component add community/engine-godot --dir my-game
 ```
 
-インストール時に `community/game-core` も自動で入ります。ファイルは `assets/components/community/engine-godot@<バージョン>/` に配置されます。続いて Godot プロジェクトを Web 出力します。
+インストール時に `official/game-core` も自動で入ります。ファイルは `assets/components/community/engine-godot@<バージョン>/` に配置されます。続いて Godot プロジェクトを Web 出力します。
 
 1. コンポーネント内の `addons/hearthroom/` を Godot 4.3 以降のプロジェクトルートへコピーし、**Project -> Project Settings -> Plugins** で **Hearthroom Bridge** を有効にします（`Hearthroom` Autoload が自動登録されます）。
 2. プロジェクト設定でレンダラーを **Compatibility**（`gl_compatibility`）にし、モバイルや Safari でのメモリ消費を抑えるため **ETC2/ASTC** VRAM テクスチャ圧縮を有効にします。
@@ -53,7 +53,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数（`game.assets.url(key)` など）、`game` は `community/game-core` の `createGame` が返すインスタンスです。お使いの Godot バージョンで音声 Worklet ファイルが出力されない場合は、`worklet` や `positionWorklet` を省略してください。
+`url(key)` はカードの素材マニフェストから URL を取得する関数（`game.assets.url(key)` など）、`game` は `official/game-core` の `createGame` が返すインスタンスです。お使いの Godot バージョンで音声 Worklet ファイルが出力されない場合は、`worklet` や `positionWorklet` を省略してください。
 
 Godot のシーンスクリプト（GDScript。動作する完全な例は `templates/starter/godot/main.gd` にあります）：
 
@@ -95,7 +95,7 @@ func _render(state: Dictionary) -> void:
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-出力ファイルのキー、環境 SDK、`community/game-core` を結びつけた Godot コントローラーを作成します。
+出力ファイルのキー、環境 SDK、`official/game-core` を結びつけた Godot コントローラーを作成します。
 
 | パラメータ | 必須 | 説明 |
 |---|---|---|
@@ -139,7 +139,7 @@ func _render(state: Dictionary) -> void:
 Godot 4 公式が C# プロジェクトの Web 出力に対応しておらず、マルチスレッド Web 出力に必要なクロスオリジン分離（`SharedArrayBuffer`）もカードのサンドボックスでは無効になっているためです（読み込むと `threads_unsupported` になります）。Godot 4.3 以降で GDScript を使い、**Thread Support** をオフ、レンダラーを **Compatibility** にして出力してください。
 
 **ゲーム状態を `dispatch` に通さず、GDScript の変数だけで持ってもいいですか？**
-ルールと正式な状態は `community/game-core` に置き、状態変更はすべて `Hearthroom.dispatch(command, args)` から送って、`events_received` と `state_rebuilt` でノードの表示を更新してください。そうすることでローカルの `hearthroom game test` リプレイとブラウザ実行の結果が一致し、再読み込みや会話切り替えでも進行が正しく復元されます。
+ルールと正式な状態は `official/game-core` に置き、状態変更はすべて `Hearthroom.dispatch(command, args)` から送って、`events_received` と `state_rebuilt` でノードの表示を更新してください。そうすることでローカルの `hearthroom game test` リプレイとブラウザ実行の結果が一致し、再読み込みや会話切り替えでも進行が正しく復元されます。
 
 **Safari やスマートフォンで止まったりメモリ不足になったりするのを防ぐにはどうすればいいですか？**
 レンダラーに **Compatibility** を選び、**ETC2/ASTC** VRAM テクスチャ圧縮を有効にしてください。長い BGM はインポート設定またはプレイヤー設定で `PLAYBACK_TYPE_STREAM` にし、短い効果音は `Sample` のままにするとシングルスレッドでの音飛びを抑えられます。初回は約 30 MiB の `.wasm` ダウンロードに数秒かかるため、`options.onProgress` で読み込みバーを表示することをおすすめします（既定のタイムアウトは 120 秒です）。

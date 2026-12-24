@@ -2,9 +2,9 @@
 
 이 컴포넌트(`community/multi-context-table`)는 여러 AI 캐릭터를 한 테이블에 앉혀 차례대로 발언하고 행동하게 하면서, 각자 알아야 할 사실만 따로 기억하게 해 줘요. 늑대인간·마피아의 밤 대화, 경매의 숨긴 입찰가, 협상의 이면 조건, 궁중 암투의 속내처럼 비밀이 섞이면 안 되는 카드에서도 다른 좌석의 정보를 엿보지 못하며, 게임이 끝난 뒤에는 각 AI의 속마음과 기억을 좌석별로 복기할 수 있어요.
 
-내부적으로는 각 AI 좌석이 따로 선언한 context(`history: "append"`)와 판마다 분리된 `instanceKey`를 쓰며, 자기 차례가 오면 채널 허용 목록에 맞는 새 이벤트만 받아요. 상태는 순수 JSON으로 유지되므로 `community/game-core` 상태에 그대로 저장하고 커맨드의 `apply(draft)` 안에서 바로 갱신할 수 있어요. 저장 복원과 리플레이를 지원하며, 화면 렌더링이나 외부 네트워크 요청은 하지 않아요.
+내부적으로는 각 AI 좌석이 따로 선언한 context(`history: "append"`)와 판마다 분리된 `instanceKey`를 쓰며, 자기 차례가 오면 채널 허용 목록에 맞는 새 이벤트만 받아요. 상태는 순수 JSON으로 유지되므로 `official/game-core` 상태에 그대로 저장하고 커맨드의 `apply(draft)` 안에서 바로 갱신할 수 있어요. 저장 복원과 리플레이를 지원하며, 화면 렌더링이나 외부 네트워크 요청은 하지 않아요.
 
-**언제 쓰나요**: 두 명 이상의 AI 캐릭터가 각자 비밀이나 팀 전용 대화를 가진 채 차례로 판단하거나 종료 후 기억 복기가 필요한 카드에 잘 맞아요. `community/game-core`, `community/game-turn-ux`, `community/ai-player-roster`와 함께 쓸 수 있어요. 모든 정보가 공개된 카드나 공유 AI 컨텍스트 하나만 쓰는 카드에는 필요 없어요.
+**언제 쓰나요**: 두 명 이상의 AI 캐릭터가 각자 비밀이나 팀 전용 대화를 가진 채 차례로 판단하거나 종료 후 기억 복기가 필요한 카드에 잘 맞아요. `official/game-core`, `community/game-turn-ux`, `community/ai-player-roster`와 함께 쓸 수 있어요. 모든 정보가 공개된 카드나 공유 AI 컨텍스트 하나만 쓰는 카드에는 필요 없어요.
 
 ![community/multi-context-table로 공개 이벤트를 공유하면서 AI 좌석별 비밀 기억을 분리한 구조](media/cover.webp)
 
@@ -17,7 +17,7 @@ hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-`community/game-core`도 함께 설치돼요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `table`)을 붙여 두세요.
+`official/game-core`도 함께 설치돼요. 두 번째 명령을 실행한 뒤 에셋 매니페스트에서 `dist/index.mjs`에 짧은 키 이름(예: `table`)을 붙여 두세요.
 
 ## 최소 예제
 
@@ -118,7 +118,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 - **증분(기본, `input: 'delta'`)**: context는 `history: "append"`. 매번 그 자리가 아직 보지 못한 이벤트만 보내고, 자리별 기록은 플랫폼이 보관해요.
 - **스냅숏(`input: 'snapshot'`)**: context는 `history: "none"`. 매번 그 자리가 이번 판에서 볼 수 있는 기록 전체를 보내요. 한 자리가 여러 도구(밤 행동, 발언, 투표)를 쓴다면 이쪽을 권해요. 플랫폼은 단계마다 그 단계의 도구만 보내기 때문에, 증분 기록은 도구가 바뀔 때마다 캐시가 이어지지 않아요.
 
-- **카드 스트림(`input: 'channel'`, 1.4.0, `community/game-core` 1.3.0과 함께)**: 테이블이 대화의 카드 스트림에 이벤트를 기록하고, 각 AI 좌석의 기억은 플랫폼에 있어요. 저장에 판의 사본이 들어가지 않고, 테이블이 요약하거나 버리지도 않으며, 저장을 불러오면 모든 좌석이 그 시점으로 돌아가요. [카드 스트림](#카드-스트림)을 참고하세요.
+- **카드 스트림(`input: 'channel'`, 1.4.0, `official/game-core` 1.3.0과 함께)**: 테이블이 대화의 카드 스트림에 이벤트를 기록하고, 각 AI 좌석의 기억은 플랫폼에 있어요. 저장에 판의 사본이 들어가지 않고, 테이블이 요약하거나 버리지도 않으며, 저장을 불러오면 모든 좌석이 그 시점으로 돌아가요. [카드 스트림](#카드-스트림)을 참고하세요.
 
 스냅숏은 `brief`(판 내내 그대로: 역할, 인물 설정, 규칙), `chronicle`(볼 수 있는 이벤트, 뒤에만 추가), `now`(턴마다 바뀜: 할 일, 살아 있는 자리, 새 줄 수 `unseen`) 순서로 짜여요. 플랫폼은 보내기 전에 입력 키를 정렬하는데, 이 세 최상위 키는 이 순서대로 놓이고 작성자의 키는 그 안에 들어가서 앞으로 끼어들지 않아요. 같은 자리의 다음 요청은 이전 요청과 같은 앞부분으로 시작하고, 프롬프트 캐시를 지원하는 회선에서는 그 부분이 캐시 가격으로 과금돼요. 오래된 이벤트가 밀려날 때 기록의 첫 줄은 24건마다 한 번씩만 움직이고 `now.olderOmitted`로 표시돼요. 따로 설정할 건 없어요.
 
@@ -208,7 +208,7 @@ const definition = {
 
 ### 상태 크기 기준
 
-`community/game-core`의 64 KiB 저장 공간 안에 안정적으로 들어가도록 `TableState`는 기본 개수·바이트 제한을 적용해요. `createTableState`의 `limits`로 조정할 수 있어요.
+`official/game-core`의 64 KiB 저장 공간 안에 안정적으로 들어가도록 `TableState`는 기본 개수·바이트 제한을 적용해요. `createTableState`의 `limits`로 조정할 수 있어요.
 
 | 항목 | 기본값 | 동작 |
 |---|---|---|
@@ -227,7 +227,7 @@ const definition = {
 비밀 정보를 테이블 안에만 두면 노출되지 않아요. UI와 `project(state)`에는 `publicView()`만 넘기고, 비밀 대상이나 메모를 공개 커맨드 이벤트나 공개 상태에 넣지 않으며, 모든 스텝을 `replay: 'none'`으로 유지하세요(`assertAllStepsIsolated`로 검사할 수 있어요). `buildVars`도 작성자 비밀 키를 거부해요(전체 목록은 `FORBIDDEN_VAR_KEYS` 참고).
 
 **새 판을 시작하거나 저장을 되돌릴 때 이전 AI 기억이 섞이지 않게 하려면 어떻게 하나요?**
-매 판 `deriveRunId(seed, matchNo)`로 `runId`를 만들고 새 판에서 `resetRun(nextRunId)`를 호출하면 모든 AI 좌석에 겹치지 않는 새 `instanceKey`가 붙어요. `community/game-core`는 저장 되돌리기 시 `history: "append"` 기록을 자르지 않으므로, 되돌리기를 지원하는 카드는 각 AI 좌석에 `sdk.context.truncate`를 호출하거나 `resetRun`으로 새 `runId`를 써야 해요(선언 하나당 최대 64개 인스턴스까지 쓸 수 있어요).
+매 판 `deriveRunId(seed, matchNo)`로 `runId`를 만들고 새 판에서 `resetRun(nextRunId)`를 호출하면 모든 AI 좌석에 겹치지 않는 새 `instanceKey`가 붙어요. `official/game-core`는 저장 되돌리기 시 `history: "append"` 기록을 자르지 않으므로, 되돌리기를 지원하는 카드는 각 AI 좌석에 `sdk.context.truncate`를 호출하거나 `resetRun`으로 새 `runId`를 써야 해요(선언 하나당 최대 64개 인스턴스까지 쓸 수 있어요).
 
 **AI 좌석에 `history: "append"`를 쓰면 가입 포인트만 있는 신규 플레이어도 잔액 확인에서 막히나요?**
 막히지 않아요. 좌석의 첫 호출과 기록이 기억 정리 기준에 도달하기 전 턴에서는 플랫폼이 해당 요청 자체의 비용만 확인하고 기억 정리 여유분을 덧붙이지 않아요. 기록이 정리 기준에 가까워졌을 때만 모델 전체 창이 아니라 해당 좌석이 선언한 `contextBudget`과 현재 기록 길이에 맞춘 정리 비용을 포함하며, 최종 정산은 언제나 실제 사용량 기준으로 처리해요. 짧은 테이블 게임이라면 좌석별 `contextBudget`을 기본값 `64000` 대신 실제 분량에 맞춰(예: `12000`–`16000`) 설정해 두면 정리 턴의 잔액 부담도 가볍게 유지할 수 있어요.

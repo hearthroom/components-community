@@ -1,6 +1,6 @@
 {
   "id": "community/engine-three",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "kind": "engine-adapter",
   "engine": "three",
   "license": "MIT",
@@ -30,7 +30,7 @@
     "protocol": 1,
     "capabilities": [],
     "components": {
-      "community/game-core": "^1.0.0"
+      "official/game-core": "^1.0.0"
     }
   },
   "entry": "dist/index.mjs",

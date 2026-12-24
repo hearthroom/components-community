@@ -1,6 +1,6 @@
 # Phaser 2D ゲームエンジン
 
-このコンポーネント（`community/engine-phaser`）を使うと、定番の 2D Web ゲームエンジンである Phaser で全画面のゲームを描画できます。スコアやルール、セーブは `community/game-core` に任せ、Phaser 側は状態の描画とタップ入力の変換だけに集中できます。画面リサイズ、バックグラウンド時の一時停止、モバイルでの初回タップ音声アンロック、終了時の片付けまで自動で処理します。
+このコンポーネント（`community/engine-phaser`）を使うと、定番の 2D Web ゲームエンジンである Phaser で全画面のゲームを描画できます。スコアやルール、セーブは `official/game-core` に任せ、Phaser 側は状態の描画とタップ入力の変換だけに集中できます。画面リサイズ、バックグラウンド時の一時停止、モバイルでの初回タップ音声アンロック、終了時の片付けまで自動で処理します。
 
 Phaser 4.3.0 本体、連携ラッパー、そのまま遊べる港のサンプル画面（`dist/templates/harbor.mjs`：`harborScene` と港の定義をエクスポート。詳細は `community/template-harbor`）を同梱しています。
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-インストール時に `community/game-core` も自動で入ります。ファイルは `assets/components/community/engine-phaser@<バージョン>/` に配置されます。マニフェストで `dist/phaser.esm.min.js` に `engine/phaser`、`dist/index.mjs` に `engine/adapter` のような短いキー名を付けておくと、将来のアップデートでコードを書き換えずに済みます。
+インストール時に `official/game-core` も自動で入ります。ファイルは `assets/components/community/engine-phaser@<バージョン>/` に配置されます。マニフェストで `dist/phaser.esm.min.js` に `engine/phaser`、`dist/index.mjs` に `engine/adapter` のような短いキー名を付けておくと、将来のアップデートでコードを書き換えずに済みます。
 
 ## 最小サンプル
 
@@ -42,7 +42,7 @@ const adapter = createPhaserAdapter({ Phaser, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `community/game-core` の `createGame` が返すインスタンスです。
+`url(key)` はカードの素材マニフェストから URL を取得する関数、`game` は `official/game-core` の `createGame` が返すインスタンスです。
 
 ## API
 

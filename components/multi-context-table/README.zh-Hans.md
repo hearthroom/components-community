@@ -2,9 +2,9 @@
 
 这个组件（`community/multi-context-table`）让你把好几位 AI 角色放到同一张桌上轮流发言和行动，而且每个人只知道自己该知道的事。不管是狼人杀的狼队夜聊、拍卖会的底价、谈判桌上的私下条件，还是宫斗剧里的暗线盘算，都不会串戏，也不会漏给其他座位看到；对局结束后，还能逐席摊开每位 AI 当下的记忆和想法做复盘。
 
-在底层，每位 AI 角色各自绑定独立的对话 context（`history: "append"`）和按局次隔开的 `instanceKey`，轮到它时只会收到自己频道白名单内的新事件。整张桌子的状态都是纯 JSON，可直接存进 `community/game-core` 的游戏状态并在命令的 `apply(draft)` 里原地更新，完整支持存档还原与回放。这个组件不含画面，也不会发起外部网络请求。
+在底层，每位 AI 角色各自绑定独立的对话 context（`history: "append"`）和按局次隔开的 `instanceKey`，轮到它时只会收到自己频道白名单内的新事件。整张桌子的状态都是纯 JSON，可直接存进 `official/game-core` 的游戏状态并在命令的 `apply(draft)` 里原地更新，完整支持存档还原与回放。这个组件不含画面，也不会发起外部网络请求。
 
-**什么时候用**：只要卡片里有两位以上 AI 角色需要各自保有秘密、分阵营私聊、轮流决策或局末复盘，就安装这个组件；可搭配 `community/game-core`、`community/game-turn-ux` 与 `community/ai-player-roster` 使用。如果整张卡所有信息都公开、或只有单一共用 AI 对话，就不需要安装。
+**什么时候用**：只要卡片里有两位以上 AI 角色需要各自保有秘密、分阵营私聊、轮流决策或局末复盘，就安装这个组件；可搭配 `official/game-core`、`community/game-turn-ux` 与 `community/ai-player-roster` 使用。如果整张卡所有信息都公开、或只有单一共用 AI 对话，就不需要安装。
 
 ![使用 community/multi-context-table 让各席 AI 接收公开事件并各自保留独立私密记忆](media/cover.webp)
 
@@ -17,7 +17,7 @@ hearthroom component add community/multi-context-table --dir my-game
 hearthroom media manifest my-game
 ```
 
-安装时会一并带入 `community/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 取个短键名（例如 `table`）。
+安装时会一并带入 `official/game-core`。跑完第二行后，在素材清单里给 `dist/index.mjs` 取个短键名（例如 `table`）。
 
 ## 最小示例
 
@@ -118,7 +118,7 @@ await turnUx.execute([table.buildTurnStep('seat_5', { step: 'wolf_night' })]);
 - **增量（默认，`input: 'delta'`）**：context 设 `history: "append"`，每次只发这席还没看过的事件，平台保留这席自己的历史。
 - **快照（`input: 'snapshot'`）**：context 设 `history: "none"`，每次发这席本局看得到的完整记录。座位要用好几种工具（夜间行动、发言、投票）时建议用这个：平台每次只带当步的工具，增量历史在换工具时就接不上缓存。
 
-- **卡片流（`input: 'channel'`，1.4.0，搭配 `community/game-core` 1.3.0）**：桌子把事件记进这段对话的卡片流，每个 AI 席的记忆都放在平台上：存档里没有整局的副本，桌子不做摘要也不丢弃，读取存档就能让每一席回到那个时间点。见[卡片流](#卡片流)。
+- **卡片流（`input: 'channel'`，1.4.0，搭配 `official/game-core` 1.3.0）**：桌子把事件记进这段对话的卡片流，每个 AI 席的记忆都放在平台上：存档里没有整局的副本，桌子不做摘要也不丢弃，读取存档就能让每一席回到那个时间点。见[卡片流](#卡片流)。
 
 快照输入由组件排成 `brief`（整局不变：身份、人设、规则）、`chronicle`（可见事件，只往后加）、`now`（每回合变的：任务、存活席位、`unseen` 新事件数）。平台发送前会把输入的键名排序，这三个顶层键刚好依序排列，作者的键都包在里面，不会挤到前面；同一席下一次请求的开头与上一次相同，支持提示缓存的线路就按缓存价计费。旧事件被淘汰时，记录开头每 24 条才移动一次，`now.olderOmitted` 会标示。作者不需要另外设置。
 
@@ -208,7 +208,7 @@ const definition = {
 
 ### 状态大小限制
 
-为了让存档稳定落在 `community/game-core` 的 64 KiB 空间内，`TableState` 内置条数与字节数限制（可在 `createTableState` 通过 `limits` 调整）：
+为了让存档稳定落在 `official/game-core` 的 64 KiB 空间内，`TableState` 内置条数与字节数限制（可在 `createTableState` 通过 `limits` 调整）：
 
 | 参数 | 默认值 | 行为 |
 |---|---|---|
@@ -227,7 +227,7 @@ const definition = {
 只要把私密内容留在回合桌内就不会：界面与 `project(state)` 只传 `publicView()`，私密目标与盘算不放进公开命令事件或公开状态，且 `def.steps` 全部设为 `replay: 'none'`（可用 `assertAllStepsIsolated` 校验）。`buildVars` 也会主动拒绝作者私密字段（完整列表见 `FORBIDDEN_VAR_KEYS`）。
 
 **开新局或回退存档时怎么避免 AI 残留旧记忆？**
-开局用 `deriveRunId(seed, matchNo)` 生成 `runId`，开新局调用 `resetRun(nextRunId)` 即可让所有 AI 席换上防碰撞的新 `instanceKey`。如果卡片支持回退已有存档，`community/game-core` 不会在回退时自动截断 `history: "append"` 的对话历史，请为各 AI 席调用 `sdk.context.truncate`，或通过 `resetRun` 换新 `runId`（单个 context 声明最多 64 个实例）。
+开局用 `deriveRunId(seed, matchNo)` 生成 `runId`，开新局调用 `resetRun(nextRunId)` 即可让所有 AI 席换上防碰撞的新 `instanceKey`。如果卡片支持回退已有存档，`official/game-core` 不会在回退时自动截断 `history: "append"` 的对话历史，请为各 AI 席调用 `sdk.context.truncate`，或通过 `resetRun` 换新 `runId`（单个 context 声明最多 64 个实例）。
 
 **AI 座位用 `history: "append"` 会不会一开局就卡住新手玩家的余额？**
 不会。每个座位开局以及历史尚未接近整理记忆门槛前，平台准入只看该次请求本身的花费，不会多留整理记忆的额度，只有注册赠点的新玩家也能正常进行 AI 回合。历史累积到接近整理门槛时，准入才会按该座位声明的 `contextBudget` 与当前历史长度计入相应的整理成本，结算一律按实际用量扣费。短局桌游建议为各座位设置贴合需求的 `contextBudget`（例如 `12000`–`16000`，不必沿用默认 `64000`），能让整理回合的准入门槛更轻。

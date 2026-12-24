@@ -1,6 +1,6 @@
 # Godot 4 game engine
 
-This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `community/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
+This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `official/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
 
 Because Godot's `.js` loader, `.wasm` binary, `.pck` archive, and audio worklets must come from the exact same Godot export version, this component does not bundle a `.wasm` binary; instead, you place your exported build under the card's `assets/` folder. The package includes the JavaScript lifecycle wrapper (`dist/index.mjs`), a starter launcher (`dist/templates/starter.mjs`), the GDScript plugin (`addons/hearthroom/`), and a minimal Godot 4 starter project (`templates/starter/godot/`).
 
@@ -14,7 +14,7 @@ Add the component to a game card folder:
 hearthroom component add community/engine-godot --dir my-game
 ```
 
-This also installs `community/game-core`. Component files land under `assets/components/community/engine-godot@<version>/`. Next, export your Godot project:
+This also installs `official/game-core`. Component files land under `assets/components/community/engine-godot@<version>/`. Next, export your Godot project:
 
 1. Copy `addons/hearthroom/` from the component into your Godot 4.3+ project root and enable **Hearthroom Bridge** under **Project -> Project Settings -> Plugins** (this registers the `Hearthroom` Autoload).
 2. Set the renderer to **Compatibility** (`gl_compatibility`) in Project Settings and turn on **ETC2/ASTC** VRAM texture compression to keep memory usage low on mobile browsers and Safari.
@@ -53,7 +53,7 @@ const adapter = createGodotAdapter({
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `community/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
+`url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `official/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
 
 Godot scene script (GDScript; see `templates/starter/godot/main.gd` for a complete runnable scene):
 
@@ -95,7 +95,7 @@ When you preview a scene directly in the desktop Godot editor, `Hearthroom` auto
 
 ### `createGodotAdapter({ sdk, files, options })`
 
-Creates a Godot controller linking your exported asset keys, environment SDK, and `community/game-core`.
+Creates a Godot controller linking your exported asset keys, environment SDK, and `official/game-core`.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -139,7 +139,7 @@ Creates a Godot controller linking your exported asset keys, environment SDK, an
 Godot 4 does not support Web export for C# projects, and multi-threaded Web exports require cross-origin isolation (`SharedArrayBuffer`), which is not enabled in the card sandbox (mounting a multi-threaded build fails with `threads_unsupported`). Build with GDScript in Godot 4.3 or later, disable **Thread Support**, and select the **Compatibility** renderer.
 
 **Can I keep game state solely in GDScript variables without calling `dispatch`?**
-Keep rules and authoritative state in `community/game-core`, send every state change through `Hearthroom.dispatch(command, args)`, and update your nodes on `events_received` and `state_rebuilt`. That keeps local `hearthroom game test` replays identical to browser sessions and restores progress cleanly after reloads or conversation switches.
+Keep rules and authoritative state in `official/game-core`, send every state change through `Hearthroom.dispatch(command, args)`, and update your nodes on `events_received` and `state_rebuilt`. That keeps local `hearthroom game test` replays identical to browser sessions and restores progress cleanly after reloads or conversation switches.
 
 **How do I prevent stalls or memory crashes on Safari and mobile devices?**
 Use the **Compatibility** renderer and enable **ETC2/ASTC** VRAM texture compression. Set long background music tracks to `PLAYBACK_TYPE_STREAM` while leaving short sound effects on `Sample` to avoid single-threaded audio glitches. Because the initial 30 MiB `.wasm` download can take several seconds, pass `options.onProgress` to display a loading bar (the default load timeout is 120 seconds).

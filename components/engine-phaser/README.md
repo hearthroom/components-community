@@ -1,6 +1,6 @@
 # Phaser 2D game engine
 
-This component (`community/engine-phaser`) lets you draw full-page 2D visuals with Phaser, a widely used 2D web game engine. `community/game-core` owns scores, rules, and saves; Phaser renders the current state and turns taps or clicks into commands. Resizing, pausing in the background, unlocking mobile audio on first tap, and tearing down on exit are all handled for you.
+This component (`community/engine-phaser`) lets you draw full-page 2D visuals with Phaser, a widely used 2D web game engine. `official/game-core` owns scores, rules, and saves; Phaser renders the current state and turns taps or clicks into commands. Resizing, pausing in the background, unlocking mobile audio on first tap, and tearing down on exit are all handled for you.
 
 The package bundles Phaser 4.3.0, the lifecycle wrapper, and a playable harbor scene (`dist/templates/harbor.mjs`, exporting `harborScene` and the harbor definition; see `community/template-harbor`).
 
@@ -17,7 +17,7 @@ hearthroom component add community/engine-phaser --dir my-game
 hearthroom media manifest my-game
 ```
 
-This also installs `community/game-core`. Files land under `assets/components/community/engine-phaser@<version>/`. Give the two main entry files short manifest keys (such as `engine/phaser` for `dist/phaser.esm.min.js` and `engine/adapter` for `dist/index.mjs`) so future component upgrades do not require code changes.
+This also installs `official/game-core`. Files land under `assets/components/community/engine-phaser@<version>/`. Give the two main entry files short manifest keys (such as `engine/phaser` for `dist/phaser.esm.min.js` and `engine/adapter` for `dist/index.mjs`) so future component upgrades do not require code changes.
 
 ## Minimal example
 
@@ -42,7 +42,7 @@ const adapter = createPhaserAdapter({ Phaser, sdk, scene });
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `community/game-core`.
+`url(key)` resolves URLs from your card's asset manifest, and `game` comes from `createGame` in `official/game-core`.
 
 ## API
 
