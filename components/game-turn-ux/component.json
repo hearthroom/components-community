@@ -34,7 +34,7 @@
   },
   "saveVersion": 1,
   "screenshots": [
-    "media/preview.webp"
+    "media/cover.webp"
   ],
   "summary": {
     "zh-Hant": "用一行狀態條顯示 AI 思考中、冷卻倒數與失敗原因。",
