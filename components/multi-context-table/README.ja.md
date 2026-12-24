@@ -277,12 +277,11 @@ hearthroom game preview my-game --serve
 | `eliminated seat "…" cannot begin an AI turn` | この席はすでに脱落しています。 |
 | `StepDef must set replay: "none"…` | ステップは `defineTableStep` で作ってください。 |
 
-**古いカードの更新で `conflicting sources for game-core` が出たとき**：1.5.1 以前のバージョンはコミュニティ版のコアを使っていて、現在のコアとは併用できません。次の 3 行を順に実行すれば解決します。実行するまでカードは変更されておらず、これまでどおり使えます。
+**古いカードの更新で `conflicting sources for game-core` と表示される場合**：`hearthroom` 0.13.42 以前でだけ起こります。`hearthroom` を更新してから、もう一度実行してください。それまではカードは変更されていないので、そのまま使えます。
 
 ```sh
-hearthroom component remove community/multi-context-table --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/multi-context-table --dir my-game
+hearthroom upgrade
+hearthroom component update community/multi-context-table --dir my-game
 ```
 
 ## 制限とよくある質問

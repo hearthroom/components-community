@@ -173,12 +173,11 @@ hearthroom game preview my-game --serve
 
 画像や音声の読み込みに失敗してもゲームは止まりません。シーンの `onEvents` が `asset:error` イベントを受け取ります。
 
-**古いカードの更新で `conflicting sources for game-core` と表示される場合**：1.0.4 以前のバージョンはコミュニティ版のコアを使っていて、現在のコアとは一緒に入れられません。次の 3 行を順に実行してください。それまではカードは変更されていないので、そのまま使えます。
+**古いカードの更新で `conflicting sources for game-core` と表示される場合**：`hearthroom` 0.13.42 以前でだけ起こります。`hearthroom` を更新してから、もう一度実行してください。それまではカードは変更されていないので、そのまま使えます。
 
 ```sh
-hearthroom component remove community/engine-phaser --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/engine-phaser --dir my-game
+hearthroom upgrade
+hearthroom component update community/engine-phaser --dir my-game
 ```
 
 ## 制限とよくある質問

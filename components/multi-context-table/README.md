@@ -277,12 +277,11 @@ Wrong usage throws straight away. An error thrown inside an action means the act
 | `eliminated seat "…" cannot begin an AI turn` | This seat is already out. |
 | `StepDef must set replay: "none"…` | Create the step with `defineTableStep`. |
 
-**If updating an old card gives `conflicting sources for game-core`:** versions up to 1.5.1 used the community core, which cannot be installed alongside the current one. Run these three lines in order. Until then the card has not been changed and works as before.
+**If `conflicting sources for game-core` appears when you update an older card**: this only happens with `hearthroom` 0.13.42 or earlier. Upgrade it and run the update again. Until then the card has not been changed and works as before.
 
 ```sh
-hearthroom component remove community/multi-context-table --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/multi-context-table --dir my-game
+hearthroom upgrade
+hearthroom component update community/multi-context-table --dir my-game
 ```
 
 ## Limits and FAQ

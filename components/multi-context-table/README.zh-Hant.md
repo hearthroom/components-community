@@ -277,12 +277,11 @@ hearthroom game preview my-game --serve
 | `eliminated seat "…" cannot begin an AI turn` | 這個座位已經出局。 |
 | `StepDef must set replay: "none"…` | 步驟請用 `defineTableStep` 建立。 |
 
-**更新舊卡時出現 `conflicting sources for game-core`**：1.5.1 以前的版本用的是社群版核心，和現在的不能並存。依序執行下面三行就好。在這之前卡片沒有被改動，照常能用。
+**更新舊卡時出現 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才會這樣，更新後再執行一次就好。在這之前卡片沒有被改動，照常能用。
 
 ```sh
-hearthroom component remove community/multi-context-table --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/multi-context-table --dir my-game
+hearthroom upgrade
+hearthroom component update community/multi-context-table --dir my-game
 ```
 
 ## 限制與常見問題

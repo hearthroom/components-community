@@ -173,12 +173,11 @@ hearthroom game preview my-game --serve
 
 이미지나 소리를 불러오지 못해도 게임은 멈추지 않아요. 장면의 `onEvents`가 `asset:error` 이벤트를 받아요.
 
-**예전 카드를 업데이트할 때 `conflicting sources for game-core` 메시지가 나오면**: 1.0.4 이하 버전은 커뮤니티 버전 코어를 써서 지금의 코어와 함께 설치할 수 없어요. 아래 세 줄을 순서대로 실행하면 돼요. 실행하기 전까지는 카드가 바뀌지 않아 그대로 쓸 수 있어요.
+**예전 카드를 업데이트할 때 `conflicting sources for game-core` 메시지가 나오면**: `hearthroom` 0.13.42 이하에서만 생겨요. `hearthroom`을 업데이트한 뒤 다시 실행하면 돼요. 실행하기 전까지는 카드가 바뀌지 않아 그대로 쓸 수 있어요.
 
 ```sh
-hearthroom component remove community/engine-phaser --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/engine-phaser --dir my-game
+hearthroom upgrade
+hearthroom component update community/engine-phaser --dir my-game
 ```
 
 ## 제한과 자주 묻는 질문

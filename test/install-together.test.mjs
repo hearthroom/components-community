@@ -9,23 +9,21 @@ const manifests = new Map(readdirSync(root, { withFileTypes: true })
   .map((file) => JSON.parse(readFileSync(file, 'utf8')))
   .map((manifest) => [manifest.id, manifest]));
 
-/** Every id a card locks when `id` is installed, with the component that asked for it. */
-function locked(id, from = id, out = new Map()) {
-  if (out.has(id)) return out;
-  out.set(id, from);
-  for (const dep of Object.keys(manifests.get(id)?.requires?.components ?? {})) locked(dep, id, out);
-  return out;
+/** Whether a version satisfies the caret range a component asks for: ^1.0.7 takes 1.0.7 up to 2.0.0. */
+function fits(version, range) {
+  const wanted = /^\^([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range), have = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  assert.ok(wanted && have, `this test reads ranges like ^1.2.3, not ${range} against ${version}`);
+  const [major, minor, patch] = wanted.slice(1).map(Number), [a, b, c] = have.slice(1).map(Number);
+  return a === major && (b > minor || (b === minor && c >= patch));
 }
 
-// A card cannot lock official/<name> and community/<name> together. The community copy of a
-// core component replaces the official one, so only that copy itself may stand apart.
-test('every community component installs into one card, without two sources for the same name', () => {
-  const card = new Map();
-  for (const id of manifests.keys()) {
-    if (id === 'community/game-core') continue;
-    for (const [dep, from] of locked(id)) if (!card.has(dep)) card.set(dep, from);
-  }
-  const clashes = [...card].filter(([id]) => id.startsWith('official/') && card.has(id.replace('official/', 'community/')))
-    .map(([id, from]) => `${id} (for ${from}) and ${id.replace('official/', 'community/')} (for ${card.get(id.replace('official/', 'community/'))})`);
-  assert.deepEqual(clashes, []);
+// A card holds one copy of a component, the official or the community one, and it serves whoever asks
+// for either (hearthroom 0.13.43). So the copy here must fit every range asked for under both names.
+test('every community component installs into one card with the community copy of what it needs', () => {
+  const asked = [...manifests.values()].flatMap((manifest) => Object.entries(manifest.requires?.components ?? {}).map(([id, range]) => ({ from: manifest.id, id, range })));
+  assert.ok(asked.some(({ id }) => id === 'official/game-core'), 'components that ask for the official core are covered');
+  const refused = asked.map((ask) => ({ ...ask, copy: manifests.get(ask.id.replace(/^official\//, 'community/')) }))
+    .filter(({ copy, range }) => copy && !fits(copy.version, range))
+    .map(({ from, id, range, copy }) => `${from} asks for ${id} ${range}; the copy here is ${copy.version}`);
+  assert.deepEqual(refused, []);
 });

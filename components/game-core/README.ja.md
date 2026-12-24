@@ -4,7 +4,7 @@
 
 画面は描きません。画面は普通の Web 要素で作るか、`community/engine-phaser`（2D）や `community/engine-three`（3D）と組み合わせてください。
 
-現在、このコミュニティ版は `official/game-core` に依存するコンポーネントと同じカードに入れられません。多くのコンポーネントがこれに当たります。ほかのコンポーネントと組み合わせるときは、新しいカードに付いている公式版を使ってください。コミュニティ版の最新機能を単独で試したいときだけ、こちらに切り替えます。
+このコミュニティ版と `official/game-core` は、1 枚のカードにどちらか一方だけ入れられます。ほかのコンポーネントはどちらとも組み合わせられます（`hearthroom` 0.13.43 以降が必要です）。
 
 **使いどころ**：点数、ターン、勝ち負け、セーブがあるカードや、AI をルールに沿って動かしたいカードに向いています。AI の文章だけで進み、プログラムのルールがないカードには不要です。
 
@@ -14,10 +14,9 @@
 
 ## インストール
 
-`hearthroom game init` で作った新しいカードには公式版が最初から入っているので、インストールは不要です。コミュニティ版に切り替えるときは、先に公式版を削除してからインストールします。
+`hearthroom game init` で作った新しいカードには公式版が最初から入っているので、インストールは不要です。コミュニティ版に切り替えるときは、そのままインストールすれば公式版と入れ替わります。
 
 ```sh
-hearthroom component remove official/game-core --dir my-game
 hearthroom component add community/game-core --dir my-game
 hearthroom media manifest my-game
 ```
@@ -188,7 +187,7 @@ hearthroom game preview my-game --serve
 | `await game.save.restore()` | この会話のセーブを読み込みます。読み込めたら `true` を返します。 |
 | `game.save.startNew(seed?, { replace })` | 新しいゲームを始めます。自分で作る「新しいゲーム」ボタンでは `replace: true` を渡してください。そうすると既存のセーブが置き換わります。 |
 | `await game.save.checkpoint()` | 保存して `{ ok, reason }` を返します。AI のターンは自動で保存されますが、プレイヤー自身の操作は保存されません。ステージクリアやターン終了などのタイミングで呼んでください。 |
-| `await game.save.restorable()` | 会話履歴からゲームをつなぎ直せるかを返します。`true` か `false` で、確かでないときは `null` です。1.9.12 からの機能で、公式版の 1.9.11 にはまだありません。`true` のときだけ復元ボタンを表示し、押されたら `game.save.restore(undefined, { manual: true })` を呼んでください。 |
+| `await game.save.restorable()` | 会話履歴からゲームをつなぎ直せるかを返します。`true` か `false` で、確かでないときは `null` です。1.9.12 からの機能です。`true` のときだけ復元ボタンを表示し、押されたら `game.save.restore(undefined, { manual: true })` を呼んでください。 |
 | `game.save.continueFromSave()` | `unsaved_progress` が出たときに、セーブの時点から続けます。 |
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 複数のセーブ枠を扱います。一覧、別の枠に保存、読み込み、新規開始、削除、使用量の確認です。`slots` を有効にする必要があります。 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 素材の URL を取得します。素材のグループを先に読み込みます。 |
@@ -223,7 +222,7 @@ hearthroom game preview my-game --serve
 
 `game.locked` に値があるときは、ページを再読み込みするようプレイヤーに案内してください。こうした案内を自分で作りたくない場合は、`community/game-barrier` と `community/game-turn-ux` を入れます。
 
-インストール時に `conflicting sources for game-core` が表示されたら、カードにはすでに公式版が入っています。カードは変更されていないので、そのまま使えます。残せるのはどちらか一方です。
+インストール時に `conflicting sources for game-core` が表示されたら、`hearthroom` が 0.13.42 以前のバージョンです。`hearthroom upgrade` を実行してから、もう一度インストールしてください。カードは変更されていないので、そのまま使えます。
 
 ## 制限とよくある質問
 

@@ -193,12 +193,11 @@ hearthroom game preview my-game --serve
 
 `ctx.dispatch()` 不抛错，操作不能用时返回 `{ ok: false, error }`。
 
-**更新旧卡时出现 `conflicting sources for game-core`**：1.0.3 以前的版本用的是社区版核心，和现在的不能并存。依次执行下面三行就好。在这之前卡片没有被改动，照常能用。
+**更新旧卡时出现 `conflicting sources for game-core`**：`hearthroom` 0.13.42 以前的版本才会这样，更新后再运行一次就好。在这之前卡片没有被改动，照常能用。
 
 ```sh
-hearthroom component remove community/engine-three --dir my-game
-hearthroom component remove community/game-core --dir my-game
-hearthroom component add community/engine-three --dir my-game
+hearthroom upgrade
+hearthroom component update community/engine-three --dir my-game
 ```
 
 ## 限制与常见问题
