@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGame } from '../src/index.mjs';
 import { definition } from '../conformance/fixture.mjs';
-import { offline, platform, sleep, step } from './support/tabs.mjs';
+import { offline, platform, sleep, step, storeError } from './support/tabs.mjs';
 
 async function twoChats() {
   const p = platform();
@@ -132,7 +132,7 @@ for (const [why, error] of Object.entries(failing)) {
   });
 }
 
-test('nothing of this game is stored on the device: a chat that cannot be read holds no new game back, and it is not read over', async () => {
+test('nothing of this game is stored on the device: a chat that cannot be read holds no new game back, and what is played stays', async () => {
   const p = platform();
   const tab = p.open();
   let asked = 0;
@@ -143,5 +143,338 @@ test('nothing of this game is stored on the device: a chat that cannot be read h
   game.dispatch('move', { by: 7 });
   const before = asked;
   await sleep(2600);
-  assert.deepEqual([asked, game.state.value], [before, 7]);
+  // Asked again, so that this game can be saved; what is played stays as it is.
+  assert.ok(asked > before);
+  assert.equal(game.state.value, 7);
+});
+
+// ---- The card is opened, or the player turns to a chat, and it is not known whether it has a save ----
+
+/** One chat with a game (3 paid, then 110), saved; the page is gone. */
+async function saved() {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  game.dispatch('move', { by: 107 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  tab.close();
+  return p;
+}
+/** A page whose history cannot be read, with this code, until net.code is cleared. */
+function opened(p, code, options = { slots: true }) {
+  const tab = p.open(), net = { code, asked: 0 };
+  const { list } = tab.sdk.history;
+  tab.sdk.history.list = async (...args) => { net.asked++; if (net.code) throw storeError(net.code, 'no'); return list(...args); };
+  return { tab, net, game: createGame(definition(), tab.sdk, { seed: 's', ...options }) };
+}
+const slot = (p, key) => JSON.stringify(p.disk.get(key));
+
+for (const code of ['NETWORK', 'UNAUTHORIZED', 'HISTORY_UNAVAILABLE', 'BUSY', 'INTERNAL']) test(`the card is opened and the chat cannot be read (${code}): no new game, and the save comes by itself once it can`, async () => {
+  const p = await saved();
+  const kept = [...p.disk].map(String);
+  const { net, game } = opened(p, code);
+  const told = [];
+  game.on('save:missing', ({ unread }) => told.push(unread === true));
+  assert.equal(await game.save.restore(), false);
+  assert.deepEqual([told, game.save.startNew()], [[true], false]);
+  net.code = null;
+  await until(() => game.state.value === 110, 'the save');
+  assert.deepEqual([...p.disk].map(String), kept);
+});
+
+/** The save came by itself after restore() had answered false. */
+async function cameLate() {
+  const p = await saved();
+  const { net, game } = opened(p, 'NETWORK');
+  assert.equal(await game.save.restore(), false);
+  net.code = null;
+  await until(() => game.state.value === 110, 'the save');
+  return { p, game };
+}
+
+test('a card that goes by what restore() said does not start over the save that came meanwhile', async () => {
+  const { p, game } = await cameLate();
+  assert.equal(game.save.startNew(), false);
+  await game.save.checkpoint();
+  assert.equal(game.state.value, 110);
+  assert.equal((await p.play(p.open())).state.value, 110);
+  // Only that one: from here on it is the player who asks.
+  assert.equal(game.save.startNew(), true);
+  assert.equal(game.state.value, 0);
+});
+
+test('a new game the player asks for over the save that came meanwhile is started', async () => {
+  for (const before of [
+    () => {},
+    (game) => game.dispatch('move', { by: 1 }),
+    (game) => game.turn.run(step),
+    (game) => game.save.opened(),
+  ]) {
+    const { game } = await cameLate();
+    await before(game);
+    assert.equal(before.length ? game.save.startNew() : game.save.startNew(undefined, { replace: true }), true);
+    assert.equal(game.state.value, 0);
+  }
+});
+
+test('surely no save after all: the card starts its new game at the first try', async () => {
+  const p = await saved();
+  const { net, game } = opened(p, 'NETWORK');
+  p.transcript.id = 'another';
+  p.transcript.contexts = [];
+  assert.equal(await game.save.restore(), false);
+  net.code = null;
+  const told = [];
+  game.on('save:missing', ({ unread }) => told.push(unread === true));
+  await until(() => told.includes(false), 'the answer');
+  assert.equal(game.save.startNew(), true);
+});
+
+for (const code of ['HOST_DENIED', 'NOT_SUPPORTED']) test(`a host that keeps no records (${code}) holds no game back`, async () => {
+  const p = platform();
+  const { tab, game } = opened(p, code);
+  tab.sdk.archive.list = async () => { throw storeError(code, 'no'); };
+  const told = [];
+  game.on('save:missing', ({ unread }) => told.push(unread === true));
+  assert.equal(await game.save.restore(), false);
+  assert.deepEqual([told, game.save.startNew()], [[false], true]);
+});
+
+test('the player would rather start a new game: it takes a slot of its own, the save stays, and no AI is called before the chat is read', async () => {
+  const p = await saved();
+  const kept = slot(p, 'hg-s0');
+  const { tab, net, game } = opened(p, 'UNAUTHORIZED');
+  assert.equal(await game.save.restore(), false);
+  assert.equal(game.save.startNew(), false);
+  assert.equal(game.save.stopWaiting(), true);
+  assert.equal(game.save.startNew(), true);
+  assert.equal(game.dispatch('move', { by: 5 }).ok, true);
+  const { sends } = p;
+  const refused = await game.turn.run(step);
+  assert.deepEqual([p.sends, refused.rows[0].charged, game.locked, game.state.value], [sends, 0, null, 5]);
+  net.code = null;
+  const played = await game.turn.run(step);
+  assert.deepEqual([played.rows[0].status, game.state.value], ['applied', 8]);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.equal(slot(p, 'hg-s0'), kept);
+  tab.close();
+  const next = await p.play(p.open());
+  assert.deepEqual([next.state.value, next.locked], [8, null]);
+  assert.deepEqual((await next.turn.run(step)).rows[0].status, 'applied');
+});
+
+test('that new game is saved by itself once the chat can be read, without an AI call', async () => {
+  const p = await saved();
+  const kept = slot(p, 'hg-s0');
+  const { net, game } = opened(p, 'NETWORK');
+  await game.save.restore();
+  game.save.stopWaiting();
+  game.save.startNew();
+  game.dispatch('move', { by: 5 });
+  net.code = null;
+  await until(() => p.keys().length === 2, 'the new game to be stored');
+  assert.deepEqual([slot(p, 'hg-s0'), game.state.value], [kept, 5]);
+  assert.equal((await p.play(p.open())).state.value, 5);
+});
+
+test('turned to a chat that cannot be read, a new game there touches neither its save nor the one of the chat before', async () => {
+  const { p, game, first, second, go, net, cut } = await twoChats();
+  for (const read of reads.everything) cut(...read);
+  const kept = [slot(p, 'hg-s0'), slot(p, 'hg-s1')];
+  net.down = true;
+  await go(second);
+  assert.equal(game.save.startNew(), false);
+  assert.equal(game.save.stopWaiting(), true);
+  assert.equal(game.save.startNew(), true);
+  game.dispatch('move', { by: 5 });
+  await game.save.checkpoint();
+  net.down = false;
+  await until(() => p.keys().length === 3, 'the new game to be stored');
+  assert.deepEqual([slot(p, 'hg-s0'), slot(p, 'hg-s1')], kept);
+  await go(first);
+  assert.equal(game.state.value, 3);
+  await go(second);
+  assert.equal(game.state.value, 5);
+});
+
+for (const from of ['another chat', 'opening the card']) test(`the read does not come back at all (${from}): the player can start a new game without waiting for its end`, async () => {
+  const { p, tab, game: before, second, go } = await twoChats();
+  const kept = [slot(p, 'hg-s0'), slot(p, 'hg-s1')];
+  let game = before, page = tab, answer;
+  if (from === 'opening the card') { tab.close(); Object.assign(p.transcript, second); page = p.open(); game = createGame(definition(), page.sdk, { seed: 'seed', slots: true }); }
+  const { list } = page.sdk.history;
+  page.sdk.history.list = (...args) => new Promise((resolve) => { answer ??= () => resolve(list(...args)); });
+  if (from === 'opening the card') { void game.save.restore(); await sleep(60); } else await go(second);
+  assert.equal(game.save.startNew(), false);
+  assert.equal(game.save.stopWaiting(), true);
+  assert.equal(game.save.startNew(), true);
+  assert.equal(game.dispatch('move', { by: 5 }).ok, true);
+  // The old answer comes after all: it does not take the new game away.
+  page.sdk.history.list = list;
+  answer();
+  await until(() => p.keys().length === 3, 'the new game to be stored', 30_000);
+  assert.deepEqual([slot(p, 'hg-s0'), slot(p, 'hg-s1'), game.state.value], [...kept, 5]);
+});
+
+test('after a slot was loaded, or another game started from the menu, startNew() is not held back', async () => {
+  for (const act of [(game) => game.slots.startNew(), (game) => game.slots.load('hg-s1'), (game) => game.save.restore('hg-s0')]) {
+    const { p, tab, first } = await twoChats();
+    tab.close();
+    Object.assign(p.transcript, first);
+    const { net, game } = opened(p, 'NETWORK');
+    assert.equal(await game.save.restore(), false);
+    net.code = null;
+    await until(() => game.state.value === 3, 'the save');
+    await act(game);
+    assert.equal(game.save.startNew(), true);
+  }
+});
+
+test('all slots taken: the new game is not started where it could not be kept', async () => {
+  const p = await saved();
+  for (let i = 1; i < 10; i++) p.disk.set(`hg-s${i}`, structuredClone(p.disk.get('hg-s0')));
+  const { game } = opened(p, 'NETWORK');
+  await game.save.restore();
+  assert.deepEqual([game.save.stopWaiting(), game.save.startNew()], [false, false]);
+});
+
+test('saves without slots: there is no place of its own for a new game, so it waits', async () => {
+  const p = platform();
+  const old = p.open();
+  const before = await p.play(old, definition(), { slots: false });
+  before.save.startNew();
+  before.dispatch('move', { by: 9 });
+  await before.save.checkpoint();
+  old.close();
+  const { net, game } = opened(p, 'NETWORK', {});
+  assert.equal(await game.save.restore(), false);
+  assert.deepEqual([game.save.stopWaiting(), game.save.startNew()], [false, false]);
+  net.code = null;
+  await until(() => game.state.value === 9, 'the save');
+});
+
+test('nothing stored yet and one read fails: the game started meanwhile is kept, and what its turn cost with it', async () => {
+  const p = platform();
+  const { tab, net, game } = opened(p, 'NETWORK');
+  assert.equal(await game.save.restore(), false);
+  assert.equal(game.save.startNew(), true);
+  net.code = null;
+  assert.equal((await game.turn.run(step)).rows[0].status, 'applied');
+  game.dispatch('move', { by: 5 });
+  assert.equal((await game.save.checkpoint()).ok, true);
+  tab.close();
+  const next = await p.play(p.open());
+  assert.deepEqual([next.state.value, next.locked], [8, null]);
+});
+
+test('the list of chats is behind after a switch: that is not a chat without a save', async () => {
+  const { tab, game, first, second, go } = await twoChats();
+  const { list } = tab.sdk.archive;
+  let behind = true;
+  tab.sdk.archive.list = async () => (behind ? { items: [{ id: first.id, isCurrent: true, messageCount: 0 }] } : list());
+  const told = [];
+  game.on('save:missing', ({ unread }) => told.push(unread === true));
+  await go(second);
+  assert.deepEqual([told, game.save.startNew()], [[true], false]);
+  behind = false;
+  await until(() => game.state.value === 103, 'the second game');
+});
+
+for (const name of ['instances', 'list']) test(`the seats' records never answer (${name}): earlier() ends all the same, as unread`, async (t) => {
+  const { tab, game, go } = await twoChats();
+  await go({ id: 'third', messages: [], contexts: [], revision: '1' });
+  if (name === 'list') tab.sdk.context.instances = async () => [{ context: 'seat', instance: '', source: 'card' }];
+  tab.sdk.context[name] = () => new Promise(() => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let found = null;
+  void game.save.earlier().then((x) => { found = x; });
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  t.mock.timers.tick(25_000);
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  t.mock.timers.reset();
+  assert.equal(found, 'unread');
+});
+
+for (const [name, ask] of Object.entries({
+  'a call of one step': (game) => game.ai.call('resolve', {}),
+  narration: (game) => game.ai.narrate('turn', {}),
+})) test(`${name} is not made either before the chat of the new game is read`, async () => {
+  const p = await saved();
+  const { net, game } = opened(p, 'NETWORK');
+  await game.save.restore();
+  game.save.stopWaiting();
+  game.save.startNew();
+  const { sends } = p;
+  const said = await ask(game).catch((error) => error);
+  assert.deepEqual([p.sends, said.error ?? said.code, game.locked], [sends, 'NETWORK', null]);
+  net.code = null;
+  await ask(game);
+  assert.equal(p.sends, sends + 1);
+});
+
+for (const [group, name] of [['context', 'instances'], ['context', 'list'], ['history', 'list'], ['archive', 'list']]) test(`the platform never answers (${group}.${name}): neither a turn nor a checkpoint waits for good`, async (t) => {
+  const p = platform();
+  const [tab, game] = await p.begin();
+  const read = tab.sdk[group][name], { sends } = p;
+  let mute = true;
+  tab.sdk[group][name] = (...args) => (mute ? new Promise(() => {}) : read(...args));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const over = async (work) => {
+    let out = null;
+    void work.then((x) => { out = x; }, (error) => { out = error; });
+    for (let s = 0; s < 120 && !out; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+    return out;
+  };
+  game.dispatch('move', { by: 5 });
+  assert.notEqual(await over(game.save.checkpoint()), null, 'the checkpoint ends');
+  const turn = await over(game.turn.run(step));
+  t.mock.timers.reset();
+  // The list of chats alone is not needed: the chat's own records tell which one it is.
+  const known = group === 'archive';
+  assert.deepEqual([turn?.rows?.map((row) => [row.status, row.error, row.charged]), p.sends, game.locked],
+    known ? [[['applied', undefined, 2]], sends + 1, null] : [[['stopped', 'NETWORK', 0]], sends, null]);
+  if (known) return;
+  mute = false;
+  assert.equal((await game.turn.run(step)).rows[0].status, 'applied');
+  assert.deepEqual([game.state.value, p.sends], [11, sends + 1]);
+});
+
+test('the list of chats has never answered since the card opened: nothing waits for it for good, and the save comes once it does', async (t) => {
+  const p = await saved();
+  const { sends } = p, tab = p.open(), { list } = tab.sdk.archive;
+  let mute = true;
+  tab.sdk.archive.list = (...args) => (mute ? new Promise(() => {}) : list(...args));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const over = async (work) => {
+    let out = null;
+    void work.then((x) => { out = x; }, (error) => { out = error; });
+    for (let s = 0; s < 60 && out === null; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+    return out;
+  };
+  const game = createGame(definition(), tab.sdk, { seed: 'seed', slots: true });
+  // Which chat this is cannot be told without the list: it is not guessed, and the save is left alone.
+  const kept = JSON.stringify([...p.disk]);
+  assert.deepEqual([await over(game.save.restore()), game.save.startNew(), JSON.stringify([...p.disk]) === kept], [false, false, true]);
+  // The player starts a new game instead: its turn ends unsent.
+  assert.deepEqual([game.save.stopWaiting(), game.save.startNew()], [true, true]);
+  const turn = await over(game.turn.run(step));
+  assert.deepEqual([turn?.rows?.map((row) => [row.status, row.error, row.charged]) ?? String(turn), p.sends], [[['stopped', 'NETWORK', 0]], sends]);
+  t.mock.timers.reset();
+  mute = false;
+  assert.equal((await game.turn.run(step)).rows[0].status, 'applied');
+  assert.deepEqual([JSON.stringify([...p.disk].slice(0, 1)), p.sends], [kept, sends + 1]);
+  tab.close();
+});
+
+test('many seats on a slow line: earlier() goes on for as long as answers come', async (t) => {
+  const { tab, game, go } = await twoChats();
+  await go({ id: 'third', messages: [], contexts: [], revision: '1' });
+  let asked = 0;
+  tab.sdk.context.instances = async () => Array.from({ length: 12 }, (_, i) => ({ context: `seat${i}`, instance: '', source: 'card' }));
+  tab.sdk.context.list = async () => { asked++; await sleep(3000); return { entries: [] }; };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let found = null;
+  void game.save.earlier().then((x) => { found = x; });
+  for (let s = 0; s < 90 && !found; s++) { t.mock.timers.tick(1000); await new Promise((resolve) => { setImmediate(resolve); }); }
+  t.mock.timers.reset();
+  assert.deepEqual([found, asked >= 12], ['none', true]);
 });

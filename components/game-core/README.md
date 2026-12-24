@@ -65,7 +65,7 @@ node my-game/demo-counter.mjs
 
 When your card launches in the app, pass the provided `sdk` and your generated `assetManifest` into `createGame(definition, sdk, { assetManifest })` (see the [Harbor launch example](../../cards/harbor/launch.mjs)).
 
-Subscribe to `game.on('state:change', () => render(game.state))` to keep your screen up to date. If your game uses saves, wait until `await game.save.restore()` returns `true` before enabling input. When the player chooses to start a new run, call `game.save.startNew()` and enable input once it returns `true`. With `{ slots: true }`, that button calls `await game.slots.startNew()` instead; keep `game.save.startNew()` for the game your card starts by itself when it opens without a save.
+Subscribe to `game.on('state:change', () => render(game.state))` to keep your screen up to date. If your game uses saves, wait until `await game.save.restore()` returns `true` before enabling input. When the player chooses to start a new run, call `game.save.startNew(undefined, { replace: true })` and enable input once it returns `true`. With `{ slots: true }`, that button calls `await game.slots.startNew()` instead; keep `game.save.startNew()` for the game your card starts by itself when it opens without a save.
 
 ## API
 

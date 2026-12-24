@@ -102,7 +102,24 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   about its save then, so say neither that there is none nor that it is kept, and start no game. When a
   game of this card is stored on the device it may be this chat's: startNew() is refused then, and the
   core reads the chat again by itself after 2, 4, 8 and then every 15 seconds, until state:change
-  (reason restore) or a save:missing without unread. restore() asks at once. game.save.earlier() resolves to 'save', 'some' (earlier progress in the
+  (reason restore) or a save:missing without unread. restore() asks at once. Only a host that keeps no
+  records (HOST_DENIED, NOT_SUPPORTED) counts as read and empty; any other failure is unread, and so is
+  no answer: each read of the platform counts as failed (NETWORK) after 18 seconds, the whole restore()
+  after 20. A turn or a checkpoint that meets this ends too; the turn is unsent and can be tried again.
+  With slots, a player who does not want to wait can start a new game all the same:
+  `game.save.stopWaiting() && game.save.startNew()`. It takes a free slot and leaves every save as it is;
+  for a chat that is waited for, stopWaiting() is false when there is no free slot, or without
+  { slots: true }. It is true when there is nothing to wait for, and false while a chat that was read
+  before is restored again: that ends by itself. Call it only on the player's own press.
+  A game started before its chat was read (also on a device with no save) can be played, but nothing is
+  sent to the AI and nothing is charged until the chat can be read: turn.run() returns a retryable step
+  with charged 0 and error NETWORK. It gets its slot and is saved by itself once the chat is read.
+  A save that comes by itself after restore() had resolved to false is not started over by a card that
+  still goes by that false: the next startNew() returns false once. Anything the player does in the game,
+  a loaded slot, or startNew(seed, { replace: true }) ends this; pass replace for a New game button of
+  your own that calls save.startNew(). game.save.opened() says that the card has finished opening
+  (game-barrier's mounted() does it).
+  game.save.earlier() resolves to 'save', 'some' (earlier progress in the
   records alone), 'none', 'unread', or 'unknown' where the platform gives this card no records to
   look in; historyAvailable() is true for 'some', false for 'none' and
   null for the rest. game-barrier 1.3.0 does all of this for a card.
