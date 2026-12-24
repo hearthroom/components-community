@@ -2,30 +2,49 @@
 
 This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `official/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
 
-Because Godot's `.js` loader, `.wasm` binary, `.pck` archive, and audio worklets must come from the exact same Godot export version, this component does not bundle a `.wasm` binary; instead, you place your exported build under the card's `assets/` folder. The package includes the JavaScript lifecycle wrapper (`dist/index.mjs`), a starter launcher (`dist/templates/starter.mjs`), the GDScript plugin (`addons/hearthroom/`), and a minimal Godot 4 starter project (`templates/starter/godot/`).
+Because Godot's `.js` loader, `.wasm` binary, `.pck` archive, and audio worklets must come from the exact same Godot export version, this component does not bundle a `.wasm` binary; instead, you place your exported build under the card's `assets/` folder. The package includes the JavaScript lifecycle wrapper (`dist/index.mjs`), a starter launcher (`dist/templates/starter.mjs`), the GDScript plugin (`.author/addons/hearthroom/`), and a minimal Godot 4 starter project (`.author/templates/starter/godot/`).
 
 **When to use it**: Best when you want to build RPGs, exploration maps, tactics boards, or interactive visual scenes in the Godot 4 editor with GDScript and connect events or characters to AI turns. Only GDScript projects exported for Web with **Thread Support** turned off and the **Compatibility** renderer are supported; C# projects and multi-threaded Web exports cannot run in the card environment. If you are writing 2D or 3D visuals directly in JavaScript, use `community/engine-phaser` or `community/engine-three` for a much smaller download.
 
 ## Install and export
 
-Add the component to a game card folder:
+Game features are open only to accounts on the test list for now. The [update notes](https://sukisuki.ai/updates) will announce wider access.
+
+Use [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) v0.13.36 or later and the [Godot standard editor](https://godotengine.org/download/) 4.3 or later. In **Editor → Manage Export Templates**, install the templates for your exact version.
+
+Add the component to the card folder and copy `.author/templates/starter/godot/` outside the card folder **before** opening it in Godot.
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom auth login
+hearthroom card init my-game --language en
+hearthroom component add community/engine-godot@1.0.3 --dir my-game
+cp -R my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot godot-project
 ```
 
-This also installs `official/game-core`. Component files land under `assets/components/community/engine-godot@<version>/`. Next, export your Godot project:
+The `.author` folder is hidden in some file managers. In macOS Finder, press **Command + Shift + .** to show hidden files. On Windows PowerShell, use the copy command below instead of `cp -R`.
 
-1. Copy `addons/hearthroom/` from the component into your Godot 4.3+ project root and enable **Hearthroom Bridge** under **Project -> Project Settings -> Plugins** (this registers the `Hearthroom` Autoload).
+```powershell
+Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.0.3/.author/templates/starter/godot' 'godot-project'
+```
+
+This installs `official/game-core` too. The versioned directory contains the runtime adapter and the editor files. Only the runtime files enter the card's asset manifest.
+
+If you opened the installed copy and `component update` reports untracked files such as `.godot/`, move the whole installed version directory outside the card folder to preserve your work. Run `hearthroom component restore my-game` to restore the verified copy, then update. Continue editing your separate Godot project.
+
+[Set up the Lantern Pier card](STARTER-CARD.md) (English) in the empty card folder before exporting. The guide creates the game declaration, asset keys, launcher, and AI context.
+
+1. For a project you already have, copy `.author/addons/hearthroom/` from the installed component to your project's `addons/hearthroom/`. In **Project → Project Settings → Plugins**, enable **Hearthroom Bridge** to register the `Hearthroom` Autoload.
 2. Set the renderer to **Compatibility** (`gl_compatibility`) in Project Settings and turn on **ETC2/ASTC** VRAM texture compression to keep memory usage low on mobile browsers and Safari.
 3. Add a **Web** export preset with **Thread Support** turned off (`variant/thread_support=false`), export as `game.html`, and place the generated `game.js`, `game.wasm`, `game.pck` (plus `game.audio.worklet.js` and `game.audio.position.worklet.js` when emitted) into your card's `assets/godot/` folder.
-4. Refresh the card's asset manifest:
+4. Before pushing, refresh and check the card:
 
 ```sh
 hearthroom media manifest my-game
+hearthroom game check my-game
+hearthroom card check my-game
 ```
 
-Both the media library (`library`) and GitHub hosting (`github`) accept `.js`, `.wasm`, and `.pck` files up to 100 MiB per file. Because an uncompressed Godot `.wasm` binary is around 30 MiB, `github` hosting in `card.json` is recommended for larger builds so they do not consume your 2 GiB media library quota. Give `dist/index.mjs` a short key (such as `engine/godot`) in your asset manifest so future component upgrades require no code changes.
+Both the media library (`library`) and GitHub hosting (`github`) accept `.js`, `.wasm`, and `.pck` files up to 100 MiB per file. Because an uncompressed Godot `.wasm` binary is around 30 MiB, `github` hosting in `card.json` is recommended for larger builds so they do not consume your 2 GiB media library quota. The starter uses the keys generated by the CLI. If you write your own launcher, you can assign a short key such as `engine/godot` to `dist/index.mjs`.
 
 ## Minimal example
 
@@ -55,7 +74,7 @@ await adapter.mount(sdk.stage.el(), game);
 
 `url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `official/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
 
-Godot scene script (GDScript; see `templates/starter/godot/main.gd` for a complete runnable scene):
+Godot scene script (GDScript; see `.author/templates/starter/godot/main.gd` for a complete runnable scene):
 
 ```gdscript
 extends Control

@@ -1,6 +1,6 @@
 {
   "id": "community/engine-godot",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "kind": "engine-adapter",
   "engine": "godot",
   "license": "MIT",
@@ -35,6 +35,66 @@
   },
   "entry": "dist/index.mjs",
   "files": [
+    {
+      "path": ".author/addons/hearthroom/hearthroom_bridge.gd",
+      "bytes": 7786,
+      "sha256": "314fd1404ca48118e4fe95faffa77fd44f962131b406c84dd1294620d78fedc5",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/addons/hearthroom/plugin.cfg",
+      "bytes": 202,
+      "sha256": "cd84d9e889c938d3553c7d43bed4304f43c3e60e5fa0ef26b98ca64cdffb0657",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/addons/hearthroom/plugin.gd",
+      "bytes": 419,
+      "sha256": "44d1da714d7baaac6182eb79af6d6a45a8c5541a9031331ce43663e66a838430",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/hearthroom_bridge.gd",
+      "bytes": 7786,
+      "sha256": "314fd1404ca48118e4fe95faffa77fd44f962131b406c84dd1294620d78fedc5",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/plugin.cfg",
+      "bytes": 202,
+      "sha256": "cd84d9e889c938d3553c7d43bed4304f43c3e60e5fa0ef26b98ca64cdffb0657",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/plugin.gd",
+      "bytes": 419,
+      "sha256": "44d1da714d7baaac6182eb79af6d6a45a8c5541a9031331ce43663e66a838430",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/export_presets.cfg",
+      "bytes": 715,
+      "sha256": "9cd164a919d7ac3ab1ce5ac9a59f8924ac7f2836e7a4c2ec0cef8157f05c8e3b",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/main.gd",
+      "bytes": 4606,
+      "sha256": "0c938c42da20508fc405903f5027406a1130fa5588494b2ad2c1fbe58832b78d",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/main.tscn",
+      "bytes": 275,
+      "sha256": "ac167bb92adbfb94de91e1011dd715e0d2bb4ccb1fc05486f04e33a6ac5438ca",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/project.godot",
+      "bytes": 742,
+      "sha256": "59c59b845cd9993476796ade0b74a86fdda8814b058ca7cc79967331150aa6cc",
+      "license": "MIT"
+    },
     {
       "path": "dist/index.mjs",
       "bytes": 15492,
