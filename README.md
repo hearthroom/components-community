@@ -2,7 +2,7 @@
 
 # Hearthroom Community Components
 
-Ready-made parts for character cards that are also games, on [Hearthroom](https://sukisuki.ai): save slots, dice, touch controls, sound effects, a status bar for AI turns, 2D and 3D engines. Each part is a **component**: a folder of code with a guide, a version number and an open licence. You add it to your card instead of writing that part yourself.
+Ready-made parts for cards of every kind on [Hearthroom](https://sukisuki.ai), from chat cards to full games: dice rolls and character sheets in the chat, line-by-line dialogue boxes, character art and scene changes, sound effects, saves, and 2D and 3D game engines. Each part is a **component**: a folder of code with a guide, a version number and an open licence. You add it to your card instead of writing that part yourself.
 
 The community and the authors maintain these components and decide what goes in and how it works. Hearthroom provides the platform they are published on.
 
