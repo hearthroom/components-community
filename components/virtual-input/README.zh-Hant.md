@@ -30,7 +30,7 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-出現 `Cannot read properties of undefined (reading 'url')`，或開場白露出 `⟦hearthroom-game-launch⟧`，就是素材清單還沒更新。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
+出現 `Cannot read properties of undefined (reading 'url')`，就是素材清單還沒更新。開場白露出 `⟦hearthroom-game-launch⟧` 時，先看 `rules.json` 有沒有 `game-launch` 那條，再更新素材清單。檢查現有的卡片用 `hearthroom card check`；`game check` 只適用 `game init` 建的卡。
 
 還沒有 `hearthroom` 指令的話，見[安裝說明](https://cli.hearthroom.club/zh-Hant/)。
 

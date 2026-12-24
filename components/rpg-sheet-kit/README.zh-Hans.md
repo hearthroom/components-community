@@ -2,7 +2,7 @@
 
 给文字冒险卡加上角色面板：数值、背包与装备、人物关系、任务与倒数。玩家按道具上的按钮，对应的行动文字会填进聊天输入框，要不要发送由玩家决定。
 
-它也能检查 AI 提出的变更，例如捡到道具或好感上升，合理的才记进面板。它不会存档，刷新就回到初始值；要保存请看常见问题。
+它也能检查 AI 提出的变更，例如捡到道具或好感上升，合理的才记进面板。它自己不会存档：刷新后，AI 的变更可以按对话重新算出来（见“让 AI 更新面板”），其他变动会回到初始值；要保存请看常见问题。
 
 **什么时候用**：需要记道具、数值、好感或任务的文字冒险与跑团卡。要让面板跟着回溯和分支一起变，搭配 `community/chat-state-sync`。没有这些数据要记的卡不需要它。
 
@@ -32,7 +32,7 @@ hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-出现 `Cannot read properties of undefined (reading 'url')`，或开场白露出 `⟦hearthroom-game-launch⟧`，就是素材清单还没更新。检查现有的卡片用 `hearthroom card check`；`game check` 只适用于 `game init` 建的卡。
+出现 `Cannot read properties of undefined (reading 'url')`，就是素材清单还没更新。开场白露出 `⟦hearthroom-game-launch⟧` 时，先看 `rules.json` 有没有 `game-launch` 那条，再更新素材清单。检查现有的卡片用 `hearthroom card check`；`game check` 只适用于 `game init` 建的卡。
 
 还没有 `hearthroom` 命令的话，见[安装说明](https://cli.hearthroom.club/zh-Hans/)。
 
@@ -234,7 +234,7 @@ sdk.on('message:done', (message) => {
 }
 ```
 
-想在本机预览试：新建 `my-game/preview/game-replies.json`，内容写 `{ "main": "…" }`，把上面那条回复放进引号里（换行写成 `\n`，双引号写成 `\"`），再到浏览器控制台执行 `sdk.message.send('开门')`。本机预览不会重发旧消息，刷新后面板会回到初始值。
+想在本机预览试：新建 `my-game/preview/game-replies.json`，内容写 `{ "main": "…" }`，把第 2 步那条回复放进引号里（换行写成 `\n`，双引号写成 `\"`），再到浏览器控制台执行 `sdk.message.send('开门')`。本机预览不会重发旧消息，刷新后面板会回到初始值。
 
 也可以改用卡片工具，AI 不容易写错格式：用 `buildSheetToolSchema(sheet, { maxOps: 16 })` 生成定义，放进 `card.json` 的 `tools`，发送消息时指定 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`，收到后读 `message.toolCall.args.ops`。
 

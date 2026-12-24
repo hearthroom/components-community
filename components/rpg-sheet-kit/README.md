@@ -2,7 +2,7 @@
 
 Adds a character panel to text adventure cards: stats, inventory and gear, relationships, quests and countdowns. When the player presses a button on an item, the matching action text goes into the chat input box, and the player decides whether to send it.
 
-It can also check changes the AI proposes, such as picking up an item or gaining affection, and records only the reasonable ones. It does not save anything, so a reload brings back the starting values. To keep progress, see the FAQ.
+It can also check changes the AI proposes, such as picking up an item or gaining affection, and records only the reasonable ones. It does not save anything itself. After a reload, changes from the AI can be worked out again from the chat (see “Letting the AI update the panel”); everything else returns to its starting value. To keep progress, see the FAQ.
 
 **When to use it**: Text adventure and tabletop-style cards that track items, stats, affection or quests. To make the panel follow rewinds and branches, pair it with `community/chat-state-sync`. A card with none of this to track does not need it.
 
@@ -25,14 +25,14 @@ Then connect three files. You do this once per card, not once per component.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
 3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
-When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
+When the files are in place, refresh the asset list and open the preview. Do this again whenever you add, change or remove a file under `assets/`:
 
 ```sh
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
+The error `Cannot read properties of undefined (reading 'url')` means the asset list has not been refreshed. If the opening shows `⟦hearthroom-game-launch⟧`, first make sure `rules.json` has the `game-launch` rule, then refresh the asset list. Check an existing card with `hearthroom card check`; `game check` is only for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 
@@ -234,7 +234,7 @@ The same reply can arrive more than once, so `applied` keeps it from being count
 }
 ```
 
-To try it in the local preview, create `my-game/preview/game-replies.json` containing `{ "main": "…" }`, put the reply above inside the quotation marks (write line breaks as `\n` and double quotes as `\"`), then run `sdk.message.send('Open the door')` in the browser console. The local preview does not send old messages again, so the panel returns to its initial values when you reload.
+To try it in the local preview, create `my-game/preview/game-replies.json` containing `{ "main": "…" }`, put the reply from step 2 inside the quotation marks (write line breaks as `\n` and double quotes as `\"`), then run `sdk.message.send('Open the door')` in the browser console. The local preview does not send old messages again, so the panel returns to its initial values when you reload.
 
 You can also use a card tool, which makes the AI less likely to get the format wrong: build the definition with `buildSheetToolSchema(sheet, { maxOps: 16 })`, put it in `tools` in `card.json`, name it when you send a message with `sdk.message.send(text, { tool: 'update_rpg_sheet' })`, and read `message.toolCall.args.ops` from the result.
 

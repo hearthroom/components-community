@@ -25,14 +25,14 @@ hearthroom media manifest my-game
 2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
 3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
 
-파일을 모두 넣었으면 소재 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꿨을 때도 다시 해야 해요.
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
 
 ```sh
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-`Cannot read properties of undefined (reading 'url')` 오류가 나오거나 도입부에 `⟦hearthroom-game-launch⟧`가 보이면 소재 목록을 아직 갱신하지 않은 거예요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
 
 아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 

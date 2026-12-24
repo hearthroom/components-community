@@ -28,14 +28,14 @@ Then connect three files. You do this once per card, not once per component.
 2. `welcome.md`: add a line with `⟦hearthroom-game-launch⟧`. Players do not see it. Add it to each alternate opening too.
 3. `assets/game/main.mjs`: your code, written like the minimal example. If the example also has files in `contexts/` or a tool for `card.json`, add those too.
 
-When the files are in place, and each time you add or change one under `assets/`, refresh the asset list and open the preview:
+When the files are in place, refresh the asset list and open the preview. Do this again whenever you add, change or remove a file under `assets/`:
 
 ```sh
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-If you see `Cannot read properties of undefined (reading 'url')`, or the greeting shows `⟦hearthroom-game-launch⟧`, the asset list has not been refreshed. Check an existing card with `hearthroom card check`; `game check` is for cards made with `game init`.
+The error `Cannot read properties of undefined (reading 'url')` means the asset list has not been refreshed. If the opening shows `⟦hearthroom-game-launch⟧`, first make sure `rules.json` has the `game-launch` rule, then refresh the asset list. Check an existing card with `hearthroom card check`; `game check` is only for cards made with `game init`.
 
 New to the `hearthroom` command? See the [install guide](https://cli.hearthroom.club/guides/install/).
 

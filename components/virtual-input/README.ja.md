@@ -23,14 +23,14 @@ hearthroom media manifest my-game
 2. `welcome.md`：`⟦hearthroom-game-launch⟧` を 1 行加えます。プレイヤーには見えません。別の書き出しがあるときは、それぞれに加えます。
 3. `assets/game/main.mjs`：自分のコードを置きます。書き方は最小サンプルと同じです。サンプルに `contexts/` のファイルや `card.json` のツールがあれば、それも加えます。
 
-3 つのファイルを置いたら、素材一覧を更新してプレビューを開きます。`assets/` のファイルを足したり変えたりしたときも、同じ手順を行います。
+3 つのファイルを置いたら、素材リストを更新してプレビューを開きます。`assets/` のファイルを追加、変更、削除したときも、同じ手順をやり直します。
 
 ```sh
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-`Cannot read properties of undefined (reading 'url')` と出たり、書き出しに `⟦hearthroom-game-launch⟧` が見えたりするときは、素材一覧がまだ更新されていません。既存のカードの確認には `hearthroom card check` を使います。`game check` は `game init` で作ったカード用です。
+`Cannot read properties of undefined (reading 'url')` と出るときは、素材リストがまだ更新されていません。書き出しに `⟦hearthroom-game-launch⟧` が見えるときは、`rules.json` に `game-launch` のルールがあるかを確かめてから、素材リストを更新します。既存のカードの確認には `hearthroom card check` を使います。`game check` が使えるのは `game init` で作ったカードだけです。
 
 `hearthroom` コマンドがまだない場合は、[インストール方法](https://cli.hearthroom.club/ja/)を見てください。
 

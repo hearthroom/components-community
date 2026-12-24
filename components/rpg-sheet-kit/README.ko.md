@@ -2,7 +2,7 @@
 
 텍스트 모험 카드에 능력치, 가방과 장비, 인물 관계, 임무, 카운트다운을 담은 캐릭터 패널을 붙여요. 플레이어가 아이템의 버튼을 누르면 알맞은 행동 문장이 채팅 입력창에 들어가고, 보낼지는 플레이어가 정해요.
 
-아이템 획득이나 호감도 상승처럼 AI가 제안한 변경을 검사해서 말이 되는 것만 패널에 기록할 수도 있어요. 저장은 하지 않아서 새로고침하면 처음 값으로 돌아가요. 보관하는 방법은 자주 묻는 질문을 보세요.
+아이템 획득이나 호감도 상승처럼 AI가 제안한 변경을 검사해서 말이 되는 것만 패널에 기록할 수도 있어요. 스스로 저장하지는 않아요. 새로고침하면 AI가 바꾼 내용은 대화를 바탕으로 다시 계산할 수 있지만(‘AI가 패널을 갱신하게 하기’ 참고), 나머지는 처음 값으로 돌아가요. 보관하는 방법은 자주 묻는 질문을 보세요.
 
 **언제 쓰나요**: 아이템, 능력치, 호감도, 임무를 기록하는 텍스트 모험이나 TRPG 카드에 알맞아요. 되돌리기와 분기에 맞춰 패널도 바뀌게 하려면 `community/chat-state-sync`와 함께 쓰세요. 이런 정보를 기록할 일이 없는 카드에는 필요 없어요.
 
@@ -25,14 +25,14 @@ hearthroom media manifest my-game
 2. `welcome.md`: `⟦hearthroom-game-launch⟧` 한 줄을 추가하세요. 플레이어에게는 보이지 않아요. 대체 도입부가 있으면 각각 추가하세요.
 3. `assets/game/main.mjs`: 여러분의 코드를 넣으세요. 작성 방법은 최소 예제와 같아요. 예제에 `contexts/` 파일이나 `card.json`의 도구가 있으면 함께 넣으세요.
 
-파일을 모두 넣었으면 소재 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꿨을 때도 다시 해야 해요.
+파일을 모두 넣었으면 에셋 목록을 갱신하고 미리보기를 여세요. `assets/` 안의 파일을 추가하거나 바꾸거나 삭제했을 때도 다시 해야 해요.
 
 ```sh
 hearthroom media manifest my-game
 hearthroom game preview my-game --serve
 ```
 
-`Cannot read properties of undefined (reading 'url')` 오류가 나오거나 도입부에 `⟦hearthroom-game-launch⟧`가 보이면 소재 목록을 아직 갱신하지 않은 거예요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
+`Cannot read properties of undefined (reading 'url')` 오류가 나오면 에셋 목록을 아직 갱신하지 않은 거예요. 도입부에 `⟦hearthroom-game-launch⟧` 문구가 보이면 `rules.json`에 `game-launch` 규칙이 있는지 먼저 확인하고 에셋 목록을 갱신하세요. 기존 카드는 `hearthroom card check`로 검사하세요. `game check`는 `game init`으로 만든 카드에만 써요.
 
 아직 `hearthroom` 명령이 없다면 [설치 안내](https://cli.hearthroom.club/ko/)를 보세요.
 
@@ -234,9 +234,9 @@ sdk.on('message:done', (message) => {
 }
 ```
 
-내 컴퓨터의 미리보기에서 시험하려면 `my-game/preview/game-replies.json` 파일을 만들고 내용을 `{ "main": "…" }`로 쓰세요. 위의 답변을 따옴표 안에 넣은 다음(줄바꿈은 `\n`, 큰따옴표는 `\"`로 써요) 브라우저 콘솔에서 `sdk.message.send('문 열기')`를 실행하세요. 내 컴퓨터의 미리보기는 지난 메시지를 다시 보내지 않아서, 새로 고치면 패널이 처음 값으로 돌아가요.
+내 컴퓨터의 미리보기에서 시험하려면 `my-game/preview/game-replies.json` 파일을 만들고 내용을 `{ "main": "…" }` 형태로 쓰세요. 2단계의 답변을 따옴표 안에 넣은 다음(줄바꿈은 `\n`, 큰따옴표는 `\"` 표기로 써요) 브라우저 콘솔에서 `sdk.message.send('문 열기')` 명령을 실행하세요. 내 컴퓨터의 미리보기는 지난 메시지를 다시 보내지 않아서, 새로고침하면 패널이 처음 값으로 돌아가요.
 
-카드 도구를 쓸 수도 있어요. 이러면 AI가 형식을 틀릴 일이 줄어요. `buildSheetToolSchema(sheet, { maxOps: 16 })`로 정의를 만들어 `card.json`의 `tools`에 넣고, 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 지정한 뒤, 받은 `message.toolCall.args.ops`를 읽으세요.
+카드 도구를 쓸 수도 있어요. 이러면 AI가 형식을 틀릴 일이 줄어요. `buildSheetToolSchema(sheet, { maxOps: 16 })` 호출로 정의를 만들어 `card.json`의 `tools`에 넣고, 메시지를 보낼 때 `sdk.message.send(text, { tool: 'update_rpg_sheet' })`처럼 지정한 뒤, 받은 `message.toolCall.args.ops`를 읽으세요.
 
 | 함수 | 설명 |
 |---|---|
