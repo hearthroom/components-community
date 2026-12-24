@@ -31,7 +31,9 @@ Works consulted for facts only; no map image, text or outline was copied from th
 
 ## Cities
 
-The notes below are kept in Chinese, the language they were compiled in. Population figures are estimates used to choose and rank cities. A dash means no published source is recorded yet; corrections are welcome.
+The notes below are kept in Chinese, the language they were compiled in. Population figures are estimates used to choose and rank cities. A dash means no published source is recorded yet.
+
+These notes were put together for a game. They have not been checked one by one against the works they name, so verify them yourself before citing them. Corrections are welcome.
 
 | ID | Name | Source |
 |---|---|---|
