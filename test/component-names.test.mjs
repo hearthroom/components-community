@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 
 // The rules are explained in AGENTS.md, "Names and summaries".
 const LONGEST = { 'zh-Hant': 14, 'zh-Hans': 14, ja: 16, ko: 16, en: 32 }
+const VAGUE = new Set(['util', 'utils', 'common', 'misc', 'helper', 'helpers', 'shared', 'stuff'])
 const GUIDE = 'See "Names and summaries" in AGENTS.md.'
 const root = new URL('../components/', import.meta.url)
 
@@ -15,6 +16,7 @@ export function problems(list) {
   const found = [], seen = new Map()
   for (const { name, manifest } of list) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) found.push(`${name}: use lowercase words joined by single hyphens`)
+    for (const word of name.split('-')) if (VAGUE.has(word)) found.push(`${name}: "${word}" fits any component, say what this one does`)
     for (const [language, title] of Object.entries(manifest.title ?? {})) {
       const at = `${name} title.${language} "${title}"`
       const length = [...title].length, longest = LONGEST[language]
@@ -38,6 +40,7 @@ test('component names and titles follow the naming rules', () => {
 test('the naming check reports each kind of mistake', () => {
   const bad = (name, title) => problems([{ name, manifest: { title } }])
   assert.match(bad('Dice_Kit', { en: 'Dice' })[0], /lowercase words/)
+  assert.match(bad('dice-utils', { en: 'Dice' })[0], /fits any component/)
   assert.match(bad('dice-kit', { 'zh-Hant': '一'.repeat(15) })[0], /at most 14/)
   assert.match(bad('dice-kit', { en: 'x'.repeat(33) })[0], /at most 32/)
   assert.match(bad('dice-kit', { en: 'Dice checks.' })[0], /closing punctuation/)

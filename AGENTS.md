@@ -71,11 +71,17 @@ components/<name>/
 
 Authors choose components from a list, so the name has to say what they get. `npm test` checks the items marked *(checked)*.
 
+**The test for any name**: could an author who has never seen your code say what the component does, from the name alone? This is the rule behind Go's [package names](https://go.dev/blog/package-names) and the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#Naming), and it applies here to both the ID and the title.
+
 **`<name>` in the ID**
 
-- Lowercase words joined by hyphens, starting and ending with a letter or digit *(checked)*. Name the thing, not the project or the author: `particle-fx`, `chat-check-roll`.
+- Lowercase words joined by hyphens, starting and ending with a letter or digit *(checked)*. Use plain nouns for what it provides: `particle-fx`, `virtual-input`, `wait-stage`.
+- Prefer a clear name to a short one. Abbreviate only what most game authors already know, such as `rpg`, `fx` or `sfx`; never drop letters from a word.
+- Do not use words that fit any component: `util`, `utils`, `common`, `misc`, `helper`, `helpers`, `shared`, `stuff` *(checked)*. If nothing more precise fits, the component probably does too many things; split it.
+- `-ui` and `-kit` say how it is built, not what it is. Name the screen or the job instead.
+- Do not repeat what the path already says: no `community-`, `hearthroom-`, `component` or `game-component`.
 - Components that belong together share the first word: `engine-phaser`, `engine-three`, `engine-godot`.
-- An ID cannot change after it is published. Decide it before the first pull request.
+- An ID cannot change after it is published. Decide it before the first pull request. Components already published keep the IDs they have.
 
 **`title`**
 
@@ -95,6 +101,8 @@ Authors choose components from a list, so the name has to say what they get. `np
 | 高效能粒子特效渲染解決方案 | 2D 粒子特效 | Says what it is, without the pitch |
 | Dice rolling, checks, and result display | Dice checks | Features go in the summary |
 | `sfx-synth` 音效工具 v2 | 音效合成器 | The ID and version are already shown |
+| `common-ui`, `game-utils` | `wait-stage`, `particle-fx` | Says which screen, which job |
+| `ptcl-fx` | `particle-fx` | Nobody searches for dropped letters |
 
 ## 3. README and Screenshot Standard (`engine-phaser` Style)
 
