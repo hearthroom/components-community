@@ -39,6 +39,7 @@ A correction to a README, a guide or a test can be merged without a new version.
 - **License**: Use `MIT`, `Apache-2.0`, `BSD-2-Clause`, or `BSD-3-Clause` for the component and every bundled file. Credit bundled third-party files in `files[].license` and root `NOTICE`.
 - **Dependencies**: Use other components only when they help. `game-core` saves you work on saves, turns and AI calls, but nothing here has to use it, and you may publish a different core or engine. If you do use it, prefer `official/game-core` unless you need something only `community/game-core` has. Every dependency must already be published in `official` or `community`.
 - **Self-contained & respectful**: No external network requests or remote code loading, and never include another author's private card content, Lorebooks, prompts, or unlicensed media.
+- **Names**: Give it a short noun phrase as a title, such as "Dice checks", and share the same words with related components. See [Names and summaries](AGENTS.md#names-and-summaries); the tests check length and duplicates.
 - **Documentation & tests**: Follow the `engine-phaser` README format (intro, when to use, 16:9 WebP screenshot + italic caption, Install, Minimal example, API, FAQ), provide `AGENTS.md`, and add automated tests under `components/<name>/test/*.test.mjs`.
 
 ## Submitting
