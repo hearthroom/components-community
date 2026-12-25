@@ -56,7 +56,7 @@ components/<name>/
 - `engine`: `"phaser"` | `"three"` | `"godot"` | `"dom"` | `"none"`
 - `license`: one of the 4 allowed SPDX IDs
 - `authors`: non-empty unique array of author names
-- `title`, `summary`: localized objects containing at least `zh-Hant` and `en` (adding `zh-Hans`, `ja`, `ko` is recommended)
+- `title`, `summary`: localized objects containing at least `zh-Hant` and `en` (adding `zh-Hans`, `ja`, `ko` is recommended). Follow [Names and summaries](#names-and-summaries)
 - `keywords`: optional array (≤ 20 items, ≤ 40 chars each) so agents can find it via `hearthroom component search`
 - `rating`: `"G"` | `"P"` | `"PG12"` | `"PG15"` | `"R"` matching actual content and screenshots
 - `cover`: e.g. `"media/cover.webp"`; `screenshots`: e.g. `["media/preview.webp"]` (headless libraries may use `["media/cover.webp"]`)
@@ -66,6 +66,35 @@ components/<name>/
 - `provides`: `{ "commands": [], "events": [], "contexts": [], "tools": [], "variables": null }`
 - `saveVersion`: positive integer (`1` by default; increment when save format changes)
 - `agentGuide`: `"AGENTS.md"`
+
+### Names and summaries
+
+Authors choose components from a list, so the name has to say what they get. `npm test` checks the items marked *(checked)*.
+
+**`<name>` in the ID**
+
+- Lowercase words joined by hyphens, starting and ending with a letter or digit *(checked)*. Name the thing, not the project or the author: `particle-fx`, `chat-check-roll`.
+- Components that belong together share the first word: `engine-phaser`, `engine-three`, `engine-godot`.
+- An ID cannot change after it is published. Decide it before the first pull request.
+
+**`title`**
+
+- A short noun phrase for what the author gets: 「擲骰檢定」 *Dice checks*, 「遊戲頂欄」 *Game top bar*. Not a sentence, a slogan or a list of features.
+- At most 14 characters in `zh-Hant` and `zh-Hans`, 16 in `ja` and `ko`, and 32 in `en` *(checked)*. Two things joined by "and" is the most a title should carry.
+- No ID, version number or closing punctuation *(checked)*. No two components share a title in the same language *(checked)*.
+- Use one word for one thing across related components and all their files. Look at the titles already in the catalog and use the word they use.
+- Each language gets the name an author there would search for, not a word-for-word translation. The H1 of each README matches the title in that language.
+
+**`summary`**
+
+- One or two sentences on what the author can do with it. Leave out function names, option names and how it works inside; those belong in the README and `AGENTS.md`.
+- Put other words people search for in `keywords`, in every language you support, rather than in the title.
+
+| Avoid | Prefer | Why |
+|---|---|---|
+| 高效能粒子特效渲染解決方案 | 2D 粒子特效 | Says what it is, without the pitch |
+| Dice rolling, checks, and result display | Dice checks | Features go in the summary |
+| `sfx-synth` 音效工具 v2 | 音效合成器 | The ID and version are already shown |
 
 ## 3. README and Screenshot Standard (`engine-phaser` Style)
 
