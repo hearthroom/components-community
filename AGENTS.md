@@ -85,6 +85,7 @@ Authors choose components from a list, so the name has to say what they get. `np
 
 **`title`**
 
+- The title has to pass the same test as the ID: an author who reads only the title can say what the component does. Name the job, not just the topic: 「擲骰檢定」 rather than 「骰子」.
 - A short noun phrase for what the author gets: 「擲骰檢定」 *Dice checks*, 「遊戲頂欄」 *Game top bar*. Not a sentence, a slogan or a list of features.
 - At most 14 characters in `zh-Hant` and `zh-Hans`, 16 in `ja` and `ko`, and 32 in `en` *(checked)*. Two things joined by "and" is the most a title should carry.
 - No ID, version number or closing punctuation *(checked)*. No two components share a title in the same language *(checked)*.
@@ -102,6 +103,7 @@ Authors choose components from a list, so the name has to say what they get. `np
 | Dice rolling, checks, and result display | Dice checks | Features go in the summary |
 | `sfx-synth` 音效工具 v2 | 音效合成器 | The ID and version are already shown |
 | `common-ui`, `game-utils` | `wait-stage`, `particle-fx` | Says which screen, which job |
+| 骰子 | 擲骰檢定 | A topic does not say what the component does |
 | `ptcl-fx` | `particle-fx` | Nobody searches for dropped letters |
 
 ## 3. README and Screenshot Standard (`engine-phaser` Style)
