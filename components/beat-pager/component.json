@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 24471,
-      "sha256": "733a787f8bfaee694159b516c49bef1db536e0ede59c00777af03a12cd7094cb",
+      "bytes": 25174,
+      "sha256": "87cf3c1f15ee5dd6be804d94807e4af23adae726022b2b6c79900b9a522f7c46",
       "license": "MIT"
     }
   ],
@@ -62,5 +62,5 @@
     "zh-Hans": "逐句对话框",
     "zh-Hant": "逐句對話框"
   },
-  "version": "1.0.3"
+  "version": "1.0.4"
 }

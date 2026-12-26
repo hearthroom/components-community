@@ -225,3 +225,65 @@ test('parseBeatScript parses Chinese zero day numbers and avoids prose-verb colo
   assert.equal(res.beats[1].knownSpeaker, false);
   assert.equal(res.beats[1].text, '快跑！');
 });
+
+test('long English and Korean narration breaks at full stops', () => {
+  for (const sentences of [
+    [
+      'The last train left the station just before the rain began.',
+      'Only a small group of passengers stayed behind to wait for the morning bus.',
+    ],
+    [
+      '마지막 기차가 역을 떠나고 나서야 조용하던 승강장 위로 조금씩 빗방울이 떨어지기 시작했다.',
+      '기차를 놓친 사람들은 비를 피해 대합실 안으로 들어가 첫 버스가 올 때까지 함께 기다리기로 했다.',
+      '창밖으로 동이 트고 멀리에서 버스 한 대가 천천히 역을 향해 다가왔다.',
+    ],
+  ]) {
+    const text = sentences.join(' ');
+    assert.deepEqual(parseBeatScript(text).beats.map(b => b.text), sentences);
+    assert.deepEqual(parseBeatScript(text + '\nunfinished', { complete: false }).beats.map(b => b.text), sentences);
+  }
+});
+
+test('a period inside a name, abbreviation, number, URL, quote or ellipsis is not a page break', () => {
+  const next = 'The next message arrived just as the lights went out.';
+  for (const phrase of [
+    'Mr. Smith and Dr. J. Lee',
+    'Prof. Kim at the U.S. embassy',
+    'some examples, e.g. a book or a pen',
+    'a distance of 3.5 miles',
+    'https://docs.example.org/v1.2/index.html?q=3.5',
+    '(https://docs.example.org/v1.2/index.html?q=3.5)',
+    'example.org/help?topic=3.5',
+    'the words “Stop. Stay here.” on the wall',
+    'a pause... then silence',
+  ]) {
+    const line = 'The first entry in the notebook mentioned ' + phrase + ' before the storm.';
+    assert.deepEqual(splitLongProse(line + ' ' + next), [line, next], phrase);
+  }
+});
+
+test('a short tail keeps its separator and CJK sentence boundaries stay intact', () => {
+  const line = 'The first day of the expedition passed without incident.';
+  const tail = 'All clear.';
+  assert.deepEqual(splitLongProse(line + ' ' + tail, 50), [line + ' ' + tail]);
+  assert.deepEqual(splitLongProse('A quiet morning. A chilly night.'), ['A quiet morning. A chilly night.']);
+  for (const sentence of ['大雨停了之後，車站門口終於出現了一輛公車。', '雨が止んだ頃、ようやく駅前にバスが到着した。']) {
+    assert.deepEqual(splitLongProse(sentence.repeat(2), 32), [sentence, sentence]);
+    assert.deepEqual(splitLongProse(sentence + ' 嗯。', 18), [sentence + '嗯。']);
+  }
+});
+
+test('a contraction ends a sentence, but a date, spaced ellipsis and link stay together', () => {
+  const next = 'The train was late.';
+  for (const line of [
+    'I knew that he couldn’t.',
+    "The inspector had already said no.",
+    "We took the train from platform No. 12 at dawn.",
+    "I knew that he couldn't.",
+    'We will meet on Jan. 12 at the station.',
+    'I thought he was . . . still at the station.',
+    'Look at the map [here](https://e.org/map?q=1) before you go.',
+  ]) {
+    assert.deepEqual(splitLongProse(line + ' ' + next, 32), [line, next], line);
+  }
+});

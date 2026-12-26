@@ -127,6 +127,21 @@ export function splitSpeechBody(body, openQuote = '「') {
   return { line: s, tail: '' };
 }
 
+// A space distinguishes sentence stops from decimal points and dots inside links.
+// Keep titles, initials, dotted short forms and ellipses with the following words.
+const SHORT_FORM_RE = /^(?:[a-z]|(?:[a-z]\.)+[a-z]|mr|mrs|ms|dr|prof|sr|jr|st|rev|gen|capt|sgt|lt|col|vs|etc|fig|vol|dept|inc|ltd|approx|ph\.d)$/i;
+const BEFORE_NUMBER_RE = /^(?:no|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)$/i;
+const URL_START_RE = /(?:^|[([<])(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:]|$))/i;
+
+function isFullStop(text, start, i) {
+  if (text[i + 1] && !/\s/.test(text[i + 1])) return false;
+  if (start === i || /^\s+\./.test(text.slice(i + 1))) return false;
+  if (/[.\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text[i - 1])) return false;
+  const word = text.slice(start, i).replace(/^[([“‘]+/, '');
+  if (BEFORE_NUMBER_RE.test(word) && /^\s+\d/.test(text.slice(i + 1))) return false;
+  return !SHORT_FORM_RE.test(word);
+}
+
 /**
  * Splits overly long narration paragraphs at sentence boundaries outside quotes.
  * Short tails (< 14 chars) merge back into the previous beat.
@@ -139,6 +154,8 @@ export function splitLongProse(text, maxLength = 110) {
   let cur = '';
   let depth = 0;
   let inAsciiQuote = false;
+  let wordStart = 0;
+  let inUrl;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     cur += c;
@@ -146,11 +163,17 @@ export function splitLongProse(text, maxLength = 110) {
     else if ((c === '」' || c === '』' || c === '”') && depth > 0) depth--;
     else if (c === '"') inAsciiQuote = !inAsciiQuote;
 
+    if (/\s/.test(c)) { wordStart = i + 1; inUrl = undefined; }
     const next = s[i + 1] || '';
+    // A URL's query or path can also contain a question or exclamation mark.
+    if ((c === '?' || c === '!') && /\S/.test(next)) {
+      inUrl ??= URL_START_RE.test(s.slice(wordStart, i));
+      if (inUrl) continue;
+    }
     if (
       depth === 0 &&
       !inAsciiQuote &&
-      /[。！？!?]/.test(c) &&
+      (/[。！？!?]/.test(c) || (c === '.' && isFullStop(s, wordStart, i))) &&
       !/[」』”"）)。！？!?…]/.test(next) &&
       cur.length >= minChunk
     ) {
@@ -160,8 +183,10 @@ export function splitLongProse(text, maxLength = 110) {
   }
   const rest = cur.trim();
   if (rest) {
-    if (out.length && rest.length < 14) out[out.length - 1] += rest;
-    else out.push(rest);
+    if (out.length && rest.length < 14) {
+      // Retain the original gap after a period when the last two beats rejoin.
+      out[out.length - 1] += out[out.length - 1].endsWith('.') ? cur : rest;
+    } else out.push(rest);
   }
   return out;
 }
