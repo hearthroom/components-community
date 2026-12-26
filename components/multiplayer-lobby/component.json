@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 49524,
-      "sha256": "50f2ee8f806b5691845f0a0aad976916415317b8468dc9f5333209a09a5e858c"
+      "bytes": 55917,
+      "sha256": "a1ebf8fe5958a675486cec948af5e49f63b3ef8f141f60902ee7fcd033d9e560"
     }
   ],
   "id": "community/multiplayer-lobby",
