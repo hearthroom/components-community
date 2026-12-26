@@ -26,7 +26,7 @@ export async function browser() {
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const run = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId))?.result?.value;
       const shot = async (file, width = 390, height = 780) => { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true }, sessionId); await sleep(150); const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId); writeFileSync(file, Buffer.from(data, 'base64')); };
-      return { run, shot, reload: () => send('Page.reload', {}, sessionId), look: async () => JSON.parse(await run('window.look?.()') ?? 'null') };
+      return { run, shot, send: (method, params) => send(method, params, sessionId), reload: () => send('Page.reload', {}, sessionId), look: async () => JSON.parse(await run('window.look?.()') ?? 'null') };
     },
     async close() {
       const gone = new Promise((resolve) => { child.once('exit', resolve); });
