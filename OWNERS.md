@@ -18,6 +18,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [engine-godot](components/engine-godot/README.md) | Hearthroom team, looking for an owner |
 | [engine-phaser](components/engine-phaser/README.md) | Hearthroom team, looking for an owner |
 | [engine-three](components/engine-three/README.md) | Hearthroom team, looking for an owner |
+| [engine-unity](components/engine-unity/README.md) | Hearthroom team, looking for an owner |
 | [engine-web](components/engine-web/README.md) | Hearthroom team, looking for an owner |
 | [game-barrier](components/game-barrier/README.md) | Hearthroom team, looking for an owner |
 | [game-core](components/game-core/README.md) | Hearthroom team, looking for an owner |

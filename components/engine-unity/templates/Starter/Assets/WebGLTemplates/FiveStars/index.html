@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five Stars · Local simulation</title>
+<style>
+body { margin:0; display:grid; grid-template-rows:auto 1fr; height:100vh; height:100dvh; background:#0a1429; color:white; font:16px system-ui; text-align:center }
+#note { padding:8px }
+canvas { width:100%; height:100%; min-height:0; min-width:0; touch-action:none }
+</style>
+<div id="note" role="status">Local preview · AI is simulated · Saves last for this tab</div>
+<canvas id="game" tabindex="0"></canvas>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+const canvas = document.getElementById('game');
+const storageKey = 'five-stars-local';
+let count = 0, player;
+const queue = [];
+function reply(id, ok) {
+  const packet = { kind: 'reply', id, ok, state: JSON.stringify({count}), code: ok ? '' : 'No move or save' };
+  if (player) player.SendMessage('Hearthroom', 'Receive', JSON.stringify(packet));
+  else queue.push(packet);
+}
+canvas.hearthroomRequest = (id, raw) => {
+  try {
+    const q = JSON.parse(raw);
+    if ((q.type === 'dispatch' && q.command === 'collect') ||
+        (q.type === 'turn' && q.steps[0].step === 'aiCollect')) {
+      if (count >= 5) return reply(id, false);
+      count++;
+    } else if (q.type === 'checkpoint') sessionStorage.setItem(storageKey, String(count));
+    else if (q.type === 'restore') {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved === null) return reply(id, false);
+      count = Number(saved);
+    } else if (q.type !== 'state') return reply(id, false);
+    reply(id, true);
+  } catch { reply(id, false); }
+};
+// This sample uses click controls only. Keep browser taps, skip raw touch inputs.
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  canvas.addEventListener(type, event => event.stopImmediatePropagation(), { capture: true, passive: true });
+}
+createUnityInstance(canvas, {
+  companyName: 'Five Stars', productName: 'Five Stars', productVersion: '0.1.0',
+  dataUrl: 'Build/{{{ DATA_FILENAME }}}',
+  frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
+  codeUrl: 'Build/{{{ CODE_FILENAME }}}'
+}).then(instance => {
+  player = instance;
+  for (const packet of queue.splice(0)) player.SendMessage('Hearthroom', 'Receive', JSON.stringify(packet));
+}).catch(() => { document.getElementById('note').textContent = 'Could not load. Serve this folder over HTTP.'; });
+</script>
+</html>

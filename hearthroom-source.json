@@ -24,6 +24,7 @@
     "components/engine-godot",
     "components/engine-phaser",
     "components/engine-three",
+    "components/engine-unity",
     "components/engine-web",
     "components/game-barrier",
     "components/game-core",

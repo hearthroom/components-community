@@ -346,6 +346,29 @@
       "dir": "components/engine-three"
     },
     {
+      "id": "community/engine-unity",
+      "version": "0.1.0",
+      "kind": "engine-adapter",
+      "engine": "dom",
+      "title": {
+        "en": "Unity 6 Web game engine",
+        "ja": "Unity 6 ゲームエンジン",
+        "ko": "Unity 6 게임 엔진",
+        "zh-Hans": "Unity 6 游戏引擎",
+        "zh-Hant": "Unity 6 遊戲引擎"
+      },
+      "summary": {
+        "en": "Experimental player for Unity 6 Web builds with C# controls for AI turns and saves.",
+        "ja": "実験版。カードで Unity 6 の Web ゲームを動かし、C# から AI の手番とセーブを扱います。",
+        "ko": "실험 버전입니다. 카드에서 Unity 6 웹 게임을 실행하고 C#으로 AI 차례와 저장을 제어하세요.",
+        "zh-Hans": "实验版。让 Unity 6 网页游戏在卡片中运行，用 C# 调用 AI 和存读档。",
+        "zh-Hant": "實驗版。讓 Unity 6 網頁遊戲在卡片裡執行，用 C# 呼叫 AI 和存讀檔。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/engine-unity"
+    },
+    {
       "id": "community/engine-web",
       "version": "0.1.0",
       "kind": "engine-adapter",
