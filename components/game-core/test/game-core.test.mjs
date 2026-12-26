@@ -1,3 +1,4 @@
+import { browser } from './support/tabs.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -1021,7 +1022,8 @@ test('a failed denial receipt and failed batch close leave earlier paid state wi
   await game.ai.narrate(refused.context, facts);
   const otherEntry = f.transcript.contexts.at(-1);
   assert.equal(otherEntry.vars.hg.operation, undefined);
-  const { answer, ...sent } = otherEntry.vars.hg;
+  const { answer, direct, ...sent } = otherEntry.vars.hg;
+  assert.ok(direct && direct !== hg.operation);
   assert.equal(answer, 'text');
   assert.deepEqual({ ...otherEntry.vars, hg: { ...sent, operation: hg.operation } }, refused.vars);
   const reopened = createGame(definition(), f.sdk);
@@ -1713,7 +1715,7 @@ test('1.0.6: turn.cancel() during active narration aborts narration without disc
 
 test('1.0.9: compact multi-step unbatched turns coalesce writes to 1 on flush without stalling up to MAX_STEPS', async () => {
   const f = fixture();
-  const game = createGame(definition(), f.sdk, { seed: 'coalesce-count' });
+  const game = createGame(definition(), f.sdk, { storage: browser(), seed: 'coalesce-count' });
 
   // 5-step unbatched turn -> 0 immediate writes, 1 write on flush/dispose (was 6 in 1.0.6, 10 in 1.0.5)
   await game.turn.run(Array.from({ length: 5 }, () => ({ step: 'resolve' })));
@@ -1724,7 +1726,7 @@ test('1.0.9: compact multi-step unbatched turns coalesce writes to 1 on flush wi
 
   // 16-step unbatched turn (MAX_STEPS) -> 1 write on flush (no 20/min throttle stall)
   const f16 = fixture();
-  const g16 = createGame(definition(), f16.sdk, { seed: 'coalesce-16' });
+  const g16 = createGame(definition(), f16.sdk, { storage: browser(), seed: 'coalesce-16' });
   const t0 = Date.now();
   await g16.turn.run(Array.from({ length: 16 }, () => ({ step: 'resolve' })));
   assert.equal(f16.writes.length, 0);
@@ -2043,7 +2045,7 @@ function hiddenContextFixture(defOverrides = {}) {
 
 test('1.0.9: hidden context (visible:false, omitted from instances()) completes 2-step direct turn with 1 coalesced write on flush and reloads cleanly', async () => {
   const { f, def } = hiddenContextFixture();
-  const game = createGame(def, f.sdk, { seed: 'hidden-b6' });
+  const game = createGame(def, f.sdk, { storage: browser(), seed: 'hidden-b6' });
 
   const result = await game.turn.run([{ step: 'resolve' }, { step: 'resolve' }]);
   assert.deepEqual(result.rows.map((r) => r.status), ['applied', 'applied']);

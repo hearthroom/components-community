@@ -108,7 +108,7 @@ export function createGame(def, sdk, options = {}) {
   let restoreEpoch = null;
   const afterRestore = [];
   const runtime = {
-    def, sdk: saveSdk, engine, machine, emit, capabilities, probe, slots, saveLimits,
+    def, sdk: saveSdk, storage: options.storage, engine, machine, emit, capabilities, probe, slots, saveLimits,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,

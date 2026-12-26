@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, hashState } from '../src/index.mjs';
+import { browser } from './support/tabs.mjs';
+import { createGame as openGame, hashState } from '../src/index.mjs';
 import { definition, fixture, model } from '../conformance/fixture.mjs';
+
+// These tests measure deferred stage writes when browser storage works.
+const createGame = (def, sdk, options) => openGame(def, sdk, { storage: browser(), ...options });
 
 function createVirtualClock() {
   const realDateNow = Date.now;

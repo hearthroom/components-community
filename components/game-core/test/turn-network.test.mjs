@@ -1,3 +1,4 @@
+import { browser } from './support/tabs.mjs';
 // The server stops answering in the middle of a turn: the model call may or may not have
 // gone through, and the save write after it fails too. The turn must stay checkable and
 // retryable on the same idempotency key, so the player can go on without paying twice.
@@ -52,7 +53,7 @@ const noFallback = () => {
 };
 
 async function ready(f) {
-  const game = createGame(noFallback(), f.sdk, { seed: 'seed' });
+  const game = createGame(noFallback(), f.sdk, { seed: 'seed', storage: browser() });
   await game.save.restore();
   assert.equal(game.save.startNew(), true);
   return game;

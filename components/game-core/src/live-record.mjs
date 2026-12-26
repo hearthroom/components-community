@@ -64,8 +64,7 @@ function further(row, than) {
 // takes the write of hg-live down with it (it needs about half a second to arrive), while this one is
 // there as soon as it is made. It serves this browser only, and an opaque frame has none: then, and
 // on another device, hg-live is what there is.
-function createLocalRecord(storage, game) {
-  const key = `${LIVE_KEY}:${game}`;
+export function createLocalRecord(storage = browserStorage(), game, key = `${LIVE_KEY}:${game}`) {
   function read() {
     try {
       const value = expandValue(JSON.parse(storage.getItem(key)));

@@ -295,10 +295,15 @@ for (const lose of [false, true]) test(`with a record the reopened game already 
   assert.equal(game.locked, null);
 });
 
-test('a game without save slots keeps the newer-progress lock: its save carries no time to tell a closed tab from a live one', async () => {
+test('without slots a pending request must be checked before the next turn', async () => {
   const { p } = await ownerShape({ lose: false, slots: false });
   later();
   const game = await opened(p, { slots: false });
-  const result = await game.turn.run(plan());
-  assert.equal(result.rows.at(-1).error, 'newer_progress', JSON.stringify(result.rows));
+  const before = p.charged();
+  await assert.rejects(game.turn.run(plan()), { code: 'not_ready', sent: false });
+  const checked = await game.turn.resume({ manual: true });
+  assert.equal(checked.rows.at(-1).error, 'confirmation_required');
+  assert.equal(p.charged(), before);
+  assert.equal((await game.turn.retry()).rows.at(-1).status, 'applied');
+  assert.equal(p.charged(), before + 2);
 });

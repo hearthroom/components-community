@@ -218,9 +218,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     const other = slot.key ? store.mayHold(slot.key) : [];
     const row = { page, on, ...(other.length ? { before: other } : {}), task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
     const kept = live.keep(slot.conversation, row);
-    if (await live.put(slot.conversation, row)) return;
+    const stored = live.put(slot.conversation, row);
+    if (kept) return 'local';
+    if (await stored) return 'stage';
     // What hg-live holds is then an earlier step of this turn, which no longer tells where it is.
-    if (lastRecorded === key && !kept) slot.recorded = null;
+    if (lastRecorded === key) slot.recorded = null;
     await live.drop(slot.conversation, before);
   }
 

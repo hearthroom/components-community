@@ -57,7 +57,9 @@ test('a step reads the same small amount however long each seat\'s record is', a
   // One seat's last settled entry is about 3 KB here; a full read of a 300-entry seat is ~0.5 MB.
   assert.ok(later.bytes < 64 * 1024, `bytes per step ${later.bytes}`);
   assert.ok(after.bytes <= later.bytes * 1.2, `reads grew: ${later.bytes} → ${after.bytes}`);
-  assert.ok(later.lists <= 2 * (SEATS + 1), `lists per step ${later.lists}`);
+  // An opaque frame without browser storage checks the sending seat's
+  // tail once after the journal lands. No other seat is read a third time.
+  assert.ok(later.lists <= 2 * (SEATS + 1) + 1, `lists per step ${later.lists}`);
 });
 
 test('an entry read while its call was running is read again once it settles', async (t) => {

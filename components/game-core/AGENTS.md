@@ -443,8 +443,15 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - When the answer of an ai.call is lost (a dropped connection, also at the very moment of a stop) it
   returns status 'unknown' and nothing more is sent. Make the same call again (same step, input,
   instance and batch, no move in between) to get that answer: since 1.8.1 the very same request goes
-  out, so it is charged once whether or not the first one arrived. The page remembers only the last
-  such call, until it is reloaded or a save is loaded.
+  out, so it is charged once whether or not the first one arrived. With 1.9.17 this works across a reload for ai.call and
+  ai.narrate. Restore the save before asking again. The core records the request before sending it
+  (hg-direct, inside the slot when slots are enabled). A failed write prevents the call. A reply
+  already listed with its charge is read directly. An admitted call still running returns unsettled:
+  check again with the same arguments. If the list has no admission, a repeat uses the original
+  request key. No direct calls are made by restore itself. Checkpoint after applying a result,
+  especially after narration, which does not itself advance the game. Before that checkpoint,
+  replay direct steps in order. Older saves remain readable. A direct request sent by older code
+  without a saved key cannot be identified retroactively.
 
 ## A page that goes away during a paid call (1.8.0, with { slots: true })
 
@@ -459,10 +466,13 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
 - Known limitation: a card with 8 keys of its own that goes back to a game-core before 1.8.0 can
   have one save slot fewer, because the older version counts a left-over hg-live as taken. A page
   with 1.8.0 removes it.
-- The record is best effort. It is left out when fewer than two keys or 64 KB are free, when it
-  cannot be written, and past 28 writes a minute; another chat of the card can replace it. The call
-  does not wait for it and is sent all the same, and a page that goes away is then where it was
-  before 1.8.0.
+- Since 1.9.17, without a synchronous browser copy, the call waits for the stage record and
+  checks the sending seat again before submitting. With neither slots nor browser storage, it
+  waits for the pending journal instead. Without slots, working browser storage holds the same
+  in-flight data under hg-flat while normal save writes are coalesced.
+- With slots the record is best effort. It is left out when fewer than two keys or 64 KB are free, when it
+  cannot be written, and past 28 writes a minute; another chat of the card can replace it. When neither copy can be kept the call still goes out after the seat check.
+  Recovery then depends on the platform history and later saves as before 1.8.0.
 - A turn with maxCharge is stored in the save slot before each call, as before.
 - Known limitation, with the game open in two tabs: a turn cancelled before it was sent can show as
   on its way after a reload. resume({ manual: true }) ends it; nothing is sent or charged.
@@ -471,7 +481,7 @@ and asset-request errors. Pass `--serve` to keep a local preview URL open.
   the first one was only late the two count as one and are charged once. Its result was asked for
   with the game as it was then. When that request fails, the next retry() is a new one.
 - retry({ maxCharge }) after such a turn is a new request, because a limit works through a batch: if
-  the first one was only late, both are charged. The same goes for games without { slots: true }.
+  the first one was only late, both are charged. A retry without a limit keeps its key also without slots in 1.9.17.
 - The steps after the checked one that this page never sent keep their keys (1.9.7), and
   retryable().unsent is true for them. With the game open on two pages, or a call that was still on
   its way when its page went, whoever sends such a step sends the same request and it is charged once.

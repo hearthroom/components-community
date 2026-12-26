@@ -1,5 +1,6 @@
+import { directJournal } from './direct.mjs';
 import { byteLength, canonical, clone, executionId } from './state.mjs';
-import { contextKey, readHistory } from './saves.mjs';
+import { contextKey, readHistory, readPages } from './saves.mjs';
 import { markNotSent, turnError } from './errors.mjs';
 
 // What a context step's AI got wrong after its repairs, kept on the row (row.toolError).
@@ -190,8 +191,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
   const { def, sdk, emit } = runtime;
   let proposed;
   let unsent;
-  // The last ai.call whose answer was lost: { epoch, same, operation }.
-  let lostCall = null;
+  const direct = directJournal(runtime, saves);
   // This run is a retry that sends a request again. It keeps the first try's count, and like any
   // other retry it is saved before it is reported.
   let resending = false;
@@ -660,12 +660,14 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       syncTaskState(task);
       await saves.validatePending(task, { reserve });
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
-      // Stored nowhere else before it settles. The write is on its way before the call and the call
-      // does not wait for it: in that time another tab could play on, and both would be charged.
-      // Without the record (no room, a failed write) the call goes out all the same.
-      void runtime.slots?.recordTurn(task);
-      retryState = null;
-      return;
+      // Wait for one recoverable copy. With synchronous browser storage
+      // the stage write can still overlap the call.
+      if (runtime.slots || saves.recordFlat(task)) {
+        const recorded = runtime.slots && await runtime.slots.recordTurn(task);
+        retryState = null;
+        return Boolean(runtime.slots) && recorded !== 'local';
+      }
+      // No slots or browser storage: use the normal durable journal.
     }
     try {
       await persist(task, epoch, { reserve });
@@ -673,7 +675,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
         persistedInFlightKey = task.inFlight?.key ?? '__main__';
         inFlightWasPersisted = true;
         retryState = null;
-        return;
+        return task.compact && task.maxCharge == null && task.inFlight?.channel === 'context';
       }
       // A known pre-send switch left a journal for the old conversation. Retire just that operation.
       await saves.writePending({ ...task, inFlight: null, stopReason: 'cancelled', offset: task.steps.length,
@@ -799,6 +801,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           }
         }
         task.inFlight = operation;
+        let waited;
         if (frame) {
           const before = { base: runtime.base, sentThrough: runtime.sentThrough };
           // Commit the replay anchor and the request identity in the same save.
@@ -806,12 +809,24 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           task.startG = frame.machine.g;
           runtime.base = variables.hg.base;
           runtime.sentThrough = frame.machine.g;
-          try { await persistBeforeSend(task, epoch); } catch (error) {
+          try { waited = await persistBeforeSend(task, epoch); } catch (error) {
             if (epoch === runtime.epoch) Object.assign(runtime, before);
             throw error;
           }
-        } else await persistBeforeSend(task, epoch);
+        } else waited = await persistBeforeSend(task, epoch);
         if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+        // Another page may have played while this one waited for the stage.
+        if (waited && !signal.aborted && !stopping()) {
+          const after = task.position.contexts.find(row => row.key === contextKey(operation))?.seq ?? 0;
+          let entries;
+          try {
+            entries = await readPages(sdk, { context: operation.context, instance: operation.instance ?? '', source: 'card' },
+              after, true, after);
+          } catch { return 'unknown'; }
+          if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+          if (entries?.some(e => e.seq > after && e.role === 'user' &&
+            e.vars?.hg?.operation?.startsWith?.(`hg:${def.id}:`) && e.vars.hg.operation !== operation.key)) return 'stale';
+        }
       }
 
       const outcome = {};
@@ -825,7 +840,10 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       // Refused, or cancelled before it was sent: there is no call to take back.
       // Not waited for: removing the record queues behind any earlier write of it, and the player
       // must learn of the refusal now.
-      if (response?.status === 'admission_denied') void runtime.slots?.forgetTurn(task);
+      if (response?.status === 'admission_denied') {
+        if (runtime.slots) void runtime.slots.forgetTurn(task);
+        else saves.forgetFlat(task);
+      }
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (!response) {
         // The result is unknown because the server did not answer: say so, so the player sees that
@@ -1932,7 +1950,7 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
           // Never answered, it may still be on its way, and outside a batch nothing holds it off:
           // the confirmed retry sends this very request, so whichever arrives first is the only
           // one charged.
-          const resend = runtime.slots && task.maxCharge == null && !operation.batch && operation.charged === undefined;
+          const resend = task.maxCharge == null && !operation.batch && operation.charged === undefined;
           task.failedAt ??= { offset, error: task.stopReason, channel: 'context', ...(resend ? { resend: resendOf(operation, task) } : {}) };
           note(task, row(task, offset, 'stopped', null, null, task.stopReason));
           status = 'done';
@@ -2135,23 +2153,20 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       }
       await orStopped(runtime.channel?.flush(clone(runtime.machine.state)));
       if (epoch !== runtime.epoch) return { step: stepName, status: 'unknown', charged: null, settled: null };
-      const same = canonical([stepName, step.version ?? null, input ?? null, options.instance ?? null, options.batch ?? null, runtime.machine.g]);
-      const again = lostCall?.epoch === epoch && lostCall.same === same ? lostCall.operation : null;
-      const { variables } = again ? {} : await vars(step, input ?? null, { allowCheckpoint: true });
+      const { variables } = await vars(step, input ?? null, { allowCheckpoint: true });
       const routeSignal = controller.signal;
       const signal = options.signal ? AbortSignal.any([routeSignal, options.signal]) : routeSignal;
       if (epoch !== runtime.epoch) return { step: stepName, status: 'unknown', charged: null, settled: null };
-      const operation = again ?? {
+      const request = {
         context: step.context, vars: variables,
         ...(options.batch ? { batch: options.batch } : {}),
         tool: step.tool,
         instance: options.instance, key: ['hg', def.id, runtime.execution, executionId()].join(':'),
       };
-      const response = await invokeContext(again ? { ...operation, recovery: true } : operation, signal, null, {}, Boolean(again));
-      // No answer: the platform may have run it and charged it. The same call made again sends the
-      // very same request, which brings that answer back instead of paying for another.
-      const unanswered = !response || (response.status === 'receipt_unavailable' && response.error !== 'CONFLICT');
-      lostCall = unanswered && epoch === runtime.epoch ? { epoch, same, operation } : null;
+      const { op: operation, reply, recovery } = await direct.start('call', stepName,
+        [step.version ?? null, input ?? null], request, epoch);
+      const response = reply ?? await invokeContext(recovery ? { ...operation, recovery } : operation, signal, null, {}, recovery);
+      if (response?.settled) direct.finish(operation);
       if (epoch !== runtime.epoch || !response) return { step: stepName, status: 'unknown', charged: null, settled: null };
       if (response.status === 'receipt_unavailable' || response.status === 'admission_denied') {
         return { step: stepName, status: response.settled ? 'stopped' : 'unknown', charged: response.charged,
@@ -2223,24 +2238,26 @@ export function turnSystem(runtime, saves, mainReplyTimeoutMs) {
       if (link.signal.aborted) throw toAbortError();
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       const baseKey = !packet.broken && packet.base ? canonical(packet.base) : null;
-      const idempotencyKey = ['hg', def.id, runtime.execution, executionId()].join(':');
-      const args = clone({ ...variables, hg: packet });
+      const { op, reply } = await direct.start('narrate', id, variables ?? null,
+        { context: id, key: ['hg', def.id, runtime.execution, executionId()].join(':'), vars: clone({ ...variables, hg: packet }) }, epoch);
+      if (signal.aborted) throw toAbortError();
       const onDelta = typeof options.onDelta === 'function'
         ? (...deltaArgs) => {
           if (signal.aborted || epoch !== runtime.epoch) return;
           options.onDelta(...deltaArgs);
         }
         : undefined;
-      const response = await raceAbort(
+      const response = reply ?? await raceAbort(
         metered(() => {
           sent = true;
-          return sdk.context.run(id, args, { idempotencyKey, onDelta, signal: link.signal });
+          return sdk.context.run(id, clone(op.vars), { idempotencyKey: op.key, onDelta, signal: link.signal });
         }, link.signal).catch((error) => { throw !sent && entry.stop.signal.aborted ? toAbortError() : error; }),
         signal,
         toAbortError,
       );
       if (signal.aborted) throw toAbortError();
       if (epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
+      if (response.settled) direct.finish(op);
       if (response.settled && !packet.broken && baseKey !== null &&
           Number.isSafeInteger(packet.through) && canonical(runtime.base) === baseKey) {
         runtime.sentThrough = Math.max(runtime.sentThrough, packet.through);

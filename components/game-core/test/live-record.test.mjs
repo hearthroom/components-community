@@ -8,7 +8,7 @@ import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
 import { createSlotSaves } from '../src/slot-save.mjs';
 import { channelDefinition, seat } from './support/channel-game.mjs';
 import { createChannelHost, withChannel } from './support/channel-sdk.mjs';
-import { codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
+import { browser, codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 const caps = [undefined, { maxCharge: 50 }];
@@ -51,8 +51,9 @@ for (const own of [0, 8]) test(`a first call leaves the game another tab started
     await z.save.checkpoint();
     A.hang = true;
   };
-  void a.turn.run(step).catch(() => {});
-  await until(() => p.sends === 2, 'both calls');
+  const result = await a.turn.run(step);
+  assert.equal(result.rows.at(-1).error, 'newer_progress');
+  assert.equal(p.sends, 1, 'the other tab already played');
   await sleep(20);
   assert.equal(p.saved(), 3);
 });
@@ -159,9 +160,9 @@ for (const saved of [false, true]) test(`the page dies between the two writes of
   assert.deepEqual([c.state.value, p.ops.size], [9, 3]);
 });
 
-test('the record is on its way before the call, and the call does not wait for it', async (t) => {
+test('with a synchronous browser copy the record is on its way before the call, and the call does not wait for it', async (t) => {
   const p = platform();
-  const [A, a] = await p.begin();
+  const [A, a] = await p.begin(undefined, { storage: browser() });
   t.after(() => A.close());
   const order = [];
   const { set } = A.sdk.save;
@@ -180,9 +181,9 @@ test('the record is on its way before the call, and the call does not wait for i
 
 test('the platform is slow to store the record and another tab plays meanwhile: one turn is paid, as in 1.6.3', async (t) => {
   const p = platform();
-  const [A, a] = await p.begin();
+  const [A, a] = await p.begin(undefined, { storage: browser() });
   const B = p.open();
-  const b = await p.play(B);
+  const b = await p.play(B, undefined, { storage: browser() });
   t.after(() => { A.close(); B.close(); });
   const { set } = B.sdk.save;
   let answer;

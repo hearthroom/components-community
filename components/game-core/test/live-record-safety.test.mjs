@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { definition } from '../conformance/fixture.mjs';
 import { decodeSlot, expandValue } from '../src/slot-codec.mjs';
-import { codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
+import { browser, codeOf, die, offline, platform, rows, sleep, step, storeError, until } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 const capped = { maxCharge: 50 };
@@ -33,7 +33,7 @@ async function lostRequest(p, { plan = step, options, play = {}, game: given } =
 
 for (const options of [capped, undefined]) test(`a refusal reaches the player while an earlier record is still being written: ${options ? 'capped' : 'uncapped'}`, async () => {
   const p = platform();
-  const [A, a] = await p.begin();
+  const [A, a] = await p.begin(undefined, { storage: browser() });
   const { set } = A.sdk.save;
   let release;
   const held = new Promise((resolve) => { release = resolve; });

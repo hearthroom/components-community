@@ -257,14 +257,15 @@ test('a page of another chat does not remove a record it cannot judge', async ()
 
 for (const [kind, define] of Object.entries(kinds)) for (const [where, storage] of [['a browser that keeps no data', null],
   ['a browser that refuses to keep data', { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } }]]) {
-  test(`${kind}, ${where}: locked as before, nothing is sent again and the save is left alone`, async (t) => {
+  test(`${kind}, ${where}: the stage record arrives before dispatch, even without a browser copy`, async (t) => {
     const cut = await cutOff({ def: define(), storage });
     later(t, 61_000);
     const [, game] = await reopen(cut);
-    turnTo(game);
-    assert.deepEqual(rows(await game.turn.run(step)), locked);
+    assert.equal(game.turn.pending()?.state, 'in-flight');
+    await assert.rejects(game.turn.run(step), { code: 'not_ready', sent: false });
+    assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
     await game.save.checkpoint();
-    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [3, cut.sends]);
+    assert.deepEqual([cut.p.saved(), cut.p.ops.size], [11, cut.sends]);
   });
 }
 

@@ -1,3 +1,4 @@
+import { createLocalRecord, fingerprint } from './live-record.mjs';
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
@@ -179,7 +180,7 @@ async function paced(gate, read) {
   }
 }
 
-async function readPages(sdk, { context, instance, source }, afterSeq, optional, first, gate = readGate()) {
+export async function readPages(sdk, { context, instance, source }, afterSeq, optional, first, gate = readGate([])) {
   const entries = [];
   for (;;) {
     let page;
@@ -386,6 +387,31 @@ function hostSettle(sdk) {
 
 export function saveSystem(runtime) {
   const { def, sdk, emit } = runtime;
+  // Without slots a synchronous browser journal preserves coalescing. An
+  // opaque frame instead waits for hg-pending before the call.
+  const flat = !runtime.slots && createLocalRecord(runtime.storage, def.id, `hg-flat:${def.id}`);
+  const anchorOf = conversation => fingerprint([
+    index().entries.findLast(e => e.conversation === conversation)?.slot ?? null,
+    journals().find(t => t.position?.conversation === conversation) ?? null,
+  ]);
+  let recovered;
+  let checkpointRevision;
+  function recordFlat(task) {
+    const conversation = task.position.conversation;
+    return flat.keep(conversation, { task: clone(task), at: Date.now(), on: anchorOf(conversation) });
+  }
+  function retireFlat(position, operation) {
+    if (!flat || !position) return;
+    const row = flat.rows()[position.conversation];
+    const key = row?.task?.inFlight?.key;
+    if (key && (operation?.key === key || position.paid?.some(c => c.operation === key && c.settled))) {
+      flat.drop(position.conversation, row);
+    }
+  }
+  function forgetFlat(task) {
+    if (flat && task.inFlight) flat.drop(task.position.conversation, { task });
+  }
+
   // How much the save layer may store. In a save slot every key lives in one stage key, so the
   // budget is the room that slot has; without slots each of the save layer's keys keeps to an
   // even share of what every other key leaves of the stage's total. On an older stage both are
@@ -998,6 +1024,7 @@ export function saveSystem(runtime) {
       const sentAt = Date.now();
       try {
         await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made });
+        if (key === PENDING || key === META) retireFlat(pos, op);
         writes.push(sentAt);
         return { skipped: false, meta };
       } catch (error) {
@@ -1142,7 +1169,7 @@ export function saveSystem(runtime) {
               direct = Promise.reject(syncError);
             }
             const tracked = direct.then(
-              () => { writes.push(sentAt); },
+              () => { retireFlat(mat.position, mat.operation); writes.push(sentAt); },
               async (error) => {
                 if (error?.code === 'RATE_LIMITED') {
                   await saveSetWithRetry(PENDING, materializeDetached, {
@@ -1403,6 +1430,7 @@ export function saveSystem(runtime) {
     (!task.position?.historyKey || !position?.historyKey || task.position.historyKey === position.historyKey);
 
   function currentJournal(position = currentPosition) {
+    if (position && recovered?.epoch === runtime.epoch && sameConversation(recovered.task, position)) return recovered.task;
     return position ? journals().find((task) => sameConversation(task, position)) : undefined;
   }
 
@@ -1723,7 +1751,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision, made = 0) {
+  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision, made = 0, directDone = []) {
     if (signal?.aborted || !runtime.routeReady || !runtime.capabilities().saves) return { ok: false, reason: 'denied' };
     checkpointInFlight += 1;
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
@@ -1793,6 +1821,7 @@ export function saveSystem(runtime) {
             ...(position.archiveId ? { archiveId: position.archiveId } : {}),
             mainReceipt: position.mainReceipt, mainReceiptRevision: position.mainReceiptRevision },
           ...(retryScopes.length ? { retryScopes } : {}),
+          ...(directDone.length ? { directDone } : {}),
           turn: frame.machine.turn, integrity: await hashState(record),
           ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
         };
@@ -1803,6 +1832,7 @@ export function saveSystem(runtime) {
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
         await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made });
+        if (epoch === runtime.epoch) checkpointRevision = frameRevision;
         if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
           discardDirty(epoch);
         }
@@ -1839,7 +1869,8 @@ export function saveSystem(runtime) {
     const frameRevision = runtime.revision;
     const epoch = runtime.epoch;
     const made = runtime.slots?.outcomes();
-    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision, made));
+    const directDone = runtime.directDone?.(currentPosition?.conversation);
+    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision, made, directDone));
     writer = started.catch(() => {});
     return started;
   }
@@ -2254,9 +2285,12 @@ export function saveSystem(runtime) {
       const journalMatches = Boolean(journal && positionMatches(journal.position, now));
       hasLocal ||= Boolean(now && runtime.capabilities().saves && hasLocalJournal(now.position));
       matchesLocal = journalMatches;
-      const recorded = !slot && now ? runtime.slots?.recordedTurn() : null;
+      const local = !slot && now && flat && flat.rows()[now.position.conversation];
+      const recorded = local && local.on === anchorOf(now.position.conversation)
+        ? local.task : !slot && now ? runtime.slots?.recordedTurn() : null;
       if (recorded && positionMatches(recorded.position, now) && await pendingBase(recorded, now, epoch)) {
-        runtime.slots.takeRecord();
+        if (flat) recovered = { task: recorded, epoch };
+        else runtime.slots.takeRecord();
         return true;
       }
       if (stale()) return false;
@@ -2530,6 +2564,7 @@ export function saveSystem(runtime) {
         source: snapshotTask.position,
       };
     }, snapshotTask.position, snapshotTask.inFlight);
+    if (recovered?.epoch === runtime.epoch && sameConversation(recovered.task, task.position)) recovered = undefined;
     await dropStaleParked();
   }
 
@@ -2563,6 +2598,10 @@ export function saveSystem(runtime) {
       if (parked?.position && sameConversation(parked, position) && !(parked.completed && !includeCompleted)) {
         await sdk.save.remove(key);
       }
+    }
+    if (recovered?.epoch === runtime.epoch && sameConversation(recovered.task, position) && (!heldBy || heldBy(recovered.task))) {
+      forgetFlat(recovered.task);
+      recovered = undefined;
     }
     const records = pendingJournals();
     const remaining = records.filter((task) => !sameConversation(task, position) || task.completed && !includeCompleted);
@@ -2898,6 +2937,7 @@ export function saveSystem(runtime) {
     runtime.presence.own.clear();
     emit('route:invalidate', { reason: 'startNew' });
     restoredExecution = null;
+    runtime.newGameEpoch = runtime.epoch;
     opened();
     if (chatUnread) { unplaced = true; placeLater(); }
     unlearned = over && !chatUnread && readsRecords();
@@ -2914,6 +2954,25 @@ export function saveSystem(runtime) {
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,
     pauseCoalesce, resumeCoalesce, awaitCoalescedFlush, flushForLifecycle, flushTaskNow, onPlayerDispatch, discardDirty, abortEpochWaits,
+    recordFlat, forgetFlat,
+    delivered(conversation) {
+      return index().entries.findLast(entry => entry.conversation === conversation)?.directDone ?? [];
+    },
+    async directPosition() {
+      const moved = runtime.rows.some(row => row.source !== 'model');
+      const journal = currentJournal();
+      const freshGame = runtime.newGameEpoch === runtime.epoch && !runtime.rows.length && !journal;
+      const needsBase = (moved || freshGame) && checkpointRevision !== runtime.revision && !journal?.inFlight;
+      if (currentPosition && (unsaved() || needsBase)) {
+        const saved = await checkpoint();
+        if (!saved.ok) throw turnError('save_unavailable', 'Cannot store the initial game');
+      }
+      const position = currentPosition ?? (await capture())?.position;
+      if (!position) throw turnError('save_unavailable', 'Cannot identify the current conversation');
+      const conversation = position.conversation;
+      const entry = index().entries.findLast(entry => entry.conversation === conversation);
+      return { conversation, anchor: entry?.slot, done: entry?.directDone ?? [] };
+    },
     pending: (position) => {
       const task = currentJournal(position);
       return task?.completed ? null : task;
