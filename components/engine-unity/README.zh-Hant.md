@@ -8,7 +8,7 @@
 
 *Unity 6 遊戲引擎 · WebGL 2*
 
-Unity 6000.7.1f1 匯出四個檔案共 16.35 MiB。本機舞台以 Chrome 159 關閉快取，各測一次，從開啟到首次回覆 C# 狀態請求，桌機 1600×900 用了 3.15 秒，觸控模擬 390×844 用了 2.81 秒。AI 與存檔服務採模擬，尚未測試實機手機。
+本機舞台使用 Chrome 159、Unity 6000.7.1f1 和 WebGL 2。AI 和存檔服務採模擬，尚未測試實機手機。
 
 ## 安裝
 
@@ -26,23 +26,28 @@ test ! -e Starter && cp -R templates/Starter Starter
 
 **2. 在本機試玩**
 
-執行指令後開啟下方網址，點亮一顆星並存檔，請 AI 點亮下一顆，再讀檔回到一顆星。這個頁面模擬 AI，存檔只留在這個分頁。
+同一個起步專案有兩款遊戲。首頁是 Five Stars，開啟 `/runner.html` 可玩橫版動作範例 Beacon Run。兩者都使用模擬 AI，存檔只保留在此分頁。
+
+按 A、D 或左右方向鍵移動，空白鍵跳躍，X 攻擊，可以同時按住。觸控時左手按方向，右手按跳躍和攻擊。擊破紅色守衛後按 I 請 AI 點燈，跑到塔前過關。按 S 儲存位置與守衛進度，按 L 讀檔，也能直接點上排的 AI、SAVE、LOAD。
 
 ```sh
+cp dist/index.mjs templates/action/definition.mjs templates/action/runner.html Starter/Build/Stars/ &&
 python3 -m http.server 8096 --bind 127.0.0.1 --directory Starter/Build/Stars
+# http://127.0.0.1:8096/runner.html
 # http://127.0.0.1:8096/
 ```
 
 **3. 放進新卡片**
 
-另開終端機回到組件目錄，用同一版本的原始碼建立全新卡片。只複製四個匯出檔，編輯器專案留在卡片外。
+下方 `example=templates/action` 選用 Beacon Run。要玩 Five Stars，改成 `example=templates`。啟動檔和匯出的四個檔案要用同一版。
 
 ```sh
+example=templates/action
 test ! -e my-game &&
 hearthroom game init my-game --engine dom &&
 hearthroom component add community/engine-unity --dir my-game &&
-cp templates/rules.json my-game/rules.json &&
-cp templates/main.mjs templates/definition.mjs my-game/assets/game/ &&
+cp "$example/rules.json" my-game/rules.json &&
+cp templates/main.mjs "$example/definition.mjs" my-game/assets/game/ &&
 mkdir -p my-game/assets/stars &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data my-game/assets/stars/ &&
 hearthroom media manifest my-game &&
@@ -60,7 +65,7 @@ hearthroom game preview my-game --serve
 
 **5. 推送試玩卡**
 
-預覽正常後再推送私密試玩卡。開啟回傳連結，存檔再重開，確認星數。
+預覽正常後再推送私密試玩卡。開啟回傳連結，存檔再重開，確認存檔進度。
 
 ```sh
 hearthroom card push my-game
@@ -101,9 +106,15 @@ bridge.Ask("aiCollect", reply => {
 | `adapter.resize()` / `pause()` / `resume()` / `unmount()` | `bridge.Changed += OnChange` |
 | `options.onProgress(0…1)` / `options.timeoutMs` | `Reply.ok` / `code` / `state` / `rows` |
 
-範例只用按鈕，啟用 `options.tapOnly: true` 讓瀏覽器把點按轉成滑鼠操作。這次測試中 Unity 的原生觸控回呼出現 `SuspendError`。若需要拖曳或多點觸控，請保留預設值 `false`，並在目標裝置驗證。
-
 ## FAQ
+
+**為什麼觸控會出現 SuspendError？**
+
+在 Chrome 159 實測，Unity 6000.7.1f1 原生觸控回呼會出現這個錯誤。Five Stars 用 `tapOnly` 接收點按。Beacon Run 用 `options.controls` 分別追蹤每根手指的 Pointer Events，讓原始觸控事件不再送進 Unity 回呼。兩者都不設時保留原生操作。遊戲內選單打開前請暫停，關閉後恢復，原本按住的鍵要重新按下。
+
+**怎麼處理音效與效能？**
+
+第一次實際點按或按鍵後才啟用音效。暫停或切到背景會靜音，離開時釋放音訊資源。每次 Update 只讀一次輸入，物理運算留在 Unity，按需存檔。拿目標手機連玩十分鐘，比較前後的每幀耗時、操作延遲和記憶體，必要時縮小貼圖與畫布像素。 [Unity Web Audio](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/develop/audio)
 
 **為什麼畫布是空的？**
 

@@ -8,7 +8,7 @@ Experimental player for Unity 6 Web builds with C# controls for AI turns and sav
 
 *Unity 6 Web game engine · WebGL 2*
 
-Unity 6000.7.1f1 produced four files totaling 16.35 MiB. In one local stage run per size with caching disabled in Chrome 159, the first C# state request received a reply after 3.15 s on desktop (1600×900) and 2.81 s with touch emulation (390×844). AI and save services were simulated. No physical phone was tested.
+Local stage, Chrome 159, Unity 6000.7.1f1, WebGL 2. AI and saves were simulated. No physical phone was tested.
 
 ## Install
 
@@ -26,23 +26,28 @@ test ! -e Starter && cp -R templates/Starter Starter
 
 **2. Play locally**
 
-Open the URL below, light one star, save, ask AI to light another and load to return to one star. This page simulates AI and keeps saves in this tab.
+The starter contains two games. The home page opens Five Stars. Open `/runner.html` for Beacon Run, a side-view action sample with simulated AI and tab-local saves.
+
+Move with A/D or the arrow keys, jump with Space and strike with X. Hold a direction while jumping and attacking. On a touch screen, use the left buttons to move and the right buttons to jump and strike. Break the red sentry, press I for AI to light the beacon and reach the tower. S saves your location and gate progress, L loads. AI, SAVE and LOAD also work by tapping the top row.
 
 ```sh
+cp dist/index.mjs templates/action/definition.mjs templates/action/runner.html Starter/Build/Stars/ &&
 python3 -m http.server 8096 --bind 127.0.0.1 --directory Starter/Build/Stars
+# http://127.0.0.1:8096/runner.html
 # http://127.0.0.1:8096/
 ```
 
 **3. Add the game to a new card**
 
-In a second terminal, return to the component directory and create a fresh card from matching sources. Copy only the four build files and keep the editor project outside the card.
+For Beacon Run use `example=templates/action` below. For Five Stars change that line to `example=templates`. Keep the matching launcher and the four files from the same build.
 
 ```sh
+example=templates/action
 test ! -e my-game &&
 hearthroom game init my-game --engine dom &&
 hearthroom component add community/engine-unity --dir my-game &&
-cp templates/rules.json my-game/rules.json &&
-cp templates/main.mjs templates/definition.mjs my-game/assets/game/ &&
+cp "$example/rules.json" my-game/rules.json &&
+cp templates/main.mjs "$example/definition.mjs" my-game/assets/game/ &&
 mkdir -p my-game/assets/stars &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data my-game/assets/stars/ &&
 hearthroom media manifest my-game &&
@@ -60,7 +65,7 @@ hearthroom game preview my-game --serve
 
 **5. Push a trial card**
 
-After previewing, push a private trial card. Open the returned link, save and reopen to verify the star count.
+After previewing, push a private trial card. Open the returned link, save and reopen to verify the saved progress.
 
 ```sh
 hearthroom card push my-game
@@ -101,9 +106,15 @@ bridge.Ask("aiCollect", reply => {
 | `adapter.resize()` / `pause()` / `resume()` / `unmount()` | `bridge.Changed += OnChange` |
 | `options.onProgress(0…1)` / `options.timeoutMs` | `Reply.ok` / `code` / `state` / `rows` |
 
-Five Stars uses buttons only. It sets `options.tapOnly: true` to use browser-generated clicks because native Unity touch callbacks raised `SuspendError` in our test. For dragging or multitouch, keep the default `false` and verify on target devices.
-
 ## FAQ
+
+**Why does touch raise SuspendError?**
+
+We reproduced this in the native Unity 6000.7.1f1 touch callback in Chrome 159. Five Stars uses `tapOnly` for simple clicks. Beacon Run uses `options.controls` to track separate Pointer Events and keep raw touch events off the Unity canvas handler. Native touch processing stays unchanged without either option. For an in-game menu, pause before opening and resume after closing. Holding a key across a pause requires pressing it again.
+
+**How do I handle sound and performance?**
+
+The first trusted press unlocks effects. Pause or hide the tab to mute them. Exit to release the audio context. Use one input read per Update, keep physics in Unity and checkpoint on demand. On the target phone compare frame time, input delay and memory before and after ten minutes. Reduce texture sizes and canvas pixels if needed. [Unity Web Audio](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/develop/audio)
 
 **Why is the canvas empty?**
 

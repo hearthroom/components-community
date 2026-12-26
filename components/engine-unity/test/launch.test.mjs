@@ -25,7 +25,7 @@ test('starter resolves separate keys, restores before mounting and preserves the
 
 test('the runtime bundle includes the tested Web loader and player adapter', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.equal(read('../dist/index.mjs'), read('../../engine-web/dist/index.mjs') + read('../src/adapter.mjs'));
+  assert.equal(read('../dist/index.mjs'), read('../../engine-web/dist/index.mjs') + read('../src/controls.mjs') + read('../src/adapter.mjs'));
 });
 
 test('back during restore or startup cancels mounting and offers a clean return to the card', async () => {
@@ -35,7 +35,7 @@ test('back during restore or startup cancels mounting and offers a clean return 
     addEventListener(type, fn) { this[type] = fn; },
     removeEventListener(type, fn) { if (this[type] === fn) delete this[type]; },
   };
-  const click = () => root.click({ target: { closest: selector => selector === '#five-stars-open' } });
+  const click = () => root.click({ target: { closest: selector => selector.includes('#five-stars-open') } });
   let mounts = 0;
   const sdk = {
     on: (name, fn) => { listeners[name] = fn; },
