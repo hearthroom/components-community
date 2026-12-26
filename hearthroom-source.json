@@ -37,6 +37,7 @@
     "components/map-render",
     "components/multi-context-table",
     "components/multiplayer-chat",
+    "components/multiplayer-lobby",
     "components/multiplayer-seats",
     "components/multiplayer-turns",
     "components/particle-fx",
