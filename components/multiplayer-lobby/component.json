@@ -1,0 +1,72 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "dom",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 55917,
+      "sha256": "a1ebf8fe5958a675486cec948af5e49f63b3ef8f141f60902ee7fcd033d9e560"
+    }
+  ],
+  "id": "community/multiplayer-lobby",
+  "keywords": [
+    "room",
+    "multiplayer",
+    "online",
+    "lobby",
+    "reconnect",
+    "invite",
+    "多人",
+    "聯機",
+    "联机",
+    "多人聯機",
+    "房間",
+    "房间",
+    "等待室",
+    "倒數",
+    "倒计时"
+  ],
+  "kind": "ui",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "rooms"
+    ],
+    "components": {
+      "community/multiplayer-seats": "^1.0.0"
+    }
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Ready-made lobby with seats and invites, a reconnecting bar, wait timers, and a recap of moves made for you while you were away.",
+    "ja": "席と招待のある待合室、再接続中の表示、待ち時間バー、離れていた間の代行内容の案内をまとめて提供します。",
+    "ko": "자리와 초대가 있는 대기실, 재연결 안내, 대기 타이머, 자리를 비운 동안 대신 한 행동 요약을 제공해요.",
+    "zh-Hans": "提供带座位和邀请的等待室、断线重连提示、等人倒计时，以及离开期间的代打摘要。",
+    "zh-Hant": "提供有座位和邀請的等待室、斷線重連提示、等人倒數，以及離開期間的代打摘要。"
+  },
+  "title": {
+    "en": "Multiplayer lobby",
+    "ja": "オンラインマルチの待合室",
+    "ko": "온라인 멀티 대기실",
+    "zh-Hans": "多人联机等待室",
+    "zh-Hant": "多人聯機等待室"
+  },
+  "version": "1.0.0"
+}
