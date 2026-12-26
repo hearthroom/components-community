@@ -195,6 +195,19 @@ export function createVirtualInput(options) {
   const root = el('div', 'hr-vi');
   root.lang = lang;
   if (win.getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  // A drag that starts on the container is the player's: left to itself, the browser scrolls with it
+  // and cancels the pointer. Leave the card's own gesture policy alone.
+  if ((stickAction || swipes.length || pointers.length) && win.getComputedStyle(container).touchAction === 'auto') {
+    const { style } = container;
+    const previous = style.touchAction;
+    const priority = style.getPropertyPriority('touch-action');
+    style.touchAction = 'none';
+    cleanups.push(() => {
+      if (style.touchAction === 'none' && !style.getPropertyPriority('touch-action')) {
+        style.setProperty('touch-action', previous, priority);
+      }
+    });
+  }
   container.appendChild(root);
 
   function el(tag, className, attrs = {}) {
