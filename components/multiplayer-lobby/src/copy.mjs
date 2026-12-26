@@ -2,7 +2,7 @@
 export const ROOM_TEXT = Object.freeze({
   'zh-Hant': Object.freeze({
     playTogether: '和朋友玩', playAlone: '自己玩', entering: '正在進入房間',
-    lobby: '等待室', leave: '離開', membersAria: '房間成員，{n} 人', host: '房主', you: '你', ai: '代打', offline: '離線', emptySeat: '空位',
+    lobby: '等待室', leave: '離開', membersAria: '房間成員，{n} 人', host: '房主', you: '你', ai: 'AI', offline: '離線', emptySeat: '空位',
     lobbyAlone: '朋友打開你傳的連結就能加入。', lobbyFill: '{n} 人到了，{left} 個空位由系統補上', lobbyNeed: '還差 {left} 人', lobbyOpen: '{n} 人到了，開始後也能加入', lobbyFull: '人已到齊',
     watching: '{names}旁觀中', listJoin: '、',
     settings: '設定', settingsTitle: '開局設定', players: '人數', playersN: '{n} 人', emptySeats: '空位', aiFill: '自動補空位', friendsOnly: '只跟朋友玩', done: '完成', close: '關閉',
@@ -17,7 +17,7 @@ export const ROOM_TEXT = Object.freeze({
   }),
   'zh-Hans': Object.freeze({
     playTogether: '和朋友玩', playAlone: '自己玩', entering: '正在进入房间',
-    lobby: '等待室', leave: '离开', membersAria: '房间成员，{n} 人', host: '房主', you: '你', ai: '代打', offline: '离线', emptySeat: '空位',
+    lobby: '等待室', leave: '离开', membersAria: '房间成员，{n} 人', host: '房主', you: '你', ai: 'AI', offline: '离线', emptySeat: '空位',
     lobbyAlone: '朋友打开你发的链接就能加入。', lobbyFill: '{n} 人到了，{left} 个空位由系统补上', lobbyNeed: '还差 {left} 人', lobbyOpen: '{n} 人到了，开始后也能加入', lobbyFull: '人已到齐',
     watching: '{names}旁观中', listJoin: '、',
     settings: '设置', settingsTitle: '开局设置', players: '人数', playersN: '{n} 人', emptySeats: '空位', aiFill: '自动补空位', friendsOnly: '只跟朋友玩', done: '完成', close: '关闭',
@@ -32,7 +32,7 @@ export const ROOM_TEXT = Object.freeze({
   }),
   en: Object.freeze({
     playTogether: 'Play with friends', playAlone: 'Play alone', entering: 'Joining the room',
-    lobby: 'Lobby', leave: 'Leave', membersAria: 'People in the room: {n}', host: 'Host', you: 'You', ai: 'Auto', offline: 'Offline', emptySeat: 'Empty',
+    lobby: 'Lobby', leave: 'Leave', membersAria: 'People in the room: {n}', host: 'Host', you: 'You', ai: 'AI', offline: 'Offline', emptySeat: 'Empty',
     lobbyAlone: 'Friends can join by opening the link you send.', lobbyFill: '{n} here. Empty seats fill automatically.', lobbyNeed: 'Waiting for {left} more', lobbyOpen: '{n} here. Friends can still join after you start.', lobbyFull: 'Everyone is here',
     watching: 'Watching: {names}', listJoin: ', ',
     settings: 'Game', settingsTitle: 'Game settings', players: 'Players', playersN: '{n} players', emptySeats: 'Empty seats', aiFill: 'Fill empty seats', friendsOnly: 'Friends only', done: 'Done', close: 'Close',
@@ -47,7 +47,7 @@ export const ROOM_TEXT = Object.freeze({
   }),
   ja: Object.freeze({
     playTogether: '友だちと遊ぶ', playAlone: 'ひとりで遊ぶ', entering: 'ルームに入っています',
-    lobby: '待合室', leave: '退出', membersAria: 'ルームのメンバー {n}人', host: 'ホスト', you: 'あなた', ai: '代打', offline: 'オフライン', emptySeat: '空席',
+    lobby: '待合室', leave: '退出', membersAria: 'ルームのメンバー {n}人', host: 'ホスト', you: 'あなた', ai: 'AI', offline: 'オフライン', emptySeat: '空席',
     lobbyAlone: '友だちは、送られたリンクを開くと参加できます。', lobbyFill: '{n}人います。空席は自動で埋まります', lobbyNeed: 'あと{left}人です', lobbyOpen: '{n}人います。始めたあとも参加できます', lobbyFull: '全員そろいました',
     watching: '{names}が観戦中', listJoin: '、',
     settings: '設定', settingsTitle: 'ゲームの設定', players: '人数', playersN: '{n}人', emptySeats: '空席', aiFill: '空席を自動補充', friendsOnly: '友だちだけ', done: '完了', close: '閉じる',
@@ -62,7 +62,7 @@ export const ROOM_TEXT = Object.freeze({
   }),
   ko: Object.freeze({
     playTogether: '친구와 플레이', playAlone: '혼자 플레이', entering: '방에 들어가는 중이에요',
-    lobby: '대기실', leave: '나가기', membersAria: '방 멤버 {n}명', host: '방장', you: '나', ai: '자동', offline: '오프라인', emptySeat: '빈자리',
+    lobby: '대기실', leave: '나가기', membersAria: '방 멤버 {n}명', host: '방장', you: '나', ai: 'AI', offline: '오프라인', emptySeat: '빈자리',
     lobbyAlone: '친구가 보내 준 링크를 열면 참여할 수 있어요.', lobbyFill: '{n}명 모였어요. 빈자리 {left}개는 시스템이 채워요', lobbyNeed: '{left}명 더 필요해요', lobbyOpen: '{n}명 모였어요. 시작한 뒤에도 들어올 수 있어요', lobbyFull: '모두 모였어요',
     watching: '관전 중: {names}', listJoin: ', ',
     settings: '설정', settingsTitle: '게임 설정', players: '인원', playersN: '{n}명', emptySeats: '빈자리', aiFill: '빈자리 자동 채우기', friendsOnly: '친구끼리만', done: '완료', close: '닫기',

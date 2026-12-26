@@ -6,6 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRoomSeats } from '../../multiplayer-seats/src/index.mjs';
 import { createRoomTurns } from '../../multiplayer-turns/src/index.mjs';
 import { createRoomUiCore } from '../src/core.mjs';
+import { createRoomUi } from '../src/index.mjs';
+import { ROOM_TEXT } from '../src/copy.mjs';
 
 function loadRoomLocal() {
   if (process.env.ROOM_LOCAL_PATH) return import(pathToFileURL(process.env.ROOM_LOCAL_PATH).href);
@@ -703,4 +705,95 @@ test('while nobody is there to run the match, a watcher reads nothing here: no c
     assert.equal(t.Cy.sdk.room.info().leadPaused, false);
     assert.equal(t.Cy.view().hold.kind, 'paused');
   } finally { t.close(); }
+});
+
+function miniDom() {
+  const doc = {
+    head: null, activeElement: null, defaultView: {},
+    createElement: (tag) => mk(tag),
+    getElementById: () => null,
+  };
+  const mk = (tag) => {
+    const el = {
+      tagName: tag.toUpperCase(), className: '', textContent: '', hidden: false, ownerDocument: doc,
+      attributes: new Map(), dataset: {}, style: { setProperty() {} }, children: [], scrollHeight: 0, clientHeight: 0, scrollTop: 0,
+      append(...nodes) { for (const n of nodes) if (n !== null && n !== undefined && n !== false) this.children.push(n); },
+      prepend(...nodes) { this.children.unshift(...nodes.filter((n) => n !== null && n !== undefined && n !== false)); },
+      replaceChildren(...nodes) { this.children = nodes.filter((n) => n !== null && n !== undefined && n !== false); },
+      setAttribute(k, v) { this.attributes.set(k, String(v)); if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v); },
+      toggleAttribute() {},
+      addEventListener() {},
+      contains() { return false; },
+      remove() {},
+      querySelector(sel) {
+        const cls = sel.startsWith('.') ? sel.slice(1) : null;
+        const walk = (n) => {
+          if (!n || typeof n !== 'object') return null;
+          if (cls && String(n.className || '').split(/\s+/).includes(cls)) return n;
+          for (const c of n.children || []) { const hit = walk(c); if (hit) return hit; }
+          return null;
+        };
+        return walk(this);
+      },
+      querySelectorAll() { return []; },
+      get innerText() {
+        const parts = [];
+        const walk = (n) => {
+          if (typeof n === 'string') { parts.push(n); return; }
+          if (!n || typeof n !== 'object') return;
+          if (n.textContent) parts.push(n.textContent);
+          for (const c of n.children || []) walk(c);
+        };
+        walk(this);
+        return parts.join('\n');
+      },
+      set innerHTML(_v) { this.content = { firstChild: mk('svg') }; },
+    };
+    return el;
+  };
+  doc.head = mk('head');
+  const container = mk('div');
+  return { doc, container };
+}
+
+test('lobby AI-filled seats use card seatName without "代打" or internal seat_ IDs across all 5 locales', async () => {
+  for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko']) {
+    assert.equal(ROOM_TEXT[lang].ai, 'AI', `${lang} default AI-fill seat label must not say 代打`);
+    assert.ok(!/代打/.test(ROOM_TEXT[lang].ai), `${lang} ROOM_TEXT.ai must not contain 代打`);
+  }
+  assert.match(ROOM_TEXT['zh-Hant'].awaySeconds, /代打/, 'offline human takeover wording keeps 代打');
+  assert.match(ROOM_TEXT['zh-Hans'].awaySeconds, /代打/, 'offline human takeover wording keeps 代打');
+
+  const t = await table(['Alice', 'Bob', 'Cara'], { count: 6 });
+  let ui = null, ui2 = null;
+  try {
+    await t.Alice.seats.lock({ aiFill: true });
+    await t.settle();
+    const names = { seat_4: '學妹', seat_5: '辣妹', seat_6: '占星師' };
+    // Keep started() false to inspect the locked lobby frame right after pressing Start (before deal finishes).
+    const { container } = miniDom();
+    ui = createRoomUi({
+      sdk: t.Alice.sdk, seats: t.Alice.seats, turns: t.Alice.turns, locale: 'zh-Hant',
+      started: () => false, schedule: () => 0, cancel: () => {},
+    });
+    ui.mount(container, { title: '狼人殺', seatName: (s) => names[s.seatId] ?? '' });
+    const rendered = container.innerText;
+    assert.ok(rendered.includes('學妹'), `expected 學妹 in lobby, got:\n${rendered}`);
+    assert.ok(rendered.includes('辣妹'), `expected 辣妹 in lobby, got:\n${rendered}`);
+    assert.ok(rendered.includes('占星師'), `expected 占星師 in lobby, got:\n${rendered}`);
+    assert.ok(!rendered.includes('代打'), `AI-filled lobby seats must NOT show 代打, got:\n${rendered}`);
+    assert.ok(!/seat_\d+/i.test(rendered), `lobby must NOT expose seat_ IDs, got:\n${rendered}`);
+
+    // Without seatName: falls back to 'AI' (no seat_ ID, no 代打).
+    const { container: c2 } = miniDom();
+    ui2 = createRoomUi({
+      sdk: t.Alice.sdk, seats: t.Alice.seats, turns: t.Alice.turns, locale: 'zh-Hant',
+      started: () => false, schedule: () => 0, cancel: () => {},
+    });
+    ui2.mount(c2, { title: '狼人殺' });
+    const rendered2 = c2.innerText;
+    assert.ok(rendered2.includes('AI'), `expected fallback AI label, got:\n${rendered2}`);
+    assert.ok(!rendered2.includes('代打'), `fallback AI-filled seat must NOT show 代打, got:\n${rendered2}`);
+    assert.ok(!/seat_\d+/i.test(rendered2), `fallback AI-filled seat must NOT expose seat_ IDs, got:\n${rendered2}`);
+  } finally { ui?.destroy(); ui2?.destroy(); t.close(); }
 });

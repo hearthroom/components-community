@@ -201,7 +201,7 @@ export function createRoomUi({ locale, copy, ...options }) {
    * Everything before the game: opening, lobby, and the "open in another window" page. It hides
    * itself while the game runs. An invited or reloaded page goes straight into its room.
    */
-  function mount(container, { title, intro = '', art = null, seatArt = null, layout = 'grid', roomOptions = {}, onAlone = null, onLeave = null, autoJoin = true, ended = null }) {
+  function mount(container, { title, intro = '', art = null, seatArt = null, seatName = null, layout = 'grid', roomOptions = {}, onAlone = null, onLeave = null, autoJoin = true, ended = null }) {
     let entering = false, failed = null, sheetOpen = false, sheet = null;
     const enter = async (open) => {
       entering = true; failed = null;
@@ -242,7 +242,11 @@ export function createRoomUi({ locale, copy, ...options }) {
           ? h('button', { type: 'button', class: cls, style, 'data-key': s.seatId, 'aria-label': text.inviteFriends, on: core.invite }, back, icon('plus'), who(text.invite))
           : h('div', { class: cls, style }, back, who(text.emptySeat));
       }
-      if (s.kind === 'ai') return h('div', { class: cls, style }, back, who(s.name || text.ai, s.name && text.ai));
+      if (s.kind === 'ai') {
+        const custom = typeof seatName === 'function' ? seatName(s, i) : null;
+        const label = (typeof custom === 'string' && custom.trim()) || (typeof s.name === 'string' && s.name.trim()) || text.ai;
+        return h('div', { class: cls, style }, back, who(label, null));
+      }
       const note = s.offline ? text.offline : s.host ? text.host : s.self ? text.you : null;
       const body = [back, face(s), who(s.name, note, s.host && !s.offline)];
       return s.self
