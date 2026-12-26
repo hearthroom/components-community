@@ -1,0 +1,53 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "dom",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 13719,
+      "sha256": "759d08abda5d3b959a54b45755b14b15dd044da7e3b7f7d510d5866e63c94dd4"
+    }
+  ],
+  "id": "community/engine-unity",
+  "kind": "engine-adapter",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "official/game-core": "^1.9.16"
+    }
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Experimental player for Unity 6 Web builds with C# controls for AI turns and saves.",
+    "zh-Hant": "實驗版。讓 Unity 6 網頁遊戲在卡片裡執行，用 C# 呼叫 AI 和存讀檔。",
+    "zh-Hans": "实验版。让 Unity 6 网页游戏在卡片中运行，用 C# 调用 AI 和存读档。",
+    "ja": "実験版。カードで Unity 6 の Web ゲームを動かし、C# から AI の手番とセーブを扱います。",
+    "ko": "실험 버전입니다. 카드에서 Unity 6 웹 게임을 실행하고 C#으로 AI 차례와 저장을 제어하세요."
+  },
+  "title": {
+    "en": "Unity 6 Web game engine",
+    "zh-Hant": "Unity 6 遊戲引擎",
+    "zh-Hans": "Unity 6 游戏引擎",
+    "ja": "Unity 6 ゲームエンジン",
+    "ko": "Unity 6 게임 엔진"
+  },
+  "version": "0.1.0"
+}
