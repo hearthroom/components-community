@@ -67,12 +67,14 @@ async function unityPlayer(ctx, options) {
   }, { once: true });
   // Button-only games can use native browser clicks, including taps. Do not
   // preventDefault here: that would suppress the compatibility mouse events.
-  if (options.tapOnly === true) {
+  if (options.tapOnly === true || options.controls) {
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
       canvas.addEventListener(type, event => event.stopImmediatePropagation(),
         { capture: true, passive: true, signal });
     }
   }
+  const input = options.controls && attachControls(canvas, options.controls, signal,
+    flag => send({ kind:'mute', flag }));
   player = await create(canvas, {
     dataUrl: urls.data, frameworkUrl: urls.framework, codeUrl: urls.wasm,
     companyName: options.companyName, productName: options.productName, productVersion: options.productVersion,
@@ -88,9 +90,10 @@ async function unityPlayer(ctx, options) {
   return {
     onEvents(events) { send({ kind: 'events', events: JSON.stringify(events) }); },
     rebuild(state) { send({ kind: 'state', state: JSON.stringify(state) }); },
-    pause() { send({ kind: 'pause', flag: true }); },
-    resume() { send({ kind: 'pause', flag: false }); },
-    setMuted(flag) { send({ kind: 'mute', flag }); },
+    pause() { input?.pause(true); send({ kind: 'pause', flag: true }); },
+    resume() { input?.pause(false); send({ kind: 'pause', flag: false }); },
+    restoreTransient() { input?.reset(); },
+    setMuted(flag) { if (input) input.mute(flag); else send({ kind: 'mute', flag }); },
     dispose() { return player.Quit(); },
   };
 }

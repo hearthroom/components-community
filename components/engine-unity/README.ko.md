@@ -8,7 +8,7 @@
 
 *Unity 6 게임 엔진 · WebGL 2*
 
-Unity 6000.7.1f1에서 내보낸 파일 4개의 합계는 16.35 MiB입니다. Chrome 159에서 캐시를 끄고 로컬 스테이지에서 각 크기로 한 번씩 측정했습니다. 시작부터 첫 C# 상태 요청에 응답하기까지 데스크톱(1600×900)은 3.15초, 터치 에뮬레이션(390×844)은 2.81초가 걸렸습니다. AI와 저장 서비스는 모의 실행했으며 실제 휴대전화에서는 테스트하지 않았습니다.
+로컬 스테이지에서 Chrome 159, Unity 6000.7.1f1, WebGL 2를 사용했습니다. AI와 저장 서비스는 모의 실행했으며 실제 휴대전화에서는 테스트하지 않았습니다.
 
 ## 설치
 
@@ -26,23 +26,28 @@ test ! -e Starter && cp -R templates/Starter Starter
 
 **2. 로컬에서 플레이하기**
 
-아래 주소에서 별 하나를 켜고 저장한 뒤 AI에게 다음 별을 켜 달라고 하고 불러와서 별 하나로 돌아가세요. 이 페이지에서는 AI를 모의 실행하며 저장 내용은 이 탭에서만 유지됩니다.
+시작 프로젝트 하나에 게임 두 개가 있습니다. 첫 페이지는 Five Stars이며 `/runner.html`을 열면 측면 액션 예제인 Beacon Run이 나옵니다. 두 게임 모두 AI를 모의 실행하며 저장 내용은 이 탭에서만 유지됩니다.
+
+A와 D 또는 방향키로 이동하고 스페이스로 점프하며 X로 공격하세요. 동시에 누를 수도 있습니다. 터치 화면에서는 왼손으로 이동하고 오른손으로 점프와 공격을 합니다. 빨간 경비병을 쓰러뜨리고 I로 AI에게 불을 켜 달라고 한 뒤 탑까지 달리세요. S로 위치와 경비병 상태를 저장하고 L로 불러옵니다. 위쪽 AI, SAVE, LOAD 버튼도 사용할 수 있습니다.
 
 ```sh
+cp dist/index.mjs templates/action/definition.mjs templates/action/runner.html Starter/Build/Stars/ &&
 python3 -m http.server 8096 --bind 127.0.0.1 --directory Starter/Build/Stars
+# http://127.0.0.1:8096/runner.html
 # http://127.0.0.1:8096/
 ```
 
 **3. 새 카드에 넣기**
 
-새 터미널에서 구성 요소 폴더로 돌아가 같은 버전의 소스로 새 카드를 만드세요. 빌드 파일 네 개만 복사하고 편집기 프로젝트는 카드 밖에 두세요.
+아래 `example=templates/action`은 Beacon Run용입니다. Five Stars는 `example=templates`로 바꾸세요. 같은 버전의 시작 파일과 빌드 파일 네 개를 사용하세요.
 
 ```sh
+example=templates/action
 test ! -e my-game &&
 hearthroom game init my-game --engine dom &&
 hearthroom component add community/engine-unity --dir my-game &&
-cp templates/rules.json my-game/rules.json &&
-cp templates/main.mjs templates/definition.mjs my-game/assets/game/ &&
+cp "$example/rules.json" my-game/rules.json &&
+cp templates/main.mjs "$example/definition.mjs" my-game/assets/game/ &&
 mkdir -p my-game/assets/stars &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data my-game/assets/stars/ &&
 hearthroom media manifest my-game &&
@@ -60,7 +65,7 @@ hearthroom game preview my-game --serve
 
 **5. 체험 카드 올리기**
 
-미리 보기가 정상이라면 비공개 체험 카드를 올리세요. 반환된 링크를 열고 저장한 뒤 다시 열어 별 개수를 확인하세요.
+미리 보기가 정상이라면 비공개 체험 카드를 올리세요. 반환된 링크를 열고 저장한 뒤 다시 열어 진행 상황를 확인하세요.
 
 ```sh
 hearthroom card push my-game
@@ -101,9 +106,15 @@ bridge.Ask("aiCollect", reply => {
 | `adapter.resize()` / `pause()` / `resume()` / `unmount()` | `bridge.Changed += OnChange` |
 | `options.onProgress(0…1)` / `options.timeoutMs` | `Reply.ok` / `code` / `state` / `rows` |
 
-예제는 버튼만 사용합니다. 테스트 중 Unity 터치 처리에서 `SuspendError`가 발생해 `options.tapOnly: true`로 브라우저 클릭을 사용합니다. 드래그나 멀티 터치가 필요하면 기본값 `false`를 유지하고 실제 기기에서 확인하세요.
-
 ## FAQ
+
+**터치할 때 왜 SuspendError가 발생하나요?**
+
+Chrome 159에서 Unity 6000.7.1f1 기본 터치 콜백의 오류를 재현했습니다. Five Stars는 `tapOnly`로 클릭을 받습니다. Beacon Run은 `options.controls`로 손가락별 Pointer Events를 추적하고 원본 터치 이벤트를 Unity 콜백에 보내지 않습니다. 둘 다 설정하지 않으면 기본 입력을 유지합니다. 게임 메뉴를 열기 전에 일시 정지하고 닫은 뒤 다시 시작하세요. 누르고 있던 키는 다시 눌러야 합니다.
+
+**소리와 성능은 어떻게 관리하나요?**
+
+처음 화면을 누르거나 키를 누르면 효과음이 켜집니다. 일시 정지하거나 탭이 백그라운드로 가면 음소거되고 종료하면 오디오 리소스를 해제합니다. Update마다 입력을 한 번만 읽고 물리 연산은 Unity에서 처리하며 필요할 때 저장하세요. 실제 기기에서 10분간 플레이해 프레임 시간, 입력 지연, 메모리를 비교하고 필요하면 텍스처 크기와 렌더링 해상도를 줄이세요. [Unity Web Audio](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/develop/audio)
 
 **화면이 비어 있나요?**
 

@@ -1,0 +1,14 @@
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Beacon Run",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<button id=\"beacon-run-open\" type=\"button\">Beacon Run</button><script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{}}/*/hr:manifest*/;\nconst { start } = await import(new URL(manifest.assets['game/main.mjs'].url, location.origin).href);\nawait start({ sdk: window.sdk, manifest });\n</script>"
+    }
+  ]
+}

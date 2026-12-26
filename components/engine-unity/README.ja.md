@@ -8,7 +8,7 @@
 
 *Unity 6 ゲームエンジン · WebGL 2*
 
-Unity 6000.7.1f1 の出力は 4 ファイルで計 16.35 MiB です。Chrome 159 でキャッシュを無効にし、ローカルのステージで各 1 回測定しました。起動から C# の最初の状態要求に応答するまで、デスクトップ（1600×900）で 3.15 秒、タッチ操作のエミュレーション（390×844）で 2.81 秒でした。AI と保存サービスは模擬動作で、スマートフォンの実機は未検証です。
+ローカルステージで Chrome 159、Unity 6000.7.1f1、WebGL 2 を使用しました。AI と保存サービスは模擬動作で、スマートフォン実機は未検証です。
 
 ## インストール
 
@@ -26,23 +26,28 @@ test ! -e Starter && cp -R templates/Starter Starter
 
 **2. ローカルで遊ぶ**
 
-下記の URL を開き、星を一つ点灯して保存し、AI に次の星を点灯してもらってからロードします。星は一つに戻り、AI は模擬動作で、保存はこのタブのみです。
+同じプロジェクトにゲームが二つあります。トップページは Five Stars、`/runner.html` は横視点のアクションゲーム Beacon Run です。どちらも AI は模擬動作で、保存はこのタブのみです。
+
+A・D または左右キーで移動し、スペースでジャンプ、X で攻撃します。同時押しも可能です。タッチ操作では左手で移動し、右手でジャンプや攻撃をします。赤い番兵を倒し、I で AI に明かりを灯してもらって塔を目指します。S で位置と番兵の状態を保存し、L でロードします。上段の AI、SAVE、LOAD も使えます。
 
 ```sh
+cp dist/index.mjs templates/action/definition.mjs templates/action/runner.html Starter/Build/Stars/ &&
 python3 -m http.server 8096 --bind 127.0.0.1 --directory Starter/Build/Stars
+# http://127.0.0.1:8096/runner.html
 # http://127.0.0.1:8096/
 ```
 
 **3. 新しいカードに入れる**
 
-別の端末でコンポーネントのフォルダーに戻り、同じバージョンのソースから新しいカードを作ります。出力した四つのファイルだけをコピーし、プロジェクトはカードの外に置きます。
+下の `example=templates/action` は Beacon Run 用です。Five Stars なら `example=templates` に変更します。同じ版の起動ファイルと出力した 4 ファイルを使います。
 
 ```sh
+example=templates/action
 test ! -e my-game &&
 hearthroom game init my-game --engine dom &&
 hearthroom component add community/engine-unity --dir my-game &&
-cp templates/rules.json my-game/rules.json &&
-cp templates/main.mjs templates/definition.mjs my-game/assets/game/ &&
+cp "$example/rules.json" my-game/rules.json &&
+cp templates/main.mjs "$example/definition.mjs" my-game/assets/game/ &&
 mkdir -p my-game/assets/stars &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data my-game/assets/stars/ &&
 hearthroom media manifest my-game &&
@@ -60,7 +65,7 @@ hearthroom game preview my-game --serve
 
 **5. テストカードを送信する**
 
-プレビューが成功したら非公開のテストカードを送信します。返されたリンクを開き、保存後に再開して星の数を確認します。
+プレビューが成功したら非公開のテストカードを送信します。返されたリンクを開き、保存後に再開して進行状況を確認します。
 
 ```sh
 hearthroom card push my-game
@@ -101,9 +106,15 @@ bridge.Ask("aiCollect", reply => {
 | `adapter.resize()` / `pause()` / `resume()` / `unmount()` | `bridge.Changed += OnChange` |
 | `options.onProgress(0…1)` / `options.timeoutMs` | `Reply.ok` / `code` / `state` / `rows` |
 
-サンプルはボタン操作のみです。Unity のタッチ処理で `SuspendError` が発生したため、`options.tapOnly: true` でブラウザーのクリックを使います。ドラッグやマルチタッチが必要なら既定値の `false` のまま実機で検証してください。
-
 ## FAQ
+
+**タッチで SuspendError が出るのはなぜですか？**
+
+Chrome 159 で Unity 6000.7.1f1 のネイティブタッチ処理中に再現しました。Five Stars は `tapOnly` でクリックを受け取ります。Beacon Run は `options.controls` で指ごとの Pointer Events を追跡し、生のタッチイベントは Unity に渡しません。未指定なら従来の入力が使えます。ゲーム内メニューを開く前に一時停止し、閉じてから再開してください。押していたキーは押し直します。
+
+**音とパフォーマンスの注意点は？**
+
+最初のタップやキー操作で効果音が有効になります。一時停止やバックグラウンド移行で消音し、終了時に音声リソースを解放します。入力は Update で一度だけ読み、物理演算は Unity で行い、必要な時に保存します。対象端末で 10 分間プレイして前後のフレーム時間、入力遅延、メモリを比べ、必要に応じてテクスチャと描画解像度を下げてください。 [Unity Web Audio](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/develop/audio)
 
 **画面が空白になる場合は？**
 

@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 13719,
-      "sha256": "759d08abda5d3b959a54b45755b14b15dd044da7e3b7f7d510d5866e63c94dd4"
+      "bytes": 18729,
+      "sha256": "8f8ce7e2c8b808fa3923eead56e72df26a08cda5386f705a81959484391572dc"
     }
   ],
   "id": "community/engine-unity",
@@ -49,5 +49,5 @@
     "ja": "Unity 6 ゲームエンジン",
     "ko": "Unity 6 게임 엔진"
   },
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

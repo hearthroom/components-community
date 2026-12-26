@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beacon Run · Local simulation</title>
+<style>
+body { margin:0; background:#152039; color:#ffedc1; font:14px system-ui; text-align:center; height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr) }
+header { padding:6px }
+</style>
+<header id="status">Beacon Run · Local preview · AI is simulated · Saves last for this tab</header>
+<main></main>
+<script type="module">
+import { createUnityAdapter } from './index.mjs';
+import definition, { controls } from './definition.mjs';
+
+// Local preview only. In a card the game core owns turns, validation and storage.
+const key = 'beacon-run-v1';
+const game = {
+  assets: { url: path => new URL(path, document.baseURI).href },
+  state: definition.initial(),
+  on() {},
+  dispatch(name, args) {
+    const command = definition.commands[name];
+    if (!command || command.validate(this.state, args)) return { ok:false };
+    command.apply(this.state, args);
+    return { ok:true };
+  },
+  turn: {
+    async run() {
+      const result = game.dispatch('collect', {});
+      return { rows: [{step:'aiCollect',status:result.ok ? 'applied' : 'declined'}] };
+    },
+  },
+  save: {
+    checkpoint() {
+      sessionStorage.setItem(key, JSON.stringify(game.state));
+      return { ok:true };
+    },
+    restore() {
+      const saved = sessionStorage.getItem(key);
+      if (!saved) return false;
+      game.state = JSON.parse(saved);
+      return true;
+    },
+  },
+};
+const adapter = createUnityAdapter({
+  files: { loader:'Build/Stars.loader.js', data:'Build/Stars.data',
+    wasm:'Build/Stars.wasm', framework:'Build/Stars.framework.js' },
+  options: { controls, companyName:'Beacon Run', productName:'Beacon Run', productVersion:'0.2.0' },
+});
+try {
+  await adapter.mount(document.querySelector('main'), game);
+} catch (error) {
+  document.getElementById('status').textContent = 'Could not open the Web build. Check the four files in Build. ' + (error.code || '');
+}
+</script>
+</html>

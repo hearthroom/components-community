@@ -8,10 +8,10 @@ export async function start({ manifest, sdk, root = globalThis.document }) {
     key.startsWith('components/' + name + '@') && key.endsWith('/dist/index.mjs'));
   const { createGame } = await import(url(entry('official/game-core')));
   const { createUnityAdapter } = await import(url(entry('community/engine-unity')));
-  const { default: definition } = await import(url('game/definition.mjs'));
+  const { default: definition, controls } = await import(url('game/definition.mjs'));
   const game = createGame(definition, sdk, { assetManifest: manifest });
   const adapter = createUnityAdapter({ sdk, options: {
-    tapOnly: true, companyName: 'Five Stars', productName: 'Five Stars', productVersion: '0.1.0',
+    tapOnly: !controls, controls, companyName: 'Five Stars', productName: 'Five Stars', productVersion: '0.2.0',
   }, files: {
     loader: 'stars/Stars.loader.js', data: 'stars/Stars.data',
     framework: 'stars/Stars.framework.js', wasm: 'stars/Stars.wasm',
@@ -49,7 +49,7 @@ export async function start({ manifest, sdk, root = globalThis.document }) {
   }
   // The greeting can mount after this script or be re-rendered after a turn.
   function reopen(event) {
-    if (event.target?.closest?.('#five-stars-open') && !sdk.stage.visible?.()) return play();
+    if (event.target?.closest?.('#five-stars-open, #beacon-run-open') && !sdk.stage.visible?.()) return play();
   }
   root?.addEventListener('click', reopen);
   await play();

@@ -16,7 +16,8 @@ public sealed class FiveStars : MonoBehaviour
     static void Boot()
     {
         var receiver = HearthroomBridge.Open();
-        receiver.gameObject.AddComponent<FiveStars>();
+        if (ActionInput.Available) receiver.gameObject.AddComponent<BeaconRun>();
+        else receiver.gameObject.AddComponent<FiveStars>();
     }
 
     void Start()
