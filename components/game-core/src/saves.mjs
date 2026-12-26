@@ -2975,6 +2975,12 @@ export function saveSystem(runtime) {
     },
     pending: (position) => {
       const task = currentJournal(position);
+      // An opaque frame may still have the pre-send receipt if a later
+      // repair or terminal save failed. This page already verified its
+      // answer. Leave the receipt intact for a fresh page to recover.
+      if (!runtime.slots && task?.compact && task.maxCharge == null && task.inFlight?.key &&
+          sameRoute(statePosition, task.position) &&
+          statePosition.paid?.some(c => c.settled && c.operation === task.inFlight.key)) return null;
       return task?.completed ? null : task;
     },
     conversation(id) {

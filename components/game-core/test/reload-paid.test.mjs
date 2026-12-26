@@ -242,3 +242,11 @@ for (const [kind, ask] of Object.entries(actions)) {
     assert.equal(p.ops.size, 2);
   });
 }
+
+test('without slots or browser storage a failed pre-send journal never reaches the model', async () => {
+  const p = platform();
+  const [a, game] = await p.begin(undefined, { slots: false });
+  a.fail = offline;
+  await assert.rejects(game.turn.run(step), { sent: false, charged: 0 });
+  assert.equal(p.sends, 1, 'only the setup turn');
+});

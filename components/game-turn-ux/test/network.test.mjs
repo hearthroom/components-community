@@ -161,8 +161,11 @@ test('a model failure whose save also failed still offers Retry (never only Swit
   const p = platform({ result: () => ({ status: 'failed', text: '', charged: 0, settled: true }) });
   const game = await ready(p.f);
   const ux = createTurnUxCore({ game, onSkip: () => true, onSwitchModel: () => {}, autoRetry: 0 });
-  p.net.saveDown = true;
+  // The pre-send receipt succeeds. Only the write of the failed result goes offline.
+  const run = p.f.sdk.context.run;
+  p.f.sdk.context.run = (...args) => { p.net.saveDown = true; return run(...args); };
   await ux.execute([{ step: 'resolve' }]);
+  assert.equal(p.runs.length, 1);
   const st = ux.getState();
   assert.ok(['failed_uncharged', 'failed_charged'].includes(st.status), st.status);
   assert.equal(st.canRetry, true, JSON.stringify(st));
