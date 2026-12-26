@@ -12,6 +12,7 @@ test('public local room simulator exposes only createLocalRooms with null site l
     assert.equal(value, null, `limits().${key} should stay null in the public simulator`);
   }
   assert.equal(person.sdk.capabilities().roomAi, false);
+  assert.equal(person.sdk.capabilities().roomAsk, false);
   assert.equal(person.sdk.room.ai.status(), 'off');
   assert.deepEqual(person.sdk.room.ai.running(), []);
   person.disconnect();
@@ -58,6 +59,18 @@ test('public local room simulator validates args, pending invite/rejoin, link, d
   assert.deepEqual(a.sdk.room.data.keys(), []);
   const { version: v3 } = await a.sdk.room.data.set('score', 30);
   assert.notEqual(v3, v2);
+  const batch = await a.sdk.room.data.write([
+    { key: 'score', value: 31, ifVersion: v3 },
+    { key: 'temp', value: 'x' },
+  ]);
+  assert.equal(typeof batch.versions.score, 'string');
+  assert.equal(typeof batch.versions.temp, 'string');
+  assert.equal(a.sdk.room.data.version('score'), batch.versions.score);
+  const delBatch = await a.sdk.room.data.write([
+    { key: 'score', value: 30, ifVersion: batch.versions.score },
+    { key: 'temp', delete: true },
+  ]);
+  assert.equal(delBatch.versions.temp, null);
 
   // Reload returns pending() === 'rejoin'
   const b2 = b.reload();
@@ -272,6 +285,102 @@ test('public local room simulator deduplicates ai.run by step/retry, tracks same
     assert.deepEqual([rTool.status, rTool.text, rTool.toolCall, rTool.needsRetry, calls], ['complete', '', { name: 'vote', args: { seat: 1 }, valid: true }, true, 6]);
     const rToolAgain = await a.sdk.room.ai.run('dm', { round: 4 }, { step: 'turn-4', tool: 'vote', to: 'everyone' });
     assert.deepEqual([rToolAgain.reused, rToolAgain.sameInput, calls], [true, true, 6]);
+
+    // 6. Per-step retry cap (max 2 retries on the same step) rejects LIMIT_REACHED on 3rd distinct retry
+    await a.sdk.room.ai.run('dm', { round: 1 }, { step: 'turn-1', retry: 'again-2', to: 'everyone' });
+    await assert.rejects(
+      () => a.sdk.room.ai.run('dm', { round: 1 }, { step: 'turn-1', retry: 'again-3', to: 'everyone' }),
+      { code: 'LIMIT_REACHED' }
+    );
+  } finally {
+    a.disconnect();
+    b.disconnect();
+  }
+});
+
+test('public local room simulator supports person.tap() and personal room.ai.ask() contract', async () => {
+  // Disabled when options.ask is omitted
+  const offRooms = roomLocal.createLocalRooms({ roomAi: true });
+  const offA = offRooms.person('Alice');
+  await offA.sdk.room.create({ capacity: 2 });
+  assert.equal(offA.sdk.capabilities().roomAi, true);
+  assert.equal(offA.sdk.capabilities().roomAsk, false);
+  await assert.rejects(() => offA.tap(() => offA.sdk.room.ai.ask('advisor', {}, { step: 's1' })), { code: 'NOT_SUPPORTED' });
+  offA.disconnect();
+
+  // Enabled when options.ask is provided
+  let askCalls = 0;
+  let holdRelease = null;
+  let holdAborted = false;
+  const rooms = roomLocal.createLocalRooms({
+    ai: async () => ({ text: 'shared' }),
+    ask: async ({ step, vars, signal }) => {
+      askCalls += 1;
+      if (step === 'hold') {
+        await new Promise((r) => {
+          holdRelease = r;
+          signal.addEventListener('abort', () => { holdAborted = true; r(); }, { once: true });
+        });
+        return signal.aborted ? { status: 'stopped', text: '' } : { text: `held:${vars.q}` };
+      }
+      if (step === 'blank') return { text: '' };
+      if (step === 'partial') return { text: '', partial: true };
+      return { text: `advice:${vars.q}` };
+    },
+  });
+  const a = rooms.person('Alice');
+  const b = rooms.person('Bob');
+  const peerAiEvents = [];
+  const peerMessages = [];
+  a.sdk.on('room:ai', (ev) => peerAiEvents.push(ev));
+  a.sdk.on('room:message', (ev) => peerMessages.push(ev));
+
+  try {
+    const { code } = await a.tap(() => a.sdk.room.create({ capacity: 4 }));
+    await b.tap(() => b.sdk.room.join({ code }));
+    await rooms.settle();
+
+    assert.equal(b.sdk.capabilities().roomAsk, true);
+
+    // Rejects `to` option and requires tap() for brand-new step
+    await assert.rejects(() => b.tap(() => b.sdk.room.ai.ask('advisor', {}, { step: 's1', to: 'everyone' })), { code: 'INVALID_ARGS' });
+    await assert.rejects(() => b.sdk.room.ai.ask('advisor', { q: 'hi' }, { step: 's1' }), { code: 'UNAUTHORIZED' });
+
+    // Non-lead can ask inside tap() even while shared room AI is needs_payer; zero peer messages or running() entries
+    rooms.ai.setStatus(code, 'needs_payer');
+    peerAiEvents.length = 0;
+    const r1 = await b.tap(() => b.sdk.room.ai.ask('advisor', { q: 'one' }, { step: 's1' }));
+    assert.deepEqual([r1.status, r1.text, r1.reused, r1.sameInput, r1.needsRetry], ['complete', 'advice:one', false, true, true]);
+    assert.equal(peerAiEvents.length, 0);
+    assert.equal(peerMessages.length, 0);
+    assert.deepEqual(a.sdk.room.ai.running(), []);
+
+    // Same step recovers WITHOUT tap() (e.g. after reload) and reuses cached result
+    const b2 = b.reload();
+    await b2.sdk.room.join();
+    await rooms.settle();
+    const r1Again = await b2.sdk.room.ai.ask('advisor', { q: 'one' }, { step: 's1' });
+    assert.deepEqual([r1Again.text, r1Again.reused, r1Again.sameInput, askCalls], ['advice:one', true, true, 1]);
+
+    // Blank uncharged -> failed (needsRetry: false); partial blank -> interrupted (needsRetry: true, cached)
+    const rBlank = await b2.tap(() => b2.sdk.room.ai.ask('advisor', {}, { step: 'blank' }));
+    assert.deepEqual([rBlank.status, rBlank.needsRetry], ['failed', false]);
+    const rPartial = await b2.tap(() => b2.sdk.room.ai.ask('advisor', {}, { step: 'partial' }));
+    assert.deepEqual([rPartial.status, rPartial.needsRetry], ['interrupted', true]);
+    const rPartialAgain = await b2.sdk.room.ai.ask('advisor', {}, { step: 'partial' });
+    assert.equal(rPartialAgain.reused, true);
+
+    // Concurrent second step by same account rejects BUSY; aborting signal stops the in-flight ask
+    const ac = new AbortController();
+    const holdP = b2.tap(() => b2.sdk.room.ai.ask('advisor', { q: 'wait' }, { step: 'hold', signal: ac.signal }));
+    for (let i = 0; i < 20 && !holdRelease; i += 1) await new Promise((r) => setTimeout(r, 2));
+    await assert.rejects(() => b2.tap(() => b2.sdk.room.ai.ask('advisor', { q: 'two' }, { step: 'other' })), { code: 'BUSY' });
+    ac.abort();
+    const holdRes = await holdP;
+    assert.equal(holdAborted, true);
+    assert.equal(holdRes.status, 'stopped');
+    assert.equal(holdRes.needsRetry, true);
+    b2.disconnect();
   } finally {
     a.disconnect();
     b.disconnect();

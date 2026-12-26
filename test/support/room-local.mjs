@@ -30,6 +30,19 @@ const AI_ALLOWED_OPTS = new Set([
   'messages',
   'signal',
 ]);
+const AI_ASK_ALLOWED_OPTS = new Set([
+  'step',
+  'retry',
+  'instance',
+  'source',
+  'tool',
+  'worldbooks',
+  'label',
+  'messages',
+  'signal',
+  'onText',
+]);
+const MAX_STEP_RETRIES = 2;
 const OPEN_PANELS = new Set(['invite', 'members', 'member', 'payment']);
 const PUBLIC_LIMITS = Object.freeze({
   capacity: null,
@@ -141,11 +154,14 @@ export function createLocalRooms(options = {}) {
   let seqMember = 1;
   let seqVersion = 1;
   const aiOption = options.ai ?? null;
-  const aiEnabled = Boolean(aiOption);
+  const aiEnabled = options.roomAi !== undefined ? Boolean(options.roomAi) : Boolean(aiOption);
+  const askOption = options.ask ?? null;
+  const askEnabled = options.roomAsk !== undefined ? Boolean(options.roomAsk) : Boolean(askOption);
   const rooms = new Map();
   const textRefusals = [];
   const aiRefusals = [];
   const aiCalls = [];
+  const askCalls = [];
 
   const isLead = (room, memberId) => Boolean(room && memberId && room.leadId === memberId);
 
@@ -342,6 +358,35 @@ export function createLocalRooms(options = {}) {
     }
   }
 
+  function abortRoomAsks(room, accountId = null) {
+    for (const inFlight of [...room.aiAskInFlight.values()]) {
+      if (accountId !== null && inFlight.accountId !== accountId) continue;
+      inFlight.controller.abort();
+    }
+  }
+
+  function normalizeAiOutcome(raw, aborted) {
+    const eff = aborted && (!raw || raw.status === undefined) ? { status: 'stopped', text: '' } : raw;
+    const rawText = typeof eff?.text === 'string' ? eff.text : '';
+    const hasToolCall = eff?.toolCall !== undefined && eff?.toolCall !== null;
+    const toolCall = hasToolCall ? { ...clone(eff.toolCall), valid: eff.toolCall.valid !== false } : null;
+    let status;
+    if (eff?.status === 'failed') {
+      status = 'failed';
+    } else if (eff?.status === 'stopped') {
+      status = 'stopped';
+    } else if (eff?.status === 'interrupted' || eff?.partial === true) {
+      status = 'interrupted';
+    } else if (rawText.length === 0 && !hasToolCall) {
+      status = 'failed';
+    } else {
+      status = eff?.status ?? 'complete';
+    }
+    const text = status === 'failed' ? '' : rawText;
+    const needsRetry = status !== 'failed';
+    return { status, text, needsRetry, hasToolCall, toolCall, reason: eff?.reason, reasonCode: eff?.reasonCode };
+  }
+
   function dropLeadAiWaiters(room, oldLeadId) {
     if (!oldLeadId) return;
     for (const inFlight of room.aiInFlight.values()) {
@@ -423,6 +468,7 @@ export function createLocalRooms(options = {}) {
   function expireRoom(room) {
     room.ended = true;
     room.endReason = 'expired';
+    abortRoomAsks(room);
     const nextLive = room.next && rooms.get(room.next) && !rooms.get(room.next).ended ? room.next : undefined;
     const payload = nextLive ? { reason: 'expired', next: nextLive } : { reason: 'expired' };
     for (const m of room.members.values()) {
@@ -617,6 +663,7 @@ export function createLocalRooms(options = {}) {
 
   function removeMemberFromRoom(room, target, { cascadeNext = false, actorAccountId = null } = {}) {
     room.removedAccounts.add(target.accountId);
+    abortRoomAsks(room, target.accountId);
     const targetWin = target.activeWin;
     target.state = 'removed';
     target.presence = 'offline';
@@ -724,7 +771,11 @@ export function createLocalRooms(options = {}) {
       aiCache: new Map(),
       aiInFlight: new Map(),
       aiBusySlots: new Set(),
+      aiRetries: new Map(),
       aiNextQueue: [],
+      aiAskCache: new Map(),
+      aiAskInFlight: new Map(),
+      aiAskBusyAccounts: new Set(),
     };
     const member = {
       id: memberId,
@@ -770,6 +821,7 @@ export function createLocalRooms(options = {}) {
       pendingEnd: null,
       pendingSends: [],
       aiWaiters: [],
+      tapDepth: 0,
       frozenData: null,
       hasEnteredRoom: false,
       lastDeliveredSeq: 0,
@@ -934,6 +986,42 @@ export function createLocalRooms(options = {}) {
       return { step, retry, to, instance, source, vars: cleanVars };
     }
 
+    function validateAiAskArgs(context, vars, opts) {
+      if (typeof context !== 'string' || !context.trim() || context === 'main') {
+        throw roomError('INVALID_ARGS', 'invalid context');
+      }
+      if (!isPlainObject(opts)) throw roomError('INVALID_ARGS', 'options must be an object');
+      for (const k of Object.keys(opts)) {
+        if (!AI_ASK_ALLOWED_OPTS.has(k)) throw roomError('INVALID_ARGS', `unknown option: ${k}`);
+      }
+      if (opts.onText !== undefined && typeof opts.onText !== 'function') {
+        throw roomError('INVALID_ARGS', 'onText must be a function');
+      }
+      const step = opts.step;
+      if (typeof step !== 'string' || step.length < 1 || step.length > 128) {
+        throw roomError('INVALID_ARGS', 'step must be 1..128 characters');
+      }
+      let retry = null;
+      if (opts.retry !== undefined && opts.retry !== null) {
+        if (typeof opts.retry === 'string') {
+          if (opts.retry.length < 1 || opts.retry.length > 64) {
+            throw roomError('INVALID_ARGS', 'invalid retry');
+          }
+          retry = opts.retry;
+        } else if (typeof opts.retry === 'number' && Number.isInteger(opts.retry) && opts.retry > 0) {
+          retry = opts.retry;
+        } else {
+          throw roomError('INVALID_ARGS', 'invalid retry');
+        }
+      }
+      const instance = opts.instance === undefined ? '' : opts.instance;
+      if (typeof instance !== 'string') throw roomError('INVALID_ARGS', 'invalid instance');
+      const source = opts.source === undefined ? 'card' : opts.source;
+      if (typeof source !== 'string' || !source) throw roomError('INVALID_ARGS', 'invalid source');
+      const cleanVars = vars === undefined ? {} : jsonSnapshot(vars).value;
+      return { step, retry, instance, source, vars: cleanVars };
+    }
+
     const aiApi = {
       status() {
         if (!aiEnabled) return 'off';
@@ -942,6 +1030,170 @@ export function createLocalRooms(options = {}) {
       running() {
         if (!aiEnabled) return [];
         return win.room && win.member && !win.room.ended ? aiRunningFor(win.room, win.member.id) : [];
+      },
+      async ask(context, vars, opts = {}) {
+        if (!askEnabled) throw roomError('NOT_SUPPORTED', 'personal room AI is not enabled');
+        const { room, member } = requireInRoom();
+        if (win.connection === 'replaced') throw roomError('CONFLICT', 'window replaced');
+        if (win.connection !== 'online') throw roomError('NETWORK', 'offline');
+
+        const parsed = validateAiAskArgs(context, vars, opts);
+        const { step, retry, instance, source } = parsed;
+        const askKey = JSON.stringify([account.id, context, instance, source, step, retry]);
+        const inputKey = canonical({
+          vars: parsed.vars,
+          tool: opts.tool ?? null,
+          worldbooks: opts.worldbooks ?? null,
+          messages: opts.messages ?? null,
+        });
+
+        const cached = room.aiAskCache.get(askKey);
+        if (cached) {
+          return {
+            ...clone(cached.result),
+            reused: true,
+            sameInput: cached.inputKey === inputKey,
+          };
+        }
+
+        const attachAskWaiter = (inFlight, isOriginal) => new Promise((resolve, reject) => {
+          const waiter = {
+            win,
+            memberId: member.id,
+            inputKey,
+            isOriginal,
+            settled: false,
+            resolve,
+            reject,
+          };
+          inFlight.waiters.push(waiter);
+
+          if (opts.signal) {
+            const onAbort = () => {
+              if (waiter.settled) return;
+              inFlight.controller.abort();
+            };
+            if (opts.signal.aborted) onAbort();
+            else opts.signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+
+        const existingInFlight = room.aiAskInFlight.get(askKey);
+        if (existingInFlight) {
+          return await attachAskWaiter(existingInFlight, false);
+        }
+
+        if (win.tapDepth <= 0) {
+          throw roomError('UNAUTHORIZED', 'room.ai.ask requires a user gesture');
+        }
+        if (room.aiAskBusyAccounts.has(account.id)) {
+          throw roomError('BUSY', 'another personal ask is running');
+        }
+
+        const controller = new AbortController();
+        const inFlight = {
+          askKey,
+          accountId: account.id,
+          inputKey,
+          controller,
+          waiters: [],
+        };
+        room.aiAskBusyAccounts.add(account.id);
+        room.aiAskInFlight.set(askKey, inFlight);
+
+        askCalls.push({
+          accountId: account.id,
+          context,
+          instance,
+          source,
+          step,
+          retry,
+          vars: clone(parsed.vars),
+          tool: opts.tool,
+        });
+
+        const waiterPromise = attachAskWaiter(inFlight, true);
+        const onText = typeof opts.onText === 'function'
+          ? (chunk) => {
+            try {
+              opts.onText(String(chunk));
+            } catch {
+              // Isolate subscriber errors so simulation keeps running.
+            }
+          }
+          : undefined;
+
+        (async () => {
+          let raw;
+          try {
+            const handler = askOption;
+            const abortPromise = new Promise((resolve) => {
+              if (controller.signal.aborted) {
+                resolve({ status: 'stopped', text: '' });
+                return;
+              }
+              controller.signal.addEventListener('abort', () => resolve({ status: 'stopped', text: '' }), { once: true });
+            });
+            const callPromise = (async () => {
+              if (typeof handler === 'function') {
+                return await handler({
+                  context,
+                  instance,
+                  source,
+                  step,
+                  retry,
+                  vars: clone(parsed.vars),
+                  tool: opts.tool,
+                  signal: controller.signal,
+                  ...(onText ? { onText } : {}),
+                });
+              }
+              if (typeof handler === 'string') return { text: handler };
+              if (handler && typeof handler === 'object') return clone(handler);
+              return { text: `[mock-ask:${context}:${step}]` };
+            })();
+            raw = await Promise.race([callPromise, abortPromise]);
+            callPromise.catch(() => {});
+          } catch (e) {
+            raw = { status: 'failed', reason: e?.message || 'mock_error' };
+          } finally {
+            room.aiAskBusyAccounts.delete(account.id);
+            room.aiAskInFlight.delete(askKey);
+          }
+
+          const outcome = normalizeAiOutcome(raw, controller.signal.aborted);
+          const { status, text, needsRetry, hasToolCall, toolCall, reason, reasonCode } = outcome;
+          const baseResult = {
+            status,
+            text,
+            needsRetry,
+            ...(hasToolCall ? { toolCall: clone(toolCall) } : {}),
+            ...(reason ? { reason } : {}),
+            ...(reasonCode ? { reasonCode } : {}),
+            reused: false,
+            sameInput: true,
+          };
+          if (status !== 'failed') {
+            room.aiAskCache.set(askKey, { inputKey, result: clone(baseResult) });
+          }
+
+          for (const w of inFlight.waiters) {
+            if (w.settled) continue;
+            w.settled = true;
+            const out = {
+              ...clone(baseResult),
+              reused: w.isOriginal ? false : status !== 'failed',
+              sameInput: w.inputKey === inputKey,
+            };
+            if (room.ended || room.removedAccounts.has(account.id)) {
+              w.reject(roomError('NOT_IN_ROOM', 'room ended'));
+            } else {
+              w.resolve(out);
+            }
+          }
+        })();
+
+        return await waiterPromise;
       },
       async run(context, vars, opts = {}) {
         if (!aiEnabled) throw roomError('NOT_SUPPORTED', 'room AI is not enabled');
@@ -967,6 +1219,7 @@ export function createLocalRooms(options = {}) {
 
         const { step, retry, to, instance, source } = parsed;
         const callKey = JSON.stringify([context, instance, source, step, retry]);
+        const stepKey = JSON.stringify([context, instance, source, step]);
         const slotKey = JSON.stringify([context, instance, source]);
         const inputKey = canonical({
           vars: parsed.vars,
@@ -1017,6 +1270,19 @@ export function createLocalRooms(options = {}) {
 
         if (room.aiBusySlots.has(slotKey)) {
           throw roomError('BUSY', 'another call is running for this AI');
+        }
+
+        let stepRetries = null;
+        if (retry !== null) {
+          stepRetries = room.aiRetries.get(stepKey);
+          if (!stepRetries) {
+            stepRetries = new Set();
+            room.aiRetries.set(stepKey, stepRetries);
+          }
+          if (!stepRetries.has(retry) && stepRetries.size >= MAX_STEP_RETRIES) {
+            throw roomError('LIMIT_REACHED', 'retry limit reached for this step');
+          }
+          stepRetries.add(retry);
         }
 
         const controller = new AbortController();
@@ -1088,28 +1354,11 @@ export function createLocalRooms(options = {}) {
             room.aiInFlight.delete(callKey);
           }
 
-          if (controller.signal.aborted && (!raw || raw.status === undefined)) {
-            raw = { status: 'stopped', text: '' };
+          const outcome = normalizeAiOutcome(raw, controller.signal.aborted);
+          const { status, text, needsRetry, hasToolCall, toolCall, reason, reasonCode } = outcome;
+          if (status === 'failed' && stepRetries && retry !== null) {
+            stepRetries.delete(retry);
           }
-
-          const rawText = typeof raw?.text === 'string' ? raw.text : '';
-          const hasToolCall = raw?.toolCall !== undefined && raw?.toolCall !== null;
-          const toolCall = hasToolCall ? { ...clone(raw.toolCall), valid: raw.toolCall.valid !== false } : null;
-          let status;
-          if (raw?.status === 'failed') {
-            status = 'failed';
-          } else if (raw?.status === 'stopped') {
-            status = 'stopped';
-          } else if (raw?.status === 'interrupted' || raw?.partial === true) {
-            status = 'interrupted';
-          } else if (rawText.length === 0 && !hasToolCall) {
-            status = 'failed';
-          } else {
-            status = raw?.status ?? 'complete';
-          }
-
-          const text = status === 'failed' ? '' : rawText;
-          const needsRetry = status !== 'failed';
           const ended = {
             context,
             instance,
@@ -1117,7 +1366,7 @@ export function createLocalRooms(options = {}) {
             step,
             retry,
             status,
-            ...(raw?.reason ? { reason: raw.reason } : {}),
+            ...(reason ? { reason } : {}),
           };
 
           if (status !== 'failed' && !room.ended) {
@@ -1129,8 +1378,8 @@ export function createLocalRooms(options = {}) {
               retry,
               status,
               ...(hasToolCall ? { toolCall: clone(toolCall) } : {}),
-              ...(raw?.reason ? { reason: raw.reason } : {}),
-              ...(raw?.reasonCode ? { reasonCode: raw.reasonCode } : {}),
+              ...(reason ? { reason } : {}),
+              ...(reasonCode ? { reasonCode } : {}),
             };
             const msg = {
               seq: nextSeq(room),
@@ -1152,8 +1401,8 @@ export function createLocalRooms(options = {}) {
             text,
             needsRetry,
             ...(hasToolCall ? { toolCall: clone(toolCall) } : {}),
-            ...(raw?.reason ? { reason: raw.reason } : {}),
-            ...(raw?.reasonCode ? { reasonCode: raw.reasonCode } : {}),
+            ...(reason ? { reason } : {}),
+            ...(reasonCode ? { reasonCode } : {}),
             reused: false,
             sameInput: true,
           };
@@ -1350,6 +1599,7 @@ export function createLocalRooms(options = {}) {
         if (room.hostId !== member.id) throw roomError('NOT_ALLOWED', 'only host may end the room');
         room.ended = true;
         room.endReason = 'ended';
+        abortRoomAsks(room);
         const nextLive = room.next && rooms.get(room.next) && !rooms.get(room.next).ended ? room.next : undefined;
         const onlinePayload = nextLive ? { reason: 'ended', next: nextLive } : { reason: 'ended' };
         const offlinePayload = nextLive ? { reason: 'expired', next: nextLive } : { reason: 'expired' };
@@ -1656,7 +1906,7 @@ export function createLocalRooms(options = {}) {
           if (!isPlainObject(opts)) throw roomError('INVALID_ARGS', 'invalid set options');
           if (value === undefined) throw roomError('INVALID_ARGS', 'value is required');
           const res = await roomApi.data.write([{ key, value, ...opts }]);
-          return res[0];
+          return { version: res.versions[key] };
         },
         async remove(key, opts = {}) {
           if (!isPlainObject(opts)) throw roomError('INVALID_ARGS', 'invalid remove options');
@@ -1787,7 +2037,11 @@ export function createLocalRooms(options = {}) {
               });
             }
           }
-          return applied.map(({ key, version }) => ({ key, version }));
+          const versions = {};
+          for (const { key, version } of applied) {
+            versions[key] = version;
+          }
+          return { versions };
         },
       },
       lead: {
@@ -1874,7 +2128,7 @@ export function createLocalRooms(options = {}) {
 
     const sdk = {
       capabilities() {
-        return aiEnabled ? { rooms: true, roomAi: true } : { rooms: true, roomAi: false };
+        return { rooms: true, roomAi: aiEnabled, roomAsk: askEnabled };
       },
       on(event, fn) {
         let set = win.listeners.get(event);
@@ -1893,6 +2147,23 @@ export function createLocalRooms(options = {}) {
       accountId: account.id,
       panels: win.panels,
       sdk,
+      tap(fn) {
+        win.tapDepth += 1;
+        let result;
+        try {
+          result = fn();
+        } catch (e) {
+          win.tapDepth -= 1;
+          throw e;
+        }
+        if (result && typeof result.then === 'function') {
+          return Promise.resolve(result).finally(() => {
+            win.tapDepth -= 1;
+          });
+        }
+        win.tapDepth -= 1;
+        return result;
+      },
       async preview(code) {
         await tick();
         const room = typeof code === 'string' ? rooms.get(code) : null;
@@ -2085,7 +2356,7 @@ export function createLocalRooms(options = {}) {
       for (const room of rooms.values()) stepTimers(room);
     },
     async settle() {
-      for (let i = 0; i < 24; i += 1) await tick();
+      for (let i = 0; i < 64; i += 1) await tick();
     },
     text: {
       refuse(what, times = 1) {
