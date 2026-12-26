@@ -346,6 +346,29 @@
       "dir": "components/engine-three"
     },
     {
+      "id": "community/engine-web",
+      "version": "0.1.0",
+      "kind": "engine-adapter",
+      "engine": "dom",
+      "title": {
+        "en": "Web game loader",
+        "ja": "Web ゲームローダー",
+        "ko": "웹 게임 로더",
+        "zh-Hans": "网页游戏加载器",
+        "zh-Hant": "網頁遊戲載入器"
+      },
+      "summary": {
+        "en": "Run a Web module in a card and connect its actions to AI turns and saves.",
+        "ja": "カードで Web ゲームを動かし、AI の応答やセーブ機能を使えます。",
+        "ko": "카드에서 웹 게임을 실행하고 AI 응답과 저장 기능을 연결하세요.",
+        "zh-Hans": "在卡片中运行网页游戏，让玩家操作、请 AI 回应并继续存档。",
+        "zh-Hant": "在卡片執行網頁遊戲，讓玩家操作、請 AI 回應並接續存檔。"
+      },
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/engine-web"
+    },
+    {
       "id": "community/game-barrier",
       "version": "1.3.3",
       "kind": "ui",
