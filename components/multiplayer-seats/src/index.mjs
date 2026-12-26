@@ -57,17 +57,18 @@ function emptySeat(seatId) {
 }
 
 function aiSeat(seatId, label = null) {
+  const clean = typeof label === 'string' && label.trim() ? label.trim() : null;
   return {
     seatId,
     kind: 'ai',
     memberId: null,
-    name: label ?? `AI (${seatId})`,
+    name: clean ?? '',
     avatarUrl: '',
     control: 'ai',
     takeover: false,
     pendingReturn: false,
     awaySince: null,
-    aiLabel: label,
+    aiLabel: clean,
     reservedFor: null,
   };
 }
@@ -1266,7 +1267,7 @@ export function createRoomSeats(options = {}) {
             kind: s.kind,
             memberId: s.memberId,
             name: s.name,
-            aiLabel: s.kind === 'ai' ? s.name : null,
+            aiLabel: s.kind === 'ai' ? (s.name || null) : null,
           })),
           nextRoundQueue: [...(pub.nextRoundQueue ?? [])],
           missingPolicy: defaultMissingPolicy === 'ai' ? 'ai' : 'empty',
@@ -1498,7 +1499,7 @@ export function createRoomSeats(options = {}) {
           kind: s.kind,
           memberId: s.memberId,
           name: s.name,
-          aiLabel: s.kind === 'ai' ? s.name : null,
+          aiLabel: s.kind === 'ai' ? (s.name || null) : null,
         })),
         nextRoundQueue: [...snap.nextRoundQueue],
         missingPolicy: missingPolicy === 'ai' ? 'ai' : 'empty',

@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 58116,
-      "sha256": "c9c1ad7e9fbd6215d309652f09a7a773a3ef544a77ac6315c98d91845e93c995"
+      "bytes": 58203,
+      "sha256": "d0a9eab4d415c4594d294e71a72d64bf2d603176a82d166e09e21a0660108806"
     }
   ],
   "id": "community/multiplayer-seats",

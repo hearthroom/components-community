@@ -825,3 +825,26 @@ test('mid-write disconnect/reconnect (room:change/room:lead before microtask NET
     seats.destroy();
   }
 });
+
+test('AI-filled seats never expose internal seat_ IDs in default seat.name while preserving explicit labels', async () => {
+  const env = await setupRoom(4, { humans: 2, seatOptions: { aiFill: true } });
+  try {
+    await env.parts[0].setAi('seat_3', true, { label: '學妹' });
+    await env.rooms.settle();
+    const s3 = env.parts[0].snapshot().seats.find((s) => s.seatId === 'seat_3');
+    assert.equal(s3.kind, 'ai');
+    assert.equal(s3.name, '學妹');
+
+    await env.parts[0].lock({ aiFill: true });
+    await env.rooms.settle();
+    const snap = env.parts[0].snapshot();
+    const s4 = snap.seats.find((s) => s.seatId === 'seat_4');
+    assert.equal(s4.kind, 'ai');
+    assert.equal(s4.name, '');
+    for (const seat of snap.seats) {
+      assert.doesNotMatch(seat.name, /seat_\d+/i, `internal seatId leaked into seat.name: ${seat.name}`);
+    }
+  } finally {
+    env.cleanup();
+  }
+});
