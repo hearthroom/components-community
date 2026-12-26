@@ -1,0 +1,71 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 58116,
+      "sha256": "c9c1ad7e9fbd6215d309652f09a7a773a3ef544a77ac6315c98d91845e93c995"
+    }
+  ],
+  "id": "community/multiplayer-seats",
+  "keywords": [
+    "room",
+    "multiplayer",
+    "online",
+    "seats",
+    "takeover",
+    "spectator",
+    "rematch",
+    "多人",
+    "聯機",
+    "联机",
+    "多人聯機",
+    "房間",
+    "房间",
+    "座位",
+    "接手",
+    "代打"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "rooms"
+    ],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Assigns seats in a room, lets spectators join, and lets your card cover offline seats until the player returns.",
+    "ja": "ルームの座席と観戦からの着席を管理します。離席中の席はカード側で代行し、復帰後に操作を返します。",
+    "ko": "방의 좌석과 관전자 착석을 관리해요. 자리를 비우면 카드가 정한 방식으로 대신하고, 돌아오면 조작을 돌려줘요.",
+    "zh-Hans": "安排多人房间的座位与旁观入座；玩家离线时由卡片决定如何接手，回来再交还操作。",
+    "zh-Hant": "安排多人房間的座位與旁觀入座；玩家離線時由卡片決定如何接手，回來再交還操作。"
+  },
+  "title": {
+    "en": "Multiplayer seat management",
+    "ja": "オンラインマルチの座席管理",
+    "ko": "온라인 멀티 좌석 관리",
+    "zh-Hans": "多人联机座位管理",
+    "zh-Hant": "多人聯機座位管理"
+  },
+  "version": "1.0.0"
+}

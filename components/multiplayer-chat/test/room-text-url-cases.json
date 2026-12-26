@@ -1,0 +1,133 @@
+{
+  "ownHosts": [
+    "sukisuki.ai",
+    "hearthroom.club",
+    "sukisuki.chat",
+    "sukisuki.pro",
+    "qimengchat.com",
+    "qimengchat1.com"
+  ],
+  "cases": [
+    {
+      "name": "own domain with trailing Chinese full-width comma stays own",
+      "text": "快來看 https://sukisuki.ai，超好玩",
+      "spans": [
+        { "raw": "https://sukisuki.ai", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "comma-separated own + external splits into two spans",
+      "text": "https://sukisuki.ai/,https://evil.test/phish",
+      "spans": [
+        { "raw": "https://sukisuki.ai/", "own": true, "external": false, "hasUserInfo": false, "linkable": true },
+        { "raw": "https://evil.test/phish", "own": false, "external": true, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "comma followed by @evil.com stops clickable span before comma (no user@host phishing)",
+      "text": "https://sukisuki.ai,@evil.test",
+      "spans": [
+        { "raw": "https://sukisuki.ai", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "direct user@host URL is ALWAYS external and non-linkable",
+      "text": "https://sukisuki.ai@evil.test/login",
+      "spans": [
+        { "raw": "https://sukisuki.ai@evil.test/login", "own": false, "external": true, "hasUserInfo": true, "linkable": false }
+      ]
+    },
+    {
+      "name": "newline after own URL separates lines instead of gluing hostname",
+      "text": "https://sukisuki.ai\nhello",
+      "spans": [
+        { "raw": "https://sukisuki.ai", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "tab after own URL separates cleanly",
+      "text": "https://play.sukisuki.ai/c/123\tworld",
+      "spans": [
+        { "raw": "https://play.sukisuki.ai/c/123", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "uppercase HTTPS and WWW are detected case-insensitively",
+      "text": "HTTPS://EVIL.TEST/a 和 WWW.EVIL2.TEST/b",
+      "spans": [
+        { "raw": "HTTPS://EVIL.TEST/a", "own": false, "external": true, "hasUserInfo": false, "linkable": true },
+        { "raw": "WWW.EVIL2.TEST/b", "own": false, "external": true, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "concatenated second protocol prefix without space splits into two spans",
+      "text": "https://sukisuki.ai/https://evil.test/x",
+      "spans": [
+        { "raw": "https://sukisuki.ai/", "own": true, "external": false, "hasUserInfo": false, "linkable": true },
+        { "raw": "https://evil.test/x", "own": false, "external": true, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "https://www.sukisuki.ai stays one single own URL",
+      "text": "https://www.sukisuki.ai/cards/1",
+      "spans": [
+        { "raw": "https://www.sukisuki.ai/cards/1", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "lookalike domains fail exact hostname / subdomain check",
+      "text": "https://evil-sukisuki.ai https://sukisuki.ai.evil.test",
+      "spans": [
+        { "raw": "https://evil-sukisuki.ai", "own": false, "external": true, "hasUserInfo": false, "linkable": true },
+        { "raw": "https://sukisuki.ai.evil.test", "own": false, "external": true, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "duplicate external URL counts each occurrence separately",
+      "text": "https://a.test https://a.test",
+      "spans": [
+        { "raw": "https://a.test", "own": false, "external": true, "hasUserInfo": false, "linkable": true },
+        { "raw": "https://a.test", "own": false, "external": true, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "zero-width character injected inside external URL is caught as external and non-linkable",
+      "text": "ht\u200btps://evil.test/go",
+      "spans": [
+        { "raw": "ht\u200btps://evil.test/go", "own": false, "external": true, "hasUserInfo": false, "linkable": false }
+      ]
+    },
+    {
+      "name": "javascript and data text are NEVER matched or linkified (zero false positives)",
+      "text": "JavaScript:ES6 好難 javascript:alert(1) data:text/html,hi data: 今天的分數",
+      "spans": []
+    },
+    {
+      "name": "bare version numbers and filenames are NOT guessed as URLs",
+      "text": "剛升到 v1.0，改了 index.js 和 main.ts",
+      "spans": []
+    },
+    {
+      "name": "trailing ASCII sentence punctuation trimmed from own URL",
+      "text": "See https://sukisuki.ai.",
+      "spans": [
+        { "raw": "https://sukisuki.ai", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "parentheses terminate URL cleanly",
+      "text": "(https://sukisuki.ai/ok)",
+      "spans": [
+        { "raw": "https://sukisuki.ai/ok", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    },
+    {
+      "name": "typographic curly quotes terminate own URL cleanly without punycode pollution",
+      "text": "快點“https://sukisuki.ai”或‘https://play.sukisuki.ai/a’",
+      "spans": [
+        { "raw": "https://sukisuki.ai", "own": true, "external": false, "hasUserInfo": false, "linkable": true },
+        { "raw": "https://play.sukisuki.ai/a", "own": true, "external": false, "hasUserInfo": false, "linkable": true }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 29016,
+      "sha256": "8a642fb6d6e7feb239cd6ab3af33036abc5605b65d222cfe54f46f6915b8486f"
+    }
+  ],
+  "id": "community/multiplayer-chat",
+  "keywords": [
+    "room",
+    "multiplayer",
+    "online",
+    "chat",
+    "unread",
+    "catch-up",
+    "多人",
+    "聯機",
+    "联机",
+    "多人聯機",
+    "房間",
+    "房间",
+    "聊天"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "rooms"
+    ],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Keeps room messages in order, catches up missed lines on reconnect with an unread mark, and separates system or takeover lines from players.",
+    "ja": "ルームのチャット履歴を順に保ち、再接続時に未読位置つきで補完します。システムや代行メッセージも区別できます。",
+    "ko": "방 채팅을 순서대로 유지하고, 재연결하면 놓친 메시지를 채워 안 읽은 위치를 표시해요. 시스템·대리 메시지도 구분해요.",
+    "zh-Hans": "记录多人房间的聊天消息，断线重连自动补齐并标出未读位置，也能区分系统与代打消息。",
+    "zh-Hant": "記錄多人房間的聊天訊息，斷線重連自動補齊並標出未讀位置，也能區分系統與代打訊息。"
+  },
+  "title": {
+    "en": "Multiplayer chat history",
+    "ja": "オンラインマルチのチャット履歴",
+    "ko": "온라인 멀티 채팅 기록",
+    "zh-Hans": "多人联机聊天记录",
+    "zh-Hant": "多人聯機聊天紀錄"
+  },
+  "version": "1.0.0"
+}

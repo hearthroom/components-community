@@ -1,0 +1,70 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 43254,
+      "sha256": "3e67a8a6bf6f2dbc971c3f768cdb1f7e705f7e6f483253677ffaef28fac571e7"
+    }
+  ],
+  "id": "community/multiplayer-turns",
+  "keywords": [
+    "room",
+    "multiplayer",
+    "online",
+    "turns",
+    "countdown",
+    "timeout",
+    "多人",
+    "聯機",
+    "联机",
+    "多人聯機",
+    "房間",
+    "房间",
+    "回合",
+    "倒數",
+    "倒计时"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 2,
+    "capabilities": [
+      "rooms"
+    ],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Runs sequential turns and simultaneous picks with a shared room countdown, timeout defaults, and a personal recap of missed turns.",
+    "ja": "順番行動と同時選択をルーム共通タイマーと時間切れ処理で進め、離席中に見逃したターンを本人向けに記録します。",
+    "ko": "순차 턴과 동시 선택을 방 공통 타이머와 시간 초과 처리로 진행하고, 자리를 비운 동안 놓친 턴을 본인에게 요약해 줘요.",
+    "zh-Hans": "控制多人轮流与同时选择，提供全房同步倒计时与超时默认动作，并为离线玩家记录错过的回合。",
+    "zh-Hant": "控制多人輪流與同時選擇，提供全房同步倒數與逾時預設動作，並替離線玩家記錄錯過的回合。"
+  },
+  "title": {
+    "en": "Multiplayer turns and countdown",
+    "ja": "オンラインマルチの手番と秒読み",
+    "ko": "온라인 멀티 턴과 카운트다운",
+    "zh-Hans": "多人联机回合与倒计时",
+    "zh-Hant": "多人聯機回合與倒數"
+  },
+  "version": "1.0.0"
+}
