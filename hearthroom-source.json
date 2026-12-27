@@ -34,6 +34,7 @@
     "components/game-juice",
     "components/game-rng-kit",
     "components/game-turn-ux",
+    "components/local-decision",
     "components/map-render",
     "components/multi-context-table",
     "components/multiplayer-chat",

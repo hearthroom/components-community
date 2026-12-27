@@ -1,0 +1,63 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 8359,
+      "sha256": "4adf43566b02e636d28b399201b7adb1e5579c98e1e1194e6f5879f4ae5bf43f",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/local-decision",
+  "keywords": [
+    "NPC",
+    "utility AI",
+    "decision",
+    "replay",
+    "行動",
+    "決策",
+    "行动",
+    "判断",
+    "행동"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Score allowed actions for allies, opponents or events. Give orders and replay the choices offline.",
+    "zh-Hant": "為隊友、對手或事件列出可行動作與分數，讓角色依命令選擇下一步，離線也能重播。",
+    "zh-Hans": "为队友、对手或事件列出可行动作与分数，让角色按指令选择下一步，离线也能回放。",
+    "ja": "仲間や敵の行動、イベントの候補に点数を付け、指示に沿って次の一手を選べます。オフラインで再現できます。",
+    "ko": "아군과 적의 행동이나 이벤트 후보에 점수를 매기고 지시에 따라 다음 행동을 선택하세요. 오프라인에서도 재현할 수 있습니다."
+  },
+  "title": {
+    "en": "Action selection",
+    "zh-Hant": "角色行動選擇",
+    "zh-Hans": "角色行动选择",
+    "ja": "キャラクターの行動選択",
+    "ko": "캐릭터 행동 선택"
+  },
+  "version": "1.0.0"
+}

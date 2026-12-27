@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三座據點</title>
+<style>
+ *{box-sizing:border-box}
+ body{margin:0;background:#101b27;color:#f2f7ff;font:16px/1.45 system-ui,sans-serif}
+ main{max-width:960px;margin:auto;padding:12px}
+ header,nav,section{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+ h1{font-size:1.2rem;margin:0}
+ strong{font-variant-numeric:tabular-nums}
+ canvas{display:block;width:100%;height:clamp(260px,48vh,520px);margin:12px 0}
+ button{font:inherit;color:inherit;background:#213549;border:1px solid #7890a6;padding:8px 12px;min-height:46px;min-width:48px;cursor:pointer;border-radius:6px}
+ button[aria-pressed=true]{color:#072326;background:#76ead8}
+ nav{justify-content:flex-start;margin-bottom:10px}
+ section{margin-top:12px;color:#bcd3df}
+ #blue{color:#76ead8} #orange{color:#ffc17e}
+ p{margin:5px 0}
+</style>
+<main>
+ <header><h1>三座據點</h1><strong id="blue"></strong><strong id="orange"></strong></header>
+ <canvas aria-label="兩隊抵達據點的人數與行動方向"></canvas>
+ <nav aria-label="機動隊命令">
+  <button data-hard="0">優先支援</button><button data-hard="1">只准支援</button>
+  <button data-point="A">A</button><button data-point="B">B</button><button data-point="C">C</button>
+ </nav>
+ <strong id="targets"></strong>
+ <p id="reason"></p>
+ <section><span id="clock"></span><button id="pause">暫停</button><button id="restart">同種子重開</button></section>
+</main>
+<script type="module" src="./view.mjs"></script>
+</html>

@@ -1,0 +1,20 @@
+{
+  "pick": [
+    {"actions":[{"id":"a","legal":true,"score":4},{"id":"b","legal":true,"score":4}],"options":{"seed":"harbor","actor":"A","tick":0,"tie":"seeded"},"id":"b"},
+    {"actions":[{"id":"a","legal":true,"score":4},{"id":"b","legal":true,"score":4},{"id":"c","legal":true,"score":3}],"options":{"seed":"harbor","actor":"A","tick":1,"mistake":{"chance":0.6,"gap":1,"top":3}},"id":"c"},
+    {"actions":[{"id":"save","legal":true,"score":2},{"id":"guard","legal":true,"score":5}],"options":{"order":{"prefer":{"save":2}}},"id":"guard"},
+    {"actions":[{"id":"save","legal":true,"score":2},{"id":"guard","legal":true,"score":5}],"options":{"order":{"allow":["save"]}},"id":"save"},
+    {"actions":[{"id":"help","legal":false,"score":99}],"options":{},"id":null},
+    {"actions":[{"id":"news","legal":true,"score":4},{"id":"rain","legal":true,"score":3}],"options":{"current":"rain","margin":1},"id":"rain"}
+  ],
+  "plans": [
+    {"previous":"A","request":{"epoch":1,"round":2,"expiresAt":6,"options":["A","C"]},"reply":{"status":"complete","settled":true,"text":" C "},"now":{"epoch":1,"round":2,"tick":5,"options":["A","C"]},"id":"C"},
+    {"previous":"A","request":{"epoch":1,"round":2,"expiresAt":6,"options":["A","C"]},"reply":{"status":"complete","settled":true,"text":"C"},"now":{"epoch":1,"round":2,"tick":6,"options":["A","C"]},"id":"A"},
+    {"previous":"A","request":{"epoch":1,"round":2,"expiresAt":6,"options":["A","C"]},"reply":{"status":"complete","settled":true,"text":"C"},"now":{"epoch":1,"round":2,"tick":4,"options":["B"],"fallback":"B"},"id":"B"}
+  ],
+  "schedule": [
+    {"frame":{"tick":0,"actors":[{"id":"a","actions":[]},{"id":"b","actions":[]}]},"options":{"batchSize":1},"ids":["a"]},
+    {"frame":{"tick":1,"actors":[{"id":"a","actions":[],"wake":true},{"id":"b","actions":[]}]},"options":{"batchSize":1},"ids":["a"]},
+    {"frame":{"tick":2,"actors":[{"id":"a","actions":[],"wake":true},{"id":"b","actions":[]}]},"options":{"batchSize":1},"ids":["b"]}
+  ]
+}
