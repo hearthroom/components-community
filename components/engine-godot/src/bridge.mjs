@@ -3,10 +3,14 @@
 // Security boundary (SOP §4 author content protection):
 // - Never exposes raw `sdk`, `window.parent`, `postMessage`, prompts, lorebooks, or regex rules.
 // - Exchanges only JSON strings across the WASM boundary and validates all command/step shapes.
-// - Aligns with the 2026-12-17 game P0 rule: direct `game.turn.run(steps)` without upfront quote
-//   gating, and never surfaces charge caps or estimates into the game canvas.
+// - Existing game.turn.run(steps) stays independent of optional Stage calls and quotes.
+
+import { createPlatformBridge } from '../../../shared/stage-bridge.mjs';
+import { createStageText } from '../../../shared/stage-text.mjs';
 
 const PROTOCOL_VERSION = 1;
+const EXIT_EVENTS = new Set(['stage:close', 'dispose', 'back']);
+const LIFECYCLE = [...EXIT_EVENTS, 'conversation:switch'];
 
 function safeJsonStringify(value) {
   return JSON.stringify(value === undefined ? null : value);
@@ -60,16 +64,19 @@ function sanitizeSteps(rawSteps) {
   });
 }
 
-export function createGodotBridge({ game, mountGen, isActive, onReady, onTransientUpdate }) {
+export function createGodotBridge({ sdk, root, game, onExit, mountGen, isActive, onReady, onTransientUpdate }) {
   if (!game || typeof game.dispatch !== 'function') {
     throw new TypeError('createGodotBridge: game is required');
   }
-  const active = () => (typeof isActive === 'function' ? Boolean(isActive()) : true);
+  let closed = false;
+  let leaving = false;
+  const mounted = () => !closed && (typeof isActive === 'function' ? Boolean(isActive()) : true);
+  const active = () => !leaving && mounted();
   let callbacks = null;
   let lastTransient = null;
 
   function invokeCallback(name, ...args) {
-    if (!active() || !callbacks) return;
+    if (!mounted() || !callbacks) return;
     const fn = callbacks[name];
     if (typeof fn !== 'function') return;
     try {
@@ -77,6 +84,66 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
     } catch {
       // Keep the JS adapter isolated from GDScript callback errors.
     }
+  }
+
+  // Lifecycle is shared with the author subscriptions. Keep exit delivery
+  // alive even when the author unsubscribes or the engine is paused.
+  let text = null;
+  let restorePosition = null;
+  const subscribed = new Set();
+  const starting = new Set();
+  const platform = sdk && createPlatformBridge({
+    // The shared SDK listener tracks conversation switches. Game-core also
+    // invalidates on a same-conversation save load, which must not retire budgets.
+    sdk, active,
+    notify(packet) {
+      const event = packet.op === 'event';
+      // The shared bridge has already stopped. Fence the legacy command,
+      // turn and save entry points before the final notification can reenter.
+      const exiting = event && EXIT_EVENTS.has(packet.name);
+      if (exiting) leaving = true;
+      if (event && packet.name === 'conversation:switch') resetText();
+      if (!event || subscribed.has(packet.name)) {
+        const deliver = () => {
+          if (exiting || active()) invokeCallback('onPlatformJson', safeJsonStringify(packet));
+        };
+        // A synchronous SDK rejection must not race assignment of the request id.
+        if (packet.op === 'done' && starting.has(packet.id)) queueMicrotask(deliver);
+        else deliver();
+      }
+      if (exiting) onExit?.();
+    },
+  });
+  platform?.listen(LIFECYCLE);
+  const offRoute = game.on?.('route:invalidate', () => {
+    if (!active()) return;
+    resetText();
+  });
+
+  function resetText() {
+    if (!text) return;
+    text.destroy();
+    text = null;
+    restorePosition?.();
+    restorePosition = null;
+    invokeCallback('onTextReset');
+  }
+
+  function textLayer() {
+    if (!root?.ownerDocument || !active()) return null;
+    if (text) return text;
+    const style = root.ownerDocument.defaultView?.getComputedStyle?.(root);
+    if (style?.position === 'static') {
+      const previous = root.style.position;
+      root.style.position = 'relative';
+      restorePosition = () => { if (root.style.position === 'relative') root.style.position = previous; };
+    }
+    text = createStageText({
+      root,
+      onEditing: value => invokeCallback('onTextEditing', value),
+      onEvent: event => invokeCallback('onTextEventJson', safeJsonStringify(event)),
+    });
+    return text;
   }
 
   function deliverEvents(events) {
@@ -93,8 +160,22 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
     if (clean) invokeCallback('onTurnStep', safeJsonStringify(clean));
   }
 
-  function deliverPaused(paused) {
-    invokeCallback('onPaused', Boolean(paused));
+  let pauseRevision = 0;
+  let replay = Promise.resolve();
+  function deliverPaused(value) {
+    const revision = ++pauseRevision;
+    if (value || !platform) {
+      if (value) platform?.pause();
+      invokeCallback('onPaused', Boolean(value));
+      return;
+    }
+    // A second resume can arrive while the interrupted room replay is ending.
+    // Serialize replays and notify the scene only when calls are accepted again.
+    replay = replay.then(async () => {
+      if (!active() || revision !== pauseRevision) return;
+      await platform.resume();
+      if (revision === pauseRevision) invokeCallback('onPaused', false);
+    });
   }
 
   function deliverMuted(muted) {
@@ -110,7 +191,13 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
   }
 
   function clear() {
+    if (closed) return;
+    closed = true;
     callbacks = null;
+    if (typeof offRoute === 'function') offRoute();
+    subscribed.clear();
+    platform?.clear();
+    resetText();
   }
 
   function getTransient() {
@@ -165,7 +252,7 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
       }
       // Direct unquoted run per 2026-12-17 game P0 contract (no maxCharge, no quote gate).
       Promise.resolve()
-        .then(() => game.turn.run(steps))
+        .then(() => active() && game.turn.run(steps))
         .then((result) => {
           if (!active()) return;
           invokeCallback('onTurnCompleted', id, safeJsonStringify({
@@ -198,7 +285,7 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
         return safeJsonStringify({ accepted: false, error: 'Resume API is unavailable' });
       }
       Promise.resolve()
-        .then(() => game.turn.resume({ manual: Boolean(manual) }))
+        .then(() => active() && game.turn.resume({ manual: Boolean(manual) }))
         .then((result) => {
           if (!active()) return;
           invokeCallback('onTurnCompleted', id, safeJsonStringify({
@@ -254,7 +341,7 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
         }
       }
       Promise.resolve()
-        .then(() => game.save.checkpoint(label))
+        .then(() => active() && game.save.checkpoint(label))
         .then((result) => {
           if (!active()) return;
           const ok = typeof result === 'boolean' ? result : result?.ok !== false;
@@ -280,7 +367,7 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
         return safeJsonStringify({ accepted: false, error: 'Save API is unavailable' });
       }
       Promise.resolve()
-        .then(() => game.save.restore())
+        .then(() => active() && game.save.restore())
         .then((result) => {
           if (!active()) return;
           const ok = typeof result === 'boolean' ? result : result?.ok !== false;
@@ -302,9 +389,49 @@ export function createGodotBridge({ game, mountGen, isActive, onReady, onTransie
       return safeJsonStringify({ accepted: true, reqId: id });
     },
 
+    bridgeVersion: () => platform?.bridgeVersion ?? 0,
+    callPlatformJson(id, method, raw, stream = false, managed = false) {
+      if (!active() || !platform || starting.has(id)) return false;
+      starting.add(id);
+      try { return platform.call(id, method, raw, stream, { managed }); }
+      finally { starting.delete(id); }
+    },
+    cancelPlatformRequest: id => active() && !!platform?.cancel(id),
+    subscribePlatform(name) {
+      if (!active() || !platform) return false;
+      subscribed.add(name);
+      if (platform.subscribe(name)) return true;
+      subscribed.delete(name);
+      return false;
+    },
+    unsubscribePlatform(name) {
+      if (!active() || !subscribed.delete(name)) return false;
+      return LIFECYCLE.includes(name) || platform.unsubscribe(name);
+    },
+    openTextInputJson(raw) {
+      if (!active() || !callbacks?.onTextEventJson) return false;
+      const options = JSON.parse(raw);
+      const layer = textLayer();
+      if (!layer) return false;
+      layer.open(options);
+      return true;
+    },
+    closeTextInput() { if (active()) text?.close(); },
+    showText(value, position) {
+      const layer = textLayer();
+      if (!layer) return false;
+      layer.show({ text: value, position });
+      return true;
+    },
+    hideText() { if (active()) text?.hide(); },
+
     registerCallbacks(cbMap) {
       if (!active() || !cbMap || typeof cbMap !== 'object') return false;
       callbacks = {
+        onPlatformJson: cbMap.onPlatformJson,
+        onTextEditing: cbMap.onTextEditing,
+        onTextEventJson: cbMap.onTextEventJson,
+        onTextReset: cbMap.onTextReset,
         onEvents: typeof cbMap.onEvents === 'function' ? cbMap.onEvents : null,
         onRebuild: typeof cbMap.onRebuild === 'function' ? cbMap.onRebuild : null,
         onTurnStep: typeof cbMap.onTurnStep === 'function' ? cbMap.onTurnStep : null,

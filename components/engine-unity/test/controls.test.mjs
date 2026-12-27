@@ -126,3 +126,16 @@ test('a small embedded viewport keeps the touch layout even if it reports a mous
   t.emit(screen,'change');
   assert.equal(t.canvas.hearthroomCompact,undefined);
 });
+
+test('editing native text clears held keys and never captures IME confirmation', () => {
+  const t = mount();
+  t.canvas.focus();
+  t.key('ArrowLeft');
+  t.canvas.hearthroomEditing = true;
+  assert.equal(t.key('Space').defaultPrevented,false);
+  assert.equal(t.read(),0);
+  t.canvas.hearthroomEditing = false;
+  assert.equal(t.key('Space','keydown',{isComposing:true}).defaultPrevented,false);
+  assert.equal(t.read(),0);
+  t.key('ArrowRight');assert.equal(t.read() & 255,2);
+});

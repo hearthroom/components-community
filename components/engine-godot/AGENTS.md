@@ -1,4 +1,4 @@
-# Godot 4 game engine (`community/engine-godot`)
+# Godot 4 engine (`community/engine-godot`)
 
 `dist/index.mjs` exports `createGodotAdapter`, `createGodotBridge`, `createGodotUrlRouter`, and `computeCanvasMetrics`.
 It connects single-threaded Godot 4.3+ Web exports (GDScript, Compatibility Renderer) to `official/game-core` inside Hearthroom's sandbox stage.
@@ -33,4 +33,12 @@ await adapter.mount(sdk.stage.el(), game);
 - **State and replay determinism**: route every state change through `Hearthroom.dispatch(cmd, args)` so Node `game test` and browser execution produce identical state hashes. Redraw scenes on `state_rebuilt` after load, rewind, or conversation switch.
 - **Content protection boundary**: `window.__hearthroomGodot` is frozen and null-prototype, exposing only `game-core` public methods over JSON strings. It never exposes raw `sdk`, `window.parent`, `postMessage`, lorebooks, regex rules, or system prompts.
 - **Safari / mobile guardrails**: the adapter caps canvas DPR at 2 and total drawing buffer pixels at 2,400,000, probes WebGL 2 on a detached canvas (`webgl2_unsupported`) without locking Godot's canvas attributes, routes `audio.worklet.js` and `audio.position.worklet.js` directly to their manifest HTTPS/same-origin URLs (compliant with `script-src`), pauses on `webglcontextlost`, and releases the WebGL context on `stage:close` and `dispose`. Enable ETC2/ASTC VRAM texture compression and set long music players to `PLAYBACK_TYPE_STREAM`.
-- **GDScript addon**: copy `addons/hearthroom/` into your Godot project and enable `Hearthroom` as an Autoload (`res://addons/hearthroom/hearthroom_bridge.gd`).
+- **GDScript addon**: copy `.author/addons/hearthroom/` from the installed component into your Godot project and enable `Hearthroom` as an Autoload (`res://addons/hearthroom/hearthroom_bridge.gd`).
+
+## Lantern Pier from a fresh card
+
+Follow README.md. Copy the installed `.author/templates/starter/godot` outside the card before opening it. The project already registers the Autoload. Use the repository's `templates/starter/setup-lantern.mjs` after export, alongside the two sibling folders. Keep this author tool outside the asset manifest. It sets up one new card only. The CLI preview picks up `preview/game-replies.json` locally. A silver fish is the mock encounter. Check real calls separately in Card activity.
+
+A missing export key fails before a canvas is mounted (`asset_missing`). Match the key to the exact filename and regenerate the manifest. For `loader_timeout`, check the loader and URLs from one build. Keep the adapter returned by `await mountGodotStarter({ sdk, game })` and call `adapter.unmount()` before closing your own view. The launcher restores saved state before opening the scene. Avoid a second restore on startup. Use `Hearthroom.save_result` to show checkpoint success or failure.
+
+The scene draws the pier and lanterns with Godot primitives. The N and S keys trigger movement and a checkpoint only when the matching button is enabled. AI and ending the run require an explicit button press. No external art, audio or fonts are required.

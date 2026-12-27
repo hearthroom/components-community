@@ -1,151 +1,123 @@
-# Godot 4 ゲームエンジン
+# Godot 4 エンジン
 
-このコンポーネント（`community/engine-godot`）を使うと、Godot 4.3 以降からシングルスレッドで Web 出力したゲームをカードの全画面で動かせます。ルール、AI の手番、セーブは `official/game-core` に任せ、Godot 側はシーンの描画と操作を担当し、同梱の GDScript プラグイン（Autoload `Hearthroom`）経由でコマンドと状態をやり取りします。キャンバスのサイズ調整、出力ファイルの URL 対応付け、バックグラウンド時の一時停止、初回タップでの音声アンロック、終了時の WebGL 2 リソース解放まで自動で管理します。
+Godot から Web 向けに書き出したゲームをカードで遊べます。GDScript でシーンの描画と入力を扱い、ルールや AI ターン、セーブは `official/game-core` に任せます。
 
-Godot の `.js` ローダー、`.wasm`、`.pck`、音声 Worklet は同じ Godot バージョンから出力された組でそろえる必要があるため、このコンポーネント自体には `.wasm` 本体を同梱せず、カードの `assets/` に配置する仕組みになっています。パッケージには JavaScript 連携ラッパー（`dist/index.mjs`）、スターター起動モジュール（`dist/templates/starter.mjs`）、GDScript プラグイン（`addons/hearthroom/`）、最小構成の Godot 4 入門プロジェクト（`templates/starter/godot/`）が入っています。
+**こんなときに** — Godot 4.3 以降で GDScript と互換性レンダラーを使い、シングルスレッドで書き出す場合に適しています。JavaScript だけで作るなら Web ゲームローダーも使えます。
 
-**使いどころ**：Godot 4 エディタと GDScript で RPG、探索マップ、タクティクス盤面、インタラクティブな演出シーンを作り、イベントやキャラクターを AI の手番とつなぎたい作者に向いています。GDScript で作成し、**Thread Support** をオフ（シングルスレッド）かつ **Compatibility** レンダラーで Web 出力したプロジェクトに対応します。C# プロジェクトとマルチスレッド Web 出力はカード環境では動作しません。JavaScript で直接 2D や 3D を描く場合は、`community/engine-phaser` または `community/engine-three` の方が軽量です。
+![Lantern Pier · Godot 4.8](media/preview.webp)
 
-## インストールと Web 出力
+*Chrome でプレイした Lantern Pier（1600 × 900）。AI の応答とセーブはローカルプレビューのシミュレーションです。スマートフォン実機では未検証です。*
 
-カードのフォルダにコンポーネントを追加します。
+## インストール
+
+[Godot 標準版](https://godotengine.org/download/)、同じバージョンの Web エクスポートテンプレート、[Hearthroom CLI](https://cli.hearthroom.club/guides/install/)、[Node.js](https://nodejs.org/) を用意し、空のフォルダーから始めます。
+
+**1. コンポーネントを追加し、カードの外にプロジェクトをコピーする**
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom card init my-game --language ja
+hearthroom component add community/engine-godot@1.1.0 --dir my-game
 ```
 
-インストール時に `official/game-core` も自動で入ります。ファイルは `assets/components/community/engine-godot@<バージョン>/` に配置されます。続いて Godot プロジェクトを Web 出力します。
-
-1. コンポーネント内の `addons/hearthroom/` を Godot 4.3 以降のプロジェクトルートへコピーし、**Project -> Project Settings -> Plugins** で **Hearthroom Bridge** を有効にします（`Hearthroom` Autoload が自動登録されます）。
-2. プロジェクト設定でレンダラーを **Compatibility**（`gl_compatibility`）にし、モバイルや Safari でのメモリ消費を抑えるため **ETC2/ASTC** VRAM テクスチャ圧縮を有効にします。
-3. **Web** のエクスポートプリセットを追加し、**Thread Support** をオフ（`variant/thread_support=false`）にして `game.html` として出力します。生成された `game.js`、`game.wasm`、`game.pck`（出力された場合は `game.audio.worklet.js` と `game.audio.position.worklet.js` も）をカードの `assets/godot/` に置きます。
-4. カードの素材マニフェストを更新します。
+Godot で開くのはコピーした方です。隠しフォルダー `.author` は素材一覧に入りません。macOS の Finder では **Command + Shift + .** で表示できます。次のどちらかでコピーしてください。
 
 ```sh
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+```
+
+Windows PowerShell
+
+```powershell
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+```
+
+**2. Lantern Pier を書き出す**
+
+`godot-project/project.godot` を開き、「エディター → エクスポートテンプレートの管理」でテンプレートを入れます。プロジェクト内に `build` を作成し、「プロジェクト → エクスポート」で Web を選び、**Thread Support** をオフにして `build/game.html` に書き出します。`godot` コマンドが使える場合は元のフォルダーで次の方法でも実行できます。
+
+```sh
+mkdir -p godot-project/build
+godot --headless --path godot-project --export-release Web build/game.html
+```
+
+**3. 新しいカードにゲームを組み込む**
+
+[setup-lantern.mjs](https://github.com/hearthroom/components-community/blob/main/components/engine-godot/templates/starter/setup-lantern.mjs) の **Download raw file** からファイルを取得し、`my-game` と同じ階層に保存します。スクリプトは一度だけ実行します。ローダー、WASM、PCK、生成された音声 worklet が `my-game/assets/godot/` にコピーされ、固定したバージョンの両コンポーネントにつながります。HTML はプロジェクト側に残します。
+
+```sh
+node setup-lantern.mjs
 hearthroom media manifest my-game
+hearthroom game check my-game --offline
+hearthroom card check my-game
 ```
 
-サイト内の素材ライブラリ（`library`）と GitHub ホスティング（`github`）は、どちらも 1 ファイル 100 MiB までの `.js`、`.wasm`、`.pck` に対応しています。Godot の `.wasm` は非圧縮で約 30 MiB あるため、大きなビルドでは 2 GiB の素材ライブラリ枠を圧迫しないよう `card.json` で `github` ホスティングを選ぶことをおすすめします。マニフェストで `dist/index.mjs` に短いキー名（例：`engine/godot`）を付けておくと、将来のアップデートで起動スクリプトを書き換えずに済みます。
+**4. カードをプレビューする**
 
-## 最小サンプル
+```sh
+hearthroom game preview my-game --serve
+```
 
-カードの起動スクリプト（JavaScript）：
+端末に表示された URL を開き、**Step North**（N）、**Ask Oracle (AI)** の順に押します。銀色の魚が出るのは模擬応答で、クレジットは消費しません。**Checkpoint**（S）を押し、**Saved** が出たら再読み込みして進行状況を確認します。**End Run** で終了します。
+
+**5. 非公開で試す**
+
+ゲームカードを送信できるのはテスト対象のアカウントだけです。「見つかりません」と出たら対象か確認するか、[公開のお知らせ](https://sukisuki.ai/updates)をお待ちください。ログイン後、`hearthroom card push my-game --dry-run` でカードの設定を確認してから `hearthroom card push my-game` で送信します。[料金と共有方法（英語）](STARTER-CARD.md)
+
+## 最小構成の例
+
+自作のプロジェクトでは `.author/addons/hearthroom` を `res://addons/hearthroom` にコピーしてプラグインを有効にします。素材一覧の `engine/godot` にインストール済みの `dist/index.mjs` を割り当てます。同時に書き出したファイルを使い、生成されなかった worklet の項目は省きます。以下はサンプルの game と SDK を使う例です。
 
 ```js
-const { createGodotAdapter } = await import(url('engine/godot'));
-
+const { createGodotAdapter } = await import(game.assets.url('engine/godot'));
+const adapter = createGodotAdapter({ sdk, files: {
+  loader: 'godot/game.js', wasm: 'godot/game.wasm', pck: 'godot/game.pck',
+  worklet: 'godot/game.audio.worklet.js',
+  positionWorklet: 'godot/game.audio.position.worklet.js'
+} });
 sdk.stage.open('full');
-const adapter = createGodotAdapter({
-  sdk,
-  files: {
-    loader: 'godot/game.js',
-    wasm: 'godot/game.wasm',
-    pck: 'godot/game.pck',
-    worklet: 'godot/game.audio.worklet.js',
-    positionWorklet: 'godot/game.audio.position.worklet.js',
-  },
-  options: {
-    onProgress(loaded, total) {
-      // ここで読み込みプログレスバーを更新します
-    },
-  },
-});
+await game.save.restore();
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` はカードの素材マニフェストから URL を取得する関数（`game.assets.url(key)` など）、`game` は `official/game-core` の `createGame` が返すインスタンスです。お使いの Godot バージョンで音声 Worklet ファイルが出力されない場合は、`worklet` や `positionWorklet` を省略してください。
-
-Godot のシーンスクリプト（GDScript。動作する完全な例は `templates/starter/godot/main.gd` にあります）：
-
 ```gdscript
-extends Control
+func _on_step_pressed() -> void:
+    Hearthroom.dispatch("step", {"direction": "north"})
 
-func _ready() -> void:
-	Hearthroom.events_received.connect(_on_events)
-	Hearthroom.state_rebuilt.connect(_on_state_rebuilt)
-	Hearthroom.turn_completed.connect(_on_turn_completed)
-	_render(Hearthroom.get_state())
-
-func _on_move_pressed() -> void:
-	Hearthroom.dispatch("step", {"direction": "north"})
-
-func _on_ask_ai_pressed() -> void:
-	Hearthroom.run_turn([{"step": "ask_oracle", "input": {"prompt": "Listen to the harbor bell."}}])
-
-func _on_save_pressed() -> void:
-	Hearthroom.checkpoint({"scene": "pier"})
-
-func _on_events(_events: Array) -> void:
-	_render(Hearthroom.get_state())
-
-func _on_state_rebuilt(state: Dictionary) -> void:
-	_render(state)
-
-func _on_turn_completed(_req_id: String, result: Dictionary) -> void:
-	if result.get("ok", false):
-		_render(result.get("state", Hearthroom.get_state()))
-
-func _render(state: Dictionary) -> void:
-	pass
+func _on_ai_pressed() -> void:
+    Hearthroom.run_turn([{"step": "ask_oracle"}])
 ```
-
-デスクトップ版の Godot エディタでそのままプレビュー実行したときは、`Hearthroom` が自動でローカルのスタブモードに切り替わるため、Web 出力前に画面や UI 操作を確認できます。
 
 ## API
 
-### `createGodotAdapter({ sdk, files, options })`
+| JavaScript | GDScript |
+| --- | --- |
+| `game.state` / `game.turnNo` | `Hearthroom.get_state()` / `get_turn_no()` |
+| `game.dispatch(cmd, args)` | `Hearthroom.dispatch(cmd, args)` → `events_received` |
+| `game.turn.run(steps)` | `Hearthroom.run_turn(steps)` → `turn_step`, `turn_completed` |
+| `game.save.checkpoint()` / `restore()` | `Hearthroom.checkpoint()` / `restore()` → `save_result` |
+| `adapter.rebuild(state)` | `state_rebuilt` |
+| `adapter.pause()` / `resume()` / `setMuted(bool)` | `paused_changed` / `muted_changed` |
 
-出力ファイルのキー、環境 SDK、`official/game-core` を結びつけた Godot コントローラーを作成します。
-
-| パラメータ | 必須 | 説明 |
-|---|---|---|
-| `sdk` | はい | 終了・片付けイベントを受け取るためにゲーム環境から渡される SDK オブジェクトです |
-| `files` | はい | 素材マニフェストのキー定義です。`loader`（`.js`）、`wasm`（`.wasm`）、`pck`（`.pck`）が必須で、`worklet`（`.audio.worklet.js`）、`positionWorklet`（Godot 4.8 以降の `.audio.position.worklet.js`）、`extra`（`{ 別名: 素材キー }`）は任意です |
-| `options` | いいえ | 読み込みと実行の設定です。`executableName`（既定値 `'game'`）、`loadTimeoutMs`（既定値 `120000` ミリ秒）、`muted`（既定値 `false`）、`focusCanvas`（既定値 `true`）、`onProgress(loaded, total)`、`onPrint`、`onPrintError`、`onContextLost`、`onContextRestored`、`onAudioUnlock`、`engineConfig` を指定できます |
-
-`dist/index.mjs` からは `computeCanvasMetrics(width, height, devicePixelRatio?)` もエクスポートされます。`dist/templates/starter.mjs` からは `starterGameDef`、`defaultGodotFiles`、`mountGodotStarter({ sdk, game, files?, options? })` がエクスポートされます。
-
-### 戻り値のメンバー
-
-| メンバー | 説明 |
-|---|---|
-| `mount(el, game, mountOpts?)` | コンテナ `el` 内にキャンバスを作成し、WebGL 2 の確認と素材 URL の対応付けを行って Godot を起動します。WebGL 2 非対応の環境では `code: 'webgl2_unsupported'`、マルチスレッド出力を読み込んだ場合は `code: 'threads_unsupported'` のエラーを送出します |
-| `unmount()` | Godot に終了を通知し、イベントと URL 対応付けを解除して WebGL 2 コンテキストを解放し、キャンバスを取り除きます |
-| `pause()`、`resume()` | 一時停止と再開を切り替え、`paused_changed` シグナルで GDScript へ伝えます |
-| `resize()` | コンテナの現在サイズに合わせてキャンバスを再計算します（デバイスピクセル比は最大 `2`、総ピクセル数は最大 `2,400,000` です） |
-| `setMuted(on)` | ミュート状態を切り替え、`muted_changed` シグナルで GDScript へ伝えます |
-| `snapshotTransient()`、`restoreTransient(data)` | `checkpoint` 時に GDScript が添えた一時的な画面データを読み書きします |
-| `canvas`、`engine`、`paused`、`muted` | 現在のキャンバス要素、Godot インスタンス、一時停止・ミュート状態を参照する読み取り専用プロパティです |
-
-### GDScript `Hearthroom` Autoload
-
-| メソッドまたはシグナル | 説明 |
-|---|---|
-| `dispatch(command, args = {}) -> Dictionary` | プレイヤーの操作を `game.dispatch` へ送り、`{ "ok": true, "events": [...] }` またはエラー理由を返します |
-| `get_state() -> Dictionary`、`get_turn_no() -> int` | 現在のゲーム状態スナップショットと手番数を取得します |
-| `get_locked() -> String`、`get_capabilities() -> Dictionary` | 進行ロックの理由（未ロック時は空文字列）とカードで有効な機能一覧を取得します |
-| `run_turn(steps: Array) -> String` | 1 から 16 個の AI ステップを直接実行して `req_id` を返します。経過と完了は `turn_step` と `turn_completed` で届きます。実際の消費ポイントはカードの操作履歴に表示され、モデル選択は全画面コントロールバーと `card.json` の `model.prefer` が管理します |
-| `get_pending()`、`resume_pending(manual = false)`、`cancel_turn()` | 未完了の手番を確認したり、プレイヤーが確認ボタンを押したときに `manual = true` で照合を再開したり、実行中の手番を中止したりします |
-| `checkpoint(transient = {}, label = "") -> String`、`restore() -> String` | 会話セーブの書き込み・読み込みを行います（一時的な画面データやラベルを添付可能）。結果は `save_result` で届きます |
-| `is_web_platform() -> bool`、`is_connected_to_host() -> bool` | Web 環境で動作しているかと、カード環境に接続済みかを判定します |
-| Signal `events_received(events)`、`state_rebuilt(state)` | コマンドでイベントが発生したときや、起動時の接続完了・ロード・巻き戻し・会話切り替えによる復元後に発火します |
-| Signal `turn_step(row)`、`turn_completed(req_id, result)` | AI の各ステップ更新時と手番全体の完了時に発火します |
-| Signal `save_result(req_id, result)` | `checkpoint` または `restore` が完了したときに発火します |
-| Signal `paused_changed(paused)`、`muted_changed(muted)`、`capability_missing(info)` | バックグラウンド一時停止、ミュート切り替え、必要なカード機能の不足時に発火します |
+進捗は `options.onProgress(loaded, total)` で受け取ります。`options.loadTimeoutMs` の初期値は 120000 ミリ秒です。レイアウト変更後は `adapter.resize()`、独自の操作で閉じる前は `adapter.unmount()` を呼びます。
 
 ## よくある質問
 
-**C# プロジェクトやマルチスレッド Web 出力に対応していないのはなぜですか？**
-Godot 4 公式が C# プロジェクトの Web 出力に対応しておらず、マルチスレッド Web 出力に必要なクロスオリジン分離（`SharedArrayBuffer`）もカードのサンドボックスでは無効になっているためです（読み込むと `threads_unsupported` になります）。Godot 4.3 以降で GDScript を使い、**Thread Support** をオフ、レンダラーを **Compatibility** にして出力してください。
+**画面が空のままです**
 
-**ゲーム状態を `dispatch` に通さず、GDScript の変数だけで持ってもいいですか？**
-ルールと正式な状態は `official/game-core` に置き、状態変更はすべて `Hearthroom.dispatch(command, args)` から送って、`events_received` と `state_rebuilt` でノードの表示を更新してください。そうすることでローカルの `hearthroom game test` リプレイとブラウザ実行の結果が一致し、再読み込みや会話切り替えでも進行が正しく復元されます。
+`webgl2_unsupported` なら WebGL 2 対応のブラウザーでハードウェアアクセラレーションを有効にします。`threads_unsupported` なら Thread Support をオフにして書き出し直します。C# は非対応です。
 
-**Safari やスマートフォンで止まったりメモリ不足になったりするのを防ぐにはどうすればいいですか？**
-レンダラーに **Compatibility** を選び、**ETC2/ASTC** VRAM テクスチャ圧縮を有効にしてください。長い BGM はインポート設定またはプレイヤー設定で `PLAYBACK_TYPE_STREAM` にし、短い効果音は `Sample` のままにするとシングルスレッドでの音飛びを抑えられます。初回は約 30 MiB の `.wasm` ダウンロードに数秒かかるため、`options.onProgress` で読み込みバーを表示することをおすすめします（既定のタイムアウトは 120 秒です）。
+**読み込めないときは？**
 
-**GDScript からカードの非公開 Lorebook、出力整形ルール、プロンプトを読めますか？**
-読めません。Lorebook、プロンプト、出力整形ルールはすべてサーバー側で組み立てられます。ブラウザ内のブリッジは凍結されており、JSON 形式のコマンド、ステップ入力、状態スナップショットだけをやり取りし、生の `sdk`、`window.parent`、`postMessage` は GDScript に公開されません。
+`asset_missing` は表示された素材キーを、`loader_timeout` はローダーのパスと通信状態を確認してください。同じビルドのファイル一式に入れ替え、`hearthroom media manifest my-game` を実行します。上限は 1 ファイル 100 MiB です。
 
-**自前の閉じるボタンで全画面ゲームを閉じたのにリソースが解放されません。**
-`sdk.stage.close()` を直接呼ぶと `stage:close` イベントが届きません。`community/game-barrier` の閉じるボタンを使えば終了処理と WebGL の片付けまで自動で走ります。レイアウト変更時は `adapter.resize()` も呼んでください。
+**更新が止まるのはなぜ？**
+
+インストール先でプロジェクトを開くと `.godot` キャッシュができます。変更を残すため、バージョン別フォルダーごとカードの外へ移し、`hearthroom component restore my-game` を実行してから更新します。以降はコピーだけを編集します。
+
+**「conflicting sources for game-core」と出たら？**
+
+1.0.1 以前からの更新では、カードをバックアップし、まず `community/engine-godot` を削除します。他の依存がなければ `community/game-core` を削除し、新版を追加します。`official/game-core` が一緒に入ります。起動ルールの素材キーも更新します。
+
+**スマートフォンでの注意点は？**
+
+実機でタッチ、タップ後の音、再読み込みを試します。メモリ不足ならテクスチャを小さくします。エディターでは模擬動作になるので、Web プレビューで操作を確かめてください。

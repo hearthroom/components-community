@@ -24,9 +24,11 @@
 test ! -e Starter && cp -R templates/Starter Starter
 ```
 
+**文件大小与加载**　起步项目使用 Disk Size with LTO、IL2CPP Optimize Size 和 High 代码裁剪，构建可能更久，下载量更小。如果游戏按名称加载类，请保留这些类并用网页版实测。请连同 Web 插件一起重新导出，以便退出时释放画面刷新回调和音频。启动时显示进度，失败后可以重试。若提示内存不足，请先关闭其他标签页或应用。再次打开仍可能需要下载四个文件。 [Unity Web](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/building-distribution/web-optimization/c-sharp)
+
 **2. 在本地试玩**
 
-同一个起步项目包含两款游戏。首页是 Five Stars，打开 `/runner.html` 可玩横版动作示例 Beacon Run。两者都使用模拟 AI，存档只在当前标签页有效。
+直接打开网页时有两种单人玩法。首页是 Five Stars，打开 `/runner.html` 可玩横版动作示例 Beacon Run。两者都使用模拟 AI，存档只在当前标签页有效。
 
 按 A、D 或左右方向键移动，空格键跳跃，X 攻击，可以同时按住。触屏时左手按方向，右手按跳跃和攻击。击破红色守卫后按 I 请 AI 点灯，跑到塔前过关。按 S 保存位置和守卫进度，按 L 读档，也可以直接点上排的 AI、SAVE、LOAD。
 
@@ -105,6 +107,86 @@ bridge.Ask("aiCollect", reply => {
 | `game.save.checkpoint()` / `restore()` | `bridge.Save(done)` / `Load(done)` |
 | `adapter.resize()` / `pause()` / `resume()` / `unmount()` | `bridge.Changed += OnChange` |
 | `options.onProgress(0…1)` / `options.timeoutMs` | `Reply.ok` / `code` / `state` / `rows` |
+
+### 用 Tide & Timber 和朋友对战
+
+两人各自选一张符文，双方都出招后才一起揭晓。潮水克火焰，火焰克树林，树林克潮水。范例用 `community/multiplayer-turns` 管理回合。页面不支持房间时，会直接进入单人练习。
+
+**本机双人预览**　先照第 1 步导出 Starter。从组件源代码目录运行下列指令，使用有 `game preview --players` 的 CLI 和支持 SharedWorker 的浏览器。这张预览卡会拷贝本机的组件程序。启动设置已写明原始 `.data` 路径，素材清单漏列时仍能在本机试玩。导出文件留在本机即可。
+
+```sh
+test ! -e duel &&
+hearthroom game init duel --engine dom &&
+hearthroom component add community/multiplayer-turns@1.0.0 --dir duel &&
+mkdir -p duel/assets/components/community/engine-unity@0.5.0/dist duel/assets/stars &&
+cp dist/index.mjs duel/assets/components/community/engine-unity@0.5.0/dist/ &&
+cp templates/rooms/rules.json duel/rules.json &&
+cp templates/main.mjs templates/rooms/definition.mjs duel/assets/game/ &&
+cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data duel/assets/stars/ &&
+hearthroom media manifest duel &&
+hearthroom game preview duel --players 2
+```
+
+1. 打开并排预览链接，一边按 **Create room**，另一边输入十码房号后按 **Join**。若有待接受的邀请或待恢复的连接，会优先处理。
+2. 主控按 **Start duel**。先选一张符文，再按 **Pass lead**。用预览控制栏让第一位玩家断线再重连，原本的选择会保留。让另一位玩家出招，两边就能看到结果。
+3. 新主控按 **Play again** 可再玩一局。按 **Leave room** 会离房，若有人中途离房，主控待新玩家加入后可开新局。用 `hearthroom game preview duel --serve` 可直接试玩单人练习。
+
+**目前限制**　网站上的试玩卡不能开房。房间不支持存档，AI 回复也不会逐字显示。断线重连只能回到还在进行的房间。CLI 可模拟共同 AI 与邀请操作，无法模拟本人提问的回复。
+
+### 从 C# 操作房间
+
+以下脚本适合只有一个全屏按钮的独立场景。自定义界面时，先用从左上角起算的 `r.x`、`r.y`（各为 0 至 1）判断点到哪个按钮。先订阅事件再进房。开房、加入、邀请和本人提问都要在点击回调里直接调用，延到 Update 或等待其他工作完成后，可能需要重新点击。
+
+```cs
+using Hearthroom.Web;
+using UnityEngine;
+
+public sealed class RoomButton : MonoBehaviour
+{
+    HearthroomBridge bridge;
+    RoomClient client;
+    RoomState state;
+    bool busy;
+
+    void Start() {
+        bridge = HearthroomBridge.Open();
+        client = new RoomClient(bridge);
+        bridge.Changed += Receive;
+        client.Watch(Done);
+    }
+    void OnDestroy() { if (bridge != null) bridge.Changed -= Receive; }
+
+    void Done(Reply r) {
+        busy = false;
+        if (r.ok) state = r.room;
+        else Debug.LogWarning(r.code);
+    }
+    void Receive(Reply r) {
+        if (r.kind == "room:tap") {
+            if (busy || state == null || !state.available) return;
+            busy = true;
+            if (!string.IsNullOrEmpty(state.code)) client.Invite(Done);
+            else if (!string.IsNullOrEmpty(state.pending)) client.Join("", Done);
+            else client.Create(2, Done);
+        } else if (r.kind.StartsWith("room:")) state = r.room;
+    }
+}
+```
+
+送出操作前先确认 `state.connection == "online"`。成员或主控改变时重读 `state.members`、`state.self`、`state.host` 与 `state.lead.self`。接手后从可见的数据和消息还原进度。收到 `room:end` 时清空旧局。没有房间功能的页面请保留单人玩法。
+
+| 要做的事 | RoomClient 用法 |
+|---|---|
+| 进出房间 | `Create(2, Done)`、`Join(code, Done)`、`Invite(Done)`、`Link(Done)`、`Leave(Done)` |
+| 传讯与补读 | 玩家文本用 `Text("Hi", Done)`，游戏动作用 `Action("{}", Done, "lead")`。用 `Messages(0, Done)` 补读，以非空序号去重。 |
+| 同步进度 | `Read("round", Done)` 取得 `r.json` 和 `r.version`。再用 `Write("round", "1", r.version, Done)` 或 `Remove("round", r.version, Done)`。添加键时版本传 null，收到 OUTDATED 要重读。 |
+| 主控交接 | `Pass(memberId, Done)`、`Release(Done)`、`Claim(Done)`。只有 `lead.self` 为真时才推进游戏。 |
+| 共同 AI | 先确认 `roomAi`、`aiStatus == "ready"`、`lead.self`。调用 `Run("table_chat", "{}", "round1:opening", Done)`，缺省全房收到。 |
+| 本人提问 | 另查 `roomAsk`。玩家点击时调用 `Ask("advisor", "{}", "round1:hint", Done)`，只在本人的回调里读答案。 |
+
+每个操作可另写回调解析 `r.json`。AI 回复先检查 `r.ok` 和结果的 `status`，再读 `text`。重试、重连或换主控时，同一题沿用原本的 step，新问题再换 step。要限定收件人，Text、Action、Run 的 `members` 或 Write 的 `readers` 请传非空的成员代号数组。收到 `room:data` 的移除通知时，清掉画面上的旧值。
+
+网站开房前需要声明房间分摊方式或个人 AI。Run 要用共同 AI，Ask 要用不含共用历史的个人 AI。详见[房间声明、AI 与限制](https://sukisuki.ai/developers/stage/rooms)。
 
 ## FAQ
 

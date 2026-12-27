@@ -1,0 +1,14 @@
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Play",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<button id=\"unity-open\" type=\"button\">Play</button><script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{\"web/Game.data\":{\"path\":\"web/Game.data\"}}}/*/hr:manifest*/;\nconst { start } = await import(new URL(manifest.assets['game/main.mjs'].url, location.origin).href);\nawait start({ sdk: window.sdk, manifest });\n</script>"
+    }
+  ]
+}

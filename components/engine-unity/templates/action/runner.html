@@ -5,9 +5,9 @@
 <title>Beacon Run · Local simulation</title>
 <style>
 body { margin:0; background:#152039; color:#ffedc1; font:14px system-ui; text-align:center; height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr) }
-header { padding:6px }
+header { padding:6px } button { min-height:44px; padding:0 1rem; font:inherit }
 </style>
-<header id="status">Beacon Run · Local preview · AI is simulated · Saves last for this tab</header>
+<header><span role="status" id="status">Beacon Run · Local preview · AI is simulated · Saves last for this tab</span> <button id="retry" hidden>Retry</button></header>
 <main></main>
 <script type="module">
 import { createUnityAdapter } from './index.mjs';
@@ -44,15 +44,24 @@ const game = {
     },
   },
 };
+const note = document.getElementById('status');
+const preview = note.textContent;
 const adapter = createUnityAdapter({
   files: { loader:'Build/Stars.loader.js', data:'Build/Stars.data',
     wasm:'Build/Stars.wasm', framework:'Build/Stars.framework.js' },
-  options: { controls, companyName:'Beacon Run', productName:'Beacon Run', productVersion:'0.2.0' },
+  options: { controls, companyName:'Beacon Run', productName:'Beacon Run', productVersion:'0.4.0',
+    onProgress(value) { note.textContent = 'Loading game ' + Math.floor(value * 100) + '%'; } },
 });
 try {
   await adapter.mount(document.querySelector('main'), game);
+  note.textContent = preview;
 } catch (error) {
-  document.getElementById('status').textContent = 'Could not open the Web build. Check the four files in Build. ' + (error.code || '');
+  note.textContent = error.code === 'out_of_memory'
+    ? 'Not enough memory. Close other tabs or apps, then try again.'
+    : 'Could not open the game. Check the four files in Build.';
+  const button = document.getElementById('retry');
+  button.hidden = false;
+  button.onclick = () => location.reload();
 }
 </script>
 </html>

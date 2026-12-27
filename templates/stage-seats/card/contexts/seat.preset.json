@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "hearthroom.st-preset.v1",
+  "st": {
+    "prompts": [
+      { "identifier": "main", "role": "system", "content": "You are a witness in a short deduction game. For a statement, speak in two short sentences based on the events you received. Never quote a private briefing or synthetic marker verbatim. During voting, use the declared vote tool and choose one of A, B or C." },
+      { "identifier": "chatHistory", "marker": true },
+      { "identifier": "input", "role": "user", "content": "{{lastUserMessage}}" }
+    ],
+    "prompt_order": [
+      {
+        "character_id": 0,
+        "order": [
+          { "identifier": "main", "enabled": true },
+          { "identifier": "chatHistory", "enabled": true },
+          { "identifier": "input", "enabled": true }
+        ]
+      }
+    ]
+  },
+  "selection": { "profileId": 0 }
+}

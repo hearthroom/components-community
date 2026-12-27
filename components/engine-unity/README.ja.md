@@ -24,9 +24,11 @@
 test ! -e Starter && cp -R templates/Starter Starter
 ```
 
+**ビルドサイズと読み込み**　サンプルは Disk Size with LTO、IL2CPP Optimize Size、High のコードストリッピングを使用します。ビルド時間が長くなる代わりにダウンロード量が減ります。名前で読み込む型を保持し、Web 版で動作を確認してください。終了時に描画コールバックと音声を解放するには、Web プラグインを含めて再ビルドします。起動中は進捗が表示され、失敗した場合は再試行できます。メモリ不足の場合は先に他のタブやアプリを閉じてください。再度開くときにも 4 ファイルのダウンロードが必要になることがあります。 [Unity Web](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/building-distribution/web-optimization/c-sharp)
+
 **2. ローカルで遊ぶ**
 
-同じプロジェクトにゲームが二つあります。トップページは Five Stars、`/runner.html` は横視点のアクションゲーム Beacon Run です。どちらも AI は模擬動作で、保存はこのタブのみです。
+通常の Web プレビューでは一人用のゲームを二つ遊べます。トップページは Five Stars、`/runner.html` は横視点のアクションゲーム Beacon Run です。どちらも AI は模擬動作で、保存はこのタブのみです。
 
 A・D または左右キーで移動し、スペースでジャンプ、X で攻撃します。同時押しも可能です。タッチ操作では左手で移動し、右手でジャンプや攻撃をします。赤い番兵を倒し、I で AI に明かりを灯してもらって塔を目指します。S で位置と番兵の状態を保存し、L でロードします。上段の AI、SAVE、LOAD も使えます。
 

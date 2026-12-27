@@ -278,7 +278,7 @@
     },
     {
       "id": "community/engine-godot",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "kind": "engine-adapter",
       "engine": "godot",
       "title": {
@@ -347,7 +347,7 @@
     },
     {
       "id": "community/engine-unity",
-      "version": "0.2.0",
+      "version": "0.5.0",
       "kind": "engine-adapter",
       "engine": "dom",
       "title": {

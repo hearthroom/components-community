@@ -24,9 +24,11 @@
 test ! -e Starter && cp -R templates/Starter Starter
 ```
 
+**빌드 크기와 로딩**　예제는 Disk Size with LTO, IL2CPP Optimize Size와 High 코드 스트리핑을 사용합니다. 빌드 시간이 길어질 수 있지만 다운로드 크기가 줄어듭니다. 이름으로 불러오는 타입은 보존하고 웹 빌드에서 테스트하세요. 종료할 때 화면 갱신 콜백과 오디오를 해제하려면 웹 플러그인을 포함해 다시 빌드하세요. 로딩 중에는 진행률이 표시되고 실패하면 다시 시도할 수 있습니다. 메모리가 부족하면 다른 탭이나 앱을 먼저 닫으세요. 다시 열 때도 파일 네 개를 모두 다운로드할 수 있습니다. [Unity Web](https://docs.unity.com/en-us/engine/6000.7/manual/platform-specific/webgl/building-distribution/web-optimization/c-sharp)
+
 **2. 로컬에서 플레이하기**
 
-시작 프로젝트 하나에 게임 두 개가 있습니다. 첫 페이지는 Five Stars이며 `/runner.html`을 열면 측면 액션 예제인 Beacon Run이 나옵니다. 두 게임 모두 AI를 모의 실행하며 저장 내용은 이 탭에서만 유지됩니다.
+기본 웹 미리보기에는 혼자 즐기는 게임이 두 가지 있습니다. 첫 페이지는 Five Stars이며 `/runner.html`을 열면 측면 액션 예제인 Beacon Run이 나옵니다. 두 게임 모두 AI를 모의 실행하며 저장 내용은 이 탭에서만 유지됩니다.
 
 A와 D 또는 방향키로 이동하고 스페이스로 점프하며 X로 공격하세요. 동시에 누를 수도 있습니다. 터치 화면에서는 왼손으로 이동하고 오른손으로 점프와 공격을 합니다. 빨간 경비병을 쓰러뜨리고 I로 AI에게 불을 켜 달라고 한 뒤 탑까지 달리세요. S로 위치와 경비병 상태를 저장하고 L로 불러옵니다. 위쪽 AI, SAVE, LOAD 버튼도 사용할 수 있습니다.
 

@@ -24,7 +24,77 @@ function loadFactory(canvas, src, signal) {
   });
 }
 
-async function unityPlayer(ctx, options) {
+function startupFailure(cause) {
+  const text = String(cause?.message ?? cause);
+  return failure(/out of memory|cannot enlarge memory|could not allocate memory|allocation failed|insufficient memory|memory access out of bounds.*oom/i.test(text)
+    ? 'out_of_memory' : 'load_failed');
+}
+
+function releaseSurface(canvas) {
+  const gl = canvas.getContext?.('webgl2');
+  if (gl && !gl.isContextLost?.()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+  canvas.width = canvas.height = 0;
+}
+
+async function quitPlayer(instance, canvas) {
+  try { await instance?.Quit?.(); }
+  finally { releaseSurface(canvas); }
+}
+
+function startPlayer(create, canvas, config, progress, signal) {
+  // Some Web loaders only report a failed framework download through showBanner.
+  // Keep the failed attempt separate from any player created after a retry.
+  return new Promise((resolve, reject) => {
+    const cleanups = [];
+    let failed = false, started = false;
+    function cleanBoot() {
+      for (const off of cleanups.splice(0)) {
+        try { off(); } catch { /* other hooks must still run */ }
+      }
+      releaseSurface(canvas);
+    }
+    Object.defineProperty(cleanups, 'push', {
+      value(...callbacks) {
+        const length = Array.prototype.push.apply(this, callbacks);
+        // An in-flight framework can register more resources after abort.
+        // Let the registration finish before running its deinitializer.
+        if (failed) queueMicrotask(cleanBoot);
+        return length;
+      },
+    });
+    const abort = () => fail(signal.reason || failure('unmounted'));
+    signal.addEventListener('abort', abort, { once:true });
+    function fail(reason) {
+      if (started || failed) return;
+      failed = true;
+      signal.removeEventListener('abort', abort);
+      reject(signal.aborted ? reason : startupFailure(reason));
+      // A failed boot has no player to Quit. Release only this loader's hooks.
+      cleanBoot();
+    }
+    try {
+      Promise.resolve(create(canvas, {
+        ...config,
+        deinitializers: cleanups,
+        // Replaced by the framework when available. Early cleanup also calls it.
+        disableAccessToMediaDevices() {},
+        showBanner(text, type) { if (type === 'error') fail(text); },
+      }, progress)).then(instance => {
+        if (failed) {
+          // Unity may need another frame to finish Quit. Startup cleanup may
+          // have cancelled that frame already, so release the surface here.
+          try { return instance?.Quit?.(); }
+          finally { cleanBoot(); }
+        }
+        signal.removeEventListener('abort', abort);
+        started = true;
+        resolve(instance);
+      }, fail).catch(fail);
+    } catch (error) { fail(error); }
+  });
+}
+
+async function unityPlayer(ctx, options, sdk) {
   const { canvas, urls, signal, message, progress } = ctx;
   if (!urls.loader || !urls.data || !urls.framework || !urls.wasm) throw failure('asset_missing');
   if (options.threads) throw failure('threads_unsupported');
@@ -38,17 +108,31 @@ async function unityPlayer(ctx, options) {
   if (signal.aborted) throw failure('unmounted');
   let player;
   const queue = [];
+  const bridge = options.bridge !== false;
   function send(packet, epoch = ctx.epoch) {
-    if (signal.aborted) return;
+    if (!bridge || signal.aborted || (leaving.has(canvas) && packet.kind !== 'stage:event')) return;
     if (!player) { queue.push({ packet, epoch }); return; }
     if (epoch !== ctx.epoch) {
       packet = { kind: 'reply', id: packet.id, ok: false, code: 'route_changed' };
     }
     player.SendMessage('Hearthroom', 'Receive', JSON.stringify(packet));
   }
+  let stage, rooms, pauseRevision = 0;
+  let replay = Promise.resolve();
+  function platform() {
+    return stage ??= attachUnityStage(sdk,ctx,send,createPlatformBridge,createStageText);
+  }
   async function request(id, raw) {
+    if (signal.aborted || leaving.has(canvas)) return;
     try {
       const req = JSON.parse(raw);
+      if (req.type === 'room') {
+        rooms ??= attachRooms(sdk,ctx,send,options.createRoomTurns,platform());
+        const epoch = ctx.epoch;
+        const response = await rooms(req);
+        send({kind:'reply',id,ok:true,...response},epoch);
+        return;
+      }
       const pending = message(req);
       const epoch = ctx.epoch;
       const result = await pending;
@@ -60,9 +144,15 @@ async function unityPlayer(ctx, options) {
       send({ kind: 'reply', id, ok: false, code: error?.code || 'invalid_message' });
     }
   }
-  canvas.hearthroomRequest = request;
+  if (bridge) {
+    canvas.hearthroomRequest = request;
+    canvas.hearthroomStage = (...args) => platform().request(...args);
+    canvas.hearthroomRoomGame = !!options.roomGame;
+  }
   signal.addEventListener('abort', () => {
     delete canvas.hearthroomRequest;
+    delete canvas.hearthroomStage;
+    delete canvas.hearthroomRoomGame;
     queue.length = 0;
   }, { once: true });
   // Button-only games can use native browser clicks, including taps. Do not
@@ -75,29 +165,58 @@ async function unityPlayer(ctx, options) {
   }
   const input = options.controls && attachControls(canvas, options.controls, signal,
     flag => send({ kind:'mute', flag }));
-  player = await create(canvas, {
+  player = await startPlayer(create, canvas, {
     dataUrl: urls.data, frameworkUrl: urls.framework, codeUrl: urls.wasm,
     companyName: options.companyName, productName: options.productName, productVersion: options.productVersion,
     matchWebGLToCanvasSize: false,
-  }, progress);
+  }, progress, signal);
   if (!player?.SendMessage || !player?.Quit) {
-    await player?.Quit?.();
+    await quitPlayer(player, canvas);
     throw failure('invalid_player');
   }
   try { for (const { packet, epoch } of queue.splice(0)) send(packet, epoch); }
-  catch (error) { await player.Quit(); throw error; }
+  catch (error) { await quitPlayer(player, canvas); throw error; }
 
   return {
     onEvents(events) { send({ kind: 'events', events: JSON.stringify(events) }); },
     rebuild(state) { send({ kind: 'state', state: JSON.stringify(state) }); },
-    pause() { input?.pause(true); send({ kind: 'pause', flag: true }); },
-    resume() { input?.pause(false); send({ kind: 'pause', flag: false }); },
-    restoreTransient() { input?.reset(); },
+    pause() {
+      pauseRevision++;
+      stage?.pause();
+      input?.pause(true);
+      send({ kind:'pause', flag:true });
+    },
+    resume() {
+      const revision = ++pauseRevision;
+      const current = () => revision === pauseRevision && !signal.aborted && !leaving.has(canvas);
+      function ready() {
+        input?.pause(false);
+        send({ kind:'pause', flag:false });
+      }
+      if (!stage) return ready();
+      // A previous room replay can still be pending after another pause.
+      replay = replay.then(async () => {
+        if (!current()) return;
+        await stage.resume();
+        if (current()) ready();
+      });
+    },
+    restoreTransient() { stage?.reset(); input?.reset(); },
     setMuted(flag) { if (input) input.mute(flag); else send({ kind: 'mute', flag }); },
-    dispose() { return player.Quit(); },
+    dispose() { return quitPlayer(player, canvas); },
   };
 }
 
 export function createUnityAdapter({ sdk, files, options = {} }) {
-  return createWebAdapter({ sdk, files, options, loader: ctx => unityPlayer(ctx, options) });
+  // The Web loader subscribes before Unity starts. Allow the bridge to notify
+  // native teardown listeners in the same dispatch before aborting this mount.
+  const host = {
+    on: (name, close) => sdk?.on?.(name, () => {
+      if (!liveClients.has(adapter.canvas)) return close();
+      stopRequests(adapter.canvas);
+      queueMicrotask(close);
+    }),
+  };
+  const adapter = createWebAdapter({ sdk:host, files, options, loader: ctx => unityPlayer(ctx, options, sdk) });
+  return adapter;
 }

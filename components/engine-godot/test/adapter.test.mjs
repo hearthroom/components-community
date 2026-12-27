@@ -336,6 +336,7 @@ test('adapter probes WebGL 2 on a detached canvas, cleans up on loader failure, 
   let releaseFirst;
   let quit1 = false;
   let quit2 = false;
+  const exitCodes = [];
   let seq = 0;
   const raceAdapter = createGodotAdapter({
     sdk,
@@ -353,7 +354,7 @@ test('adapter probes WebGL 2 on a detached canvas, cleans up on loader failure, 
         }
       };
     },
-    options: { global: race.env },
+    options: { global: race.env, engineConfig: { onExit: code => exitCodes.push(code) } },
   });
   const p1 = raceAdapter.mount(race.container, game);
   await new Promise((r) => setTimeout(r, 0));
@@ -372,11 +373,15 @@ test('adapter probes WebGL 2 on a detached canvas, cleans up on loader failure, 
   assert.ok(liveCanvas.width * liveCanvas.height <= 2_400_000 + 2000);
   assert.equal(computeCanvasMetrics(390, 844, 3).dpr, 2);
 
-  // stage:close tears down live mount #2 and releases WebGL context.
+  // requestQuit still needs the render loop until Godot finishes exiting.
+  const liveEngine = raceAdapter.engine;
   sdkListeners.get('stage:close')();
   assert.equal(quit2, true);
-  assert.equal(liveCanvas.contextLost, true);
   assert.equal(liveCanvas.removed, true);
+  assert.equal(liveCanvas.contextLost, false);
+  liveEngine.cfg.onExit(0);
+  assert.equal(liveCanvas.contextLost, true);
+  assert.deepEqual(exitCodes, [0]);
   assert.equal(race.env.__hearthroomGodot, undefined);
 });
 
@@ -711,4 +716,18 @@ test('mountGodotStarter awaits game.save.restore() before mounting so saved stat
   assert.equal(stateAtEngineStart.day, 2, 'Godot must see restored state on initial boot');
   assert.equal(stateAtEngineStart.lantern, 4);
   adapter.unmount();
+});
+
+test('a missing export key identifies the file before mounting a blank canvas', async () => {
+  const { env, container } = makeDomFixture();
+  const game = { assets: makeAssets(), dispatch() {} };
+  const adapter = createGodotAdapter({
+    files: { loader: 'godot/game.js', wasm: 'godot/game.wasm', pck: 'godot/missing.pck' },
+    options: { global: env },
+  });
+  await assert.rejects(adapter.mount(container, game), {
+    code: 'asset_missing', message: /godot\/missing\.pck/,
+  });
+  assert.equal(container.children.length, 0);
+  assert.equal(adapter.canvas, null);
 });

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage text · browser fixture</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 50rem; padding: 1rem; }
+  main { position: relative; height: 65dvh; background: color-mix(in srgb, CanvasText 7%, Canvas); }
+  button, input { font: inherit; min-width: 44px; min-height: 44px; box-sizing: border-box; }
+  #edit { position: absolute; inset: 45% auto auto 50%; transform: translate(-50%, -50%); }
+  #actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+  #draft { width: 100%; }
+</style>
+<main><button id="edit">Edit</button></main>
+<div id="actions"><button id="show">Text</button><button id="hide">Hide</button><button id="close">Close</button><button id="destroy">Remove</button></div>
+<label>Draft<input id="draft" value="聊天草稿"></label>
+<output></output>
+<script type="module">
+  import { createStageText } from '../shared/stage-text.mjs';
+  const root = document.querySelector('main');
+  const events = [], edits = [], keys = [];
+  const text = createStageText({
+    root,
+    onEditing(active) { edits.push(active); },
+    onEvent(event) {
+      events.push(event);
+      document.querySelector('output').textContent = event.type + ' · ' + event.value;
+    },
+  });
+  const sample = 'A玩家燈塔 霧鯨Z · 简体 · 日本語 · 한국어';
+  root.addEventListener('keydown', e => { if (!edits.at(-1)) keys.push(e.key); });
+  document.querySelector('#edit').onclick = () => {
+    text.show({ text: sample });
+    text.open({ label: 'Name', placeholder: 'Name' });
+  };
+  document.querySelector('#show').onclick = () => text.show({ text: sample });
+  for (const method of ['hide', 'close', 'destroy']) {
+    document.querySelector('#' + method).onclick = () => text[method]();
+  }
+  window.fixture = { text, events, edits, keys, sample };
+</script>
+</html>

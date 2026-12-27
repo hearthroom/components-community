@@ -1,4 +1,12 @@
 mergeInto(LibraryManager.library, {
+  HearthroomStage: function (op, id, key, json, flags) {
+    var canvas = Module['canvas'];
+    if (!canvas || !canvas.hearthroomStage) return 0;
+    return canvas.hearthroomStage(UTF8ToString(op), id, UTF8ToString(key), UTF8ToString(json), flags);
+  },
+  HearthroomRoomGame: function () {
+    return Module['canvas'] && Module['canvas'].hearthroomRoomGame ? 1 : 0;
+  },
   HearthroomCompact: function () {
     return Module['canvas'] && Module['canvas'].hearthroomCompact ? 1 : 0;
   },

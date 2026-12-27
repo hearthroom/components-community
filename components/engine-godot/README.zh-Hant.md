@@ -1,151 +1,129 @@
-# Godot 4 遊戲引擎
+# Godot 4 引擎
 
-這個組件（`community/engine-godot`）讓你在全頁卡片畫面裡執行 Godot 4.3 以上版本匯出的單執行緒網頁遊戲。規則、AI 回合與存檔由 `official/game-core` 管理，Godot 專案負責繪製場景與操作互動，並透過隨附的 GDScript 外掛（Autoload `Hearthroom`）收發指令與狀態。畫布縮放、匯出檔網址對應、切到背景暫停、首次點擊解鎖音效，以及離開時釋放 WebGL 2 資源，都由這個組件代管。
+把 Godot 匯出的網頁遊戲放進卡片。GDScript 畫場景、接收操作，`official/game-core` 負責規則、AI 回合與存檔。
 
-Godot 的 `.js` 載入器、`.wasm`、`.pck` 與音訊 Worklet 必須來自同一次 Godot 版本匯出，因此這個組件不內建 `.wasm` 執行檔，而是由你把匯出檔放進卡片的 `assets/`。組件內含 JavaScript 銜接層（`dist/index.mjs`）、入門啟動模組（`dist/templates/starter.mjs`）、GDScript 外掛（`addons/hearthroom/`），以及一份最小的 Godot 4 入門專案（`templates/starter/godot/`）。
+**什麼時候用** — 適合用 Godot 4.3 以上、GDScript 和 Compatibility 渲染器製作的單執行緒 Web 遊戲。純 JavaScript 遊戲可用網頁遊戲載入器。
 
-**什麼時候用**：適合想用 Godot 4 編輯器與 GDScript 製作 RPG、探索地圖、戰棋或視覺互動場景，並在遊戲裡接上 AI 角色與回合規則的作者。只支援以 GDScript 編寫、關閉 **Thread Support**（單執行緒）並選用 **Compatibility** 渲染器的 Web 匯出；C# 專案與多執行緒匯出無法在卡片環境執行。如果你直接用 JavaScript 寫 2D 或 3D 畫面，改用 `community/engine-phaser` 或 `community/engine-three` 會更輕量。
+![Lantern Pier · Godot 4.8](media/preview.webp)
 
-## 安裝與匯出
+*Lantern Pier 在 Chrome 的 1600 × 900 實玩畫面。AI 回覆與存檔由本機預覽器模擬，未使用實體手機。*
 
-建立新的 Godot 遊戲卡，或在既有卡片資料夾加上這個組件：
+## 安裝
+
+準備 [Godot 標準版](https://godotengine.org/download/)、同版本的 Web 匯出範本、[Hearthroom CLI](https://cli.hearthroom.club/guides/install/) 與 [Node.js](https://nodejs.org/)。從空資料夾開始。
+
+**1. 安裝組件，把專案複製到卡片資料夾外**
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom card init my-game --language zh-Hant
+hearthroom component add community/engine-godot@1.1.0 --dir my-game
 ```
 
-安裝時會自動帶上 `official/game-core`，組件檔案位於 `assets/components/community/engine-godot@<版本>/`。接著完成 Godot 端匯出：
-
-1. 把組件裡的 `addons/hearthroom/` 複製到你的 Godot 4.3+ 專案根目錄，在 **Project -> Project Settings -> Plugins** 啟用 **Hearthroom Bridge**（會自動註冊 `Hearthroom` Autoload）。
-2. 在專案設定將渲染器設為 **Compatibility**（`gl_compatibility`），並開啟 **ETC2/ASTC** 貼圖壓縮以降低行動裝置與 Safari 的顯示記憶體用量。
-3. 新增 **Web** 匯出設定，關閉 **Thread Support**（`variant/thread_support=false`），匯出為 `game.html`，再把產出的 `game.js`、`game.wasm`、`game.pck`（以及若有產出的 `game.audio.worklet.js`、`game.audio.position.worklet.js`）放進卡片的 `assets/godot/`。
-4. 更新卡片素材清單：
+先複製，再用 Godot 開啟副本。隱藏資料夾 `.author` 不會進入素材清單。macOS Finder 按 **Command + Shift + .** 就能看到。以下兩種複製方式擇一。
 
 ```sh
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+```
+
+Windows PowerShell
+
+```powershell
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+```
+
+**2. 匯出 Lantern Pier**
+
+開啟 `godot-project/project.godot`，從「編輯器 → 管理匯出範本」安裝範本。在專案裡建立 `build`，從「專案 → 匯出」選 Web，關閉 **Thread Support**，匯出為 `build/game.html`。若能用 `godot` 指令啟動編輯器，也可在原本的資料夾執行以下指令。
+
+```sh
+mkdir -p godot-project/build
+godot --headless --path godot-project --export-release Web build/game.html
+```
+
+**3. 把遊戲接到新卡**
+
+開啟 [setup-lantern.mjs](https://github.com/hearthroom/components-community/blob/main/components/engine-godot/templates/starter/setup-lantern.mjs)，按 **Download raw file**，把檔案放在與 `my-game` 同一層。只需執行一次。它會把載入程式、WASM、PCK 和匯出的音訊 worklet 複製到 `my-game/assets/godot/`，依鎖定版本接好兩個組件。HTML 留在專案裡。
+
+```sh
+node setup-lantern.mjs
 hearthroom media manifest my-game
+hearthroom game check my-game --offline
+hearthroom card check my-game
 ```
 
-站內素材庫（`library`）與 GitHub 託管（`github`）都支援單檔 100 MiB 以內的 `.js`、`.wasm` 與 `.pck`。由於 Godot 的 `.wasm` 未壓縮約 30 MiB，建議大型專案在 `card.json` 選用 `github` 託管，避免佔用 2 GiB 的素材庫空間。在素材清單裡幫 `dist/index.mjs` 取個短鍵名（例如 `engine/godot`），之後升級組件就不必改啟動腳本。
+**4. 預覽卡片**
+
+```sh
+hearthroom game preview my-game --serve
+```
+
+開啟終端機顯示的本機網址。按 **Step North**（N）再按 **Ask Oracle (AI)**。銀魚是模擬回覆，不扣點。按 **Checkpoint**（S），看到 **Saved** 後重新整理，確認進度還在。按 **End Run** 結束遊戲。
+
+**5. 私人試玩**
+
+目前只有測試名單內的帳號能推遊戲卡。若看到「找不到」，請確認帳號資格或等候[開放公告](https://sukisuki.ai/updates)。登入後先用 `hearthroom card push my-game --dry-run` 檢查卡片設定，再用 `hearthroom card push my-game` 推卡。[神諭花費與分享方式（英文）](STARTER-CARD.md)
 
 ## 最小範例
 
-卡片啟動腳本（JavaScript）：
+自己的專案請把 `.author/addons/hearthroom` 複製到 `res://addons/hearthroom` 並啟用外掛。在素材清單把 `engine/godot` 指向已安裝的 `dist/index.mjs`。檔案要來自同一次匯出，沒產生的 worklet 就移除對應欄位。以下沿用範例的 game 和 SDK。
 
 ```js
-const { createGodotAdapter } = await import(url('engine/godot'));
-
+const { createGodotAdapter } = await import(game.assets.url('engine/godot'));
+const adapter = createGodotAdapter({ sdk, files: {
+  loader: 'godot/game.js', wasm: 'godot/game.wasm', pck: 'godot/game.pck',
+  worklet: 'godot/game.audio.worklet.js',
+  positionWorklet: 'godot/game.audio.position.worklet.js'
+} });
 sdk.stage.open('full');
-const adapter = createGodotAdapter({
-  sdk,
-  files: {
-    loader: 'godot/game.js',
-    wasm: 'godot/game.wasm',
-    pck: 'godot/game.pck',
-    worklet: 'godot/game.audio.worklet.js',
-    positionWorklet: 'godot/game.audio.position.worklet.js',
-  },
-  options: {
-    onProgress(loaded, total) {
-      // 在這裡更新你的載入進度條
-    },
-  },
-});
+await game.save.restore();
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` 從卡片的素材清單取得網址（例如 `game.assets.url(key)`），`game` 是 `official/game-core` 的 `createGame` 建立的實例。若你的 Godot 版本沒有產出音訊 Worklet 檔案，省略 `worklet` 或 `positionWorklet` 即可。
-
-Godot 場景腳本（GDScript，可直接對照 `templates/starter/godot/main.gd`）：
-
 ```gdscript
-extends Control
+func _on_step_pressed() -> void:
+    Hearthroom.dispatch("step", {"direction": "north"})
 
-func _ready() -> void:
-	Hearthroom.events_received.connect(_on_events)
-	Hearthroom.state_rebuilt.connect(_on_state_rebuilt)
-	Hearthroom.turn_completed.connect(_on_turn_completed)
-	_render(Hearthroom.get_state())
-
-func _on_move_pressed() -> void:
-	Hearthroom.dispatch("step", {"direction": "north"})
-
-func _on_ask_ai_pressed() -> void:
-	Hearthroom.run_turn([{"step": "ask_oracle", "input": {"prompt": "Listen to the harbor bell."}}])
-
-func _on_save_pressed() -> void:
-	Hearthroom.checkpoint({"scene": "pier"})
-
-func _on_events(_events: Array) -> void:
-	_render(Hearthroom.get_state())
-
-func _on_state_rebuilt(state: Dictionary) -> void:
-	_render(state)
-
-func _on_turn_completed(_req_id: String, result: Dictionary) -> void:
-	if result.get("ok", false):
-		_render(result.get("state", Hearthroom.get_state()))
-
-func _render(state: Dictionary) -> void:
-	pass
+func _on_ai_pressed() -> void:
+    Hearthroom.run_turn([{"step": "ask_oracle"}])
 ```
 
-在 Godot 桌面編輯器直接按執行預覽時，`Hearthroom` 會自動切換為本機模擬模式，方便先測試場景與介面互動。
+### 從 GDScript 呼叫舞台
+
+以 `Hearthroom.has_stage_bridge()` 確認 v1 可用，再用 `Hearthroom.call_platform(method, params, done, on_delta)` 呼叫。要停止就呼叫 `cancel_request(id)`，在原回呼等最後狀態。保留訂閱代號，離開場景時用 `unsubscribe(token)` 解除。既有房間、AI 步驟和存檔方法可照常使用。
+
+[三席推理教學](../../docs/stage-engines/README.zh-Hant.md)使用同一份宣告，示範兩個引擎如何發言、投票和讀回存檔。
 
 ## API
 
-### `createGodotAdapter({ sdk, files, options })`
+| JavaScript | GDScript |
+| --- | --- |
+| `game.state` / `game.turnNo` | `Hearthroom.get_state()` / `get_turn_no()` |
+| `game.dispatch(cmd, args)` | `Hearthroom.dispatch(cmd, args)` → `events_received` |
+| `game.turn.run(steps)` | `Hearthroom.run_turn(steps)` → `turn_step`, `turn_completed` |
+| `game.save.checkpoint()` / `restore()` | `Hearthroom.checkpoint()` / `restore()` → `save_result` |
+| `adapter.rebuild(state)` | `state_rebuilt` |
+| `adapter.pause()` / `resume()` / `setMuted(bool)` | `paused_changed` / `muted_changed` |
 
-建立 Godot 畫面控制器，連接匯出檔清單、環境 SDK 與 `official/game-core`。
-
-| 參數 | 必填 | 說明 |
-|---|---|---|
-| `sdk` | 是 | 遊戲環境提供的 SDK 物件，用來接收關閉與清理事件 |
-| `files` | 是 | 素材清單鍵名物件：必填 `loader`（`.js`）、`wasm`（`.wasm`）、`pck`（`.pck`）；選填 `worklet`（`.audio.worklet.js`）、`positionWorklet`（Godot 4.8+ 的 `.audio.position.worklet.js`）與 `extra`（`{ 檔名別名: 素材鍵名 }`） |
-| `options` | 否 | 載入與執行設定：`executableName`（預設 `'game'`）、`loadTimeoutMs`（預設 `120000` 毫秒）、`muted`（預設 `false`）、`focusCanvas`（預設 `true`）、`onProgress(loaded, total)`、`onPrint`、`onPrintError`、`onContextLost`、`onContextRestored`、`onAudioUnlock`、`engineConfig` |
-
-`dist/index.mjs` 另匯出 `computeCanvasMetrics(width, height, devicePixelRatio?)`；`dist/templates/starter.mjs` 匯出 `starterGameDef`、`defaultGodotFiles` 與 `mountGodotStarter({ sdk, game, files?, options? })`。
-
-### 回傳物件的成員
-
-| 成員 | 說明 |
-|---|---|
-| `mount(el, game, mountOpts?)` | 在容器元素 `el` 內建立畫布、檢查 WebGL 2、設定素材網址對應並啟動 Godot；環境不支援 WebGL 2 時拋出 `code: 'webgl2_unsupported'`，誤用多執行緒匯出時拋出 `code: 'threads_unsupported'` |
-| `unmount()` | 通知 Godot 結束、解除事件與網址對應、釋放 WebGL 2 環境並移除畫布 |
-| `pause()`、`resume()` | 暫停或恢復，並透過 `paused_changed` 通知 GDScript |
-| `resize()` | 立刻依容器尺寸重新計算畫布大小（裝置像素比上限 `2`、總像素上限 `2,400,000`） |
-| `setMuted(on)` | 切換靜音狀態，並透過 `muted_changed` 通知 GDScript |
-| `snapshotTransient()`、`restoreTransient(data)` | 讀取或還原 GDScript 隨 `checkpoint` 附帶的暫時畫面資料 |
-| `canvas`、`engine`、`paused`、`muted` | 唯讀屬性，取得目前的畫布元素、Godot 實例與暫停、靜音狀態 |
-
-### GDScript `Hearthroom` Autoload
-
-| 方法或訊號 | 說明 |
-|---|---|
-| `dispatch(command, args = {}) -> Dictionary` | 送出玩家動作到 `game.dispatch`，回傳 `{ "ok": true, "events": [...] }` 或錯誤原因 |
-| `get_state() -> Dictionary`、`get_turn_no() -> int` | 讀取目前的遊戲狀態快照與回合數 |
-| `get_locked() -> String`、`get_capabilities() -> Dictionary` | 讀取進度鎖定原因（未鎖定為空字串）與卡片支援的能力清單 |
-| `run_turn(steps: Array) -> String` | 直接執行 1 至 16 個 AI 步驟，回傳 `req_id`；結果透過 `turn_step` 與 `turn_completed` 送達。實際花費顯示在卡片的操作紀錄，模型選擇由全頁控制列與 `card.json` 的 `model.prefer` 管理 |
-| `get_pending()`、`resume_pending(manual = false)`、`cancel_turn()` | 查詢未完成回合、在玩家點擊核對時傳 `manual = true` 繼續確認結果，或取消執行中的回合 |
-| `checkpoint(transient = {}, label = "") -> String`、`restore() -> String` | 寫入或讀取對話存檔（可附帶暫時畫面資料與標籤），結果透過 `save_result` 送達 |
-| `is_web_platform() -> bool`、`is_connected_to_host() -> bool` | 判斷是否在網頁環境執行，以及是否已連上卡片環境 |
-| Signal `events_received(events)`、`state_rebuilt(state)` | 動作產生事件，或啟動連線、讀檔、倒帶、切換對話還原進度後觸發 |
-| Signal `turn_step(row)`、`turn_completed(req_id, result)` | AI 回合單步更新與整輪完成時觸發 |
-| Signal `save_result(req_id, result)` | 存檔或還原完成時觸發 |
-| Signal `paused_changed(paused)`、`muted_changed(muted)`、`capability_missing(info)` | 頁面切換暫停、靜音切換或缺少所需卡片能力時觸發 |
+用 `options.onProgress(loaded, total)` 接收進度，`options.loadTimeoutMs` 預設為 120000 毫秒。版面改變後呼叫 `adapter.resize()`，自行關閉遊戲前呼叫 `adapter.unmount()`。
 
 ## 常見問題
 
-**為什麼不能匯出 C# 專案或多執行緒版本？**
-Godot 4 官方不支援 C# 專案匯出為網頁版；多執行緒網頁版則需要跨來源隔離（`SharedArrayBuffer`），卡片沙箱沒有開啟這項設定，掛載時會直接回報 `threads_unsupported`。請在 Godot 4.3 以上版本用 GDScript 開發，匯出時關閉 **Thread Support** 並選用 **Compatibility** 渲染器。
+**為什麼畫布是空的？**
 
-**可以把遊戲狀態只放在 GDScript 變數裡，不經過 `dispatch` 嗎？**
-請把規則與正式狀態交給 `official/game-core`，所有狀態變更都透過 `Hearthroom.dispatch(command, args)` 送出，再由 `events_received` 與 `state_rebuilt` 更新節點畫面。這樣本機跑 `hearthroom game test` 重播與瀏覽器實玩的結果才會一致，重新整理或切換對話時也能完整還原進度。
+遇到 `webgl2_unsupported`，請改用支援 WebGL 2 的瀏覽器並開啟硬體加速。遇到 `threads_unsupported`，請關閉 Thread Support 後重新匯出。不支援 C# 專案。
 
-**要怎麼避免在 Safari 與手機上卡住或記憶體不足？**
-請使用 **Compatibility** 渲染器並開啟 **ETC2/ASTC** 貼圖壓縮；較長的背景音樂在匯入或播放器設定改用 `PLAYBACK_TYPE_STREAM`，短音效維持 `Sample`，可減少單執行緒下的音訊卡頓。首次下載約 30 MiB 的 `.wasm` 需要數秒，建議用 `options.onProgress` 顯示載入進度條（預設下載逾時為 120 秒）。
+**載入失敗怎麼辦？**
 
-**GDScript 能不能讀到卡片裡沒公開的世界書（Lorebook）、回應格式規則或提示詞？**
-不能。世界書、提示詞與回應格式規則都在伺服器端組裝；瀏覽器內的橋接物件已凍結，只傳遞 JSON 格式的動作、步驟輸入與狀態快照，不會對 GDScript 暴露原始 `sdk`、`window.parent` 或 `postMessage`。
+遇到 `asset_missing`，核對錯誤裡的素材鍵名。遇到 `loader_timeout`，檢查載入路徑與網路。整批換上同一次匯出的檔案，再執行 `hearthroom media manifest my-game`。每個檔案上限 100 MiB。
 
-**用自己的按鈕關掉全頁遊戲時，為什麼沒有釋放資源？**
-直接呼叫 `sdk.stage.close()` 不會發出 `stage:close` 事件。改用 `community/game-barrier` 的關閉按鈕，它會一併觸發退出與 WebGL 資源清理；版面變動時也請呼叫 `adapter.resize()`。
+**為什麼更新停住？**
+
+直接開啟安裝目錄下的專案會產生 `.godot` 快取。把整個已安裝的版本資料夾移到卡片外保留修改，執行 `hearthroom component restore my-game` 再更新，以後只編輯副本。
+
+**看到「conflicting sources for game-core」怎麼辦？**
+
+從 1.0.1 或更早版本升級，先備份卡片。先移除 `community/engine-godot`，確認其他組件不再依賴 `community/game-core` 後再移除它。重新加入新版引擎會一併安裝 `official/game-core`。最後更新啟動規則的素材鍵名。
+
+**手機要注意什麼？**
+
+在目標手機測試觸控、點按後的音效與重新載入。記憶體不足時縮小貼圖。編輯器內只有模擬功能，請在 Web 預覽裡驗證互動。

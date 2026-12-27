@@ -1,0 +1,14 @@
+{
+  "pageMode": "sandbox",
+  "cardFormat": "tavern",
+  "mountLayer": "over",
+  "rules": [
+    {
+      "id": "game-launch",
+      "name": "Tide & Timber",
+      "find": "⟦hearthroom-game-launch⟧",
+      "enabled": true,
+      "replace": "<button id=\"duel-open\" type=\"button\">Tide & Timber</button><script type=\"module\">\nconst manifest = /*hr:manifest*/{\"version\":1,\"assets\":{\"stars/Stars.data\":{\"path\":\"stars/Stars.data\"}}}/*/hr:manifest*/;\nconst { start } = await import(new URL(manifest.assets['game/main.mjs'].url, location.origin).href);\nawait start({ sdk: window.sdk, manifest });\n</script>"
+    }
+  ]
+}

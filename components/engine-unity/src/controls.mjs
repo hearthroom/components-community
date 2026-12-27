@@ -60,7 +60,7 @@ export function attachControls(canvas, controls, signal, setMuted) {
     source.start(now);
     source.stop(end);
   };
-  const blocked = () => paused || doc.hidden || doc.querySelector?.('dialog[open], [aria-modal="true"]:not([hidden])');
+  const blocked = () => canvas.hearthroomEditing || paused || doc.hidden || doc.querySelector?.('dialog[open], [aria-modal="true"]:not([hidden])');
   canvas.hearthroomInput = (consume = 1) => {
     if (blocked()) reset();
     const bits = held | (pressed << 8);
@@ -68,7 +68,7 @@ export function attachControls(canvas, controls, signal, setMuted) {
     return bits;
   };
   listen(view, 'keydown', event => {
-    if (blocked() || event.metaKey || event.ctrlKey || event.altKey || doc.activeElement !== canvas) return;
+    if (blocked() || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || doc.activeElement !== canvas) return;
     const bit = controls.keys?.[event.code];
     if (!Number.isInteger(bit)) return;
     event.preventDefault();

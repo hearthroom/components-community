@@ -1,151 +1,129 @@
-# Godot 4 game engine
+# Godot 4 engine
 
-This component (`community/engine-godot`) runs single-threaded Web games exported from Godot 4.3 or later inside a full-page card view. `official/game-core` owns rules, AI turns, and saves, while your Godot project renders scenes and sends player actions through the included GDScript Autoload plugin (`Hearthroom`). Canvas sizing, exported file URL routing, background pause, first-input audio unlock, and WebGL 2 cleanup on exit are handled automatically.
+Run a Godot Web export in a card. GDScript draws the scene and sends actions to `official/game-core`, which handles rules, AI turns and saves.
 
-Because Godot's `.js` loader, `.wasm` binary, `.pck` archive, and audio worklets must come from the exact same Godot export version, this component does not bundle a `.wasm` binary; instead, you place your exported build under the card's `assets/` folder. The package includes the JavaScript lifecycle wrapper (`dist/index.mjs`), a starter launcher (`dist/templates/starter.mjs`), the GDScript plugin (`addons/hearthroom/`), and a minimal Godot 4 starter project (`templates/starter/godot/`).
+**When to use it** — Choose it for single-threaded Godot 4.3+ projects using GDScript and the Compatibility renderer. For pure JavaScript games try the Web game loader.
 
-**When to use it**: Best when you want to build RPGs, exploration maps, tactics boards, or interactive visual scenes in the Godot 4 editor with GDScript and connect events or characters to AI turns. Only GDScript projects exported for Web with **Thread Support** turned off and the **Compatibility** renderer are supported; C# projects and multi-threaded Web exports cannot run in the card environment. If you are writing 2D or 3D visuals directly in JavaScript, use `community/engine-phaser` or `community/engine-three` for a much smaller download.
+![Lantern Pier · Godot 4.8](media/preview.webp)
 
-## Install and export
+*Lantern Pier in Chrome at 1600 × 900. The local preview simulates the Oracle and saves. No physical phone was tested.*
 
-Add the component to a game card folder:
+## Install
+
+Use the [standard Godot editor](https://godotengine.org/download/), matching Web export templates, [Hearthroom CLI](https://cli.hearthroom.club/guides/install/) and [Node.js](https://nodejs.org/). Start in an empty folder.
+
+**1. Install and copy the project outside the card**
 
 ```sh
-hearthroom component add community/engine-godot --dir my-game
+hearthroom card init my-game --language en
+hearthroom component add community/engine-godot@1.1.0 --dir my-game
 ```
 
-This also installs `official/game-core`. Component files land under `assets/components/community/engine-godot@<version>/`. Next, export your Godot project:
-
-1. Copy `addons/hearthroom/` from the component into your Godot 4.3+ project root and enable **Hearthroom Bridge** under **Project -> Project Settings -> Plugins** (this registers the `Hearthroom` Autoload).
-2. Set the renderer to **Compatibility** (`gl_compatibility`) in Project Settings and turn on **ETC2/ASTC** VRAM texture compression to keep memory usage low on mobile browsers and Safari.
-3. Add a **Web** export preset with **Thread Support** turned off (`variant/thread_support=false`), export as `game.html`, and place the generated `game.js`, `game.wasm`, `game.pck` (plus `game.audio.worklet.js` and `game.audio.position.worklet.js` when emitted) into your card's `assets/godot/` folder.
-4. Refresh the card's asset manifest:
+Copy before opening in Godot. The hidden `.author` directory stays out of the asset manifest. Finder shows it with **Command + Shift + .**. Use one of these commands.
 
 ```sh
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+```
+
+Windows PowerShell
+
+```powershell
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+```
+
+**2. Export Lantern Pier**
+
+Open `godot-project/project.godot`. Install templates under **Editor → Manage Export Templates**. Create `build` inside the project. Under **Project → Export**, use Web with **Thread Support** off and save as `build/game.html`. Or run this if your editor command is `godot`.
+
+```sh
+mkdir -p godot-project/build
+godot --headless --path godot-project --export-release Web build/game.html
+```
+
+**3. Connect the export to the new card**
+
+Download [setup-lantern.mjs](https://github.com/hearthroom/components-community/blob/main/components/engine-godot/templates/starter/setup-lantern.mjs) with **Download raw file** and save it beside `my-game`. Run it once. It copies the loader, WASM, PCK and available audio worklets to `my-game/assets/godot/` and wires the two locked components. Keep the HTML outside the card.
+
+```sh
+node setup-lantern.mjs
 hearthroom media manifest my-game
+hearthroom game check my-game --offline
+hearthroom card check my-game
 ```
 
-Both the media library (`library`) and GitHub hosting (`github`) accept `.js`, `.wasm`, and `.pck` files up to 100 MiB per file. Because an uncompressed Godot `.wasm` binary is around 30 MiB, `github` hosting in `card.json` is recommended for larger builds so they do not consume your 2 GiB media library quota. Give `dist/index.mjs` a short key (such as `engine/godot`) in your asset manifest so future component upgrades require no code changes.
+**4. Preview the card**
+
+```sh
+hearthroom game preview my-game --serve
+```
+
+Open the local URL. Press **Step North** (N), then **Ask Oracle (AI)**. The silver fish is a simulated reply and costs no credits. Press **Checkpoint** (S), wait for **Saved** and reload to check progress. **End Run** ends the trip.
+
+**5. Try privately**
+
+Only accounts on the game test list can push. If you see “Not found”, check access or wait for the [opening notice](https://sukisuki.ai/updates). After signing in, check the card setup with `hearthroom card push my-game --dry-run` before using `hearthroom card push my-game`. [Oracle costs and sharing](STARTER-CARD.md)
 
 ## Minimal example
 
-Card launch script (JavaScript):
+For your own project copy `.author/addons/hearthroom` to `res://addons/hearthroom` and enable the plugin. Map `engine/godot` to the installed `dist/index.mjs` in your manifest. Use the keys from one export and omit worklets it did not produce. This example assumes the starter game and SDK are ready.
 
 ```js
-const { createGodotAdapter } = await import(url('engine/godot'));
-
+const { createGodotAdapter } = await import(game.assets.url('engine/godot'));
+const adapter = createGodotAdapter({ sdk, files: {
+  loader: 'godot/game.js', wasm: 'godot/game.wasm', pck: 'godot/game.pck',
+  worklet: 'godot/game.audio.worklet.js',
+  positionWorklet: 'godot/game.audio.position.worklet.js'
+} });
 sdk.stage.open('full');
-const adapter = createGodotAdapter({
-  sdk,
-  files: {
-    loader: 'godot/game.js',
-    wasm: 'godot/game.wasm',
-    pck: 'godot/game.pck',
-    worklet: 'godot/game.audio.worklet.js',
-    positionWorklet: 'godot/game.audio.position.worklet.js',
-  },
-  options: {
-    onProgress(loaded, total) {
-      // Update your loading bar here
-    },
-  },
-});
+await game.save.restore();
 await adapter.mount(sdk.stage.el(), game);
 ```
 
-`url(key)` resolves URLs from your card's asset manifest (such as `game.assets.url(key)`), and `game` comes from `createGame` in `official/game-core`. Omit `worklet` or `positionWorklet` if your Godot version did not emit those audio worklet files.
-
-Godot scene script (GDScript; see `templates/starter/godot/main.gd` for a complete runnable scene):
-
 ```gdscript
-extends Control
+func _on_step_pressed() -> void:
+    Hearthroom.dispatch("step", {"direction": "north"})
 
-func _ready() -> void:
-	Hearthroom.events_received.connect(_on_events)
-	Hearthroom.state_rebuilt.connect(_on_state_rebuilt)
-	Hearthroom.turn_completed.connect(_on_turn_completed)
-	_render(Hearthroom.get_state())
-
-func _on_move_pressed() -> void:
-	Hearthroom.dispatch("step", {"direction": "north"})
-
-func _on_ask_ai_pressed() -> void:
-	Hearthroom.run_turn([{"step": "ask_oracle", "input": {"prompt": "Listen to the harbor bell."}}])
-
-func _on_save_pressed() -> void:
-	Hearthroom.checkpoint({"scene": "pier"})
-
-func _on_events(_events: Array) -> void:
-	_render(Hearthroom.get_state())
-
-func _on_state_rebuilt(state: Dictionary) -> void:
-	_render(state)
-
-func _on_turn_completed(_req_id: String, result: Dictionary) -> void:
-	if result.get("ok", false):
-		_render(result.get("state", Hearthroom.get_state()))
-
-func _render(state: Dictionary) -> void:
-	pass
+func _on_ai_pressed() -> void:
+    Hearthroom.run_turn([{"step": "ask_oracle"}])
 ```
 
-When you preview a scene directly in the desktop Godot editor, `Hearthroom` automatically switches to a local stub mode so you can test UI and scene logic before exporting.
+### Use the Stage bridge from GDScript
+
+Check `Hearthroom.has_stage_bridge()`, then call `Hearthroom.call_platform(method, params, done, on_delta)`. Use `cancel_request(id)` to request a stop and wait for the final status in the original callback. Store subscription tokens and pass them to `unsubscribe(token)` when the scene exits. Existing room, AI-step and save methods remain available.
+
+Follow the [three-witness tutorial](../../docs/stage-engines/README.md) to install the shared declarations and preview speaking, voting and restoring a saved result in either engine.
 
 ## API
 
-### `createGodotAdapter({ sdk, files, options })`
+| JavaScript | GDScript |
+| --- | --- |
+| `game.state` / `game.turnNo` | `Hearthroom.get_state()` / `get_turn_no()` |
+| `game.dispatch(cmd, args)` | `Hearthroom.dispatch(cmd, args)` → `events_received` |
+| `game.turn.run(steps)` | `Hearthroom.run_turn(steps)` → `turn_step`, `turn_completed` |
+| `game.save.checkpoint()` / `restore()` | `Hearthroom.checkpoint()` / `restore()` → `save_result` |
+| `adapter.rebuild(state)` | `state_rebuilt` |
+| `adapter.pause()` / `resume()` / `setMuted(bool)` | `paused_changed` / `muted_changed` |
 
-Creates a Godot controller linking your exported asset keys, environment SDK, and `official/game-core`.
-
-| Parameter | Required | Description |
-|---|---|---|
-| `sdk` | Yes | The SDK object provided by the card environment for close and teardown events |
-| `files` | Yes | Asset manifest keys: required `loader` (`.js`), `wasm` (`.wasm`), `pck` (`.pck`); optional `worklet` (`.audio.worklet.js`), `positionWorklet` (`.audio.position.worklet.js` on Godot 4.8+), and `extra` (`{ aliasName: manifestKey }`) |
-| `options` | No | Load and runtime settings: `executableName` (default `'game'`), `loadTimeoutMs` (default `120000` ms), `muted` (default `false`), `focusCanvas` (default `true`), `onProgress(loaded, total)`, `onPrint`, `onPrintError`, `onContextLost`, `onContextRestored`, `onAudioUnlock`, `engineConfig` |
-
-`dist/index.mjs` also exports `computeCanvasMetrics(width, height, devicePixelRatio?)`; `dist/templates/starter.mjs` exports `starterGameDef`, `defaultGodotFiles`, and `mountGodotStarter({ sdk, game, files?, options? })`.
-
-### Returned object
-
-| Member | Description |
-|---|---|
-| `mount(el, game, mountOpts?)` | Creates a canvas inside `el`, verifies WebGL 2, installs asset URL routing, and boots Godot; throws `code: 'webgl2_unsupported'` when WebGL 2 is unavailable or `code: 'threads_unsupported'` if a multi-threaded export is loaded |
-| `unmount()` | Quits Godot, removes listeners and URL routing, releases the WebGL 2 context, and removes the canvas |
-| `pause()`, `resume()` | Pauses or resumes and notifies GDScript via `paused_changed` |
-| `resize()` | Immediately fits the canvas to its container (capped at DPR `2` and `2,400,000` pixels) |
-| `setMuted(on)` | Toggles mute and notifies GDScript via `muted_changed` |
-| `snapshotTransient()`, `restoreTransient(data)` | Reads or restores transient visual data attached by GDScript during `checkpoint` |
-| `canvas`, `engine`, `paused`, `muted` | Read-only properties exposing the active canvas element, Godot instance, pause state, and mute state |
-
-### GDScript `Hearthroom` Autoload
-
-| Method or signal | Description |
-|---|---|
-| `dispatch(command, args = {}) -> Dictionary` | Sends a player move to `game.dispatch` and returns `{ "ok": true, "events": [...] }` or an error reason |
-| `get_state() -> Dictionary`, `get_turn_no() -> int` | Reads the current game state snapshot and turn number |
-| `get_locked() -> String`, `get_capabilities() -> Dictionary` | Reads the lock reason (empty string when unlocked) and the card's enabled capabilities |
-| `run_turn(steps: Array) -> String` | Runs 1 to 16 AI steps directly and returns `req_id`; progress and completion arrive via `turn_step` and `turn_completed`. Actual usage appears in the card's activity log, while model selection is handled by the full-page control bar and `card.json` `model.prefer` |
-| `get_pending()`, `resume_pending(manual = false)`, `cancel_turn()` | Checks an unfinished turn, continues verification when the player clicks to check (`manual = true`), or cancels an active turn |
-| `checkpoint(transient = {}, label = "") -> String`, `restore() -> String` | Saves or restores conversation progress (with optional transient visual data and label); results arrive via `save_result` |
-| `is_web_platform() -> bool`, `is_connected_to_host() -> bool` | Checks whether the project is running on Web and connected to the card host |
-| Signal `events_received(events)`, `state_rebuilt(state)` | Emitted when a command produces events, or after initial connect, load, rewind, or chat switch |
-| Signal `turn_step(row)`, `turn_completed(req_id, result)` | Emitted on each AI step update and when the turn finishes |
-| Signal `save_result(req_id, result)` | Emitted when `checkpoint` or `restore` finishes |
-| Signal `paused_changed(paused)`, `muted_changed(muted)`, `capability_missing(info)` | Emitted on background pause, mute changes, or missing card capabilities |
+Use `options.onProgress(loaded, total)` and `options.loadTimeoutMs` (default 120000). Call `adapter.resize()` after layout changes and `adapter.unmount()` before closing a custom view.
 
 ## FAQ
 
-**Why aren't C# projects or multi-threaded Web exports supported?**
-Godot 4 does not support Web export for C# projects, and multi-threaded Web exports require cross-origin isolation (`SharedArrayBuffer`), which is not enabled in the card sandbox (mounting a multi-threaded build fails with `threads_unsupported`). Build with GDScript in Godot 4.3 or later, disable **Thread Support**, and select the **Compatibility** renderer.
+**Why is the canvas empty?**
 
-**Can I keep game state solely in GDScript variables without calling `dispatch`?**
-Keep rules and authoritative state in `official/game-core`, send every state change through `Hearthroom.dispatch(command, args)`, and update your nodes on `events_received` and `state_rebuilt`. That keeps local `hearthroom game test` replays identical to browser sessions and restores progress cleanly after reloads or conversation switches.
+For `webgl2_unsupported`, use a WebGL 2 browser with hardware acceleration. For `threads_unsupported`, disable Thread Support and export again. C# projects are unsupported.
 
-**How do I prevent stalls or memory crashes on Safari and mobile devices?**
-Use the **Compatibility** renderer and enable **ETC2/ASTC** VRAM texture compression. Set long background music tracks to `PLAYBACK_TYPE_STREAM` while leaving short sound effects on `Sample` to avoid single-threaded audio glitches. Because the initial 30 MiB `.wasm` download can take several seconds, pass `options.onProgress` to display a loading bar (the default load timeout is 120 seconds).
+**Why did loading fail?**
 
-**Can GDScript read the card's private Lorebooks, response formatting rules, or prompts?**
-No. Lorebooks, prompts, and response formatting rules are assembled on the server. The browser bridge is frozen and exchanges only JSON commands, step inputs, and state snapshots, never exposing raw `sdk`, `window.parent`, or `postMessage` to GDScript.
+For `asset_missing` check the named key. For `loader_timeout` check the loader path and network. Replace the full set from one export, then rerun `hearthroom media manifest my-game`. Limit each file to 100 MiB.
 
-**Why didn't cleanup run when my custom button closed the full-page game?**
-Calling `sdk.stage.close()` directly does not emit `stage:close`. Use the close button from `community/game-barrier` so shutdown and WebGL cleanup run properly, and call `adapter.resize()` whenever your layout changes.
+**Why did the update stop?**
+
+Opening the installed project creates a `.godot` cache. Move the entire installed version folder outside the card to keep your edits, run `hearthroom component restore my-game`, then update. Edit only the separate copy.
+
+**What if I see “conflicting sources for game-core”?**
+
+For 1.0.1 or earlier, back up the card. Remove `community/engine-godot` first, then `community/game-core` once no other component needs it. Add the new adapter again. It installs `official/game-core`. Refresh the launcher keys.
+
+**What changes on mobile?**
+
+Test touch, audio after a tap and reload on the target phone. Reduce texture size if memory is tight. The editor uses a stub. Verify real controls in the Web preview.

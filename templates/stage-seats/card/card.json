@@ -1,0 +1,55 @@
+{
+  "formatVersion": 1,
+  "name": "The Lighthouse Logbook",
+  "summary": "Three witnesses tell their stories and vote on who moved the logbook.",
+  "tags": [
+    "demo",
+    "deduction"
+  ],
+  "type": "game",
+  "language": "en",
+  "hosting": {
+    "assets": "library"
+  },
+  "tools": [
+    {
+      "name": "seat_vote",
+      "description": "Vote for the witness you think moved the logbook.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "seat_statement",
+      "description": "Return the public witness statement as a structured field when the game explicitly requests it.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "statement"
+        ],
+        "properties": {
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    }
+  ]
+}

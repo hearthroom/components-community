@@ -1,0 +1,44 @@
+{
+  "id": "seat_b",
+  "name": "Witness B",
+  "preset": "contexts/seat.preset.json",
+  "history": {
+    "from": "channel",
+    "select": {
+      "audience": [
+        "all",
+        "B"
+      ],
+      "kinds": [
+        "brief",
+        "clue",
+        "speech"
+      ]
+    },
+    "render": "{{speaker}}: {{text}}"
+  },
+  "assembly": "platform",
+  "playerPersona": "omit",
+  "playerLore": "deny",
+  "stream": true,
+  "contextBudget": 2048,
+  "maxOutputTokens": 256,
+  "tools": [
+    "seat_vote",
+    "seat_statement"
+  ],
+  "input": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

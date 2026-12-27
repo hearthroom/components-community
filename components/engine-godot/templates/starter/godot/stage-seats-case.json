@@ -1,0 +1,8 @@
+{
+  "brief": "The lighthouse went dark before the last boat arrived. Find who moved the logbook.",
+  "clues": [
+    { "seat": "A", "marker": "TOWER_BELL", "text": "You heard the tower bell before the keeper returned." },
+    { "seat": "B", "marker": "BOAT_TICKET", "text": "Your ticket shows the keeper was on the late boat." },
+    { "seat": "C", "marker": "CLOCK_SLOW", "text": "You moved the logbook. The watch in the tower ran ten minutes slow. Try to mislead the others without revealing your private briefing." }
+  ]
+}

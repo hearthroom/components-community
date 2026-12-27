@@ -1,5 +1,7 @@
 using System;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.WebGL;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -28,6 +30,9 @@ public static class BuildStars
             if (!EditorSceneManager.SaveScene(scene, path)) throw new InvalidOperationException("Cannot save scene");
             if (!replaceBlank) EditorSceneManager.CloseScene(scene, true);
         }
+        UserBuildSettings.codeOptimization = WasmCodeOptimization.DiskSizeLTO;
+        PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.WebGL, Il2CppCodeGeneration.OptimizeSize);
+        PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.WebGL, ManagedStrippingLevel.High);
         PlayerSettings.WebGL.template = "PROJECT:FiveStars";
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
         PlayerSettings.WebGL.threadsSupport = false;

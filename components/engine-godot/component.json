@@ -1,6 +1,6 @@
 {
   "id": "community/engine-godot",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "kind": "engine-adapter",
   "engine": "godot",
   "license": "MIT",
@@ -24,7 +24,7 @@
   "rating": "G",
   "cover": "media/cover.webp",
   "screenshots": [
-    "media/cover.webp"
+    "media/preview.webp"
   ],
   "requires": {
     "protocol": 1,
@@ -36,15 +36,93 @@
   "entry": "dist/index.mjs",
   "files": [
     {
+      "path": ".author/addons/hearthroom/hearthroom_bridge.gd",
+      "bytes": 15421,
+      "sha256": "73422ada1291478642f62480e843394e1d9eb6d7a2da2b45ba5c12fad323926a",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/addons/hearthroom/plugin.cfg",
+      "bytes": 202,
+      "sha256": "b8b6a4452fe191d5989a558783717bf61d1c7da4005512f7ddd2672194b5d0d8",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/addons/hearthroom/plugin.gd",
+      "bytes": 419,
+      "sha256": "44d1da714d7baaac6182eb79af6d6a45a8c5541a9031331ce43663e66a838430",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/hearthroom_bridge.gd",
+      "bytes": 15421,
+      "sha256": "73422ada1291478642f62480e843394e1d9eb6d7a2da2b45ba5c12fad323926a",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/plugin.cfg",
+      "bytes": 202,
+      "sha256": "b8b6a4452fe191d5989a558783717bf61d1c7da4005512f7ddd2672194b5d0d8",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/addons/hearthroom/plugin.gd",
+      "bytes": 419,
+      "sha256": "44d1da714d7baaac6182eb79af6d6a45a8c5541a9031331ce43663e66a838430",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/export_presets.cfg",
+      "bytes": 736,
+      "sha256": "b0a479cefe2296303f9b1bde427dd10037312b10971c3337a043db60a7caa21c",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/main.gd",
+      "bytes": 8257,
+      "sha256": "3f61a8d30bc36571b537d6ee65ef85a31e2a039dddfa50b9f2c8d57a8d765bc5",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/main.tscn",
+      "bytes": 275,
+      "sha256": "ac167bb92adbfb94de91e1011dd715e0d2bb4ccb1fc05486f04e33a6ac5438ca",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/project.godot",
+      "bytes": 742,
+      "sha256": "59c59b845cd9993476796ade0b74a86fdda8814b058ca7cc79967331150aa6cc",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/stage-seats-case.json",
+      "bytes": 525,
+      "sha256": "70353a63465842815afb0d4dc043d41b6f1ec8c44565be53f701773bffce7ce0",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/stage_seats.gd",
+      "bytes": 8485,
+      "sha256": "db43e415ff6cf33eb68af0e667be03547b531626558429ae305012c6fcaf5230",
+      "license": "MIT"
+    },
+    {
+      "path": ".author/templates/starter/godot/stage_seats.tscn",
+      "bytes": 299,
+      "sha256": "c129a6342fe795fb08849af01788123c21fa4b83b6ba2d39ef5470397296bdf8",
+      "license": "MIT"
+    },
+    {
       "path": "dist/index.mjs",
-      "bytes": 15492,
-      "sha256": "13d6beed7077c96f0cfb96f200a10f497d102aa062833119d836bedc4b749d78",
+      "bytes": 42635,
+      "sha256": "bb48e68203218a0990ec12a4e45091e95acd2a038b0d513f7dc223038e2be7ef",
       "license": "MIT"
     },
     {
       "path": "dist/templates/starter.mjs",
-      "bytes": 18392,
-      "sha256": "1d377b59fe71f9c5eaf7a3455546903e8f29e5dfe2aac404865afbc0cbef5186",
+      "bytes": 45510,
+      "sha256": "b4db99aa3f99c5c25fa75032ecff2652632c99ad2ac9c1fb3008c44ca5d0fea3",
       "license": "MIT"
     }
   ],

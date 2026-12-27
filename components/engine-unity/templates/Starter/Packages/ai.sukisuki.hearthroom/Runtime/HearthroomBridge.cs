@@ -10,6 +10,9 @@ namespace Hearthroom.Web
     public sealed class Reply
     {
         public int id;
+        public float x, y;
+        public string json, version, data, name, piece, text;
+        public RoomState room;
         public bool ok, flag;
         public string kind, code, state, rows, events;
     }
@@ -19,7 +22,33 @@ namespace Hearthroom.Web
     {
         public event Action<Reply> Changed;
         readonly Dictionary<int, Action<Reply>> waiting = new Dictionary<int, Action<Reply>>();
+        readonly Dictionary<int, Action<string, string>> streams = new Dictionary<int, Action<string, string>>();
+        readonly Queue<Reply> deferred = new Queue<Reply>();
+        internal readonly Dictionary<string, List<Action<string>>> subscriptions = new Dictionary<string, List<Action<string>>>();
+        internal event Action<Reply> StageEvent;
         int nextId;
+        internal StageClient inputOwner, textOwner;
+        bool editing;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        bool previousCapture;
+#endif
+
+        void Update()
+        {
+            for (int n = deferred.Count; n > 0; --n) Complete(deferred.Dequeue());
+        }
+
+        void SetEditing(bool flag)
+        {
+            if (editing == flag) return;
+            editing = flag;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (flag) previousCapture = WebGLInput.captureAllKeyboardInput;
+            WebGLInput.captureAllKeyboardInput = flag ? false : previousCapture;
+#endif
+        }
+
+        void OnDestroy() { SetEditing(false); }
         float previousSpeed = 1;
         bool paused, muted;
         static HearthroomBridge instance;
@@ -50,7 +79,7 @@ namespace Hearthroom.Web
         public void Load(Action<Reply> done) => Send("{\"type\":\"restore\"}", done);
         public void State(Action<Reply> done) => Send("{\"type\":\"state\"}", done);
 
-        void Send(string json, Action<Reply> done)
+        internal void Send(string json, Action<Reply> done)
         {
             int id = ++nextId;
             waiting[id] = done;
@@ -61,15 +90,48 @@ namespace Hearthroom.Web
             done?.Invoke(new Reply { kind = "reply", id = id, code = "bridge_unavailable" });
         }
 
+        internal int CallStage(bool available, HashSet<int> pending, string method, string json, Action<Reply> done,
+                               Action<string, string> delta, bool managed)
+        {
+            int id = ++nextId;
+            waiting[id] = done;
+            // Invalid arguments can finish synchronously, even before Send returns.
+            pending.Add(id);
+            if (delta != null) streams[id] = delta;
+            int flags = (delta == null ? 0 : 1) | (managed ? 2 : 0);
+            if (!available || StageClient.Send("call", id, method, json, flags) == 0)
+                deferred.Enqueue(new Reply { kind = "reply", id = id, code = "NOT_SUPPORTED", json = "null" });
+            return id;
+        }
+
+        internal void Forget(int id) { waiting.Remove(id); streams.Remove(id); }
+
+        void Complete(Reply packet)
+        {
+            if (!waiting.TryGetValue(packet.id, out var callback)) return;
+            Forget(packet.id);
+            callback?.Invoke(packet);
+        }
+
         [Preserve]
         public void Receive(string json)
         {
             var packet = JsonUtility.FromJson<Reply>(json);
-            if (packet.kind == "reply") {
-                if (!waiting.TryGetValue(packet.id, out var callback)) return;
-                waiting.Remove(packet.id);
-                callback?.Invoke(packet);
-                return;
+            switch (packet.kind) {
+                case "reply": Complete(packet); return;
+                case "stage:delta":
+                    if (streams.TryGetValue(packet.id, out var stream)) stream(packet.piece, packet.text);
+                    return;
+                case "stage:event":
+                    if (subscriptions.TryGetValue(packet.name, out var list)) {
+                        foreach (var fn in list.ToArray()) {
+                            if (list.Contains(fn)) fn(packet.json);
+                        }
+                    }
+                    return;
+                case "stage:editing": SetEditing(packet.flag); return;
+                case "stage:tap":
+                case "stage:text": StageEvent?.Invoke(packet); return;
             }
             if (packet.kind == "pause" && packet.flag != paused) {
                 if (packet.flag) previousSpeed = Time.timeScale;

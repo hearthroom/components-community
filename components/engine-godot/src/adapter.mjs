@@ -4,7 +4,6 @@
 import { createGodotBridge } from './bridge.mjs';
 import { createGodotUrlRouter } from './url-router.mjs';
 
-const LIFECYCLE = ['stage:close', 'dispose'];
 const MAX_DPR = 2;
 const MAX_PIXELS = 2_400_000;
 const DEFAULT_LOAD_TIMEOUT_MS = 120_000;
@@ -156,6 +155,13 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
       if (!g || typeof g.dispatch !== 'function' || !g.assets) {
         throw new TypeError('createGodotAdapter.mount: game instance is required');
       }
+      // Resolve the complete export before replacing a working scene or attaching a canvas.
+      const router = createGodotUrlRouter({
+        assets: g.assets,
+        files,
+        executableName,
+        timeoutMs: loadTimeoutMs,
+      });
       if (canvas || engineInstance || bridge) adapter.unmount();
 
       el = target;
@@ -196,16 +202,13 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
       el.appendChild(canvas);
       applyCanvasSize();
 
-      const router = createGodotUrlRouter({
-        assets: g.assets,
-        files,
-        executableName,
-        timeoutMs: loadTimeoutMs,
-      });
       const uninstallShims = router.installShims(env);
       cleanups.push(uninstallShims);
 
       bridge = createGodotBridge({
+        sdk,
+        root: el,
+        onExit() { if (active()) adapter.unmount(); },
         game: g,
         mountGen: gen,
         isActive: active,
@@ -226,15 +229,6 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
           delete env[BRIDGE_GLOBAL];
         }
       });
-
-      if (sdk && typeof sdk.on === 'function') {
-        for (const name of LIFECYCLE) {
-          const close = () => { if (active()) adapter.unmount(); };
-          const off = sdk.on(name, close);
-          if (typeof off === 'function') cleanups.push(off);
-          else if (typeof sdk.off === 'function') cleanups.push(() => sdk.off(name, close));
-        }
-      }
 
       if (typeof g.on === 'function') {
         cleanups.push(g.on('state:change', onStateChange));
@@ -327,6 +321,15 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
           engineConfig.canvas.id = nextCanvasDomId();
         }
 
+        // requestQuit is asynchronous. Forcing context loss before Godot's
+        // final frame can stall the Web runtime. Capture only this mount.
+        const { canvas: engineCanvas, onExit } = engineConfig;
+        engineConfig.onExit = code => {
+          try {
+            engineCanvas?.getContext?.('webgl2')?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
+          } catch { /* already released by the engine */ }
+          onExit?.(code);
+        };
         instance = new EngineClass(engineConfig);
         if (typeof instance.startGame === 'function') {
           await instance.startGame({
@@ -408,9 +411,6 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
       bridge = null;
 
       if (canvas) {
-        try {
-          canvas.getContext?.('webgl2')?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
-        } catch { /* ignore */ }
         try { canvas.remove?.(); } catch { /* ignore */ }
         canvas = null;
       }

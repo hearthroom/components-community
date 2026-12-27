@@ -39,7 +39,15 @@ export function createGodotUrlRouter({ assets, files, executableName = 'game', t
   const sizes = Object.create(null);
 
   function register(key, aliases = []) {
-    const resolved = assets.url(key);
+    let resolved;
+    try {
+      resolved = assets.url(key);
+    } catch (cause) {
+      if (manifest?.assets?.[key]?.url) throw cause;
+      const error = new Error('Missing Godot export in the asset manifest: ' + key, { cause });
+      error.code = 'asset_missing';
+      throw error;
+    }
     allowedResolved.add(resolved);
     const meta = manifest?.assets?.[key];
     const byteSize = typeof meta?.bytes === 'number' ? meta.bytes : undefined;
