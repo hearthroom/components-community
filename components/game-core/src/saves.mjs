@@ -18,7 +18,8 @@ const MAX_HG = 8 * 1024;
 // The stage's refusals for room (moonstage create-sdk.ts save.set).
 const STAGE_FULL = /save value is too large|save quota exceeded/i;
 const PAGE_LIMIT = 100;
-const SAVE_RATE_LIMIT = 20;
+// Conservative pacing for hosts that do not advertise a write rate.
+const LEGACY_WRITES_PER_MINUTE = 20;
 const SAVE_WINDOW_MS = 60_000;
 const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
@@ -437,6 +438,7 @@ export function saveSystem(runtime) {
   let identityBlocked = false;
   const settle = hostSettle(sdk);
   const identities = new Map();
+  const writeLimit = limits.writesPerMinute ?? LEGACY_WRITES_PER_MINUTE;
   const writes = [];
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
@@ -937,7 +939,7 @@ export function saveSystem(runtime) {
     return true;
   }
 
-  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, initialRateLimitError = null } = {}) {
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, parts, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
     const waitSignal = combinedSignal(signal, allowPostEpoch);
@@ -955,7 +957,7 @@ export function saveSystem(runtime) {
         delay = Math.max(1, Math.ceil(retryAfterSec * 1000));
       } else {
         pruneWrites(now);
-        if (writes.length >= SAVE_RATE_LIMIT) {
+        if (writes.length >= writeLimit) {
           delay = Math.max(50, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
         } else {
           delay = RATE_LIMIT_BACKOFF_MS[Math.min(retryAttempt, RATE_LIMIT_BACKOFF_MS.length - 1)];
@@ -983,7 +985,7 @@ export function saveSystem(runtime) {
           if (allowPostEpoch && runtime.progressLock) return { skipped: true };
           const now = Date.now();
           pruneWrites(now);
-          if (writes.length < SAVE_RATE_LIMIT) break;
+          if (writes.length < writeLimit) break;
           const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
           await waitAbortable(delay, waitSignal);
         }
@@ -1023,7 +1025,7 @@ export function saveSystem(runtime) {
 
       const sentAt = Date.now();
       try {
-        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made });
+        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made, parts });
         if (key === PENDING || key === META) retireFlat(pos, op);
         writes.push(sentAt);
         return { skipped: false, meta };
@@ -1038,7 +1040,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false, made } = {}) {
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false, made, parts } = {}) {
     const epoch = runtime.epoch;
     const materialize = typeof valueOrFn === 'function'
       ? valueOrFn
@@ -1047,7 +1049,7 @@ export function saveSystem(runtime) {
     const next = writeQueue.then(async () => {
       try {
         await saveSetWithRetry(key, materialize, {
-          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made,
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made, parts,
         });
       } finally {
         writeQueueActive -= 1;
@@ -1153,7 +1155,7 @@ export function saveSystem(runtime) {
     if (sync && writeQueueActive === 0) {
       const now = Date.now();
       pruneWrites(now);
-      if (writes.length < SAVE_RATE_LIMIT) {
+      if (writes.length < writeLimit) {
         const mat = materializeDetached();
         if (!mat) return Promise.resolve();
         try {
@@ -1826,12 +1828,17 @@ export function saveSystem(runtime) {
           ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
         };
         entries.push(entry);
-        for (let i = 0; i < keys.length; i++) {
+        for (let i = 0; !inSlot && i < keys.length; i++) {
           if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
           await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal, dated: true });
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made });
+        // In slot mode the index and its chunks belong to the same physical value.
+        const parts = inSlot ? {
+          chunks: keys.map((key, i) => [key, chunks[i]]),
+          covered: heldBy(frame.machine),
+        } : undefined;
+        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made, parts });
         if (epoch === runtime.epoch) checkpointRevision = frameRevision;
         if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
           discardDirty(epoch);

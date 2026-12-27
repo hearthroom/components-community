@@ -385,13 +385,15 @@ for (const [kind, define] of Object.entries(kinds)) for (const [name, options] o
   assert.deepEqual([again.locked, again.state.value, cut.p.ops.size, cut.storage.records()], [null, cut.value + 10, cut.sends + 1, 0]);
 });
 
-// A checkpoint is several writes of the slot, one after the other: the page goes away between any two.
-for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}: part of the checkpoint before the call arrives, the rest does not`, async () => {
+// Kill the page before, between and after whole slot commits. No partial index can arrive.
+for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}: zero, one or both checkpoints arrive before the page closes`, async () => {
   const states = new Set();
   for (const played of [1, 2]) for (let arrives = 0; arrives <= 6 * TRAVEL; arrives += TRAVEL / 2) {
     const cut = await cutOffWithSaves({ def: define(), played, arrives });
     const { header, body } = decodeSlot(cut.p.disk.get('hg-s0'));
-    states.add(`${header.rev} ${Object.keys(body.keys)} ${Object.keys(body.records).length}`);
+    assert.equal(Object.keys(body.records).length, 1);
+    assert.ok(body.records[body.keys['hg-meta'].entries.at(-1).slot]);
+    states.add(cut.p.saved());
     const at = `${played} played, ${arrives} ms`;
     const [, game] = await reopen(cut);
     assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value], at);
@@ -399,7 +401,7 @@ for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}:
     assert.deepEqual(rows(await game.turn.run(step)), applied, at);
     assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 10, cut.sends + 1], at);
   }
-  assert.ok(states.size >= 4, `different states of the store: ${[...states].join(' | ')}`);
+  assert.deepEqual([...states].sort(), [3, 6, 9]);
 });
 
 test('the save before the call did not arrive and the game was played on elsewhere: the record is over', async () => {

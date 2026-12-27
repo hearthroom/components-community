@@ -15,8 +15,11 @@ export function readSaveLimits(save) {
   } catch {
     stated = null;
   }
-  if (!stated || !count(stated.maxValueBytes)) return { ...LEGACY_LIMITS };
+  // Some hosts report only capacity. A write hint must not change the byte limits.
+  const rate = count(stated?.writesPerMinute) ? { writesPerMinute: stated.writesPerMinute } : {};
+  if (!count(stated?.maxValueBytes)) return { ...LEGACY_LIMITS, ...rate };
   return {
+    ...rate,
     maxKeys: count(stated.maxKeys) ? stated.maxKeys : LEGACY_LIMITS.maxKeys,
     maxValueBytes: stated.maxValueBytes,
     maxTotalBytes: count(stated.maxTotalBytes) ? stated.maxTotalBytes : null,

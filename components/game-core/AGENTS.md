@@ -183,7 +183,9 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   at most one trailing write across consecutive turns, flush automatically on
   player dispatch, idle/max-wait, `checkpoint()`, `conversation:switch`,
   `pagehide`, `visibilitychange` (hidden), and `dispose`, and queue behind the
-  stage's 20 writes/min limit without throwing `RATE_LIMITED` or dropping state.
+  stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
+  one slot write. The core uses a positive writesPerMinute hint from save.limits()
+  when available, paces conservatively otherwise and respects rate-limit replies.
 - The replay envelope in context vars is model-visible and counts toward input
   cost. Keep secrets, author-only information and private data out of command
   arguments. Only adopted commands are stored in this envelope. Replay stops

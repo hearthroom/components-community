@@ -140,7 +140,18 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     return key === META && slot.settled > 0 && made >= slot.settled;
   }
 
-  function persist(slot, key, value, { made = 0 } = {}) {
+  // Build the checkpoint in isolation. Neither a refused write nor a rate-limit
+  // retry may expose an index whose chunks have not reached the store yet.
+  function persist(owner, key, value, { made = 0, parts } = {}) {
+    const slot = parts ? { ...owner, keys: new Map(owner.keys) } : owner;
+    const pending = owner.keys.get(PENDING);
+    if (parts) {
+      for (const [name, chunk] of parts.chunks) slot.keys.set(name, chunk);
+      const remaining = rowsOf(pending).filter((task) =>
+        task.position?.conversation !== slot.conversation || !parts.covered(task));
+      if (remaining.length) slot.keys.set(PENDING, packed(remaining));
+      else slot.keys.delete(PENDING);
+    }
     const had = slot.keys.has(key);
     const before = slot.keys.get(key);
     const { recorded, settled: over } = slot;
@@ -158,7 +169,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     // A write that finds no slot fails below, without costing the record its place.
     if (live.ours() && (slot.key || store.freeKey()) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
-      return live.giveWay().then(() => persist(slot, key, value, { made }));
+      return live.giveWay().then(() => persist(owner, key, value, { made, parts }));
     }
     let started;
     try {
@@ -171,6 +182,21 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       return Promise.reject(error);
     }
     const stored = started.then((written) => {
+      if (parts) {
+        // A later call may already have a new record or journal. Only publish
+        // the fields of this checkpoint, never the entire old copy.
+        owner.key = slot.key;
+        for (const [name, chunk] of parts.chunks) owner.keys.set(name, chunk);
+        owner.keys.set(META, value);
+        if (owner.keys.get(PENDING) === pending) {
+          if (slot.keys.has(PENDING)) owner.keys.set(PENDING, slot.keys.get(PENDING));
+          else owner.keys.delete(PENDING);
+        }
+        if (recorded && owner.recorded === recorded && owner.settled === over && !slot.recorded) {
+          owner.recorded = null;
+          owner.settled = 0;
+        }
+      }
       onWrite?.(written);
       void live.drop(slot.conversation, done);
     }, (error) => { undo(); throw error; });

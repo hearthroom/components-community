@@ -140,14 +140,18 @@ for (const options of caps) test(`cancelled after any save or right after the ca
   assert.ok(points >= 2, `${points} points`);
 });
 
-for (const saved of [false, true]) test(`the page dies between the two writes of a save made right after the turn: the turn is there, once (the next page ${saved ? 'saves' : 'does not save'})`, async () => {
+for (const when of ['before', 'after']) for (const saved of [false, true]) test(`the page dies ${when} a slot commit right after the turn: the turn is there, once (the next page ${saved ? 'saves' : 'does not save'})`, async () => {
   const p = platform();
   const [A, a] = await p.begin();
   const { set } = A.sdk.save;
   await a.turn.run(step);
-  A.sdk.save.set = async (key, value) => { await set(key, value); if (key === 'hg-s0') die(A); };
+  A.sdk.save.set = async (key, value) => {
+    if (key === 'hg-s0' && when === 'before') die(A);
+    await set(key, value);
+    if (key === 'hg-s0') die(A);
+  };
   await a.save.checkpoint().catch(() => {});
-  assert.equal(p.saved(), 3);
+  assert.equal(p.saved(), when === 'before' ? 3 : 6);
   for (let i = 0; i < 2; i++) {
     const b = await p.play(p.open());
     if (i === 0 || b.turn.pending()) await b.turn.resume({ manual: true });
