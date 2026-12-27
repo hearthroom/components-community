@@ -20,6 +20,7 @@ export function buildRuntime() {
   return read('../engine-web/dist/index.mjs') + '\nexport ' +
     bundle('createPlatformBridge', ['../../shared/stage-methods.mjs','../../shared/stage-bridge.mjs']) +
     bundle('createStageText', ['../../shared/stage-text.mjs']) +
+    bundle('createReturnEntry', ['../game-barrier/src/return-entry.mjs']) +
     ['controls','platform','rooms','adapter'].map(n => read('./src/' + n + '.mjs')).join('');
 }
 

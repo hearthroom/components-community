@@ -140,6 +140,7 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 | `sdk` | Yes | The platform interface. |
 | `scene` | Yes | Your scene. See the table below. |
 | `config` | No | Options added to the Phaser config, such as `backgroundColor`. The scale mode always follows the container. |
+| `returnEntry` | No | `false` turns off the “Back to game” button shown after the player closes the screen (default `true`). |
 
 ### Scene
 
@@ -193,3 +194,9 @@ Put them under `assets/`, run `hearthroom media manifest my-game`, then call `ct
 
 **I pressed my own close button and the game is still running in the background?**
 `sdk.stage.close()` does not notify the component. Use `closeButton()` from `community/game-barrier`.
+
+**After the player closes the screen, how do they get back?**
+The component shows a “Back to game” button above the chat input. Pressing it opens the stage and mounts your scene again from the current state, so progress is kept. The engine’s button goes away when the player switches chats. If you use `community/game-barrier`, it manages the only button, including after a switch. If your card has its own way back, or calls `adapter.unmount()` when the stage closes, pass `returnEntry: false`. “Back to game” only mounts the scene again; code after `await adapter.mount()` does not run a second time. Put anything needed on every entry in `scene.create`.
+
+**What changes when I update from 1.0?**
+If your card already has its own way back, add `returnEntry: false` when you update, or players will see two. Other cards need no change.

@@ -16,19 +16,19 @@
 
 ```sh
 hearthroom card init my-game --language zh-Hans
-hearthroom component add community/engine-godot@1.1.0 --dir my-game
+hearthroom component add community/engine-godot@1.2.0 --dir my-game
 ```
 
 先复制，再用 Godot 打开副本。隐藏文件夹 `.author` 不会进入素材清单。macOS 访达中按 **Command + Shift + .** 即可显示。以下两种复制方式任选一种。
 
 ```sh
-test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot godot-project
 ```
 
 Windows PowerShell
 
 ```powershell
-if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot' 'godot-project' }
 ```
 
 **2. 导出 Lantern Pier**
@@ -121,3 +121,9 @@ func _on_ai_pressed() -> void:
 **手机要注意什么？**
 
 在目标手机测试触控、点击后的音效和刷新页面。内存不足时缩小贴图。编辑器内只有模拟功能，请在 Web 预览里验证交互。
+
+**玩家关掉画面后，怎么再回来？**
+组件会在输入区上方显示“回到游戏”按钮。按下后重新打开舞台，并按现在的状态重画场景，进度不会少。切换对话后，引擎的按钮会消失。使用 `community/game-barrier` 时，入口由它管理，切换对话后也只保留它的按钮。卡片有自己的入口，或会在舞台关闭时自己调用 `adapter.unmount()`，请传 `returnEntry: false`。按“回到游戏”只会重新挂上场景，`await adapter.mount()` 后面的代码不会再跑一次。每次进游戏都要做的事，请放进场景的 `_ready()`。
+
+**从 1.1.0 升级要改什么？**
+卡片已有自己的入口时，升级请加上 `returnEntry: false`，否则玩家会看到两个。其他卡不用改。

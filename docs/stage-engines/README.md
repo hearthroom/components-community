@@ -36,8 +36,8 @@ hearthroom game init witnesses --engine dom
 engine=components/engine-unity
 sample=templates/stage-seats
 build=Starter/Build/Stars/Build
-mkdir -p witnesses/assets/components/community/engine-unity@0.5.0/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
-cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.5.0/dist/
+mkdir -p witnesses/assets/components/community/engine-unity@0.6.0/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
+cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.6.0/dist/
 cp "$engine/templates/rules.json" witnesses/rules.json
 cp "$engine/templates/main.mjs" "$sample/card/definition.mjs" witnesses/assets/game/
 cp "$build/Stars.loader.js" "$build/Stars.framework.js" "$build/Stars.wasm" "$build/Stars.data" witnesses/assets/stars/

@@ -1,6 +1,6 @@
 {
   "id": "community/engine-godot",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "engine-adapter",
   "engine": "godot",
   "license": "MIT",
@@ -115,14 +115,14 @@
     },
     {
       "path": "dist/index.mjs",
-      "bytes": 42635,
-      "sha256": "bb48e68203218a0990ec12a4e45091e95acd2a038b0d513f7dc223038e2be7ef",
+      "bytes": 47855,
+      "sha256": "b0027a8faf19f5c362f45107d7b84bf267e81614a139c2a7a2777244a4eb13e4",
       "license": "MIT"
     },
     {
       "path": "dist/templates/starter.mjs",
-      "bytes": 45510,
-      "sha256": "b4db99aa3f99c5c25fa75032ecff2652632c99ad2ac9c1fb3008c44ca5d0fea3",
+      "bytes": 50761,
+      "sha256": "3be33f4fee63e03847092123d5a52d473b957813507dbd49d80267f3975dee0e",
       "license": "MIT"
     }
   ],

@@ -17,6 +17,8 @@
 //   pick?(ctx, hits, event)     // raycast hits under a tap; dispatch commands from here
 // }
 
+import { createReturnEntry } from '../../game-barrier/src/return-entry.mjs';
+
 // The core reloads state after a conversation switch or rewind and then emits
 // state:change with reason 'restore'; the adapter redraws on that, never on the raw switch.
 const LIFECYCLE = ['stage:close', 'dispose'];
@@ -24,7 +26,7 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 2_400_000;
 const pixelRatio = (w, h) => Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.sqrt(MAX_PIXELS / (w * h)));
 
-export function createThreeAdapter({ THREE, sdk, scene, options = {} }) {
+export function createThreeAdapter({ THREE, sdk, scene, options = {}, returnEntry = true }) {
   if (!THREE || !THREE.WebGLRenderer) throw new TypeError('createThreeAdapter: THREE is required');
   if (!scene || typeof scene.create !== 'function') throw new TypeError('createThreeAdapter: scene.create is required');
 
@@ -38,6 +40,7 @@ export function createThreeAdapter({ THREE, sdk, scene, options = {} }) {
   let lost = false;
   let last = 0;
   let muted = false;
+  let watching = false;
   const cleanups = [];
   const textures = new Map();
 
@@ -70,206 +73,230 @@ export function createThreeAdapter({ THREE, sdk, scene, options = {} }) {
     else adapter.onEvents(e && Array.isArray(e.events) ? e.events : [e]);
   }
 
+  function teardown() {
+    mounted++;
+    syncSize = null;
+    while (cleanups.length) try { cleanups.pop()(); } catch (e) { /* keep tearing down */ }
+    if (renderer) {
+      renderer.setAnimationLoop(null);
+      if (ctx) {
+        try { scene.dispose?.(ctx); } catch { /* still release GPU and audio resources */ }
+        disposeScene(ctx.scene);
+        ctx.listener.gain?.disconnect();
+      }
+      for (const tex of textures.values()) tex.dispose();
+      textures.clear();
+      renderer.dispose();
+      renderer.domElement.remove();
+    }
+    renderer = null;
+    ctx = null;
+    paused = false;
+    lost = false;
+  }
+
+  async function mount(target, g, opts = {}) {
+    if (renderer) teardown();
+    el = target;
+    game = g;
+    const gen = ++mounted;
+    const { w, h } = size();
+    renderer = new THREE.WebGLRenderer({ antialias: true, ...(options.renderer || {}) });
+    renderer.setPixelRatio(pixelRatio(w, h));
+    renderer.setSize(w, h);
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
+    el.appendChild(renderer.domElement);
+
+    const canvas = renderer.domElement;
+    if (scene.key) canvas.tabIndex = 0;
+    // Once per adapter: sdk.on has no off, and the game may be mounted many times.
+    if (!watching && sdk && typeof sdk.on === 'function') {
+      watching = true;
+      for (const name of LIFECYCLE) sdk.on(name, () => {
+        if (name === 'stage:close' && sdk.stage?.visible?.()) return;
+        if (renderer) teardown();
+      });
+    }
+    const camera = new THREE.PerspectiveCamera(options.fov || 50, w / h, 0.1, 1000);
+    const listener = new THREE.AudioListener();
+    camera.add(listener);
+    if (muted) listener.setMasterVolume(0);
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    // Scope in-flight requests to one mount. A late rejection may not
+    // evict a subsequent mount's successful asset.
+    const images = new Map(), sounds = new Map();
+    // Release unfinished downloads on close. A late decode from this mount
+    // must not evict a replacement download from a reopened stage.
+    const pendingAudio = new Set();
+    function releaseAudio(key) {
+      if (pendingAudio.delete(key)) g.assets.releaseAudio?.(key);
+    }
+    cleanups.push(() => pendingAudio.forEach(releaseAudio));
+    function once(cache, key, load) {
+      if (gen !== mounted) return Promise.reject(new Error('Scene closed'));
+      if (!cache.has(key)) {
+        cache.set(key, load().catch(error => {
+          cache.delete(key);
+          throw error;
+        }));
+      }
+      return cache.get(key);
+    }
+    ctx = {
+      THREE,
+      game,
+      adapter,
+      renderer,
+      camera,
+      listener,
+      scene: new THREE.Scene(),
+      active: () => mounted === gen,
+      dispatch: (name, args) => gen === mounted && g.dispatch(name, args, { source: 'player' }),
+      url: (key) => g.assets.url(key),
+      // Image textures load through image elements with CORS, which keeps them usable in WebGL.
+      texture(key) {
+        return once(images, key, async () => {
+          const loader = new THREE.TextureLoader();
+          loader.setCrossOrigin('anonymous');
+          const tex = await loader.loadAsync(g.assets.url(key));
+          if (gen !== mounted) { tex.dispose(); throw new Error('Scene closed'); }
+          tex.userData.hrKey = key;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          textures.set(key, tex);
+          return tex;
+        });
+      },
+      audio(key) {
+        return once(sounds, key, async () => {
+          // Older game cores only provide URL loading. Never issue a second
+          // request on an audioBytes failure. The core owns downloads.
+          let buf;
+          if (typeof g.assets.audioBytes === 'function') {
+            pendingAudio.add(key);
+            try {
+              const bytes = await g.assets.audioBytes(key);
+              if (gen !== mounted) throw new Error('Scene closed');
+              try {
+                buf = await listener.context.decodeAudioData(bytes);
+              } catch (error) {
+                if (gen === mounted) console.warn('Three.js audio decode failed');
+                throw error;
+              }
+            } finally {
+              releaseAudio(key);
+            }
+          } else {
+            buf = await new THREE.AudioLoader().loadAsync(g.assets.url(key));
+          }
+          if (gen !== mounted) throw new Error('Scene closed');
+          return buf;
+        });
+      },
+    };
+
+    let ready = false;
+    const onLost = (e) => { e.preventDefault(); lost = true; };
+    const onRestored = () => {
+      lost = false;
+      last = 0;
+      if (ready) adapter.rebuild(game.state);
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    cleanups.push(() => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    });
+
+    try {
+      await scene.create(ctx);
+      if (gen !== mounted) return;
+      ready = true;
+      let width, height, ratio;
+      const resize = () => {
+        if (gen !== mounted) return;
+        const { w, h } = size();
+        const nextRatio = pixelRatio(w, h);
+        if (width === w && height === h && ratio === nextRatio) return;
+        width = w;
+        height = h;
+        ratio = nextRatio;
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(w, h);
+        camera.aspect = w / h;
+        scene.resize?.(ctx, w, h);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld?.();
+        return true;
+      };
+      resize();
+      syncSize = resize;
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(resize);
+        ro.observe(el);
+        cleanups.push(() => ro.disconnect());
+      }
+      paused = !!document.hidden;
+      last = 0;
+      renderer.setAnimationLoop(frame);
+    } catch (error) {
+      if (gen === mounted) teardown();
+      throw error;
+    }
+
+    const unlock = () => {
+      const ac = listener.context;
+      if (ac && (ac.state === 'suspended' || ac.state === 'interrupted')) ac.resume().catch(() => {});
+    };
+    const onKey = (e) => {
+      if (!scene.key || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (paused || lost || e.repeat) {
+        if (e.key?.startsWith('Arrow') || e.key === ' ') e.preventDefault();
+        return;
+      }
+      unlock();
+      scene.key(ctx, e);
+    };
+    canvas.addEventListener('keydown', onKey);
+    cleanups.push(() => canvas.removeEventListener('keydown', onKey));
+    const onTap = (e) => {
+      if (paused || lost || e.isPrimary === false || e.button > 0) return;
+      unlock();
+      if (!scene.pick) return;
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      ctx.scene.updateMatrixWorld?.();
+      pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+      scene.pick(ctx, raycaster.intersectObjects(ctx.scene.children, true), e);
+    };
+    // Touch activation can begin on release. Only unlock here: the press
+    // already performed the raycast and dispatched the player's command.
+    const onRelease = (e) => {
+      if (paused || lost || e.isPrimary === false || e.button > 0) return;
+      unlock();
+    };
+    canvas.addEventListener('pointerup', onRelease);
+    cleanups.push(() => canvas.removeEventListener('pointerup', onRelease));
+    canvas.addEventListener('pointerdown', onTap);
+    cleanups.push(() => canvas.removeEventListener('pointerdown', onTap));
+
+    const onVisibility = () => (document.hidden ? adapter.pause() : adapter.resume());
+    document.addEventListener('visibilitychange', onVisibility);
+    cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility));
+
+    // Core → screen: one state:change per dispatch carries that dispatch's events.
+    cleanups.push(game.on('state:change', onStateChange));
+  }
+
   const adapter = {
     get renderer() { return renderer; },
     get muted() { return muted; },
 
-    async mount(target, g, opts = {}) {
-      if (renderer) adapter.unmount();
-      el = target;
-      game = g;
-      const gen = ++mounted;
-      const { w, h } = size();
-      renderer = new THREE.WebGLRenderer({ antialias: true, ...(options.renderer || {}) });
-      renderer.setPixelRatio(pixelRatio(w, h));
-      renderer.setSize(w, h);
-      renderer.domElement.style.display = 'block';
-      renderer.domElement.style.touchAction = 'none';
-      el.appendChild(renderer.domElement);
-
-      const canvas = renderer.domElement;
-      if (scene.key) canvas.tabIndex = 0;
-      if (sdk && typeof sdk.on === 'function') {
-        for (const name of LIFECYCLE) {
-          const close = () => { if (gen === mounted) adapter.unmount(); };
-          const off = sdk.on(name, close);
-          if (typeof off === 'function') cleanups.push(off);
-          else if (sdk.off) cleanups.push(() => sdk.off(name, close));
-        }
-      }
-      const camera = new THREE.PerspectiveCamera(options.fov || 50, w / h, 0.1, 1000);
-      const listener = new THREE.AudioListener();
-      camera.add(listener);
-      if (muted) listener.setMasterVolume(0);
-      const raycaster = new THREE.Raycaster();
-      const pointer = new THREE.Vector2();
-
-      // Scope in-flight requests to one mount. A late rejection may not
-      // evict a subsequent mount's successful asset.
-      const images = new Map(), sounds = new Map();
-      // Release unfinished downloads on close. A late decode from this mount
-      // must not evict a replacement download from a reopened stage.
-      const pendingAudio = new Set();
-      function releaseAudio(key) {
-        if (pendingAudio.delete(key)) g.assets.releaseAudio?.(key);
-      }
-      cleanups.push(() => pendingAudio.forEach(releaseAudio));
-      function once(cache, key, load) {
-        if (gen !== mounted) return Promise.reject(new Error('Scene closed'));
-        if (!cache.has(key)) {
-          cache.set(key, load().catch(error => {
-            cache.delete(key);
-            throw error;
-          }));
-        }
-        return cache.get(key);
-      }
-      ctx = {
-        THREE,
-        game,
-        adapter,
-        renderer,
-        camera,
-        listener,
-        scene: new THREE.Scene(),
-        active: () => mounted === gen,
-        dispatch: (name, args) => gen === mounted && g.dispatch(name, args, { source: 'player' }),
-        url: (key) => g.assets.url(key),
-        // Image textures load through image elements with CORS, which keeps them usable in WebGL.
-        texture(key) {
-          return once(images, key, async () => {
-            const loader = new THREE.TextureLoader();
-            loader.setCrossOrigin('anonymous');
-            const tex = await loader.loadAsync(g.assets.url(key));
-            if (gen !== mounted) { tex.dispose(); throw new Error('Scene closed'); }
-            tex.userData.hrKey = key;
-            tex.colorSpace = THREE.SRGBColorSpace;
-            textures.set(key, tex);
-            return tex;
-          });
-        },
-        audio(key) {
-          return once(sounds, key, async () => {
-            // Older game cores only provide URL loading. Never issue a second
-            // request on an audioBytes failure. The core owns downloads.
-            let buf;
-            if (typeof g.assets.audioBytes === 'function') {
-              pendingAudio.add(key);
-              try {
-                const bytes = await g.assets.audioBytes(key);
-                if (gen !== mounted) throw new Error('Scene closed');
-                try {
-                  buf = await listener.context.decodeAudioData(bytes);
-                } catch (error) {
-                  if (gen === mounted) console.warn('Three.js audio decode failed');
-                  throw error;
-                }
-              } finally {
-                releaseAudio(key);
-              }
-            } else {
-              buf = await new THREE.AudioLoader().loadAsync(g.assets.url(key));
-            }
-            if (gen !== mounted) throw new Error('Scene closed');
-            return buf;
-          });
-        },
-      };
-
-      let ready = false;
-      const onLost = (e) => { e.preventDefault(); lost = true; };
-      const onRestored = () => {
-        lost = false;
-        last = 0;
-        if (ready) adapter.rebuild(game.state);
-      };
-      canvas.addEventListener('webglcontextlost', onLost);
-      canvas.addEventListener('webglcontextrestored', onRestored);
-      cleanups.push(() => {
-        canvas.removeEventListener('webglcontextlost', onLost);
-        canvas.removeEventListener('webglcontextrestored', onRestored);
-      });
-
-      try {
-        await scene.create(ctx);
-        if (gen !== mounted) return;
-        ready = true;
-        let width, height, ratio;
-        const resize = () => {
-          if (gen !== mounted) return;
-          const { w, h } = size();
-          const nextRatio = pixelRatio(w, h);
-          if (width === w && height === h && ratio === nextRatio) return;
-          width = w;
-          height = h;
-          ratio = nextRatio;
-          renderer.setPixelRatio(ratio);
-          renderer.setSize(w, h);
-          camera.aspect = w / h;
-          scene.resize?.(ctx, w, h);
-          camera.updateProjectionMatrix();
-          camera.updateMatrixWorld?.();
-          return true;
-        };
-        resize();
-        syncSize = resize;
-        if (typeof ResizeObserver === 'function') {
-          const ro = new ResizeObserver(resize);
-          ro.observe(el);
-          cleanups.push(() => ro.disconnect());
-        }
-        paused = !!document.hidden;
-        last = 0;
-        renderer.setAnimationLoop(frame);
-      } catch (error) {
-        if (gen === mounted) adapter.unmount();
-        throw error;
-      }
-
-      const unlock = () => {
-        const ac = listener.context;
-        if (ac && (ac.state === 'suspended' || ac.state === 'interrupted')) ac.resume().catch(() => {});
-      };
-      const onKey = (e) => {
-        if (!scene.key || e.ctrlKey || e.altKey || e.metaKey) return;
-        if (paused || lost || e.repeat) {
-          if (e.key?.startsWith('Arrow') || e.key === ' ') e.preventDefault();
-          return;
-        }
-        unlock();
-        scene.key(ctx, e);
-      };
-      canvas.addEventListener('keydown', onKey);
-      cleanups.push(() => canvas.removeEventListener('keydown', onKey));
-      const onTap = (e) => {
-        if (paused || lost || e.isPrimary === false || e.button > 0) return;
-        unlock();
-        if (!scene.pick) return;
-        const r = canvas.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        ctx.scene.updateMatrixWorld?.();
-        pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-        raycaster.setFromCamera(pointer, camera);
-        scene.pick(ctx, raycaster.intersectObjects(ctx.scene.children, true), e);
-      };
-      // Touch activation can begin on release. Only unlock here: the press
-      // already performed the raycast and dispatched the player's command.
-      const onRelease = (e) => {
-        if (paused || lost || e.isPrimary === false || e.button > 0) return;
-        unlock();
-      };
-      canvas.addEventListener('pointerup', onRelease);
-      cleanups.push(() => canvas.removeEventListener('pointerup', onRelease));
-      canvas.addEventListener('pointerdown', onTap);
-      cleanups.push(() => canvas.removeEventListener('pointerdown', onTap));
-
-      const onVisibility = () => (document.hidden ? adapter.pause() : adapter.resume());
-      document.addEventListener('visibilitychange', onVisibility);
-      cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility));
-
-      // Core → screen: one state:change per dispatch carries that dispatch's events.
-      cleanups.push(game.on('state:change', onStateChange));
-    },
+    mount: (target, g, opts = {}) => entry.mount(target, g, opts),
 
     // A turn can become interactive before ResizeObserver delivers its next callback.
     resize() {
@@ -293,28 +320,13 @@ export function createThreeAdapter({ THREE, sdk, scene, options = {} }) {
       if (ctx) ctx.listener.setMasterVolume(muted ? 0 : 1);
     },
 
+    // The card puts the engine away. After back, stage:close does it and "Back to game" is shown.
     unmount() {
-      mounted++;
-      syncSize = null;
-      while (cleanups.length) try { cleanups.pop()(); } catch (e) { /* keep tearing down */ }
-      if (renderer) {
-        renderer.setAnimationLoop(null);
-        if (ctx) {
-          try { scene.dispose?.(ctx); } catch { /* still release GPU and audio resources */ }
-          disposeScene(ctx.scene);
-          ctx.listener.gain?.disconnect();
-        }
-        for (const tex of textures.values()) tex.dispose();
-        textures.clear();
-        renderer.dispose();
-        renderer.domElement.remove();
-      }
-      renderer = null;
-      ctx = null;
-      paused = false;
-      lost = false;
+      entry.forget();
+      teardown();
     },
   };
 
+  const entry = createReturnEntry({ sdk, enabled: returnEntry, mount, unmount: teardown, mounted: () => !!renderer });
   return adapter;
 }

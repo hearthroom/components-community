@@ -1,3 +1,4 @@
+import { createReturnEntry } from '../../game-barrier/src/return-entry.mjs';
 // official/engine-godot: EngineAdapter<S> for single-threaded Godot 4.3+ Web exports
 // inside Hearthroom's sandbox stage. Godot renders; official/game-core owns state and AI turns.
 
@@ -91,7 +92,7 @@ async function loadGodotEngineClass(loaderUrl, env, timeoutMs) {
   return env.Engine;
 }
 
-export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) {
+export function createGodotAdapter({ sdk, files, engineFactory, options = {}, returnEntry = true }) {
   if (!files || !files.loader || !files.wasm || !files.pck) {
     throw new TypeError('createGodotAdapter: files.{loader, wasm, pck} are required');
   }
@@ -162,7 +163,7 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
         executableName,
         timeoutMs: loadTimeoutMs,
       });
-      if (canvas || engineInstance || bridge) adapter.unmount();
+      if (canvas || engineInstance || bridge) teardown();
 
       el = target;
       game = g;
@@ -199,6 +200,11 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
         } catch { /* ignore */ }
       }
 
+      // Godot alerts on context loss. Keep genuine losses visible, but never
+      // report the old canvas releasing its context after this mount ends.
+      canvas.addEventListener?.('webglcontextlost', event => {
+        if (!active()) event.stopImmediatePropagation?.();
+      });
       el.appendChild(canvas);
       applyCanvasSize();
 
@@ -208,7 +214,7 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
       bridge = createGodotBridge({
         sdk,
         root: el,
-        onExit() { if (active()) adapter.unmount(); },
+        onExit() { if (active()) teardown(); },
         game: g,
         mountGen: gen,
         isActive: active,
@@ -344,7 +350,7 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
         if (instance) {
           try { instance.requestQuit?.(); } catch { /* ignore */ }
         }
-        if (active()) adapter.unmount();
+        if (active()) teardown();
         if (looksLikeThreadsFailure(error)) {
           throw adapterError(
             'threads_unsupported',
@@ -421,5 +427,14 @@ export function createGodotAdapter({ sdk, files, engineFactory, options = {} }) 
     },
   };
 
+  const { mount, unmount: teardown } = adapter;
+  const entry = createReturnEntry({
+    sdk, enabled: returnEntry, mount, unmount: teardown, mounted: () => !!canvas,
+  });
+  adapter.mount = entry.mount;
+  adapter.unmount = () => {
+    entry.forget();
+    teardown();
+  };
   return adapter;
 }

@@ -16,19 +16,19 @@ Godot から Web 向けに書き出したゲームをカードで遊べます。
 
 ```sh
 hearthroom card init my-game --language ja
-hearthroom component add community/engine-godot@1.1.0 --dir my-game
+hearthroom component add community/engine-godot@1.2.0 --dir my-game
 ```
 
 Godot で開くのはコピーした方です。隠しフォルダー `.author` は素材一覧に入りません。macOS の Finder では **Command + Shift + .** で表示できます。次のどちらかでコピーしてください。
 
 ```sh
-test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot godot-project
 ```
 
 Windows PowerShell
 
 ```powershell
-if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot' 'godot-project' }
 ```
 
 **2. Lantern Pier を書き出す**
@@ -121,3 +121,9 @@ func _on_ai_pressed() -> void:
 **スマートフォンでの注意点は？**
 
 実機でタッチ、タップ後の音、再読み込みを試します。メモリ不足ならテクスチャを小さくします。エディターでは模擬動作になるので、Web プレビューで操作を確かめてください。
+
+**プレイヤーが画面を閉じたあと、どうやって戻りますか？**
+入力欄の上に「ゲームに戻る」ボタンが出ます。押すとステージが開き、今の状態からシーンを描き直すので、進行状況は失われません。別の会話に切り替えると、エンジンのボタンは消えます。`community/game-barrier` を使うカードでは、会話を切り替えた後も、そちらのボタンだけが表示されます。カードに独自の入口がある場合や、ステージが閉じたときに自分で `adapter.unmount()` を呼ぶ場合は、`returnEntry: false` を渡してください。「ゲームに戻る」を押したときはシーンだけがもう一度作られ、`await adapter.mount()` より後のコードは再実行されません。ゲームに入るたびに必要な処理はシーンの `_ready()` に書いてください。
+
+**1.1.0 から更新するとき、変更は必要ですか？**
+カードに独自の入口がある場合は、更新時に `returnEntry: false` を付けてください。付けないと入口が 2 つ出ます。ほかのカードは変更不要です。

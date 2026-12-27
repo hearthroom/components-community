@@ -30,7 +30,9 @@ function makeDomFixture({ webgl2 = true, width = 1280, height = 720, dpr = 2 } =
         canvasListeners.get(type)?.delete(fn);
       },
       emit(type, ev = {}) {
-        for (const fn of [...(canvasListeners.get(type) ?? [])]) fn(ev);
+        let stopped = false;
+        const event = { type, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...ev };
+        for (const fn of [...(canvasListeners.get(type) ?? [])]) { if (stopped) break; fn(event); }
       },
       getContext(kind) {
         c.getContextCalls++;
@@ -716,6 +718,33 @@ test('mountGodotStarter awaits game.save.restore() before mounting so saved stat
   assert.equal(stateAtEngineStart.day, 2, 'Godot must see restored state on initial boot');
   assert.equal(stateAtEngineStart.lantern, 4);
   adapter.unmount();
+});
+
+test('closing the game does not reach the alert Godot shows for a lost WebGL context; a real loss does', async () => {
+  // Godot's own loader adds this to the canvas and does not always remove it before the context goes.
+  const run = async (close) => {
+    const { createdCanvases, container, env } = makeDomFixture();
+    let alerts = 0;
+    let own = 0;
+    const adapter = createGodotAdapter({
+      sdk: null,
+      files: { loader: 'godot/game.js', wasm: 'godot/game.wasm', pck: 'godot/game.pck' },
+      options: { global: env, onContextLost: () => { own++; } },
+      engineFactory: async () => class {
+        constructor(config) { this.canvas = config.canvas; }
+        async startGame() { this.canvas.addEventListener('webglcontextlost', () => { alerts++; }); }
+        requestQuit() {}
+      },
+    });
+    const game = { state: {}, capabilities: {}, assets: makeAssets(), dispatch: () => ({ ok: true, events: [] }), on: () => () => {} };
+    await adapter.mount(container, game);
+    const canvas = createdCanvases.find((c) => container.children.includes(c));
+    if (close) adapter.unmount();
+    canvas.emit('webglcontextlost'); // the browser tells the canvas a moment later
+    return { alerts, own };
+  };
+  assert.deepEqual(await run(true), { alerts: 0, own: 0 });
+  assert.deepEqual(await run(false), { alerts: 1, own: 1 });
 });
 
 test('a missing export key identifies the file before mounting a blank canvas', async () => {

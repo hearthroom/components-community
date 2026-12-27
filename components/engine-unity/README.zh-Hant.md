@@ -126,8 +126,8 @@ bridge.Ask("aiCollect", reply => {
 test ! -e duel &&
 hearthroom game init duel --engine dom &&
 hearthroom component add community/multiplayer-turns@1.0.0 --dir duel &&
-mkdir -p duel/assets/components/community/engine-unity@0.5.0/dist duel/assets/stars &&
-cp dist/index.mjs duel/assets/components/community/engine-unity@0.5.0/dist/ &&
+mkdir -p duel/assets/components/community/engine-unity@0.6.0/dist duel/assets/stars &&
+cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.0/dist/ &&
 cp templates/rooms/rules.json duel/rules.json &&
 cp templates/main.mjs templates/rooms/definition.mjs duel/assets/game/ &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data duel/assets/stars/ &&
@@ -217,3 +217,9 @@ public sealed class RoomButton : MonoBehaviour
 **為什麼出現 bridge_unavailable？**
 
 請用附帶的網頁或卡片執行 Web 版本。編輯器的播放模式無法連到網頁。
+
+**玩家關掉畫面後，怎麼再回來？**
+組件會在輸入區上方顯示「回到遊戲」按鈕。按下後重新打開舞台，並依現在的狀態重畫場景，進度不會少。換到另一段對話後，引擎的按鈕會消失。搭配 `community/game-barrier` 時，入口一律由它管理，換對話後也只保留它的按鈕。卡片有自己的入口，或會在舞台關閉時自己呼叫 `adapter.unmount()`，請傳 `returnEntry: false`。按「回到遊戲」只會重新掛上場景，`await adapter.mount()` 後面的程式不會再跑一次。每次進遊戲都要做的事，請放進場景的 `Start()`。
+
+**從 0.5.0 升級要改什麼？**
+卡片已有自己的入口時，升版請加上 `returnEntry: false`，否則玩家會看到兩個。其他卡不用改。

@@ -16,19 +16,19 @@ Use the [standard Godot editor](https://godotengine.org/download/), matching Web
 
 ```sh
 hearthroom card init my-game --language en
-hearthroom component add community/engine-godot@1.1.0 --dir my-game
+hearthroom component add community/engine-godot@1.2.0 --dir my-game
 ```
 
 Copy before opening in Godot. The hidden `.author` directory stays out of the asset manifest. Finder shows it with **Command + Shift + .**. Use one of these commands.
 
 ```sh
-test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot godot-project
 ```
 
 Windows PowerShell
 
 ```powershell
-if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot' 'godot-project' }
 ```
 
 **2. Export Lantern Pier**
@@ -127,3 +127,9 @@ For 1.0.1 or earlier, back up the card. Remove `community/engine-godot` first, t
 **What changes on mobile?**
 
 Test touch, audio after a tap and reload on the target phone. Reduce texture size if memory is tight. The editor uses a stub. Verify real controls in the Web preview.
+
+**After the player closes the screen, how do they get back?**
+The component shows a “Back to game” button above the chat input. Pressing it opens the stage and mounts your scene again from the current state, so progress is kept. The engine’s button goes away when the player switches chats. If you use `community/game-barrier`, it manages the only button, including after a switch. If your card has its own way back, or calls `adapter.unmount()` when the stage closes, pass `returnEntry: false`. “Back to game” only mounts the scene again; code after `await adapter.mount()` does not run a second time. Put anything needed on every entry in your scene’s `_ready()`.
+
+**What changes when I update from 1.1.0?**
+If your card already has its own way back, add `returnEntry: false` when you update, or players will see two. Other cards need no change.

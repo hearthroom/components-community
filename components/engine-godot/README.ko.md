@@ -16,19 +16,19 @@ Godot에서 웹으로 내보낸 게임을 카드에서 실행합니다. GDScript
 
 ```sh
 hearthroom card init my-game --language ko
-hearthroom component add community/engine-godot@1.1.0 --dir my-game
+hearthroom component add community/engine-godot@1.2.0 --dir my-game
 ```
 
 먼저 복사한 다음 Godot에서 복사본을 여세요. 숨김 폴더인 `.author`는 에셋 목록에 들어가지 않습니다. macOS Finder에서 **Command + Shift + .** 을 누르면 보입니다. 다음 두 방법 중 하나로 복사하세요.
 
 ```sh
-test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot godot-project
+test ! -e godot-project && cp -R my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot godot-project
 ```
 
 Windows PowerShell
 
 ```powershell
-if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.1.0/.author/templates/starter/godot' 'godot-project' }
+if (!(Test-Path godot-project)) { Copy-Item -Recurse 'my-game/assets/components/community/engine-godot@1.2.0/.author/templates/starter/godot' 'godot-project' }
 ```
 
 **2. Lantern Pier 내보내기**
@@ -121,3 +121,9 @@ func _on_ai_pressed() -> void:
 **휴대폰에서는 무엇을 확인하나요?**
 
 실제 기기에서 터치, 탭한 후의 소리와 새로고침을 확인하세요. 메모리가 부족하면 텍스처를 줄이세요. 편집기에서는 동작을 흉내 내므로 웹 미리보기에서 조작을 시험하세요.
+
+**플레이어가 화면을 닫은 뒤에는 어떻게 다시 돌아오나요?**
+입력창 위에 ‘게임으로’ 버튼이 나와요. 누르면 스테이지를 다시 열고 지금 상태로 장면을 다시 그리니 진행 상황은 그대로예요. 다른 대화로 바꾸면 엔진의 버튼은 사라져요. `community/game-barrier`를 쓰면 대화를 바꾼 뒤에도 해당 구성 요소의 버튼만 표시돼요. 카드에 직접 만든 입구가 있거나 스테이지가 닫힐 때 `adapter.unmount()`를 직접 호출한다면 `returnEntry: false`를 넘기세요. ‘게임으로’를 누르면 장면만 다시 만들어지고, `await adapter.mount()` 뒤의 코드는 다시 실행되지 않아요. 게임에 들어올 때마다 필요한 작업은 장면의 `_ready()`에 넣으세요.
+
+**1.1.0에서 업데이트할 때 바꿀 것이 있나요?**
+카드에 직접 만든 입구가 있다면 업데이트할 때 `returnEntry: false`를 추가하세요. 그러지 않으면 입구가 두 개 보여요. 다른 카드는 바꾸지 않아도 돼요.

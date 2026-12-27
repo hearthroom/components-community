@@ -144,6 +144,7 @@ hearthroom game preview my-game --serve
 | `sdk` | 넘겨 두면 플레이어가 화면을 닫을 때 장면을 자동으로 정리해요. |
 | `options.fov` | 카메라 시야각이에요. 기본값은 50도예요. |
 | `options.renderer` | Three.js 렌더러에 넘기는 설정이에요. 예: `{ alpha: true }` |
+| `returnEntry` | `false`를 넘기면 화면을 닫은 뒤의 ‘게임으로’ 버튼이 나오지 않아요. 기본값은 `true`예요. |
 
 `scene`에서는 `create`만 필수예요.
 
@@ -218,4 +219,7 @@ Three.js는 숨긴 물체도 함께 계산해요. `pick` 함수에서 `hit.objec
 네. `on` 함수가 있는 객체를 넘기면 시작할 수 있어요: `mount(element, { on: () => () => {} })`. `ctx.texture`, `ctx.audio`, `ctx.url`, `ctx.dispatch`를 쓰려면 `assets`와 `dispatch`도 넣어야 해요.
 
 **플레이어가 화면을 닫은 뒤에는 어떻게 다시 돌아오나요?**
-장면은 이미 정리됐으니 돌아오는 입구를 직접 만들어야 해요. 스테이지를 다시 열고 `mount` 함수를 한 번 더 호출하세요. `community/game-barrier` 컴포넌트에는 바로 쓸 수 있는 ‘게임으로’ 버튼이 있어요.
+입력창 위에 ‘게임으로’ 버튼이 나와요. 누르면 스테이지를 다시 열고 지금 상태로 장면을 다시 그리니 진행 상황은 그대로예요. 다른 대화로 바꾸면 엔진의 버튼은 사라져요. `community/game-barrier`를 쓰면 대화를 바꾼 뒤에도 해당 구성 요소의 버튼만 표시돼요. 카드에 직접 만든 입구가 있거나 스테이지가 닫힐 때 `adapter.unmount()`를 직접 호출한다면 `returnEntry: false`를 넘기세요. ‘게임으로’를 누르면 장면만 다시 만들어지고, `await adapter.mount()` 뒤의 코드는 다시 실행되지 않아요. 게임에 들어올 때마다 필요한 작업은 `scene.create`에 넣으세요.
+
+**1.0에서 업데이트할 때 바꿀 것이 있나요?**
+카드에 직접 만든 입구가 있다면 업데이트할 때 `returnEntry: false`를 추가하세요. 그러지 않으면 입구가 두 개 보여요. 다른 카드는 바꾸지 않아도 돼요.

@@ -207,16 +207,39 @@ async function unityPlayer(ctx, options, sdk) {
   };
 }
 
-export function createUnityAdapter({ sdk, files, options = {} }) {
-  // The Web loader subscribes before Unity starts. Allow the bridge to notify
-  // native teardown listeners in the same dispatch before aborting this mount.
+export function createUnityAdapter({ sdk, files, options = {}, returnEntry = true }) {
+  // The Web loader subscribes on every mount. SDKs without unsubscribe need
+  // only one listener per event, pointing to the current mount.
+  const handlers = new Map();
   const host = {
-    on: (name, close) => sdk?.on?.(name, () => {
-      if (!liveClients.has(adapter.canvas)) return close();
-      stopRequests(adapter.canvas);
-      queueMicrotask(close);
-    }),
+    on(name, close) {
+      let slot = handlers.get(name);
+      if (!slot) {
+        slot = {};
+        handlers.set(name, slot);
+        sdk?.on?.(name, () => {
+          if (name === 'stage:close' && sdk.stage?.visible?.()) return;
+          const leave = slot.close;
+          if (!leave) return;
+          if (!liveClients.has(adapter.canvas)) return leave();
+          // Let the native bridge finish its exit notification synchronously.
+          stopRequests(adapter.canvas);
+          queueMicrotask(leave);
+        });
+      }
+      slot.close = close;
+      return () => { if (slot.close === close) slot.close = null; };
+    },
   };
   const adapter = createWebAdapter({ sdk:host, files, options, loader: ctx => unityPlayer(ctx, options, sdk) });
+  const { mount, unmount } = adapter;
+  const entry = createReturnEntry({
+    sdk, enabled: returnEntry, mount, unmount, mounted: () => !!adapter.canvas,
+  });
+  adapter.mount = entry.mount;
+  adapter.unmount = () => {
+    entry.forget();
+    unmount();
+  };
   return adapter;
 }

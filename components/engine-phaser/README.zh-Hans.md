@@ -140,6 +140,7 @@ hearthroom game preview my-game --serve
 | `sdk` | 是 | 平台接口。 |
 | `scene` | 是 | 你的场景，见下表。 |
 | `config` | 否 | 加进 Phaser 设置的选项，例如 `backgroundColor`。缩放方式固定跟着容器。 |
+| `returnEntry` | 否 | 传 `false` 就不显示玩家关掉画面后的“回到游戏”按钮，默认 `true`。 |
 
 ### 场景
 
@@ -193,3 +194,9 @@ hearthroom component update community/engine-phaser --dir my-game
 
 **自己的关闭按钮按了，游戏还在后台运行？**
 `sdk.stage.close()` 不会通知组件。请用 `community/game-barrier` 的 `closeButton()`。
+
+**玩家关掉画面后，怎么再回来？**
+组件会在输入区上方显示“回到游戏”按钮。按下后重新打开舞台，并按现在的状态重画场景，进度不会少。切换对话后，引擎的按钮会消失。使用 `community/game-barrier` 时，入口由它管理，切换对话后也只保留它的按钮。卡片有自己的入口，或会在舞台关闭时自己调用 `adapter.unmount()`，请传 `returnEntry: false`。按“回到游戏”只会重新挂上场景，`await adapter.mount()` 后面的代码不会再跑一次。每次进游戏都要做的事，请放进 `scene.create`。
+
+**从 1.0 升级要改什么？**
+卡片已有自己的入口时，升级请加上 `returnEntry: false`，否则玩家会看到两个。其他卡不用改。

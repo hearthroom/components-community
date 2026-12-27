@@ -82,7 +82,7 @@ export async function start({ manifest, sdk, root = globalThis.document }) {
     roomGame = example.roomGame;
     standalone = example.standalone === true;
     game = createGame(definition, sdk, { assetManifest: manifest });
-    adapter = createUnityAdapter({ sdk, options: {
+    adapter = createUnityAdapter({ sdk, returnEntry: false, options: {
       bridge: !standalone, tapOnly: !standalone && !controls, controls, roomGame, createRoomTurns,
       companyName: standalone ? 'Local' : 'Five Stars',
       productName: standalone ? 'Preview' : 'Five Stars', productVersion: '0.5.0',

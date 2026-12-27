@@ -144,6 +144,7 @@ hearthroom game preview my-game --serve
 | `sdk` | 给了之后，玩家关闭画面时会自动收掉场景。 |
 | `options.fov` | 镜头视角，默认 50 度。 |
 | `options.renderer` | 传给 Three.js 渲染器的设置，例如 `{ alpha: true }`。 |
+| `returnEntry` | 传 `false` 就不显示玩家关掉画面后的“回到游戏”按钮，默认 `true`。 |
 
 `scene` 只有 `create` 必填：
 
@@ -218,4 +219,7 @@ Three.js 会把隐藏的物体也算进去。在 `pick` 里先检查 `hit.object
 可以。传一个有 `on` 函数的对象就能开始：`mount(element, { on: () => () => {} })`。要用 `ctx.texture`、`ctx.audio`、`ctx.url` 或 `ctx.dispatch`，还要提供 `assets` 和 `dispatch`。
 
 **玩家关掉画面后，怎么再回来？**
-场景已经收掉，要由你提供入口：重新打开舞台，再调用一次 `mount`。`community/game-barrier` 有现成的“回到游戏”按钮。
+组件会在输入区上方显示“回到游戏”按钮。按下后重新打开舞台，并按现在的状态重画场景，进度不会少。切换对话后，引擎的按钮会消失。使用 `community/game-barrier` 时，入口由它管理，切换对话后也只保留它的按钮。卡片有自己的入口，或会在舞台关闭时自己调用 `adapter.unmount()`，请传 `returnEntry: false`。按“回到游戏”只会重新挂上场景，`await adapter.mount()` 后面的代码不会再跑一次。每次进游戏都要做的事，请放进 `scene.create`。
+
+**从 1.0 升级要改什么？**
+卡片已有自己的入口时，升级请加上 `returnEntry: false`，否则玩家会看到两个。其他卡不用改。

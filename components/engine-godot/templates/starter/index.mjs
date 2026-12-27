@@ -14,7 +14,7 @@ export const defaultGodotFiles = {
   positionWorklet: 'godot/game.audio.position.worklet.js',
 };
 
-export async function mountGodotStarter({ sdk, game, files, options = {} }) {
+export async function mountGodotStarter({ sdk, game, files, options = {}, returnEntry = true }) {
   const manifestAssets = typeof game?.assets?.manifest === 'function' ? game.assets.manifest()?.assets ?? {} : {};
   const resolvedFiles = files ?? {
     loader: defaultGodotFiles.loader,
@@ -27,7 +27,7 @@ export async function mountGodotStarter({ sdk, game, files, options = {} }) {
   if (options.skipInitialRestore !== true && typeof game?.save?.restore === 'function') {
     await game.save.restore();
   }
-  const adapter = createGodotAdapter({ sdk, files: resolvedFiles, options });
+  const adapter = createGodotAdapter({ sdk, files: resolvedFiles, options, returnEntry });
   await adapter.mount(sdk.stage.el(), game);
   return adapter;
 }

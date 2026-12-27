@@ -23,6 +23,14 @@ the card's asset manifest and mount on the stage:
 - The adapter pauses on a hidden page and on webglcontextlost, rebuilds after the
   context returns, and disposes geometry, materials, textures and the renderer
   on stage:close and dispose.
+- After the player's back button closes the stage, the adapter shows a "Back to game" button
+  above the composer; pressing it opens the stage and mounts the scene again from game.state.
+  Nothing to write for it. It stays away when the card creates a community/game-barrier, after a
+  conversation switch, and when the card calls adapter.unmount() itself. A card with its own way
+  back passes `returnEntry: false`. sdk.stage.close() from the card shows no button.
+  When updating a card from 1.0 that has its own way back, add `returnEntry: false`, or players
+  see two. The button only mounts the scene again: code after `await adapter.mount()` does not
+  run a second time, so anything needed on every entry belongs in scene.create.
 - dist/templates/harbor.mjs is a playable template: it exports harborScene and
   the harbor game definition in one module.
 

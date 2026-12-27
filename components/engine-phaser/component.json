@@ -1,6 +1,6 @@
 {
   "id": "community/engine-phaser",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "kind": "engine-adapter",
   "engine": "phaser",
   "license": "MIT",
@@ -37,8 +37,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 3271,
-      "sha256": "3ef46c9d3067f2c5fb53190a89ab589ca00c5857fae3ee3495f8baee6d279a7c",
+      "bytes": 8512,
+      "sha256": "dee1df1a011a3c3e05e3cc0e6a2ac9dcf7da27150108bd80f4f7f5a27fff2599",
       "license": "MIT"
     },
     {

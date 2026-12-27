@@ -144,6 +144,7 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 | `sdk` | When given, the scene is torn down automatically when the player closes the screen. |
 | `options.fov` | The camera’s field of view. 50 degrees by default. |
 | `options.renderer` | Settings passed to the Three.js renderer, such as `{ alpha: true }`. |
+| `returnEntry` | `false` turns off the “Back to game” button shown after the player closes the screen (default `true`). |
 
 In `scene`, only `create` is required:
 
@@ -218,4 +219,7 @@ The resolution is at most 2x and the whole picture no more than 2.4 million pixe
 Yes. Passing an object with an `on` function is enough to start: `mount(element, { on: () => () => {} })`. To use `ctx.texture`, `ctx.audio`, `ctx.url` or `ctx.dispatch`, you also need to provide `assets` and `dispatch`.
 
 **After the player closes the screen, how do they get back?**
-The scene has been torn down, so you need to provide the way back: open the stage again and call `mount` once more. `community/game-barrier` has a ready-made “Back to game” button.
+The component shows a “Back to game” button above the chat input. Pressing it opens the stage and mounts your scene again from the current state, so progress is kept. The engine’s button goes away when the player switches chats. If you use `community/game-barrier`, it manages the only button, including after a switch. If your card has its own way back, or calls `adapter.unmount()` when the stage closes, pass `returnEntry: false`. “Back to game” only mounts the scene again; code after `await adapter.mount()` does not run a second time. Put anything needed on every entry in `scene.create`.
+
+**What changes when I update from 1.0?**
+If your card already has its own way back, add `returnEntry: false` when you update, or players will see two. Other cards need no change.

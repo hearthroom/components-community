@@ -387,6 +387,9 @@ export function createPlatformBridge({ sdk, active = () => true, epoch = () => 0
 
   function event(name, value) {
     if (!live()) return
+    // The shell closes the stage before dispatch. An earlier listener may
+    // already have mounted a new player on the same SDK during this event.
+    if (name === 'stage:close' && sdk.stage?.visible?.()) return
     if (teardownEvents.has(name)) {
       const shouldNotify = subscriptions.has(name)
       clear()

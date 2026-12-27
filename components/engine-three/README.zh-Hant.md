@@ -144,6 +144,7 @@ hearthroom game preview my-game --serve
 | `sdk` | 給了之後，玩家關閉畫面時會自動收掉場景。 |
 | `options.fov` | 鏡頭視角，預設 50 度。 |
 | `options.renderer` | 傳給 Three.js 繪圖器的設定，例如 `{ alpha: true }`。 |
+| `returnEntry` | 傳 `false` 就不顯示玩家關掉畫面後的「回到遊戲」按鈕，預設 `true`。 |
 
 `scene` 只有 `create` 必填：
 
@@ -218,4 +219,7 @@ Three.js 會把隱藏的物件也算進去。在 `pick` 裡先檢查 `hit.object
 可以。傳一個有 `on` 函式的物件就能開始：`mount(element, { on: () => () => {} })`。要用 `ctx.texture`、`ctx.audio`、`ctx.url` 或 `ctx.dispatch`，還要提供 `assets` 和 `dispatch`。
 
 **玩家關掉畫面後，怎麼再回來？**
-場景已經收掉，要由你提供入口：重新打開舞台，再呼叫一次 `mount`。`community/game-barrier` 有現成的「回到遊戲」按鈕。
+組件會在輸入區上方顯示「回到遊戲」按鈕。按下後重新打開舞台，並依現在的狀態重畫場景，進度不會少。換到另一段對話後，引擎的按鈕會消失。搭配 `community/game-barrier` 時，入口一律由它管理，換對話後也只保留它的按鈕。卡片有自己的入口，或會在舞台關閉時自己呼叫 `adapter.unmount()`，請傳 `returnEntry: false`。按「回到遊戲」只會重新掛上場景，`await adapter.mount()` 後面的程式不會再跑一次。每次進遊戲都要做的事，請放進 `scene.create`。
+
+**從 1.0 升級要改什麼？**
+卡片已有自己的入口時，升版請加上 `returnEntry: false`，否則玩家會看到兩個。其他卡不用改。

@@ -1,6 +1,6 @@
 {
   "id": "community/engine-three",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "kind": "engine-adapter",
   "engine": "three",
   "license": "MIT",
@@ -37,8 +37,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 755829,
-      "sha256": "a59db30198bfd9a50abf8cd08e25b0eb8f9201aff7ed11e9b2d1df5bce938d45",
+      "bytes": 760885,
+      "sha256": "4582453bfa3eca0502acedc29874d3c2e82265820ebe35f99dfcf0e998005bfc",
       "license": "MIT"
     },
     {

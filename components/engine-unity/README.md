@@ -126,8 +126,8 @@ For a **local preview**, build the Starter as in step 1. From this component's s
 test ! -e duel &&
 hearthroom game init duel --engine dom &&
 hearthroom component add community/multiplayer-turns@1.0.0 --dir duel &&
-mkdir -p duel/assets/components/community/engine-unity@0.5.0/dist duel/assets/stars &&
-cp dist/index.mjs duel/assets/components/community/engine-unity@0.5.0/dist/ &&
+mkdir -p duel/assets/components/community/engine-unity@0.6.0/dist duel/assets/stars &&
+cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.0/dist/ &&
 cp templates/rooms/rules.json duel/rules.json &&
 cp templates/main.mjs templates/rooms/definition.mjs duel/assets/game/ &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data duel/assets/stars/ &&
@@ -217,3 +217,9 @@ Test iOS Safari 15+ and Android Chrome 58+ on actual devices. Start with typical
 **Why bridge_unavailable?**
 
 Run the Web build on the supplied page or card. Editor Play has no web bridge.
+
+**After the player closes the screen, how do they get back?**
+The component shows a “Back to game” button above the chat input. Pressing it opens the stage and mounts your scene again from the current state, so progress is kept. The engine’s button goes away when the player switches chats. If you use `community/game-barrier`, it manages the only button, including after a switch. If your card has its own way back, or calls `adapter.unmount()` when the stage closes, pass `returnEntry: false`. “Back to game” only mounts the scene again; code after `await adapter.mount()` does not run a second time. Put anything needed on every entry in your scene’s `Start()`.
+
+**What changes when I update from 0.5.0?**
+If your card already has its own way back, add `returnEntry: false` when you update, or players will see two. Other cards need no change.
