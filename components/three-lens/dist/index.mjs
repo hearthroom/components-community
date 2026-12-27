@@ -1,0 +1,162 @@
+// One full-resolution depth texture is shared by the lens and all actors.
+// Keep all intermediate targets linear. Only the final screen pass encodes RGB.
+const vertexShader = `
+  varying vec2 st;
+  void main(){ st=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
+const common = `
+  varying vec2 st;
+  uniform sampler2D image, zBuffer;
+  uniform vec2 stepUV, rangeZ;
+  uniform bool useDepth;
+  uniform float focus, strength;
+  float farWeight(vec2 uv){
+    if(!useDepth) return 0.;
+    float z=texture2D(zBuffer,uv).r;
+    float d=rangeZ.x*rangeZ.y/mix(rangeZ.y,rangeZ.x,z);
+    return smoothstep(focus+.3, focus+3.,d);
+  }`;
+const blur =
+  common +
+  `
+  void main(){
+    vec3 sum=vec3(0.);
+    float count=0., bloom=0.;
+    for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
+      vec2 p=st+vec2(float(x),float(y))*stepUV;
+      vec3 rgb=texture2D(image,p).rgb;
+      float weight=farWeight(p);
+      sum+=rgb*weight;
+      count+=weight;
+      bloom+=smoothstep(.62,1.,max(max(rgb.r,rgb.g),rgb.b));
+    }
+    gl_FragColor=vec4(sum/max(count,.001),bloom/25.);
+  }`;
+const compose =
+  common +
+  `
+  uniform bool enabled;
+  uniform sampler2D lens;
+  void main(){
+    vec3 rgb=texture2D(image,st).rgb;
+    if(enabled){
+      vec4 soft=texture2D(lens,st);
+      rgb=mix(rgb,soft.rgb,farWeight(st))+strength*soft.a*vec3(.42,.35,.28);
+    }
+    gl_FragColor=vec4(rgb,1.);
+    #include <colorspace_fragment>
+  }`;
+
+export function createLens(T) {
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const uniforms = {
+    image: { value: null },
+    zBuffer: { value: null },
+    lens: { value: null },
+    enabled: { value: false },
+    stepUV: { value: new T.Vector2() },
+    rangeZ: { value: new T.Vector2() },
+    strength: { value: 0 },
+    useDepth: { value: false },
+    focus: { value: 1 },
+  };
+  function triangle(fragmentShader) {
+    const mat = new T.ShaderMaterial({
+      uniforms,
+      vertexShader,
+      fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const mesh = new T.Mesh(geometry, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -1;
+    return mesh;
+  }
+  const screen = triangle(compose),
+    filter = triangle(blur),
+    post = new T.Scene();
+  post.add(filter);
+  screen.visible = false;
+  let small = null,
+    width,
+    height,
+    disposed = false;
+  function clearInputs() {
+    screen.visible = false;
+    uniforms.image.value = uniforms.zBuffer.value = uniforms.lens.value = null;
+    uniforms.useDepth.value = uniforms.enabled.value = false;
+  }
+  function releaseGPU() {
+    clearInputs();
+    filter.material.dispose();
+    screen.material.dispose();
+    geometry.dispose();
+    small?.dispose();
+    small = null;
+  }
+  return {
+    mesh: screen,
+    setSize(w, h) {
+      if (![w, h].every((n) => Number.isInteger(n) && n > 0)) throw new RangeError('Invalid lens size');
+      if (w !== width || h !== height) clearInputs();
+      width = w;
+      height = h;
+    },
+    render(renderer, { color, camera, depth = null, focus = null, bloom = 0, downsample = 2 }) {
+      if (disposed) throw new Error('Lens disposed');
+      clearInputs();
+      const fits = (tex) =>
+        tex?.isTexture && width && tex.image?.width === width && tex.image.height === height;
+      if (!fits(color) || !camera?.isCamera) throw new TypeError('Expected sized color texture and camera');
+      if (!Number.isFinite(bloom) || bloom < 0 || !Number.isInteger(downsample) || downsample < 1)
+        throw new RangeError('Invalid bloom or downsample');
+      if (focus != null) {
+        if (!Number.isFinite(focus) || focus <= 0) throw new RangeError('Invalid focus');
+        if (
+          !fits(depth) ||
+          !depth.isDepthTexture ||
+          !camera.isPerspectiveCamera ||
+          !(camera.near > 0 && camera.far > camera.near && Number.isFinite(camera.far))
+        )
+          throw new TypeError('Focus needs matching perspective depth');
+        uniforms.useDepth.value = true;
+        uniforms.zBuffer.value = depth;
+        uniforms.rangeZ.value.set(camera.near, camera.far);
+        uniforms.focus.value = focus;
+      }
+      uniforms.image.value = color;
+      uniforms.strength.value = bloom;
+      if (focus != null || bloom > 0) {
+        const previous = renderer.getRenderTarget();
+        const face = renderer.getActiveCubeFace?.(),
+          level = renderer.getActiveMipmapLevel?.();
+        try {
+          small ??= new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
+          small.setSize(
+            Math.max(1, Math.floor(width / downsample)),
+            Math.max(1, Math.floor(height / downsample)),
+          );
+          uniforms.stepUV.value.set(1 / small.width, 1 / small.height);
+          renderer.setRenderTarget(small);
+          renderer.render(post, camera);
+          uniforms.lens.value = small.texture;
+          uniforms.enabled.value = true;
+        } finally {
+          renderer.setRenderTarget(previous, face, level);
+        }
+      } else if (small) {
+        small.dispose();
+        small = null;
+      }
+      screen.visible = true;
+    },
+    releaseGPU,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      screen.removeFromParent();
+      releaseGPU();
+    },
+  };
+}

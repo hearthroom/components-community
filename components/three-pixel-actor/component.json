@@ -1,0 +1,64 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/preview.webp",
+  "engine": "three",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 7057,
+      "sha256": "9ef7e37abffa0af22ae9cb39509dedece4bceb5521d03927c09afd0f99f94945",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/three-pixel-actor",
+  "keywords": [
+    "sprite",
+    "atlas",
+    "pixel",
+    "walking",
+    "HD-2D",
+    "像素",
+    "圖集",
+    "图集",
+    "ドット絵",
+    "픽셀"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Move a sprite through a 3D world. It walks as it moves and stays sharp when the camera follows.",
+    "zh-Hant": "讓像素角色在 3D 場景裡走動，鏡頭跟拍時輪廓依然清楚。",
+    "zh-Hans": "让像素角色在 3D 场景中行走，镜头跟随时轮廓依然清晰。",
+    "ja": "3D 空間を移動すると歩行アニメが再生され、カメラが追っても輪郭がくっきり見えます。",
+    "ko": "3D 장면에서 캐릭터가 움직일 때 걷는 동작을 보여 줍니다. 카메라가 따라가도 윤곽이 선명합니다."
+  },
+  "title": {
+    "en": "Walking pixel sprites",
+    "zh-Hant": "像素角色與走路動畫",
+    "zh-Hans": "像素角色与行走动画",
+    "ja": "ドット絵の歩行アニメ",
+    "ko": "픽셀 캐릭터 걷기 애니메이션"
+  },
+  "version": "0.1.0"
+}

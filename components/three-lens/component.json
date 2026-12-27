@@ -1,0 +1,63 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/preview.webp",
+  "engine": "three",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 5316,
+      "sha256": "9038766a2f603c567d5f5cfaa3bfb42af2989e8febdc1358b0a22ea3c8c514ee",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/three-lens",
+  "keywords": [
+    "focus",
+    "bloom",
+    "DOF",
+    "HD-2D",
+    "景深",
+    "光暈",
+    "光晕",
+    "被写界深度",
+    "피사계"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Blur the distant scenery or add a soft glow to highlights. Keep characters outside the effect.",
+    "zh-Hant": "模糊遠景，或讓亮處泛光。角色可以另外畫，保留清晰輪廓。",
+    "zh-Hans": "模糊远景，或让亮处泛光。可以单独绘制角色，保持轮廓清晰。",
+    "ja": "遠景をぼかしたり、明るい部分をにじませたりできます。キャラクターは別に描けます。",
+    "ko": "먼 배경을 흐리게 하거나 밝은 곳에 빛 번짐을 더합니다. 캐릭터는 따로 그릴 수 있습니다."
+  },
+  "title": {
+    "en": "Depth of field and bloom",
+    "zh-Hant": "景深與光暈",
+    "zh-Hans": "景深与光晕",
+    "ja": "被写界深度と光のにじみ",
+    "ko": "피사계 심도와 빛 번짐"
+  },
+  "version": "0.1.0"
+}

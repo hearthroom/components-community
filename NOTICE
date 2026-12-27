@@ -49,3 +49,16 @@ Used but not distributed (callers or build machines supply them):
 
 The tag IDs and localized names in contracts/game-tags.json come from the
 Steam Store public tag catalog maintained by Valve.
+
+community/three-assets (see components/three-assets/dist/THIRD-PARTY-LICENSES.mjs):
+- dist/index.mjs and dist/decoders/ktx2.mjs
+  adapt the loaders and utilities from three.js r187 (MIT, three.js authors).
+- dist/decoders/meshopt_decoder.module.js redistributes meshoptimizer
+  (MIT, Arseny Kapoulkine).
+- dist/decoders/ktx2.mjs also includes ktx-parse and zstddec (MIT, Don
+  McCurdy) and the embedded Zstandard decoder (BSD-3-Clause, Facebook).
+- dist/decoders/basis_transcoder.js and basis_transcoder.wasm are the
+  Basis Universal transcoder (Apache-2.0, Copyright 2019-2026 Binomial LLC).
+  The original transcoder binary and wrapper come from three.js r187.
+  The build adds license comments to scripts and a non-executable license
+  section to the transcoder binary.

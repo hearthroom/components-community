@@ -1,0 +1,92 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/preview.webp",
+  "engine": "three",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/THIRD-PARTY-LICENSES.mjs",
+      "bytes": 16654,
+      "sha256": "d3782b68a3d9ecdfbd9e9cc5d2794b01cabcb653ccb031e600e2198667da012f"
+    },
+    {
+      "path": "dist/decoders/basis_transcoder.js",
+      "bytes": 69027,
+      "sha256": "f0ac2f295d0a54658011bddbc697cdd5af90af99be308d01ca000cd3c5dfe838",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "dist/decoders/basis_transcoder.wasm",
+      "bytes": 538835,
+      "sha256": "39ca5d6bca8bba7fb1b1580f0bac42cc344c5e9687f52069048cacfae01079d2",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "dist/decoders/ktx2.mjs",
+      "bytes": 86000,
+      "sha256": "e8db96aa38a4eacd423aeddc1d9d769b975412dcb0444e041398f22b10ff7450",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "path": "dist/decoders/meshopt_decoder.module.js",
+      "bytes": 30367,
+      "sha256": "b89fa26b09a6e17c9e437352ff8e9dae04b31995a95997591b6a6ca99013abf9",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/index.mjs",
+      "bytes": 71012,
+      "sha256": "b012bd20efaa89ae81ccdc7a5db2df8d9db3e6a41fc997785e91c59f5f0e341d",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/three-assets",
+  "keywords": [
+    "GLB",
+    "meshopt",
+    "KTX2",
+    "Basis",
+    "模型",
+    "貼圖",
+    "纹理",
+    "テクスチャ",
+    "텍스처"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Load a GLB into your scene or use a compressed texture on its own.",
+    "zh-Hant": "把 GLB 模型放進場景，也能單獨載入壓縮貼圖。",
+    "zh-Hans": "把 GLB 模型放入场景，也能单独加载压缩纹理。",
+    "ja": "GLB をシーンに読み込んだり、圧縮テクスチャだけを使ったりできます。",
+    "ko": "장면에 GLB 모델을 추가하거나 압축 텍스처만 불러올 수 있습니다."
+  },
+  "title": {
+    "en": "GLB and KTX2 loader",
+    "zh-Hant": "模型與貼圖載入器",
+    "zh-Hans": "模型与贴图加载器",
+    "ja": "モデルとテクスチャの読込",
+    "ko": "모델과 텍스처 로더"
+  },
+  "version": "0.1.0"
+}

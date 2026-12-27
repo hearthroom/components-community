@@ -1014,6 +1014,109 @@
       "dir": "components/template-harbor"
     },
     {
+      "id": "community/three-assets",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "GLB and KTX2 loader",
+        "ja": "モデルとテクスチャの読込",
+        "ko": "모델과 텍스처 로더",
+        "zh-Hans": "模型与贴图加载器",
+        "zh-Hant": "模型與貼圖載入器"
+      },
+      "summary": {
+        "en": "Load a GLB into your scene or use a compressed texture on its own.",
+        "ja": "GLB をシーンに読み込んだり、圧縮テクスチャだけを使ったりできます。",
+        "ko": "장면에 GLB 모델을 추가하거나 압축 텍스처만 불러올 수 있습니다.",
+        "zh-Hans": "把 GLB 模型放入场景，也能单独加载压缩纹理。",
+        "zh-Hant": "把 GLB 模型放進場景，也能單獨載入壓縮貼圖。"
+      },
+      "keywords": [
+        "GLB",
+        "meshopt",
+        "KTX2",
+        "Basis",
+        "模型",
+        "貼圖",
+        "纹理",
+        "テクスチャ",
+        "텍스처"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-assets"
+    },
+    {
+      "id": "community/three-lens",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "Depth of field and bloom",
+        "ja": "被写界深度と光のにじみ",
+        "ko": "피사계 심도와 빛 번짐",
+        "zh-Hans": "景深与光晕",
+        "zh-Hant": "景深與光暈"
+      },
+      "summary": {
+        "en": "Blur the distant scenery or add a soft glow to highlights. Keep characters outside the effect.",
+        "ja": "遠景をぼかしたり、明るい部分をにじませたりできます。キャラクターは別に描けます。",
+        "ko": "먼 배경을 흐리게 하거나 밝은 곳에 빛 번짐을 더합니다. 캐릭터는 따로 그릴 수 있습니다.",
+        "zh-Hans": "模糊远景，或让亮处泛光。可以单独绘制角色，保持轮廓清晰。",
+        "zh-Hant": "模糊遠景，或讓亮處泛光。角色可以另外畫，保留清晰輪廓。"
+      },
+      "keywords": [
+        "focus",
+        "bloom",
+        "DOF",
+        "HD-2D",
+        "景深",
+        "光暈",
+        "光晕",
+        "被写界深度",
+        "피사계"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-lens"
+    },
+    {
+      "id": "community/three-pixel-actor",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "Walking pixel sprites",
+        "ja": "ドット絵の歩行アニメ",
+        "ko": "픽셀 캐릭터 걷기 애니메이션",
+        "zh-Hans": "像素角色与行走动画",
+        "zh-Hant": "像素角色與走路動畫"
+      },
+      "summary": {
+        "en": "Move a sprite through a 3D world. It walks as it moves and stays sharp when the camera follows.",
+        "ja": "3D 空間を移動すると歩行アニメが再生され、カメラが追っても輪郭がくっきり見えます。",
+        "ko": "3D 장면에서 캐릭터가 움직일 때 걷는 동작을 보여 줍니다. 카메라가 따라가도 윤곽이 선명합니다.",
+        "zh-Hans": "让像素角色在 3D 场景中行走，镜头跟随时轮廓依然清晰。",
+        "zh-Hant": "讓像素角色在 3D 場景裡走動，鏡頭跟拍時輪廓依然清楚。"
+      },
+      "keywords": [
+        "sprite",
+        "atlas",
+        "pixel",
+        "walking",
+        "HD-2D",
+        "像素",
+        "圖集",
+        "图集",
+        "ドット絵",
+        "픽셀"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-pixel-actor"
+    },
+    {
       "id": "community/virtual-input",
       "version": "1.0.4",
       "kind": "ui",
