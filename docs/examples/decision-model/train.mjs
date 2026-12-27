@@ -21,7 +21,7 @@ for (const row of rows) {
 }
 if (counts.includes(0)) throw Error('Give examples of both choices')
 
-// Learn two centers. The closer one is to the positive center, the higher the score.
+// Rank by squared distance to the negative center minus squared distance to the positive center.
 const [no, yes] = sums.map((pair, i) => pair.map(sum => sum / counts[i]))
 const squared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 if (squared(no, yes) < 1e-12) throw Error('The two centers coincide. Change the features or examples.')
