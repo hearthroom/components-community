@@ -20,6 +20,8 @@
 
 4. 그 컴포넌트 README의 '최소 예제'대로 연결합니다. AI 도우미가 카드를 만든다면 `hearthroom component guide community/sfx-synth`를 실행하게 하세요. AI용 안내가 출력됩니다.
 
+게임 속 동료가 스스로 판단하게 하려면 카드를 만드는 AI에게 [의사 결정 가이드](docs/decisions.ko.md)를 건네세요. 내 컴퓨터에서 [예시 여섯 개로 동료를 훈련](docs/examples/decision-model/README.ko.md)할 수도 있습니다.
+
 ## 저장소 둘러보기
 
 컴포넌트 하나를 이해하려면 README, `AGENTS.md`, `src/` 순서로 읽으세요. 처음에는 다른 컴포넌트가 필요 없는 [sfx-synth](components/sfx-synth/README.ko.md)를 권합니다.

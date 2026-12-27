@@ -20,7 +20,7 @@
 
 4. 照那個組件 README 的「最小範例」接上。如果是 AI 助手幫你寫卡，請它執行 `hearthroom component guide community/sfx-synth`，會印出專門寫給 AI 的說明。
 
-想讓遊戲裡的角色自己拿主意？把[決策指引](docs/decisions.zh-Hant.md)交給寫卡助手，或用[六筆示範](docs/examples/decision-model/README.md)在自己的電腦訓練搭檔。
+想讓遊戲裡的角色自己拿主意？把[決策指引](docs/decisions.zh-Hant.md)交給寫卡助手，或用[六筆示範](docs/examples/decision-model/README.zh-Hant.md)在自己的電腦訓練搭檔。
 
 ## 這個倉庫怎麼看
 

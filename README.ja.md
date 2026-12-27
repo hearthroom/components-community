@@ -20,6 +20,8 @@
 
 4. そのコンポーネントの README にある「最小サンプル」のとおりに組み込みます。AI アシスタントにカードを書いてもらう場合は、`hearthroom component guide community/sfx-synth` を実行させてください。AI 向けの説明が表示されます。
 
+ゲームの仲間に自分で判断してほしいときは、カードを書く AI に[判断の組み立て方](docs/decisions.ja.md)を渡してみましょう。[6 件のお手本](docs/examples/decision-model/README.ja.md)を使って手元のパソコンで仲間に教えることもできます。
+
 ## リポジトリの読み方
 
 コンポーネントの中身を知りたいときは、README、`AGENTS.md`、`src/` の順に読みます。最初の一つには、ほかのコンポーネントを必要としない [sfx-synth](components/sfx-synth/README.ja.md) が向いています。

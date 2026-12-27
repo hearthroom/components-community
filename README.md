@@ -20,6 +20,8 @@ The game core and the engines here are only a first version. Change them, take o
 
 4. Follow the "Minimal example" in that component's README. If an AI assistant writes your card, have it run `hearthroom component guide community/sfx-synth`, which prints the guide written for assistants.
 
+Want game characters to make their own choices? Share the [decision guide](docs/decisions.md) with your card-writing assistant, or [train a partner with six examples](docs/examples/decision-model/README.md) on your computer.
+
 ## Find your way around
 
 To understand one component, read its `README.md`, then `AGENTS.md`, then `src/`. [sfx-synth](components/sfx-synth/README.md) is a good first one: it needs no other component.

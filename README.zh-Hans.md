@@ -20,6 +20,8 @@
 
 4. 按那个组件 README 里的“最小示例”接上。如果是 AI 助手帮你写卡，让它运行 `hearthroom component guide community/sfx-synth`，会打印专门写给 AI 的说明。
 
+想让游戏里的角色自己拿主意？把[决策指南](docs/decisions.zh-Hans.md)交给写卡助手，或用[六个示例](docs/examples/decision-model/README.zh-Hans.md)在自己的电脑上训练搭档。
+
 ## 这个仓库怎么看
 
 想看懂一个组件，先读它的 README，再读 `AGENTS.md`，最后看 `src/`。第一个建议看 [sfx-synth](components/sfx-synth/README.zh-Hans.md)，它不需要其他组件。
