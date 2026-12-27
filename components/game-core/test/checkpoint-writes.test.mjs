@@ -59,8 +59,8 @@ test('a host declaring a smaller write window is respected before sending', asyn
   const f = fixture();
   f.sdk.save.limits = () => ({ writesPerMinute: 2 });
   const game = await start(f);
-  await move(game);
-  await move(game);
+  assert.ok((await game.save.checkpoint(undefined, { critical: true })).ok);
+  assert.ok((await game.save.checkpoint(undefined, { critical: true })).ok);
   const last = move(game);
   await tick();
   assert.equal(f.writes.length, 2);

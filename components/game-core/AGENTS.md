@@ -186,6 +186,11 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
   one slot write. The core uses a positive writesPerMinute hint from save.limits()
   when available, paces conservatively otherwise and respects rate-limit replies.
+  Since 1.9.19, await checkpoint(undefined, { critical: true }) before showing
+  a committed transition. Freeze input until ok. On refusal or SAVE_TIMEOUT
+  (unconfirmed after eight seconds) retry the same state without replaying
+  a command. Only unnamed ordinary checkpoints can be replaced, and only by
+  a covering checkpoint of the same game. Paid records are never combined.
 - The replay envelope in context vars is model-visible and counts toward input
   cost. Keep secrets, author-only information and private data out of command
   arguments. Only adopted commands are stored in this envelope. Replay stops

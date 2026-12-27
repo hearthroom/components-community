@@ -192,6 +192,8 @@ hearthroom game preview my-game --serve
 | `game.slots.list()`、`saveAs(key?)`、`load(key)`、`startNew()`、`remove(key)`、`usage()` | 多格存檔：列出、另存、載入、開新局、刪除、用量。要開啟 `slots`。 |
 | `game.assets.url(key)`、`game.assets.preload(group)` | 取得素材網址、預先載入一組素材。 |
 
+顯示隔天前先暫停操作，呼叫 `await game.save.checkpoint(undefined, { critical: true })`。只在 `ok` 時繼續。失敗時顯示 `code`，重試同一份狀態，別再發一次獎勵。`SAVE_TIMEOUT` 表示八秒內未確認，寫入仍可能完成。同一局等待中的普通無名存檔可合併，成功後用 `requestedRevision` 與 `savedRevision` 對照請求與實存版次。具名存檔和付費紀錄分開保存。
+
 存檔格、多位 AI 的記憶與斷線後的核對，細節在[開發說明](https://github.com/hearthroom/components-community/blob/main/components/game-core/AGENTS.md)（英文）。
 
 ## 錯誤處理
