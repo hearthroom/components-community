@@ -837,3 +837,12 @@ test('a checkpoint still being written while another device has played on: this 
   assert.equal((await game.save.checkpoint()).ok, false);
   assert.equal(game.locked, 'newer_progress');
 });
+
+test('a paid call begun while the very first slot is in flight survives its arrival', async () => {
+  const cut = await cutOffWithSaves({ first: true, travel: 150, arrives: 400 });
+  assert.equal(cut.lost, false);
+  const [, game] = await reopen(cut);
+  assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value]);
+  assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
+  assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 7, cut.sends]);
+});

@@ -177,6 +177,9 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       if (!target) throw Object.assign(new Error('No free save slot'), { code: 'slots_full' });
       started = store.write(target, header(slot), body(slot));
       slot.key = target;
+      // The next live call must recognize both possible outcomes of the
+      // first write before its receipt publishes the logical checkpoint.
+      if (parts) owner.writingKey = target;
     } catch (error) {
       undo();
       return Promise.reject(error);
@@ -186,6 +189,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
         // A later call may already have a new record or journal. Only publish
         // the fields of this checkpoint, never the entire old copy.
         owner.key = slot.key;
+        delete owner.writingKey;
         for (const [name, chunk] of parts.chunks) owner.keys.set(name, chunk);
         owner.keys.set(META, value);
         if (owner.keys.get(PENDING) === pending) {
@@ -199,7 +203,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       }
       onWrite?.(written);
       void live.drop(slot.conversation, done);
-    }, (error) => { undo(); throw error; });
+    }, (error) => { if (parts) delete owner.writingKey; undo(); throw error; });
     queue = stored.catch(() => {});
     return stored;
   }
@@ -235,13 +239,14 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
   async function recordTurn(task) {
     const slot = active;
     if (!slot) return;
-    const on = slot.key && save.get(slot.key) !== undefined ? fingerprint(save.get(slot.key)) : null;
+    const target = slot.key ?? slot.writingKey;
+    const on = target && save.get(target) !== undefined ? fingerprint(save.get(target)) : null;
     slot.recorded = idOf(task);
     slot.settled = 0;
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    const other = slot.key ? store.mayHold(slot.key) : [];
+    const other = target ? store.mayHold(target) : [];
     const row = { page, on, ...(other.length ? { before: other } : {}), task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
     const kept = live.keep(slot.conversation, row);
     const stored = live.put(slot.conversation, row);
