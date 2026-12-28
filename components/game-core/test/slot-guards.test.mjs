@@ -35,7 +35,7 @@ test('a first save refused after it arrived still claims the slot: another page 
   };
   assert.deepEqual(rows(await a.turn.run(step)), applied);
   assert.deepEqual(await a.save.checkpoint(), { ok: false, reason: 'denied' });
-  assert.deepEqual(a.slots.list().map(({ key, current }) => [key, current]), [['hg-s0', true]], 'the failed slot is still this page\'s current one');
+  assert.deepEqual(a.slots.list().filter((row) => row.current), [], 'a failed first write must not make the slot current');
   // Another page takes the first slot with its own first save (two turns, value 6).
   assert.deepEqual(rows(await b.turn.run(step)), applied);
   assert.deepEqual(rows(await b.turn.run(step)), applied);
