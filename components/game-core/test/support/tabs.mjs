@@ -173,8 +173,7 @@ export const storeError = (code, message) => refused(code, message);
 /** The page dies: nothing it writes from here on arrives. */
 export const die = (tab) => { tab.fail = offline; };
 
-/** Saves that carry a version (saveGuard), as the stage's SDK and host do them (moonstage
- * sandbox/sdk/save-versions, host/versioned-saves): the new value and version show at once and go back
+/** Saves that carry a version (saveGuard), as the stage and its host do them: the new value and version show at once and go back
  * when nothing was stored; writes go one at a time, one that builds on a failed write fails with it; a
  * write is refused with OUTDATED when the store has another version, and every key the page is not
  * writing then reads as the store has it. A write that names no version leaves save.version() alone.
