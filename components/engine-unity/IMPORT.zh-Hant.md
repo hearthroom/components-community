@@ -2,7 +2,7 @@
 
 [English](IMPORT.md)
 
-保留原本的場景與操作，用 Web 匯出檔建立一張**新的本機預覽卡**。過程不會上傳專案。請準備組件原始碼、裝好 Web Build Support 的 Unity 6、Node.js 22 以上，以及支援 `game init`、`media manifest` 和 `game preview` 的 Hearthroom CLI。以下指令都在這份教學所在的資料夾執行。首次初始化可能需要下載 game-core。
+保留原本的場景與操作，用 Web 匯出檔建立一張**新的本機預覽卡**。過程不會上傳專案；之後上傳 Web 匯出檔時，`.data` 檔案可以直接上傳。請準備組件原始碼、裝好 Web Build Support 的 Unity 6、Node.js 22 以上，以及 0.13.53 以上、支援 `game init`、`media manifest` 和 `game preview` 的 Hearthroom CLI。以下指令都在這份教學所在的資料夾執行。首次初始化可能需要下載 game-core。
 
 ## 1. 先檢查副本
 
@@ -37,4 +37,4 @@ hearthroom game preview my-preview --serve
 
 點一下遊戲區，用原本的操作方式試玩。確認第一個場景能玩，有多個場景時再切換一次。關閉舞台後可點 **Play** 重新開始。下一次匯出請另選新資料夾。若初始化後中途失敗，已經建立的檔案會保留。
 
-預覽卡把四個遊戲檔複製為 `web/Game.*`，一併放入本機組件和啟動程式。啟動程式會明列資料檔，讓舊版清單工具也能載入。請只使用來源可信且有權執行的遊戲。獨立預覽使用 `bridge: false`，要用 AI、卡片存檔、房間或暫停與靜音訊息，請接上 [C# 組件](README.zh-Hant.md)。鍵盤、觸控與聲音請分別測試。這張預覽卡請留在本機。
+預覽卡把四個遊戲檔複製為 `web/Game.*`，一併放入本機組件和啟動程式。啟動程式會明列資料檔。請只使用來源可信且有權執行的遊戲。獨立預覽使用 `bridge: false`，要用 AI、卡片存檔、房間或暫停與靜音訊息，請接上 [C# 組件](README.zh-Hant.md)。鍵盤、觸控與聲音請分別測試。這張預覽卡請留在本機。

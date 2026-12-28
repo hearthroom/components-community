@@ -1,7 +1,7 @@
 import { buildRuntime } from '../build-runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { start } from '../templates/main.mjs';
 
 test('starter resolves separate keys, restores before mounting and preserves the stage on failure', async () => {
@@ -24,7 +24,16 @@ test('starter resolves separate keys, restores before mounting and preserves the
   assert.deepEqual(seen.slice(3), ['full']);
 });
 
-test('the runtime bundle includes the tested Web loader and player adapter', () => {
+const buildInputs = [
+  '../../engine-web/dist/index.mjs',
+  '../../../shared/stage-methods.mjs',
+  '../../../shared/stage-bridge.mjs',
+  '../../../shared/stage-text.mjs',
+  '../../game-barrier/src/return-entry.mjs',
+].map(path => new URL(path, import.meta.url));
+test('the runtime bundle includes the tested Web loader and player adapter', {
+  skip: buildInputs.every(existsSync) ? false : 'the source components used to rebuild the runtime are not in this repository',
+}, () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
   assert.equal(read('../dist/index.mjs'), buildRuntime());
 });

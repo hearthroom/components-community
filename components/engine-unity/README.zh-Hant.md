@@ -14,7 +14,7 @@
 
 ## 安裝
 
-**目前還不能上傳 `.data`，請先完成第 1、2 步。開放上傳後再從第 3 步繼續。**
+**`.data` 檔案可以直接上傳。** 請使用 0.13.53 以上版本的 Hearthroom CLI，完成第 1–4 步並預覽卡片後，再照一般方式推送或上傳。
 
 [templates/Starter](https://github.com/hearthroom/components-community/tree/main/components/engine-unity/templates/Starter) · [C#](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-interactingwithbrowserscripting.html) · [Web](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-templates.html)
 
@@ -60,7 +60,7 @@ node -e "const a=require('./my-game/assets/manifest.json').assets; for(const ext
 
 **4. 預覽卡片**
 
-四個檔案缺任何一個就停下來，檢查通過仍可能漏掉 `.data`。預覽時試玩一輪，確認能存讀檔、退出和重開。
+四個檔案缺任何一個就停下來，確認四個索引都出現在素材清單。預覽時試玩一輪，確認能存讀檔、退出和重開。
 
 ```sh
 hearthroom game check my-game
@@ -120,14 +120,14 @@ bridge.Ask("aiCollect", reply => {
 
 兩人各自選一張符文，雙方都出招後才一起揭曉。潮水剋火焰，火焰剋樹林，樹林剋潮水。範例用 `community/multiplayer-turns` 管理回合。頁面不支援房間時，會直接進入單人練習。
 
-**本機雙人預覽**　先照第 1 步匯出 Starter。從組件原始碼目錄執行下列指令，使用有 `game preview --players` 的 CLI 和支援 SharedWorker 的瀏覽器。這張預覽卡會複製本機的組件程式。啟動設定已寫明原始 `.data` 路徑，素材清單漏列時仍能在本機試玩。匯出檔留在本機即可。
+**本機雙人預覽**　先照第 1 步匯出 Starter。從組件原始碼目錄執行下列指令，使用有 `game preview --players` 的 CLI 和支援 SharedWorker 的瀏覽器。這張預覽卡會複製本機的組件程式。啟動設定已寫明原始 `.data` 路徑。匯出檔留在本機即可。
 
 ```sh
 test ! -e duel &&
 hearthroom game init duel --engine dom &&
 hearthroom component add community/multiplayer-turns@1.0.0 --dir duel &&
-mkdir -p duel/assets/components/community/engine-unity@0.6.0/dist duel/assets/stars &&
-cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.0/dist/ &&
+mkdir -p duel/assets/components/community/engine-unity@0.6.1/dist duel/assets/stars &&
+cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.1/dist/ &&
 cp templates/rooms/rules.json duel/rules.json &&
 cp templates/main.mjs templates/rooms/definition.mjs duel/assets/game/ &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data duel/assets/stars/ &&

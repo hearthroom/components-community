@@ -2,7 +2,7 @@
 
 [繁體中文](IMPORT.zh-Hant.md)
 
-Keep your scenes and controls. This walkthrough makes a **new local preview card** from a Web build. It does not upload the project. You need the component source folder, Unity 6 with Web Build Support, Node.js 22 or newer, and the Hearthroom CLI with `game init`, `media manifest` and `game preview`. Run the commands below from the folder containing this guide. The first initialization may download game-core.
+Keep your scenes and controls. This walkthrough makes a **new local preview card** from a Web build. It does not upload the project. When you upload the Web build later, `.data` files are accepted directly. You need the component source folder, Unity 6 with Web Build Support, Node.js 22 or newer, and Hearthroom CLI 0.13.53 or newer with `game init`, `media manifest` and `game preview`. Run the commands below from the folder containing this guide. The first initialization may download game-core.
 
 ## 1. Check a copy
 
@@ -37,4 +37,4 @@ hearthroom game preview my-preview --serve
 
 Click the canvas and use your original controls. Check your first playable scene and a scene change if your game has one. Close the stage and choose **Play** to start again. For another export, use another new folder. If setup fails after initialization, the partial card stays on disk.
 
-The preview copies only the four player files as `web/Game.*` alongside the local adapter and launcher. It explicitly includes the data file for older manifest scanners. Use only trusted builds you have permission to run. The standalone launcher sets `bridge: false`. AI, card saves, rooms and pause/mute messages require the [C# integration](README.md). Test keyboard, touch and audio separately. Keep this preview local.
+The preview copies only the four player files as `web/Game.*` alongside the local adapter and launcher. The launcher names the data file explicitly. Use only trusted builds you have permission to run. The standalone launcher sets `bridge: false`. AI, card saves, rooms and pause/mute messages require the [C# integration](README.md). Test keyboard, touch and audio separately. Keep this preview local.
