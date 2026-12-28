@@ -259,6 +259,16 @@ slot_busy (a step still settling), slots_full, slot_unreadable, slot_conflict,
 save_over_budget or invalid_plan. Events: slots:change after each change;
 save:usage { key, bytes, percent } when the autosave passes 80% of the room it
 has. game-turn-ux renderSlots draws the player-facing panel.
+- Several pages of one card: each reads the store once, as it opens. When the stage compares versions
+  (sdk.capabilities().saveGuard), taking a free slot, saveAs over another one and remove() name the
+  version this page read. A slot another page took first is left alone and the game takes the next free
+  one; saveAs and remove reject with slot_conflict, after which slots.list() shows what is stored now,
+  so show it and ask again. Without saveGuard these three go by what the page read when it opened, and
+  may replace or delete what another page saved since: do not tell the player otherwise.
+- A first save that fails takes no slot: the next save looks for a free one again. Without saveGuard, one
+  that arrived after all leaves its slot behind as an older save of the same chat.
+- Known limitation: the playing game's own later saves carry no version. Two pages playing the same
+  chat, or a slot deleted elsewhere and taken by another chat, can still replace one another.
 - Room comes from sdk.save.limits() ({ maxKeys, maxValueBytes, maxTotalBytes }):
   a slot may hold up to maxValueBytes, less whatever every other key of the
   card already stores of maxTotalBytes (the card's own keys count too). Without

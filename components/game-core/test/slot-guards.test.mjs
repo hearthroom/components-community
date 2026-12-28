@@ -1,27 +1,28 @@
 // Two pages open on the same card, interleaved: a first save that fails must not leave its slot
 // claimed, and deleting a slot must not delete a save another page made after this page read it.
-// These reproduce the two holes on 1.9.16 / 1.9.17 (main); they stay red until the repair is decided.
+// Where the page cannot see the other's write (it reads the store once, as it opens), only a stage that
+// compares versions (saveGuard) can tell it: those cases run with `guard`.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSlotSaves } from '../src/slot-save.mjs';
-import { offline, platform, rows, step } from './support/tabs.mjs';
+import { codeOf, offline, platform, rows, step } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 
 /** Two pages on one card: separate page snapshots and conversations over one shared store. */
 function twoPages() {
   const first = platform();
-  const second = platform({ disk: first.disk, id: 'other' });
+  const second = platform({ disk: first.disk, revs: first.revs, id: 'other' });
   return { first, second };
 }
 
 const storedKeys = (p) => p.keys().filter((key) => key !== 'hg-live');
 const savedValues = (p) => storedKeys(p).map((key) => p.saved(key)).sort((a, b) => a - b);
 
-test('a first save refused after it arrived still claims the slot: another page takes it and this page cannot save again', async () => {
+test('a first save refused after it arrived lets the slot go: another page may take it and this page saves elsewhere', async () => {
   const { first, second } = twoPages();
-  const firstTab = first.open();
-  const secondTab = second.open();
+  const firstTab = first.open({ guard: false });
+  const secondTab = second.open({ guard: false });
   const a = await first.play(firstTab);
   const b = await second.play(secondTab);
   a.save.startNew();
@@ -46,14 +47,14 @@ test('a first save refused after it arrived still claims the slot: another page 
   assert.equal(saved.ok, true, `this page's next save was refused (${JSON.stringify(saved)}); the other page's save is ${second.saved('hg-s0')}`);
   assert.equal(second.saved('hg-s0'), 6, 'the other page\'s save stays in its slot');
   assert.deepEqual(savedValues(first), [3, 6], 'both games are stored');
-  assert.equal((await first.play(first.open())).state.value, 3, 'reloading this chat gets its progress back');
-  assert.equal((await second.play(second.open())).state.value, 6, 'reloading the other chat gets its progress back');
+  assert.equal((await first.play(first.open({ guard: false }))).state.value, 3, 'reloading this chat gets its progress back');
+  assert.equal((await second.play(second.open({ guard: false }))).state.value, 6, 'reloading the other chat gets its progress back');
 });
 
-test('a first save refused before it arrived claims the slot anyway: the next save overwrites the page that took it', async () => {
+test('a first save refused before it arrived lets the slot go: the next save leaves the page that took it alone', async () => {
   const { first, second } = twoPages();
-  const firstTab = first.open();
-  const secondTab = second.open();
+  const firstTab = first.open({ guard: true });
+  const secondTab = second.open({ guard: true });
   const a = await first.play(firstTab);
   const b = await second.play(secondTab);
   a.save.startNew();
@@ -71,11 +72,11 @@ test('a first save refused before it arrived claims the slot anyway: the next sa
   assert.equal((await a.save.checkpoint()).ok, true);
   assert.equal(second.saved('hg-s0'), 6, 'the other page\'s newer save stays in hg-s0');
   assert.deepEqual(savedValues(first), [3, 6], 'this page writes to a free slot of its own');
-  assert.equal((await second.play(second.open())).state.value, 6, 'reloading the other chat keeps its progress');
-  assert.equal((await first.play(first.open())).state.value, 3, 'reloading this chat finds its own progress');
+  assert.equal((await second.play(second.open({ guard: true }))).state.value, 6, 'reloading the other chat keeps its progress');
+  assert.equal((await first.play(first.open({ guard: true }))).state.value, 3, 'reloading this chat finds its own progress');
 });
 
-test('slot-save: after a first write fails, the page still tries the same slot and meets slot_conflict', async () => {
+test('slot-save: after a first write fails, the next one looks for a free slot again', async () => {
   const stored = new Map();
   let refuse = null;
   const save = {
@@ -108,21 +109,21 @@ test('slot-save: after a first write fails, the page still tries the same slot a
 test('deleting a slot another page saved again after the read does not delete the newer save', async () => {
   const { first, second } = twoPages();
   // Page B plays in another conversation and saves two turns into hg-s0.
-  const secondTab = second.open();
+  const secondTab = second.open({ guard: true });
   const b = await second.play(secondTab);
   b.save.startNew();
   assert.deepEqual(rows(await b.turn.run(step)), applied);
   assert.equal((await b.save.checkpoint()).ok, true);
   assert.equal(second.saved('hg-s0'), 3);
   // Page A opens now (its snapshot of hg-s0 is the value at 3) and asks to delete hg-s0.
-  const reader = first.open();
+  const reader = first.open({ guard: true });
   const a = await first.play(reader);
   let reachedDelete;
   const atDelete = new Promise((resolve) => { reachedDelete = resolve; });
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   const remove = reader.sdk.save.remove;
-  reader.sdk.save.remove = async (key) => { reachedDelete(); await held; return remove(key); };
+  reader.sdk.save.remove = async (...args) => { reachedDelete(); await held; return remove(...args); };
   const removing = a.slots.remove('hg-s0');
   await atDelete;
   // While the delete is in flight, page B saves newer progress (value 6) into the same slot.
@@ -133,5 +134,90 @@ test('deleting a slot another page saved again after the read does not delete th
   const outcome = await removing.then(() => 'removed', (error) => error.code);
   assert.notEqual(outcome, 'removed', 'the slot saved again after the read was removed');
   assert.equal(second.saved('hg-s0'), 6, 'the newer save is still stored');
-  assert.equal((await second.play(second.open())).state.value, 6, 'reloading the other chat gets the newer progress back');
+  assert.equal((await second.play(second.open({ guard: true }))).state.value, 6, 'reloading the other chat gets the newer progress back');
+});
+
+/** A page that has played one turn and saved it, on a stage that compares versions. */
+async function saved(p) {
+  const tab = p.open({ guard: true });
+  const game = await p.play(tab);
+  game.save.startNew();
+  await game.turn.run(step);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  return { tab, game };
+}
+
+test('two pages taking their first slot at the same time get one each', async () => {
+  const { first, second } = twoPages();
+  const tabs = [first.open({ guard: true }), second.open({ guard: true })];
+  const games = [await first.play(tabs[0]), await second.play(tabs[1])];
+  for (const [i, tab] of tabs.entries()) { games[i].save.startNew(); tab.travel = 20; }
+  await Promise.all(games.map((game) => game.turn.run(step)));
+  await games[1].turn.run(step);
+  assert.deepEqual((await Promise.all(games.map((game) => game.save.checkpoint()))).map((r) => r.ok), [true, true]);
+  assert.deepEqual(savedValues(first), [3, 6]);
+  assert.equal((await first.play(first.open())).state.value, 3);
+  assert.equal((await second.play(second.open())).state.value, 6);
+});
+
+test('a first save that arrived without its answer is written on, not saved twice', async () => {
+  const { first } = twoPages();
+  const tab = first.open({ guard: true });
+  const game = await first.play(tab);
+  game.save.startNew();
+  tab.lose = (key) => key === 'hg-s0';
+  await game.turn.run(step);
+  await game.save.checkpoint();
+  tab.lose = null;
+  assert.equal((await game.save.checkpoint()).ok, true);
+  assert.deepEqual(storedKeys(first), ['hg-s0']);
+  assert.equal((await first.play(first.open())).state.value, 3);
+});
+
+test('deleting a slot nobody touched since goes through; one deleted elsewhere is gone all the same', async () => {
+  const { first, second } = twoPages();
+  await saved(second);
+  const one = await first.play(first.open({ guard: true })), two = await first.play(first.open({ guard: true }));
+  await one.slots.remove('hg-s0');
+  assert.deepEqual(storedKeys(first), []);
+  await two.slots.remove('hg-s0');
+  assert.deepEqual(two.slots.list(), []);
+});
+
+test('after a refused delete the list shows the newer save, and deleting that one works', async () => {
+  const { first, second } = twoPages();
+  const other = await saved(second);
+  const reader = await first.play(first.open({ guard: true }));
+  await other.game.turn.run(step);
+  await other.game.save.checkpoint();
+  assert.equal(await codeOf(reader.slots.remove('hg-s0')), 'slot_conflict');
+  assert.equal(second.saved('hg-s0'), 6);
+  await reader.slots.remove('hg-s0');
+  assert.deepEqual(storedKeys(first), []);
+});
+
+test('saving over another slot is refused when that slot was saved again since it was shown', async () => {
+  const { first, second } = twoPages();
+  const other = await saved(second);
+  const mine = await saved(first);
+  await other.game.turn.run(step);
+  await other.game.save.checkpoint();
+  assert.equal(second.saved('hg-s0'), 6);
+  assert.equal(await codeOf(mine.game.slots.saveAs('hg-s0', { overwrite: true })), 'slot_conflict');
+  assert.equal(second.saved('hg-s0'), 6);
+  await mine.game.slots.saveAs('hg-s0', { overwrite: true });
+  assert.equal(second.saved('hg-s0'), 3, 'chosen again, now that the list shows the newer save');
+});
+
+test('a stage that stops comparing versions is used as one that never did', async () => {
+  const { first, second } = twoPages();
+  await saved(second);
+  const tab = first.open({ guard: true });
+  const game = await first.play(tab);
+  tab.noGuard = true;
+  game.save.startNew();
+  await game.turn.run(step);
+  assert.equal((await game.save.checkpoint()).ok, true);
+  await game.slots.remove('hg-s0');
+  assert.deepEqual(storedKeys(first), ['hg-s1']);
 });

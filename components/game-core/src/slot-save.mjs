@@ -5,7 +5,7 @@
 // Every write sends the whole slot. The stage call starts synchronously (encoding is sync),
 // so the page-hide save is on its way before the page freezes.
 import { expandValue, readHeader } from './slot-codec.mjs';
-import { createSlotStore } from './slot-store.mjs';
+import { SLOT_KEYS, createSlotStore } from './slot-store.mjs';
 import { LIVE_KEY, createLiveRecord, fingerprint } from './live-record.mjs';
 import { canonical, clone } from './state.mjs';
 import { CHANNEL_MARK } from './channel.mjs';
@@ -15,10 +15,12 @@ const PENDING = 'hg-pending';
 const CHUNK = /^hg-[0-5]$/;
 const PARKED = ['hg-pending-1', 'hg-pending-2'];
 
-export function createSlotSaves(save, { game, onWrite, name, limits, max, storage } = {}) {
+export function createSlotSaves(save, { game, onWrite, name, limits, max, storage, guard } = {}) {
   const live = createLiveRecord(save, { game, limits, storage, continues: (conversation, row) => continuesSlot(slotKeyOf(conversation), row) });
-  const store = createSlotStore(save, { game, limits, max, print: fingerprint, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
+  const store = createSlotStore(save, { game, limits, max, guard, print: fingerprint, spare: { key: LIVE_KEY, free: live.ours, giveWay: live.giveWay } });
   // { key: stage key or null until the first write, keys: Map of logical key → value, conversation,
+  //   claim: the key of a first write none of which has arrived yet ({ left: how many are on their way }),
+  //   lost: a key whose first write failed, which may hold it all the same,
   //   recorded: the turn that only the live record holds, settled: the number of its outcome, if it has one }
   let active = null;
   let outcomes = 0;
@@ -142,7 +144,7 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
 
   // Build the checkpoint in isolation. Neither a refused write nor a rate-limit
   // retry may expose an index whose chunks have not reached the store yet.
-  function persist(owner, key, value, { made = 0, parts } = {}) {
+  function persist(owner, key, value, { made = 0, parts, tries = 0 } = {}) {
     const slot = parts ? { ...owner, keys: new Map(owner.keys) } : owner;
     const pending = owner.keys.get(PENDING);
     if (parts) {
@@ -169,14 +171,18 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     // A write that finds no slot fails below, without costing the record its place.
     if (live.ours() && (slot.key || store.freeKey()) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
-      return live.giveWay().then(() => persist(owner, key, value, { made, parts }));
+      return live.giveWay().then(() => persist(owner, key, value, { made, parts, tries }));
     }
     let started;
+    let claim;
     try {
       const target = slot.key ?? store.freeKey();
       if (!target) throw Object.assign(new Error('No free save slot'), { code: 'slots_full' });
       started = store.write(target, header(slot), body(slot));
+      if (!slot.key) slot.claim = { left: 0 };
       slot.key = target;
+      claim = slot.claim;
+      if (claim) claim.left += 1;
       // The next live call must recognize both possible outcomes of the
       // first write before its receipt publishes the logical checkpoint.
       if (parts) owner.writingKey = target;
@@ -185,6 +191,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       return Promise.reject(error);
     }
     const stored = started.then((written) => {
+      if (claim && owner.claim === claim) delete owner.claim;
+      delete owner.lost;
       if (parts) {
         // A later call may already have a new record or journal. Only publish
         // the fields of this checkpoint, never the entire old copy.
@@ -203,7 +211,19 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       }
       onWrite?.(written);
       void live.drop(slot.conversation, done);
-    }, (error) => { if (parts) delete owner.writingKey; undo(); throw error; });
+    }, (error) => {
+      if (parts) delete owner.writingKey;
+      undo();
+      if (claim) {
+        claim.left -= 1;
+        owner.lost = slot.key;
+        // Nothing of this game is there: another page may take the key, so the next write looks for one again.
+        if (!claim.left && owner.claim === claim) { owner.key = null; delete owner.claim; }
+        // Another page took it first; this page now reads what is stored and finds the next one.
+        if (error?.code === 'slot_conflict' && tries < SLOT_KEYS.length) return persist(owner, key, value, { made, parts, tries: tries + 1 });
+      }
+      throw error;
+    });
     queue = stored.catch(() => {});
     return stored;
   }
@@ -246,7 +266,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     const before = live.rows()[slot.conversation];
     const { key } = task.inFlight;
     lastRecorded = key;
-    const other = target ? store.mayHold(target) : [];
+    const held = target ?? slot.lost;
+    const other = held ? store.mayHold(held) : [];
     const row = { page, on, ...(other.length ? { before: other } : {}), task: clone(task), channel: slot.keys.get(CHANNEL_MARK) ?? null, at: Date.now() };
     const kept = live.keep(slot.conversation, row);
     const stored = live.put(slot.conversation, row);

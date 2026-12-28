@@ -26,10 +26,10 @@ export function browser() {
 }
 
 /** own: keys the card uses for itself. total: a byte limit over the whole store. */
-export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque' } = {}) {
+export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque', revs = new Map() } = {}) {
   for (let i = 0; i < own; i++) disk.set(`own-${i}`, 'x');
   const p = {
-    disk, sends: 0, last: null, ops: new Map(), closed: new Set(),
+    disk, revs, sends: 0, last: null, ops: new Map(), closed: new Set(),
     transcript: { id, messages: [], contexts: [], revision: '1' },
     keys: () => [...disk.keys()].filter((key) => key.startsWith('hg')).sort(),
     free: () => total - [...disk.values()].reduce((sum, value) => sum + bytes(value), 0),
@@ -91,6 +91,8 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
         if (isNew && !tab.hang) p.last.settle(3);
         return p.last.done;
       };
+      // HG_GUARD=1 plays every test on a platform whose saves carry versions.
+      if (options.guard ?? process.env.HG_GUARD) guardSaves(p, tab, snapshot);
       if (options.wrap) tab.sdk = options.wrap(f.sdk);
       return tab;
     },
@@ -123,7 +125,8 @@ export function platform({ own = 0, total = null, disk = new Map(), id = 'opaque
     },
   };
   function call(f, vars, opts) {
-    const op = { vars: structuredClone(vars), opts: structuredClone(opts), callId: f.admit(vars), settled: false };
+    // A browser, unlike Node, refuses to clone the signal.
+    const op = { vars: structuredClone(vars), opts: structuredClone({ ...opts, signal: undefined }), callId: f.admit(vars), settled: false };
     op.done = new Promise((resolve) => {
       op.settle = (by, answer = {}) => {
         op.settled = true;
@@ -169,3 +172,84 @@ export const offline = () => refused('NETWORK', 'down');
 export const storeError = (code, message) => refused(code, message);
 /** The page dies: nothing it writes from here on arrives. */
 export const die = (tab) => { tab.fail = offline; };
+
+/** Saves that carry a version (saveGuard), as the stage's SDK and host do them (moonstage
+ * sandbox/sdk/save-versions, host/versioned-saves): the new value and version show at once and go back
+ * when nothing was stored; writes go one at a time, one that builds on a failed write fails with it; a
+ * write is refused with OUTDATED when the store has another version, and every key the page is not
+ * writing then reads as the store has it. A write that names no version leaves save.version() alone.
+ * tab.lose(key): the write arrived, its answer did not. tab.noGuard: the platform stopped comparing. */
+function guardSaves(p, tab, snapshot) {
+  const { sdk } = tab, { save } = sdk, { set, remove } = save;
+  // A test may change the disk by hand: what it put there is a version of its own.
+  const at = p.versioned ??= new Map();
+  const rev = (key) => {
+    if (!p.disk.has(key)) { p.revs.delete(key); at.delete(key); return null; }
+    if (!p.revs.has(key) || (at.has(key) && at.get(key) !== p.disk.get(key))) p.revs.set(key, `disk-${Math.random().toString(36).slice(2, 8)}`);
+    at.set(key, p.disk.get(key));
+    return p.revs.get(key);
+  };
+  const known = new Map([...p.disk.keys()].map((key) => [key, rev(key)])), stored = new Map(), pending = new Map(), failed = new Map(), own = new Map();
+  let n = 0, waiting = 0, tail = Promise.resolve();
+  const next = () => `${tab.name ?? 'page'}-${Math.random().toString(36).slice(2, 8)}-${++n}`;
+  const cell = (key) => (snapshot.has(key) ? { value: snapshot.get(key), version: known.get(key) } : null);
+  const show = (key, now) => { if (now) { snapshot.set(key, structuredClone(now.value)); known.set(key, now.version); } else { snapshot.delete(key); known.delete(key); } };
+  tab.guarded = 0; tab.overlapped = 0;
+  const { capabilities } = sdk;
+  sdk.capabilities = () => ({ ...capabilities(), saveGuard: true });
+  save.version = (key) => known.get(key) ?? null;
+  const send = async (key, now, wanted) => {
+    if (failed.has(wanted)) throw failed.get(wanted);
+    if (tab.noGuard) throw refused('NOT_SUPPORTED', 'no versions');
+    const error = tab.fail?.(key);
+    if (error) throw error;
+    if (tab.travel) await sleep(tab.travel);
+    const lost = tab.travel ? tab.fail?.(key) : null;
+    if (lost) throw lost;
+    const there = rev(key);
+    // An earlier try of this very save that arrived late is this page's own.
+    const late = now && there !== wanted && own.has(there) && own.get(there) === `${key} ${wanted}`;
+    if (there !== wanted && !late) throw refused('OUTDATED', 'This save was written elsewhere since');
+    if (now && !p.disk.has(key) && p.disk.size >= 10) throw refused('INVALID_ARGS', 'saves are full: 10 keys or 1 MB in total');
+    if (now) { p.disk.set(key, structuredClone(now.value)); p.revs.set(key, now.version); at.set(key, p.disk.get(key)); } else { p.disk.delete(key); p.revs.delete(key); }
+    if (tab.lose?.(key)) throw offline();
+  };
+  const checked = async (key, now, wanted) => {
+    tab.guarded++;
+    if (pending.get(key)) tab.overlapped++; else stored.set(key, cell(key));
+    pending.set(key, (pending.get(key) ?? 0) + 1);
+    if (now) { show(key, now); own.set(now.version, `${key} ${wanted}`); }
+    // At once when nothing is on its way: a page opened next finds it (the host waits for it).
+    const job = waiting++ ? tail.then(() => send(key, now, wanted)) : send(key, now, wanted);
+    tail = job.catch(() => {}).finally(() => { waiting--; });
+    let error = null;
+    try { await job; } catch (caught) { error = caught; }
+    const left = pending.get(key) - 1;
+    if (left) pending.set(key, left); else pending.delete(key);
+    if (!error) {
+      stored.set(key, now);
+      if (!now && !left) show(key, null);
+      return;
+    }
+    if (now) failed.set(now.version, error);
+    if (error.code === 'OUTDATED') {
+      for (const k of new Set([...snapshot.keys(), ...p.disk.keys()])) {
+        if (!pending.has(k)) show(k, p.disk.has(k) ? { value: p.disk.get(k), version: rev(k) } : null);
+      }
+    } else if (!left) show(key, stored.get(key));
+    throw error;
+  };
+  const condition = (options) => (options && typeof options === 'object' && 'ifVersion' in options ? options : null);
+  // As quick as without versions: the same number of turns of the event loop.
+  save.set = (key, value, options) => {
+    const on = condition(options);
+    if (on) return checked(key, { value, version: next() }, on.ifVersion);
+    return set(key, value);
+  };
+  save.remove = async (key, options) => {
+    const on = condition(options);
+    if (on) return checked(key, null, on.ifVersion);
+    await remove(key);
+    p.revs.delete(key); known.delete(key);
+  };
+}
