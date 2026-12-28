@@ -948,6 +948,49 @@
       "dir": "components/rpg-sheet-kit"
     },
     {
+      "id": "community/same-name-characters",
+      "version": "1.0.0",
+      "kind": "library",
+      "engine": "none",
+      "title": {
+        "en": "Same-name characters",
+        "ja": "同名キャラの区別",
+        "ko": "동명 캐릭터 구분",
+        "zh-Hans": "同名角色分辨",
+        "zh-Hant": "同名角色分辨"
+      },
+      "summary": {
+        "en": "When characters in one card share a name, load only the lorebook entry of the one the player means.",
+        "ja": "同じ名前のキャラクターが複数いるとき、プレイヤーが指しているほうのロアブック項目だけを読み込みます。",
+        "ko": "이름이 같은 캐릭터가 여럿일 때, 플레이어가 말한 쪽의 로어북 항목만 불러와요.",
+        "zh-Hans": "一张卡里有同名角色时，只加载玩家说的那一位的世界书条目。",
+        "zh-Hant": "一張卡裡有同名角色時，只載入玩家說的那一位的世界書條目。"
+      },
+      "keywords": [
+        "lorebook",
+        "world info",
+        "same name",
+        "crossover",
+        "multiverse",
+        "relationship",
+        "keyword",
+        "世界書",
+        "世界书",
+        "同名",
+        "關係網",
+        "关系网",
+        "多作品",
+        "跨界",
+        "ロアブック",
+        "同名キャラ",
+        "로어북",
+        "동명이인"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/same-name-characters"
+    },
+    {
       "id": "community/sfx-synth",
       "version": "1.0.4",
       "kind": "library",

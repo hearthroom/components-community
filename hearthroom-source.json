@@ -43,6 +43,7 @@
     "components/multiplayer-turns",
     "components/particle-fx",
     "components/rpg-sheet-kit",
+    "components/same-name-characters",
     "components/sfx-synth",
     "components/template-harbor",
     "components/three-assets",

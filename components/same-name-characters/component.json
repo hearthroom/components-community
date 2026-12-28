@@ -1,0 +1,72 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "Pikapikapi"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 12882,
+      "sha256": "938783e7d2f3bcc001089ab69a3836390d1efce0f89f8526714a44c8fddf722a",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/same-name-characters",
+  "keywords": [
+    "lorebook",
+    "world info",
+    "same name",
+    "crossover",
+    "multiverse",
+    "relationship",
+    "keyword",
+    "世界書",
+    "世界书",
+    "同名",
+    "關係網",
+    "关系网",
+    "多作品",
+    "跨界",
+    "ロアブック",
+    "同名キャラ",
+    "로어북",
+    "동명이인"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "When characters in one card share a name, load only the lorebook entry of the one the player means.",
+    "ja": "同じ名前のキャラクターが複数いるとき、プレイヤーが指しているほうのロアブック項目だけを読み込みます。",
+    "ko": "이름이 같은 캐릭터가 여럿일 때, 플레이어가 말한 쪽의 로어북 항목만 불러와요.",
+    "zh-Hans": "一张卡里有同名角色时，只加载玩家说的那一位的世界书条目。",
+    "zh-Hant": "一張卡裡有同名角色時，只載入玩家說的那一位的世界書條目。"
+  },
+  "title": {
+    "zh-Hant": "同名角色分辨",
+    "zh-Hans": "同名角色分辨",
+    "en": "Same-name characters",
+    "ja": "同名キャラの区別",
+    "ko": "동명 캐릭터 구분"
+  },
+  "version": "1.0.0"
+}
