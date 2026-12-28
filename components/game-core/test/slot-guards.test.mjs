@@ -221,3 +221,72 @@ test('a stage that stops comparing versions is used as one that never did', asyn
   await game.slots.remove('hg-s0');
   assert.deepEqual(storedKeys(first), ['hg-s1']);
 });
+
+test('several writes on their way to a slot another page took all go to the next one, the last of them last', async () => {
+  const { first, second } = twoPages();
+  const tab = first.open({ guard: true });
+  await saved(second);
+  tab.travel = 10;
+  const meta = (turn) => ({ version: 1, entries: [{ slot: 'x', keys: ['hg-0'], conversation: 'c1', turn }] });
+  const a = createSlotSaves(tab.sdk.save, { game: 'wolf', guard: () => true });
+  a.bind('c1');
+  const writes = [a.save.set('hg-meta', meta(1)), a.save.set('hg-mark', 'x'), a.save.set('hg-meta', meta(2))];
+  assert.deepEqual((await Promise.allSettled(writes)).map((r) => r.reason?.code ?? 'stored'), ['stored', 'stored', 'stored']);
+  assert.equal(a.active().key, 'hg-s1');
+  const reader = createSlotSaves(first.open().sdk.save, { game: 'wolf' });
+  reader.bind('c1');
+  assert.deepEqual([reader.save.get('hg-meta').entries[0].turn, reader.save.get('hg-mark')], [2, 'x']);
+  assert.equal(second.saved('hg-s0'), 3);
+});
+
+// What a stage that does not compare versions still allows. The live site is one until
+// CARD_SAVE_VERSIONS is on there; these change only with the stage.
+test('known limitation, without saveGuard: a first save takes over a slot another page took since this one opened', async () => {
+  const { first, second } = twoPages();
+  const a = await first.play(first.open({ guard: false }));
+  a.save.startNew();
+  const b = await second.play(second.open({ guard: false }));
+  b.save.startNew();
+  await b.turn.run(step);
+  await b.save.checkpoint();
+  assert.equal(second.saved('hg-s0'), 3);
+  await a.turn.run(step);
+  await a.turn.run(step);
+  assert.equal((await a.save.checkpoint()).ok, true);
+  assert.equal(first.saved('hg-s0'), 6, 'written over the other page\'s game');
+  assert.equal((await second.play(second.open({ guard: false }))).state.value, 0, 'which is gone');
+});
+
+test('known limitation, without saveGuard: remove deletes what another page saved since this one opened', async () => {
+  const { first, second } = twoPages();
+  const b = await second.play(second.open({ guard: false }));
+  b.save.startNew();
+  await b.turn.run(step);
+  await b.save.checkpoint();
+  const a = await first.play(first.open({ guard: false }));
+  await b.turn.run(step);
+  await b.save.checkpoint();
+  assert.equal(second.saved('hg-s0'), 6);
+  await a.slots.remove('hg-s0');
+  assert.deepEqual(storedKeys(first), []);
+});
+
+test('without saveGuard: the slot a first save left behind can be deleted, here and after reopening', async () => {
+  for (const reopen of [false, true]) {
+    const p = platform();
+    const tab = p.open({ guard: false });
+    let game = await p.play(tab);
+    game.save.startNew();
+    const { set } = tab.sdk.save;
+    let refused = false;
+    tab.sdk.save.set = async (key, ...rest) => { await set(key, ...rest); if (!refused && key === 'hg-s0') { refused = true; throw offline(); } };
+    await game.turn.run(step);
+    assert.equal((await game.save.checkpoint()).ok, false);
+    assert.equal((await game.save.checkpoint()).ok, true);
+    if (reopen) game = await p.play(p.open({ guard: false }));
+    assert.equal(game.state.value, 3);
+    assert.deepEqual(game.slots.list().map((row) => [row.key, row.current]), [['hg-s0', false], ['hg-s1', true]]);
+    await game.slots.remove('hg-s0');
+    assert.deepEqual(storedKeys(p), ['hg-s1']);
+  }
+});

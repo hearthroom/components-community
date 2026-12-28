@@ -217,10 +217,12 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
       if (claim) {
         claim.left -= 1;
         owner.lost = slot.key;
-        // Nothing of this game is there: another page may take the key, so the next write looks for one again.
-        if (!claim.left && owner.claim === claim) { owner.key = null; delete owner.claim; }
-        // Another page took it first; this page now reads what is stored and finds the next one.
-        if (error?.code === 'slot_conflict' && tries < SLOT_KEYS.length) return persist(owner, key, value, { made, parts, tries: tries + 1 });
+        // Nothing of this game is there: another page may take the key, so the next write looks for one
+        // again. One refused because another page took it first says so for those behind it too.
+        const taken = error?.code === 'slot_conflict';
+        if ((taken || !claim.left) && owner.claim === claim) { owner.key = null; delete owner.claim; }
+        // This page now reads what is stored there and finds the next free one.
+        if (taken && tries < SLOT_KEYS.length) return persist(owner, key, value, { made, parts, tries: tries + 1 });
       }
       throw error;
     });
