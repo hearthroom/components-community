@@ -145,6 +145,8 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
   // Build the checkpoint in isolation. Neither a refused write nor a rate-limit
   // retry may expose an index whose chunks have not reached the store yet.
   function persist(owner, key, value, { made = 0, parts, tries = 0 } = {}) {
+    // The first checkpoint is on its way: which slot the game has, and what is in it, is known after it.
+    if (!owner.key && owner.writingKey) return queue.then(() => persist(owner, key, value, { made, parts, tries }));
     const slot = parts ? { ...owner, keys: new Map(owner.keys) } : owner;
     const pending = owner.keys.get(PENDING);
     if (parts) {
@@ -169,14 +171,14 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     };
     if (value === GONE) slot.keys.delete(key); else slot.keys.set(key, value);
     // A write that finds no slot fails below, without costing the record its place.
-    if (live.ours() && (slot.key || store.freeKey()) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
+    if (live.ours() && (slot.key || store.freeKey(slot.conversation)) && store.measure(header(slot), body(slot)) > store.roomNow(slot.key)) {
       undo();
       return live.giveWay().then(() => persist(owner, key, value, { made, parts, tries }));
     }
     let started;
     let claim;
     try {
-      const target = slot.key ?? store.freeKey();
+      const target = slot.key ?? store.freeKey(slot.conversation);
       if (!target) throw Object.assign(new Error('No free save slot'), { code: 'slots_full' });
       started = store.write(target, header(slot), body(slot));
       if (!slot.key) slot.claim = { left: 0 };

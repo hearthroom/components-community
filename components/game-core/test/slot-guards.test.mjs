@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSlotSaves } from '../src/slot-save.mjs';
-import { codeOf, offline, platform, rows, step } from './support/tabs.mjs';
+import { decodeSlot } from '../src/slot-codec.mjs';
+import { codeOf, offline, platform, rows, sleep, step } from './support/tabs.mjs';
 
 const applied = [['applied', null, 2]];
 
@@ -288,5 +289,63 @@ test('without saveGuard: the slot a first save left behind can be deleted, here 
     assert.deepEqual(game.slots.list().map((row) => [row.key, row.current]), [['hg-s0', false], ['hg-s1', true]]);
     await game.slots.remove('hg-s0');
     assert.deepEqual(storedKeys(p), ['hg-s1']);
+  }
+});
+
+for (const guard of [true, false]) {
+  test(`a first save that arrived without its answer is not written over by the chat opened next (saveGuard: ${guard})`, async () => {
+    const p = platform({ id: 'chat-1' });
+    const tab = p.open({ guard });
+    let lose = true;
+    if (guard) tab.lose = (key) => lose && key === 'hg-s0';
+    else {
+      // The page goes back to what it had, an empty key; the store keeps the save.
+      const { get, keys, set } = tab.sdk.save;
+      const unseen = new Set();
+      Object.assign(tab.sdk.save, {
+        get: (key) => (unseen.has(key) ? undefined : get(key)),
+        keys: () => keys().filter((key) => !unseen.has(key)),
+        set: async (key, ...rest) => {
+          unseen.delete(key);
+          await set(key, ...rest);
+          if (lose && key === 'hg-s0') { unseen.add(key); throw offline(); }
+        },
+      });
+    }
+    const game = await p.play(tab);
+    game.save.startNew();
+    game.dispatch('move', { by: 66 });
+    assert.equal((await game.save.checkpoint()).ok, false);
+    lose = false;
+    const first = { ...p.transcript };
+    Object.assign(p.transcript, { id: 'chat-2', messages: [], contexts: [], revision: '1' });
+    tab.f.emit('conversation:switch', { conversationId: 'chat-2' });
+    await sleep(200);
+    game.save.startNew();
+    game.dispatch('move', { by: 99 });
+    assert.equal((await game.save.checkpoint()).ok, true);
+    assert.deepEqual([p.saved('hg-s0'), p.saved('hg-s1')], [66, 99]);
+    Object.assign(p.transcript, first);
+    assert.equal((await p.play(p.open({ guard }))).state.value, 66, 'the chat before still has its game');
+  });
+}
+
+test('slot-save: a write behind the first checkpoint waits for it and goes to the same slot, with the checkpoint in it', async () => {
+  for (const lost of [false, true]) {
+    const p = platform();
+    const tab = p.open({ guard: true });
+    tab.travel = 30;
+    const slots = createSlotSaves(tab.sdk.save, { game: 'conformance', guard: () => true });
+    slots.bind('c1');
+    if (lost) tab.fail = () => { tab.fail = null; return offline(); };
+    const checkpoint = slots.save.set('hg-meta', { entries: [{ slot: 'a', keys: ['hg-0'] }] },
+      { parts: { chunks: [['hg-0', '{"machine":{"g":1}}']], covered: () => false } });
+    const mark = slots.save.set('hg-channel', { token: 'tok-1' });
+    assert.equal(await codeOf(checkpoint), lost ? 'NETWORK' : null);
+    await mark;
+    assert.deepEqual(storedKeys(p), ['hg-s0']);
+    const { keys, records } = decodeSlot(p.disk.get('hg-s0')).body;
+    assert.deepEqual(keys['hg-channel'], { token: 'tok-1' });
+    assert.deepEqual(records, lost ? {} : { a: { machine: { g: 1 } } });
   }
 });

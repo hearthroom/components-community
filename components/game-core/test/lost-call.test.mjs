@@ -773,6 +773,8 @@ test('another device plays on in a chat this page has just opened after another 
   const phone = await p.play(p.open());
   phone.save.startNew();
   void game.save.checkpoint();
+  // Once the first is being written, or the two would be one write from before the phone's.
+  await sleep(10);
   const second = game.save.checkpoint();
   await phone.turn.run(step);
   await phone.save.checkpoint();

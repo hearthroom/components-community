@@ -266,7 +266,8 @@ has. game-turn-ux renderSlots draws the player-facing panel.
   so show it and ask again. Without saveGuard these three go by what the page read when it opened, and
   may replace or delete what another page saved since: do not tell the player otherwise.
 - A first save that fails takes no slot: the next save looks for a free one again. Without saveGuard, one
-  that arrived after all leaves its slot behind as an older save of the same chat.
+  that arrived after all leaves its slot behind as an older save of the same chat. A chat opened next
+  on the same page takes another slot, unless that one is the last.
 - Known limitation: the playing game's own later saves carry no version. Two pages playing the same
   chat, or a slot deleted elsewhere and taken by another chat, can still replace one another.
 - Room comes from sdk.save.limits() ({ maxKeys, maxValueBytes, maxTotalBytes }):

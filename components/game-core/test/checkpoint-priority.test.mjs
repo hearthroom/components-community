@@ -185,6 +185,6 @@ test('a tiny flat quota does not restart a partially written checkpoint forever'
   await advance();
   assert.deepEqual(f.writes, ['hg-0']);
   await advance(61000);
-  assert.deepEqual(f.writes, ['hg-0', 'hg-meta']);
   assert.ok((await first).ok);
+  assert.deepEqual(f.writes, ['hg-0', 'hg-meta']);
 });

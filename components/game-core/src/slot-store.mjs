@@ -27,6 +27,8 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
   // may hold now, oldest first: the last value known to be stored (null: none), then each sent since.
   const sent = new Map();
   const MAX_SENT = 16;
+  // Keys read as empty whose first write failed, which may hold it all the same → its conversation.
+  const unsure = new Map();
   // Keys with a versioned write on its way: the next one continues from its version, or it would
   // land whether or not the first was refused.
   const taking = new Map();
@@ -79,10 +81,13 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return rows;
   }
 
-  function freeKey() {
+  /** The key a new slot of this conversation takes. One that may hold another conversation's first save
+   * comes last: without versions, writing there would replace that save unseen. */
+  function freeKey(conversation) {
     if (usage().freeSlots <= 0) return null;
     const present = new Set(keys());
-    return SLOT_KEYS.find((key) => !present.has(key)) ?? null;
+    const free = SLOT_KEYS.filter((key) => !present.has(key));
+    return free.find((key) => !unsure.has(key) || (conversation != null && unsure.get(key) === conversation)) ?? free[0] ?? null;
   }
 
   function read(key) {
@@ -151,14 +156,18 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
       await send(key, stored, versioned);
       const at = prints.lastIndexOf(mine);
       if (at > 0) prints.splice(0, at);
+      unsure.delete(key);
     } catch (error) {
       if (seen.get(key) === next) seen.set(key, before);
+      if (!exists) unsure.set(key, fields.conversation);
       if (!versioned || retried) throw error?.code === 'OUTDATED' ? changed() : error;
-      // An earlier write of this page that arrived without its answer is its own; so is the slot the
-      // player chose to replace, as long as it holds what they saw.
+      // An earlier write of this page that arrived without its answer is its own, if it is of the same
+      // conversation: the page may have gone on to another. So is the slot the player chose to replace,
+      // as long as it holds what they saw.
       again(error, () => {
         const now = print(save.get(key));
-        if (now === null || !(overwrite ? now === read : prints.includes(now))) return false;
+        const own = () => prints.includes(now) && fields.conversation != null && header(key)?.conversation === fields.conversation;
+        if (now === null || !(overwrite ? now === read : own())) return false;
         seen.set(key, header(key)?.rev);
         return true;
       });
@@ -182,6 +191,7 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     }
     seen.delete(key);
     sent.delete(key);
+    unsure.delete(key);
   }
 
   async function removeLegacy() {
