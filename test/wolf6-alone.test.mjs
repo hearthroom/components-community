@@ -18,6 +18,18 @@ const kept = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {}, now
 const digest = (x) => createHash('sha256').update(x).digest('hex').slice(0, 16);
 const PANELS = [{ k: 'menu' }, { k: 'rec' }, { k: 'models' }, { k: 'seat', n: 2 }, { k: 'saves' }];
 
+// The saves panel shows local time and omits the year for saves from this year.
+// Reproduce the original viewer's clock so the full panel stays in the comparison.
+test.beforeEach((t) => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'Asia/Taipei';
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  });
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 0, 1));
+});
+
 for (const [players, level, prefer] of [[6, 'easy', 'seer'], [6, 'easy', 'wolf'], [9, 'standard', 'villager'], [9, 'standard', 'witch'], [9, 'standard', 'wolf'], [12, 'standard', 'hunter'], [12, levelsFor(12).at(-1), 'wolf']]) {
   test(`${players} seats, ${level}, ${prefer}: every page of the match is as it was`, () => {
     const name = `${players}-${level}-${prefer}`, pages = [];
