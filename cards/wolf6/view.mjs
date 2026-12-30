@@ -57,7 +57,7 @@ const NIGHT = {
     if (!t.turn) return null;
     const mates = t.mates, second = t.round > 1;
     return pick(m, P, { title: w(second ? 'pack.title2' : 'pack.title'), sub: mates.length ? w('pack.round', { n: Math.max(1, t.round) }) : '',
-      note: mates.length ? w(second ? 'pack.noteRound2' : 'pack.note') : '', pack: mates.length ? t.picks.filter((x) => x.n !== m.me) : null, ok: 'pack.pickButton', say: mates.length > 0, signalled: t.signalled,
+      note: mates.length ? w(second ? 'pack.noteRound2' : m.ui.party ? 'party.packNote' : 'pack.note') : '', pack: mates.length ? t.picks.filter((x) => x.n !== m.me) : null, ok: 'pack.pickButton', say: mates.length > 0, signalled: t.signalled,
       not: (k) => (mates.includes(k) ? w('pick.packmate') : self(m, k)) });
   },
   seer(m, P) {
@@ -144,7 +144,7 @@ const V = {
     const { h } = P, w = m.w, { players, level, prefer, advisor } = m.ui.setup;
     const board = boardList(players, level), lv = levelsFor(players);
     const roles = ['random', ...board.map(([r]) => r)];
-    return { wide: 1, h: P.hero('bg-day', h('setup.title'), `<p>${h('setup.subtitle', { n: players - 1 })}</p>`)
+    return { wide: 1, h: P.hero('bg-day', h('setup.title'), `<p>${h('setup.subtitle', { n: players - 1 })}</p>`, m.ui.rooms ? `<button class="btn friends" data-a="friends">${ic('me')}${h('party.play')}</button>` : '')
       + `<div class="wrap">${m.ui.unlinked ? `<p class="cue">${h('setup.unlinked')}</p>` : m.ui.updated ? `<p class="cue">${h('setup.updated')}</p>` : ''}${m.ui.packsMoved ? `<p class="cue tell">${h('setup.packsMoved')}</p>` : ''}${(m.ui.badPacks ?? []).map((k) => `<p class="cue">${h(k)}</p>`).join('')}${castField(m, P)}<div class="two"><div class="fld"><b>${h('setup.players')}</b><div class="seg">${SIZES.map((n) => `<button data-a="players" data-n="${n}" aria-pressed="${players === n}">${n}</button>`).join('')}</div></div>
 <div class="fld"><b>${h('setup.level')}</b><div class="seg">${lv.map((l) => `<button data-a="level" data-k="${l}" aria-pressed="${level === l}">${h('setup.level' + cap(l))}</button>`).join('')}</div></div></div>
 <div class="fld"><b>${h('setup.roles')}<span class="sub gt">${h('role.guideTip')}</span></b>${P.roleCards(board)}<p class="sub">${h(players >= 9 ? 'setup.ruleSheriff' : 'setup.ruleNoSheriff')}</p></div>
@@ -155,7 +155,8 @@ const V = {
   role(m, P) {
     const { h, no } = P, w = m.w, r = m.role, { good, bad } = winsOf(w, m.n, m.level);
     const mates = m.all.filter((k) => m.known[k]?.from === 'pack');
-    return { wide: 1, h: `<div class="wrap"><div class="rolecard"><img src="${m.artUrl('role-' + r)}" alt=""><div><p class="sub">${h('role.youSit', { seat: no(m.me) })}</p><h1>${P.withRole('role.youAre', r)}</h1><p style="margin-top:6px">${P.tint(w('role.ability.' + r))}</p>${advice(P, w, r)}${mates.length ? `<p style="margin-top:8px"><b>${h('role.teammates')}</b></p><div class="mates">${mates.map((k) => `<span>${P.face(k)}<b>${esc(m.person(k).name)}</b></span>`).join('')}</div>${mates.filter((k) => m.known[k].role !== 'wolf').map((k) => `<p class="sub">${P.withRole('role.seatIsRole', m.known[k].role, { seat: no(k) })}</p>`).join('')}` : ''}</div></div>
+    const seatLine = m.ui.party ? `<p class="seatcall">${h('role.partySeat', { seat: no(m.me) })}</p>` : `<p class="sub">${h('role.youSit', { seat: no(m.me) })}</p>`;
+    return { wide: 1, h: `<div class="wrap"><div class="rolecard"><img src="${m.artUrl('role-' + r)}" alt=""><div>${seatLine}<h1>${P.withRole('role.youAre', r)}</h1><p style="margin-top:6px">${P.tint(w('role.ability.' + r))}</p>${advice(P, w, r)}${mates.length ? `<p style="margin-top:8px"><b>${h('role.teammates')}</b></p><div class="mates">${mates.map((k) => `<span>${P.face(k)}<b>${esc(m.person(k).name)}</b></span>`).join('')}</div>${mates.filter((k) => m.known[k].role !== 'wolf').map((k) => `<p class="sub">${P.withRole('role.seatIsRole', m.known[k].role, { seat: no(k) })}</p>`).join('')}` : ''}</div></div>
 <div class="fld"><b>${h('role.howToWin')}</b><ul class="wl"><li><b>${h('role.win')}</b><span>${P.em(m.wolfTeam ? bad : good)}</span></li><li><b>${h('role.lose')}</b><span>${P.em(m.wolfTeam ? good : bad)}</span></li></ul></div>
 <div class="fld"><b>${h('role.tablemates')}</b><div class="two">${m.all.map((k) => `<div class="row nw" style="margin-bottom:8px">${P.face(k)}<div><b>${k === m.me ? h('role.youTag', { name: m.person(k).name }) : esc(m.person(k).name)}</b><br><span class="sub">${esc(m.person(k).style)}</span></div></div>`).join('')}</div></div></div>`,
     act: btn('enter', w('role.enterNight'), { cls: 'go' }) };
@@ -224,10 +225,12 @@ const V = {
   },
   read(m, P) { return { nx: 'read', ...speechPage(m, P, m.row, { next: m.talk.next, chain: chainOf(m, P, m.row) }) }; },
   wait(m, P) {
-    const { h, no } = P, w = m.w, n = m.next, clock = m.ui.halt ? '' : '<span class="tag" id="wf-wt"></span>', busy = `<span class="tag">${P.busy(w(m.page.why === 'last' ? 'wait.lastWords' : 'wait.thinking'))}</span>`;
+    const { h, no } = P, w = m.w, n = m.next, halted = Boolean(m.ui.halt);
+    const clock = halted ? '' : '<span class="tag" id="wf-wt"></span>';
+    const busy = halted ? `<span class="tag">${h(m.ui.halt)}</span>` : `<span class="tag">${P.busy(w(m.page.why === 'last' ? 'wait.lastWords' : 'wait.thinking'))}</span>`;
     // Whose choice it is would tell a role, so the page says only that it goes on.
-    const late = w((m.ui.waited ?? 0) >= SLOW_S ? 'wait.slow' : 'wait.stepSub');
-    if (!n) return { nx: 'wait', live: 1, sc: P.place('bg-day', P.busy(w('wait.step')), late), h: P.hero('bg-day', P.busy(w('wait.step')), `<p>${esc(late)}</p>`) + `<div class="wrap"><div><h2>${h('wait.soFar')}</h2>${P.tally()}</div></div>` };
+    const late = halted ? w(m.ui.halt) : w((m.ui.waited ?? 0) >= SLOW_S ? 'wait.slow' : 'wait.stepSub');
+    if (!n) return { nx: 'wait', live: 1, sc: P.place('bg-day', halted ? h(m.ui.halt) : P.busy(w('wait.step')), late), h: P.hero('bg-day', halted ? h(m.ui.halt) : P.busy(w('wait.step')), `<p>${esc(late)}</p>`) + `<div class="wrap"><div><h2>${h('wait.soFar')}</h2>${P.tally()}</div></div>` };
     const about = P.about(n, m.day), last = m.rows.filter((r) => r.s === n && r.x).at(-1);
     const vote = m.votes.find((v) => v.ph === 'sheriff')?.ballots.find(([a]) => a === n)?.[1];
     return { nx: 'wait', sc: P.scene(n, busy), h: P.band(n, 0, busy + clock)
@@ -252,7 +255,7 @@ const V = {
     const { h, no } = P, w = m.w, c = m.count, mine = m.queued;
     const line = m.iAmOut ? w('vote.youOutNoVote') : !m.page.mayVote ? w(c.cands.includes(m.me) ? 'vote.youTiedNoVote' : 'vote.revealAll') : mine ? w('vote.youVoted', { seat: no(mine) }) : w('vote.youAbstained');
     return { nx: 'wait', live: 1, sc: P.place('bg-day', h('vote.progress', { done: c.done, total: c.total }), w('vote.revealAll')), h: P.hero('bg-day', h('vote.progress', { done: c.done, total: c.total }), `<p>${esc(line)}</p>`)
-      + `<div class="wrap">${c.now ? `<p>${P.busy(w('vote.thinking', { seat: no(c.now) }))}</p>` : ''}<div><p class="sub">${h('vote.doneList')}</p>${P.faces(c.did)}</div>${skipped(m, P)}<div><h2>${h('vote.beforeVote')}</h2>${P.tally()}</div></div>` };
+      + `<div class="wrap">${c.now && !m.ui.party ? `<p>${P.busy(w('vote.thinking', { seat: no(c.now) }))}</p>` : ''}<div><p class="sub">${h('vote.doneList')}</p>${P.faces(c.did)}</div>${skipped(m, P)}<div><h2>${h('vote.beforeVote')}</h2>${P.tally()}</div></div>` };
   },
   result(m, P) {
     const { h, no, name } = P, w = m.w, e = m.page.e, k = e.action.kind, why = e.action.meta.why;
@@ -275,11 +278,11 @@ const V = {
     const { h, no, name } = P, w = m.w, e = m.end, [tk, txt, tv] = e.title ?? [];
     const guesses = m.notes.guesses ?? [], hits = (l) => l.filter(m.guess.hit).length, side = m.guess.wolves ? 'Wolves' : 'Specials';
     return { wide: 1, h: P.hero(e.wolf ? 'role-wolf' : 'bg-day', h(e.wolf ? 'end.wolfWins' : 'end.goodWins'), `<p>${h(...e.reason)}</p>`)
-      + `<div class="wrap">${btn('roles', w('end.toRoles'), { cls: 'toroles' })}${P.said(m.line({ won: m.all.filter((k) => isWolf(m.known[k].role) === e.wolf) }))}<div class="two"><div class="fld"><p class="sub">${h('end.yourTitle')}</p><h1>${tk ? h('end.title.' + tk) : h('title.' + e.plain)}</h1>${tk ? `<p>${h('end.titleText.' + txt, tv?.n ? { seat: no(tv.n) } : tv ?? {})}</p>` : ''}
+      + `<div class="wrap">${btn('roles', w('end.toRoles'), { cls: 'toroles' })}${P.said(m.line({ won: m.all.filter((k) => isWolf(m.known[k].role) === e.wolf) }))}<div class="two"><div class="fld">${m.me ? `<p class="sub">${h('end.yourTitle')}</p><h1>${tk ? h('end.title.' + tk) : h('title.' + e.plain)}</h1>${tk ? `<p>${h('end.titleText.' + txt, tv?.n ? { seat: no(tv.n) } : tv ?? {})}</p>` : ''}` : ''}
 ${guesses.length ? `<div class="fld"><h2>${h('end.guesses')}</h2>${guesses.map((g) => `<div class="ent"><b>${h(`end.guess${g.n ? 'Night' : 'Day'}${side}`, { day: g.d, total: m.guess.full, n: hits(g.l) })}</b><div class="faces">${g.l.map((k) => `<span class="gr">${P.face(k)}<small>${h(m.guess.hit(k) ? 'end.hit' : 'end.miss')}</small></span>`).join('')}</div></div>`).join('')}${m.notes.peek ? `<p class="sub">${h('end.peeked')}</p>` : ''}</div>` : ''}
-${e.best ? `<div class="fld"><p class="sub">${h('end.bestThought')}</p><div class="row nw">${P.face(e.best.n)}<p>${P.tint(e.best.x)}</p></div></div>` : ''}${e.nights.length ? `<div class="fld"><h2>${h('recap.title')}</h2>${e.nights.map((x) => `<div class="ent"><b>${h('top.night', { day: x.d })}</b><p>${esc([x.guard && w('recap.guard', { seat: no(x.guard) }), x.kill && w('recap.kill', { seat: no(x.kill) }) + (x.saved ? w('recap.saved') : ''), x.poison && w('recap.poison', { seat: no(x.poison) }), x.check && w('recap.check', { seat: no(x.check.n), result: w(x.check.wolf ? 'mark.wolf' : 'mark.good') }), x.died.length ? w('recap.died', { list: x.died.map(no).join(w('common.listSep')) }) : w('dawn.nobodyOut')].filter(Boolean).join(w('recap.sep')))}</p></div>`).join('')}</div>` : ''}<div class="row">${btn('rec', w('end.allRecords'))}${btn('saves', w('end.saves'))}</div></div>
+${e.best ? `<div class="fld"><p class="sub">${h('end.bestThought')}</p><div class="row nw">${P.face(e.best.n)}<p>${P.tint(e.best.x)}</p></div></div>` : ''}${e.nights.length ? `<div class="fld"><h2>${h('recap.title')}</h2>${e.nights.map((x) => `<div class="ent"><b>${h('top.night', { day: x.d })}</b><p>${esc([x.guard && w('recap.guard', { seat: no(x.guard) }), x.kill && w('recap.kill', { seat: no(x.kill) }) + (x.saved ? w('recap.saved') : ''), x.poison && w('recap.poison', { seat: no(x.poison) }), x.check && w('recap.check', { seat: no(x.check.n), result: w(x.check.wolf ? 'mark.wolf' : 'mark.good') }), x.died.length ? w('recap.died', { list: x.died.map(no).join(w('common.listSep')) }) : w('dawn.nobodyOut')].filter(Boolean).join(w('recap.sep')))}</p></div>`).join('')}</div>` : ''}<div class="row">${btn('rec', w('end.allRecords'))}${m.ui.party ? '' : btn('saves', w('end.saves'))}</div></div>
 <div><h2 id="wf-roles" tabindex="-1">${h('end.allRolesTitle')}</h2><div class="list">${m.all.map((k) => { const on = m.ui.mind === k, d = m.dead(k), mk = m.notes.marks[k]; return `<button data-a="mind" data-n="${k}" aria-expanded="${on}">${P.face(k)}<span style="flex:1">${esc(no(k))} ${esc(name(k))}　${P.role(m.known[k].role)}<span class="sub">${on ? (k === m.me ? h('end.ownSeat') : e.minds[k].map((x) => `${h(x.night ? 'top.night' : 'top.day', { day: x.d })}　${esc(x.x)}`).join('<br>') || h('end.noMind')) : esc([d ? outText(m, d) : w('end.survived'), mk ? w('end.youMarked', { mark: w('mark.' + MARKS[mk]) }) : ''].filter(Boolean).join(w('common.listSep')))}</span></span>${ic('go')}</button>`; }).join('')}</div></div></div></div>`,
-    act: btn('again', w('end.changeRole'), { data: 'data-k="role"' }) + btn('again', w('end.again'), { cls: 'go' }) };
+    act: m.ui.party ? '<div id="wf-foot"></div>' : btn('again', w('end.changeRole'), { data: 'data-k="role"' }) + btn('again', w('end.again'), { cls: 'go' }) };
   },
 };
 V.pick = (m, P) => {
@@ -307,8 +310,8 @@ export function watchBody(m, P = parts(m)) {
   const about = P.about(m.me).filter(({ r }) => r.i >= (m.dead(m.me)?.i ?? 0));
   return `<div class="fld"><h2>${m.peek ? h('watch.allRoles') : h(g.wolves ? 'watch.guessTitleWolves' : 'watch.guessTitleSpecials', { n: g.full })}</h2>${m.peek ? `<div class="gl">${m.all.map((k) => `<div class="row nw">${P.face(k)}<span>${esc(no(k))} ${esc(name(k))}<br>${P.role(m.known[k].role)}</span></div>`).join('')}</div>`
     : `<div class="gg" role="group" aria-label="${h(g.wolves ? 'watch.guessWolves' : 'watch.guessSpecials')}">${g.can.map((k) => `<button class="gc" data-a="guess" data-n="${k}" aria-pressed="${picked.includes(k)}" aria-label="${esc(no(k))} ${esc(name(k))}">${P.face(k)}<span>${picked.includes(k) ? label : P.mark(k) || '　'}</span></button>`).join('')}</div><div class="row">${btn('lockg', picked.length === g.full ? w(done ? 'watch.updateGuess' : 'watch.saveGuess') : w('watch.picked', { done: picked.length, total: g.full }), { cls: 'go', on: picked.length === g.full })}</div>${log.length ? `<p class="sub">${h('watch.logged', { list: log.map((x) => w(x.n ? 'watch.logNight' : 'watch.logDay', { day: x.d, list: P.list(x.l) })).join(w('common.listSep')) })}</p>` : ''}`}</div>
-<div class="fld"><h2>${h('watch.aboutYou', { n: about.length })}</h2>${about.length ? P.says(about) : `<p class="sub">${h('watch.aboutYouEmpty')}</p>`}</div>
-${m.peek ? '' : `<div class="fld" id="wf-peek"><h2>${h('watch.peekTitle')}</h2>${m.ui.peekAsk ? `<p><b>${h('watch.peekWarnTitle')}</b>${h('watch.peekWarn')}</p><div class="row">${btn('peek', w('watch.peekNotNow'), { data: 'data-k="0"' })}${btn('peek', w('watch.peekConfirm'), { cls: 'danger', data: 'data-k="2"' })}</div>` : `<p class="sub">${h('watch.peekHint')}</p><div class="row">${btn('peek', w('watch.peekButton'), { data: 'data-k="1"' })}</div>`}</div>`}`;
+${m.me ? `<div class="fld"><h2>${h('watch.aboutYou', { n: about.length })}</h2>${about.length ? P.says(about) : `<p class="sub">${h('watch.aboutYouEmpty')}</p>`}</div>` : ''}
+${m.peek || m.ui.party ? '' : `<div class="fld" id="wf-peek"><h2>${h('watch.peekTitle')}</h2>${m.ui.peekAsk ? `<p><b>${h('watch.peekWarnTitle')}</b>${h('watch.peekWarn')}</p><div class="row">${btn('peek', w('watch.peekNotNow'), { data: 'data-k="0"' })}${btn('peek', w('watch.peekConfirm'), { cls: 'danger', data: 'data-k="2"' })}</div>` : `<p class="sub">${h('watch.peekHint')}</p><div class="row">${btn('peek', w('watch.peekButton'), { data: 'data-k="1"' })}</div>`}</div>`}`;
 }
 
 // One speech with what the reader can do about it. next: who speaks after it, before: extra lines
@@ -354,7 +357,7 @@ export function topBar(m, cur) {
 const out = icon('leave', 'back', w('top.backToChat'), 'leave').replace(/<\/button>$/, `<span class="lab">${h('top.chat')}</span></button>`);
   // Locked, nothing on this page can go on: no seat to wait for, nothing to stop, one way out.
   if (u.locked) return `${out}<div class="title halt"><b>${h('lock.top')}</b></div>`;
-  return `${out}<button class="title" data-a="${watching ? 'watch' : play ? 'table' : ''}"><b>${esc(a)}</b><span>${watching ? `<i class="outb">${h('top.spectating')}${ic('go')}</i><span class="lab2 sb1">${esc(b)}</span>` : `<span class="sb1">${esc(b)}</span>`}</span></button>${play ? icon('rec', 'list', w('top.records'), 'lab') + icon('me', 'me', w('top.myRole'), 'lab') + (u.advisorOn ? icon('adv', 'adv', w('top.advisor'), 'lab') : '') : ''}${u.full === null || u.full === undefined ? '' : icon('fs', u.full ? 'unfull' : 'full', w(u.full ? 'fs.exit' : 'fs.enter'))}${icon('snd', u.muted ? 'mute' : 'snd', w(u.muted ? 'top.soundOff' : 'top.soundOn'), 'sndx')}<button data-a="menu" aria-label="${h('top.menu')}">${ic('menu')}<span class="lab">${h('top.settings')}</span></button>${play && v !== 'role' ? `<button class="stop" data-a="stop" ${u.stopping || (!u.flying && !u.advice?.busy && (u.stopped || u.halt)) ? 'disabled' : ''}>${ic('stop')}<span>${h(u.stopping ? 'top.stopping' : 'top.stop')}</span></button>` : ''}`;
+  return `${out}<button class="title" data-a="${watching ? 'watch' : play ? 'table' : ''}"><b>${esc(a)}</b><span>${watching ? `<i class="outb">${h(m.me ? 'top.spectating' : 'party.watching')}${ic('go')}</i><span class="lab2 sb1">${esc(b)}</span>` : `<span class="sb1">${esc(b)}</span>`}</span></button>${play ? icon('rec', 'list', w('top.records'), 'lab') + (m.me ? icon('me', 'me', w('top.myRole'), 'lab') : '') + (u.advisorOn ? icon('adv', 'adv', w('top.advisor'), 'lab') : '') : ''}${u.full === null || u.full === undefined ? '' : icon('fs', u.full ? 'unfull' : 'full', w(u.full ? 'fs.exit' : 'fs.enter'))}${icon('snd', u.muted ? 'mute' : 'snd', w(u.muted ? 'top.soundOff' : 'top.soundOn'), 'sndx')}<button data-a="menu" aria-label="${h('top.menu')}">${ic('menu')}<span class="lab">${h('top.settings')}</span></button>${u.party ? `<button class="people" data-a="members" aria-label="${h('party.membersN', { n: u.party.members })}">${ic('me')}<span>${u.party.members}</span></button>` : play && v !== 'role' ? `<button class="stop" data-a="stop" ${u.stopping || (!u.flying && !u.advice?.busy && (u.stopped || u.halt)) ? 'disabled' : ''}>${ic('stop')}<span>${h(u.stopping ? 'top.stopping' : 'top.stop')}</span></button>` : ''}`;
 }
 
 // ---- the one button that moves the match on: { a, cls, h }
@@ -481,25 +484,34 @@ ${tab === 'b' ? P.says(about) + (got.length ? `<div class="ent"><div class="hd">
     return head(P, m.w('src.title', { seat: no(r.s) }), P.when(r), P.face(r.s)) + `<div class="pb"><div class="tags" style="margin-bottom:8px">${P.tags(r)}</div><p class="full">${P.flat(r, q)}</p><p class="sub" style="margin-top:8px">${h('src.tapToMark')}</p><button class="btn" style="margin-top:12px" data-a="seat" data-n="${r.s}">${h('src.allRecords', { seat: no(r.s) })}</button></div>`;
   },
   rec(m, P) {
-    const { h, no } = P, w = m.w, k = m.ui.rtab ?? 't', tabs = [...(m.iAmOut && !m.over ? [['w', 'watch.tab']] : []), ['t', 'records.tabTable'], ['b', 'records.tabSpeeches'], ['c', 'records.tabVotes'], ['h', 'records.tabLines']], lines = P.lines();
+    const { h, no } = P, w = m.w, k = m.ui.rtab === 'w' && (!m.iAmOut || m.over) ? 't' : (m.ui.rtab ?? 't'), tabs = [...(m.iAmOut && !m.over ? [['w', 'watch.tab']] : []), ['t', 'records.tabTable'], ['b', 'records.tabSpeeches'], ['c', 'records.tabVotes'], ['h', 'records.tabLines']], lines = P.lines();
     const votes = m.votes.map((v) => { const g = {}; for (const [a, b] of v.ballots) (g[b] ??= []).push(a); return `<div class="ent"><h2>${h('records.voteRound', { day: v.d, phase: P.votePhase(v) })}</h2>${Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([n, l]) => `<div class="tally sm">${Number(n) ? P.face(Number(n)) : ''}<div><b>${Number(n) ? h('records.voteCount', { seat: no(n), n: l.length }) : h('vote.abstain')}</b>${P.faces(l)}</div></div>`).join('')}</div>`; }).join('');
     const body = { w: () => `<div class="wb">${watchBody(m, P)}</div>`, t: () => tableOf(m, P), b: () => m.rows.slice().reverse().map((r) => entry(m, P, r, 1)).join('') || `<p class="sub">${h('records.noSpeeches')}</p>`, c: () => votes || `<p class="sub">${h('records.noVotes')}</p>`, h: () => (lines.length ? P.lineList(lines) : `<p class="sub">${h('records.noLines')}</p>`) }[k];
     return head(P, w(m.iAmOut && !m.over ? 'records.watchTitle' : 'records.title'), w('records.sub')) + (m.dropped ? `<p class="cue">${h('records.dropped')}</p>` : '') + `<div class="pb" style="padding-top:0"><div class="tabs">${tabs.map(([a, x]) => `<button data-a="rtab" data-k="${a}" aria-selected="${k === a}">${h(x)}</button>`).join('')}</div>${(body ?? (() => tableOf(m, P)))()}</div>`;
   },
+  // Leaving a match that friends are playing: said once more, as their table goes on without the player.
+  leave: (m, P) => head(P, m.w('party.leaveTitle')) + `<div class="pb"><p>${P.h('party.leaveBody')}</p><div class="row">${btn('close', m.w('party.stay'))}${btn('leaveroom', m.w('party.leave'), { cls: 'danger', data: 'data-k="yes"' })}</div></div>`,
   menu(m, P) {
     const { h, no } = P, w = m.w, u = m.ui, play = !['setup', 'end'].includes(m.page.v);
-    const items = [...(play ? [['me', 'me', w('menu.roleAndRules'), w('menu.roleSub', { seat: no(m.me), role: P.roleName(m.role) })], ['table', 'table', w('records.title'), w('menu.tableSub')]] : []),
-      ...(play && !m.iAmOut ? [['adv', 'adv', w('top.advisor'), w(u.advisorOn ? 'menu.advisorOn' : 'menu.advisorOff')]] : []),
-      ['saves', 'save', w('menu.saves'), u.slots ? w('menu.savesSub', { used: u.slots.used, total: u.slots.total }) : ''], ['models', 'me', w('menu.models'), w('menu.modelsSub')],
+    const items = [...(play && m.me ? [['me', 'me', w('menu.roleAndRules'), w('menu.roleSub', { seat: no(m.me), role: P.roleName(m.role) })]] : []), ...(play ? [['table', 'table', w('records.title'), w('menu.tableSub')]] : []),
+      ...(play && !m.iAmOut && (!u.party || u.advisorOn) ? [['adv', 'adv', w('top.advisor'), w(u.party ? 'advisor.selfPay' : u.advisorOn ? 'menu.advisorOn' : 'menu.advisorOff')]] : []),
+      ...(u.party ? [['members', 'me', w('party.members'), String(u.party.members)]] : [['saves', 'save', w('menu.saves'), u.slots ? w('menu.savesSub', { used: u.slots.used, total: u.slots.total }) : ''], ['models', 'me', w('menu.models'), w('menu.modelsSub')]]),
       ['show', 'edit', w('menu.showMarks'), w(m.showMarks ? 'common.on' : 'common.off')], ...(u.full === null || u.full === undefined ? [] : [['fs', u.full ? 'unfull' : 'full', w(u.full ? 'fs.exit' : 'fs.label'), w(u.full ? 'fs.active' : 'fs.hideBar')]]),
-      ['snd', u.muted ? 'mute' : 'snd', w('menu.sound'), w(u.muted ? 'common.off' : 'common.on')]];
+      ['snd', u.muted ? 'mute' : 'snd', w('menu.sound'), w(u.muted ? 'common.off' : 'common.on')], ...(u.party ? [['leaveroom', 'back', w('party.leave'), '']] : [])];
     return head(P, w('top.menu')) + `<div class="pb list">${items.map(([a, i, t, x]) => `<button data-a="${a}">${ic(i)}<span>${esc(t)}<span class="sub">${esc(x)}</span></span></button>`).join('')}</div>`;
   },
   adv(m, P) {
     const { h, no } = P, w = m.w, a = m.ui.advice, top = m.press.filter(([n]) => n !== m.me).slice(0, 2);
+    const errKey = a?.error === 'busy' ? 'advisor.busyOther'
+      : a?.error === 'rate_limited' ? 'advisor.rateLimited'
+      : a?.error === 'unavailable' ? 'advisor.unavailable'
+      : a?.failed ? 'advisor.failed' : '';
     const own = `<p style="line-height:1.7">${top[0] ? h('advisor.mostSuspected', { n: top[0][1].length, seat: no(top[0][0]) }) : h('advisor.noSuspects')}</p>${top.length ? `<div class="ent">${top.map(([n, by]) => `<div class="row nw" style="padding:5px 0">${P.face(n)}<p><b>${esc(no(n))}</b>　${h('advisor.namedBy', { list: P.list(by) })}</p></div>`).join('')}</div>` : ''}`;
-    const said = a?.out ? `<p style="line-height:1.7">${P.tint(a.out.read)}</p>${a.out.suspects.length ? `<div class="ent">${a.out.suspects.map((x) => { const n = m.num(x.seat); return `<div class="row nw" style="padding:5px 0">${P.face(n)}<p><b>${esc(no(n))}</b>　${P.tint(x.why)}</p></div>`; }).join('')}</div>` : ''}<p style="padding:10px 0"><b>${h('advisor.tip')}</b>　${P.tint(a.out.tip)}</p>` : a?.busy ? `<p>${P.busy(w('advisor.busy'))}</p>${a.slow ? `<p class="sub">${h('wait.slow')}</p>` : ''}` : a?.failed ? `<p>${h('advisor.failed')}</p>` : '';
-    return head(P, w('advisor.title'), w('advisor.sub')) + `<div class="pb">${said}${own}${m.ui.canAdvise ? btn('advise', w(a?.out ? 'advisor.again' : 'advisor.ask'), { on: !a?.busy }) : ''}</div>`;
+    const said = a?.busy ? `<p>${P.busy(w('advisor.busy'))}</p>${a.slow ? `<p class="sub">${h('wait.slow')}</p>` : ''}` : a?.out ? `<p style="line-height:1.7">${P.tint(a.out.read)}</p>${a.out.suspects.length ? `<div class="ent">${a.out.suspects.map((x) => { const n = m.num(x.seat); return `<div class="row nw" style="padding:5px 0">${P.face(n)}<p><b>${esc(no(n))}</b>　${P.tint(x.why)}</p></div>`; }).join('')}</div>` : ''}<p style="padding:10px 0"><b>${h('advisor.tip')}</b>　${P.tint(a.out.tip)}</p>` : errKey ? `<p>${h(errKey)}</p>` : '';
+    const askBtn = m.ui.canAdvise ? btn('advise', w(a?.out ? 'advisor.again' : 'advisor.ask'), { on: !a?.busy }) : '';
+    const stopBtn = m.ui.party && a?.busy ? `<button class="btn stop" data-a="advstop">${ic('stop')}<span>${h('top.stop')}</span></button>` : '';
+    const actions = askBtn && stopBtn ? `<div class="row" style="margin-top:8px">${askBtn}${stopBtn}</div>` : askBtn || stopBtn;
+    return head(P, w('advisor.title'), w('advisor.sub')) + `<div class="pb">${said}${own}${actions}${m.ui.party && m.ui.canAdvise ? `<p class="sub" style="margin-top:6px">${h('advisor.selfPay')}</p>` : ''}</div>`;
   },
   // The author's DLC, drawn into #wf-dlc by community/dlc-manager (app.mjs).
   dlc: (m, P) => head(P, m.w('setup.castMore')) + `<div class="pb"><p class="sub">${P.h('setup.castMoreLead')}</p><div id="wf-dlc"></div></div>`,
@@ -566,6 +578,8 @@ export function sideOf(m, cur) {
   if (v === 'compose' && P.about(m.me, m.day).length) { set(true); return W.seat(m, P, { n: m.me, t: 'b', auto: w('seat.autoReply') }); }
   // The table comes up by itself here, and its tab lights with it. Pressing Seats on this page (hold) keeps a seat up.
   if (m.rows.length && !m.night && !big && !m.ui.hold) { m.ui.autoTable = true; return `<div class="pb">${tableOf(m, P)}</div>`; }
+  // Who only watches has no seat of their own to come back to.
+  if (!m.me) return `<div class="pb"><h2>${h('side.pickTitle')}</h2><p class="sub">${h('side.pickSub')}</p></div>`;
   return W.seat(m, P, { n: m.me, auto: w('seat.yours') });
 }
 // The tab that says what sideOf just drew; a panel opened over it is a seat's.

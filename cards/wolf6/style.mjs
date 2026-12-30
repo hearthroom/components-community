@@ -7,13 +7,14 @@ export default `
 .hr-card-wolf [hidden]{display:none!important}
 .hr-card-wolf:lang(ja){line-break:strict;word-break:auto-phrase}
 .hr-card-wolf:lang(ko){word-break:keep-all}
-.hr-card-wolf *{box-sizing:border-box;margin:0}
+.hr-card-wolf *:where(:not(#wf-room *,#wf-strip *,#wf-hold *,#wf-again *)){box-sizing:border-box;margin:0}
 .hr-card-wolf{--bg:#c9b08a;--paper:#f1e4cc;--raise:#f9efdb;--field:#fdf6e8;--ink:#231912;--sub:#523f2d;--line:#cbb58f;--hot:#a32413;--hotbg:#a82616;--go:#27488f;--goi:#fff;--pick:#38281c;--picki:#fbf1de;--soft:#e3d0ad;--me:#f7cdbf;--focus:#1f4fc0;--hl:#ffdc55;--hll:#a87400;--src:#cddaf0;--srcl:#3b62bd; --bar0:#140d09;--bar:#261b14;--bar2:#36271c;--bar3:#483626;--bart:#fbf2e2;--bars:#d6c5ab;--barl:#5b4532;--cream:#f8e9cc;--foot:#dcc69e; --font:"PingFang TC","Hiragino Sans TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif}
 .hr-card-wolf.night{--bg:#090d1a;--paper:#11172c;--raise:#1a2240;--field:#0d1224;--ink:#eceaf0;--sub:#b1b6cc;--line:#37415f;--hot:#ff9a86;--go:#a9c3ff;--goi:#0d1630;--pick:#e6e4ee;--picki:#0d1222;--soft:#232c4c;--me:#54281f;--focus:#8db4ff;--src:#223763;--srcl:#7f9cf0;--bar0:#070a14;--bar:#101528;--bar2:#1a213c;--bar3:#28314f;--bart:#eef0f8;--bars:#b9c0d8;--barl:#37415f;--cream:#e6e4ee;--foot:#0c1122}
 .hr-card-wolf{height:100%;overflow:hidden;background:var(--bg)}
 .hr-card-wolf{font:15px/1.55 var(--font);color:var(--ink);-webkit-text-size-adjust:100%}
-.hr-card-wolf button,.hr-card-wolf input,.hr-card-wolf textarea,.hr-card-wolf select{font:inherit;color:inherit}
-.hr-card-wolf button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+/* Not in the lobby and the lines of community/multiplayer-lobby: a card's own rules win over a component's. */
+.hr-card-wolf :is(button,input,textarea,select):where(:not(#wf-room *,#wf-strip *,#wf-hold *,#wf-again *)){font:inherit;color:inherit}
+.hr-card-wolf button:where(:not(#wf-room *,#wf-strip *,#wf-hold *,#wf-again *)){border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 .hr-card-wolf :focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 .hr-card-wolf svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .hr-card-wolf b,.hr-card-wolf strong{font-weight:700}
@@ -24,6 +25,32 @@ export default `
 .hr-card-wolf #wf-app{position:absolute;inset:0;display:grid;grid-template:44px minmax(0,1fr) auto auto auto auto/minmax(0,1fr);grid-template-areas:"top" "stage" "status" "pad" "actions" "dock";background:var(--paper)}
 /* The strip that offers to restore a match from the chat (game-barrier): the calls of this card leave out the moves, as they would tell the seats' secrets, so without a save there is nothing to restore from. */
 .hr-card-wolf>.hr-game-resume--hint{display:none}
+/* Friends at the table: the lobby (community/multiplayer-lobby) lies over the page in the card's own colours. */
+.hr-card-wolf #wf-room{position:absolute;inset:0;z-index:32}
+.hr-card-wolf :is(#wf-room,#wf-hold,#wf-again){--hr-room-bg:var(--paper);--hr-room-face:var(--raise);--hr-room-soft:var(--soft);--hr-room-line:var(--line);--hr-room-ink:var(--ink);--hr-room-sub:var(--sub);--hr-room-go:var(--go);--hr-room-on:var(--goi);--hr-room-bar:var(--bar);--hr-room-bar-ink:var(--bart);--hr-room-r:4px;--hr-room-r-btn:4px}
+.hr-card-wolf #wf-room>.room{height:100%}
+/* On the page before a deal, where the platform has rooms. */
+.hr-card-wolf .hero>.friends{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--ink)}
+/* The connection line takes a row of its own under the top bar: what is beside it moves down. */
+.hr-card-wolf #wf-strip{grid-row:2;grid-column:1/-1;align-self:start;z-index:21;--hr-room-soft:var(--soft);--hr-room-ink:var(--ink)}
+.hr-card-wolf #wf-strip .hr-room-strip>div{height:34px;white-space:nowrap;overflow:hidden}
+.hr-card-wolf #wf-app:has(#wf-strip .hr-room-strip>div) :is(#wf-stage,#wf-scene,#wf-side,#wf-tbl,#wf-sheet){margin-top:34px}
+/* It lies over the bar for trouble: where it has nothing to show, a tap goes to the bar's own buttons. */
+.hr-card-wolf #wf-hold{grid-area:status;z-index:1;pointer-events:none}
+.hr-card-wolf #wf-hold>*>*{pointer-events:auto}
+/* What was done for the player while they were away. An open panel has the room for itself. */
+.hr-card-wolf #wf-app:has(#wf-sheet:not([hidden])) #wf-hold,.hr-card-wolf #wf-app:has(#wf-status:not(:empty)) #wf-hold{display:none}
+.hr-card-wolf.party #wf-status{z-index:2}
+.hr-card-wolf #wf-hold .hr-room-recap>section{margin:6px 10px}
+/* Under the result: another match, or out. */
+.hr-card-wolf .bar:has(#wf-foot){padding:0}
+.hr-card-wolf #wf-foot{flex:1;max-width:760px}
+.hr-card-wolf #wf-again{--hr-room-bg:var(--foot)}
+/* Players name themselves, as long as they like. */
+.hr-card-wolf.party .band .num{overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.hr-card-wolf.party .band .t{flex:1}
+.hr-card-wolf.party .rolecard .seatcall{display:inline-block;padding:2px 10px;border-radius:4px;background:var(--go);color:var(--goi);font-size:15px;font-weight:700;line-height:1.45;margin-bottom:6px}
+.hr-card-wolf #wf-top .people{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 12px;font-weight:700;font-variant-numeric:tabular-nums;border-left:1px solid var(--barl)}
 /* The panel that stands in for a match (game-barrier) covers the whole page, its close button at the top included. */
 .hr-card-wolf>.hr-game-barrier{z-index:31}
 .hr-card-wolf #wf-top{grid-area:top;display:flex;background:var(--bar);color:var(--bart);z-index:30;position:relative}
@@ -91,6 +118,8 @@ export default `
 .hr-card-wolf .btn{min-height:44px;min-width:44px;padding:8px 14px;border-radius:6px;background:var(--soft);font-weight:600;line-height:1.25;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center}
 .hr-card-wolf .btn.go{background:var(--go);color:var(--goi)}
 .hr-card-wolf .btn.danger{background:var(--hotbg);color:#fff}
+.hr-card-wolf.party .btn.stop{background:var(--bar);color:var(--bart);border:1px solid var(--barl);font-weight:700}
+.hr-card-wolf.party .btn.stop svg{fill:#ff8d7a;stroke:#ff8d7a;width:18px;height:18px}
 .hr-card-wolf .btn:disabled{opacity:1;background:var(--soft);color:var(--sub);cursor:not-allowed}
 .hr-card-wolf .marks{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
 .hr-card-wolf .mk{min-height:44px;border-radius:6px;background:var(--soft);font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px;font-size:15px}
@@ -644,6 +673,7 @@ export default `
 .hr-card-wolf .wl li{display:flex;gap:10px;align-items:flex-start}
 .hr-card-wolf .wl li>b{flex:none;width:26px;text-align:center;border-radius:4px;background:var(--soft)}
 .hr-card-wolf #wf-toast{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);z-index:70;max-width:calc(100cqw - 24px);width:max-content;background:#14161f;color:#fff;border:1px solid #6a708a;border-radius:6px;padding:10px 14px;font-size:15px}
+.hr-card-wolf.party #wf-toast{bottom:168px}
 .hr-card-wolf #wf-toast[hidden]{display:none}
 @container wf (max-width:599px){
 .hr-card-wolf #wf-top .sndx{display:none}

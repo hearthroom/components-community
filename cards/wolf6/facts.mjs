@@ -21,8 +21,8 @@ export function limitOf(s, seen) {
 
 /** The match as far as the reader has read it, for the advisor: it may know no death, badge or line
  * that the page has not told yet. */
-export function asRead(s, seen) {
-  const f = factsOf(s, seen), gone = new Set(f.out.map((d) => d.seat)), limit = limitOf(s, seen);
+export function asRead(s, seen, { seat } = {}) {
+  const f = factsOf(s, seen, { seat }), gone = new Set(f.out.map((d) => d.seat)), limit = limitOf(s, seen);
   return { ...s, day: f.day || s.day, sheriff: f.sheriff, out: s.out.filter((id) => gone.has(id)), deaths: s.deaths.filter((d) => gone.has(d.seat)),
     table: { ...s.table, events: s.table.events.filter((e) => e.seq <= limit) } };
 }
@@ -58,12 +58,12 @@ function badgeIn(e) {
 /**
  * @param {object} s the match state
  * @param {number} seen the last page read (its line's seq)
- * @param {{ over?: boolean }} [options] over: the reader is on the page that shows the end
+ * @param {{ over?: boolean, seat?: string | null }} [options] over: the reader is on the page that shows the end; seat: the seat viewing the match
  */
-export function factsOf(s, seen, { over = false } = {}) {
-  const me = s.human;
+export function factsOf(s, seen, { over = false, seat: viewer } = {}) {
+  const me = viewer !== undefined ? viewer : (s.human ?? null);
   const seat = (n) => s.seats[n - 1];
-  const channels = s.table.seats.find((x) => x.seatId === me)?.channels ?? ['public'];
+  const channels = me ? (s.table.seats.find((x) => x.seatId === me)?.channels ?? ['public']) : ['public'];
   const limit = limitOf(s, seen);
   const mine = s.table.events.filter((e) => e.seq <= limit && channels.includes(e.channel));
   const open = mine.filter((e) => e.channel === 'public');
@@ -129,16 +129,16 @@ export function factsOf(s, seen, { over = false } = {}) {
     const claw = out.some((d) => d.how === 'claw' && d.by === id);
     learn(id, { side: 'wolf', ...(claw ? { role: 'whitewolf' } : {}), from: 'explode' });
   }
-  const role = s.secret.roles[me];
-  if (isWolf(role)) for (const id of s.seats) if (id !== me && isWolf(s.secret.roles[id])) learn(id, { side: 'wolf', role: s.secret.roles[id], from: 'pack' });
-  if (role) learn(me, { side: isWolf(role) ? 'wolf' : 'good', role, from: 'self' });
+  const role = me ? (s.secret?.roles?.[me] ?? null) : null;
+  if (isWolf(role)) for (const id of s.seats) if (id !== me && isWolf(s.secret?.roles?.[id])) learn(id, { side: 'wolf', role: s.secret.roles[id], from: 'pack' });
+  if (role && me) learn(me, { side: isWolf(role) ? 'wolf' : 'good', role, from: 'self' });
   const ended = over && s.phase === 'end' && limit === Infinity;
   if (ended) for (const id of s.seats) learn(id, { side: isWolf(s.revealed[id]) ? 'wolf' : 'good', role: s.revealed[id], from: 'end' });
 
   return {
     me, role: role ?? null, seats: s.seats, cast: s.cast,
     day: open.at(-1)?.round ?? 0,
-    out, alive: s.seats.filter((id) => !gone.has(id)), iAmOut: gone.has(me),
+    out, alive: s.seats.filter((id) => !gone.has(id)), iAmOut: Boolean(me) && gone.has(me),
     sheriff, badgeLost, running, rows, votes, known,
     winner: ended ? s.winner : null,
   };

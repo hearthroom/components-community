@@ -4,6 +4,9 @@
     "official/multi-context-table",
     "community/game-turn-ux",
     "community/ai-player-roster",
-    "community/dlc-manager"
+    "community/dlc-manager",
+    "community/multiplayer-seats",
+    "community/multiplayer-turns",
+    "community/multiplayer-lobby"
   ]
 }

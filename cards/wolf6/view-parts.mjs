@@ -125,7 +125,7 @@ export function parts(m) {
   const marksUI = (n) => `<div class="marks" role="group" aria-label="${h('seat.judgeAria', { seat: no(n) })}">${Object.entries(MARKS).map(([k, key]) => `<button class="mk" data-a="mark" data-n="${n}" data-k="${k}" aria-pressed="${m.notes.marks[n] === k}"><span class="m ${k}">${h(`mark.${key}.short`)}</span>${h('mark.' + key)}</button>`).join('')}</div>`;
 
   // ---- frames
-  const hero = (art, title, body = '') => `<div class="hero${art.startsWith('role-') ? ' card' : ''}" style="background-image:${m.art(art)};--b:${m.art(art)};--n:${m.art('bg-night')}"><div><h1>${title}</h1>${body}</div></div>`;
+  const hero = (art, title, body = '', side = '') => `<div class="hero${art.startsWith('role-') ? ' card' : ''}" style="background-image:${m.art(art)};--b:${m.art(art)};--n:${m.art('bg-night')}"><div><h1>${title}</h1>${body}</div>${side}</div>`;
   const band = (n, foe, sub, { cls = '', cap = '' } = {}) => {
     const t = foe && foe !== n ? foe : 0;
     return `<div class="band"><div class="who ${cls}" style="--c:${m.person(n).color}"><div class="pic" style="background-image:${img(n)}"></div>${cap ? `<span class="cap1">${esc(cap)}</span>` : ''}<div class="t"><div class="num">${esc(no(n))}<small>${esc(name(n))}</small></div><div class="tags">${sub}</div></div></div>${t ? `<button class="vs" data-a="seat" data-n="${t}" aria-label="${h('read.seeRecordAria', { seat: no(t) })}"><i style="background-image:${img(t)}"></i><span>${h('read.suspectsCard', { seat: '\u0001', name: '\u0002' }).replace(/\u0001 ?\u0002/, () => `<em>${esc(no(t))} ${esc(name(t))}</em>`)}</span></button>` : ''}</div>`;

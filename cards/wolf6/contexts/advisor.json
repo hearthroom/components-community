@@ -35,5 +35,9 @@
     "maxBytes": 65536
   },
   "contextBudget": 32000,
-  "maxOutputTokens": 16000
+  "maxOutputTokens": 16000,
+  "room": {
+    "role": "personal",
+    "optional": true
+  }
 }

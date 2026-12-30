@@ -103,4 +103,96 @@ export function statusOf(x, w) {
 export const holds = (b) => Boolean(b) && !b.info && !b.own;
 /** What the page says in place of who is at work while only the player can move the match on, as a
  * text key; '' while a call is on its way (flying), whatever the bar says, a stop is under way or the match goes on by itself. */
-export const haltOf = (b, flying = false) => (flying ? '' : b?.full ? 'next.fullSaves' : holds(b) && !b.stopping && !b.wait ? 'next.halted' : '');
+export const haltOf = (b, flying = false) => (flying ? '' : b?.full ? 'next.fullSaves' : (holds(b) || b?.halts) && !b.stopping && !b.wait ? 'next.halted' : '');
+
+/** What stops the room's AI players, and who can get them going. `holder` is the member whose device
+ * runs the match: only that device may ask again. The page around the game also tells when the payer runs
+ * short, but that notice can be closed while the match still waits. */
+export function roomAiRow(status, holder, w, failCount = 0) {
+  const row = (title, body, main = null, side = null) => ({ info: true, own: true, halts: true, title: w(title), body, lead: '', more: '', code: '', main, side });
+  if (status === 'needs_payer' || status === 'payer_short') return row('party.aiPay', w('party.aiPayBody'), ['roompay', 'party.pay']);
+  if (status === 'error') {
+    const canSkip = failCount >= 2;
+    if (holder.self) {
+      return row('party.aiError', canSkip ? w('party.aiFallbackNote') : '', ['roomretry', 'error.retry'], canSkip ? ['roomfallback', 'party.aiContinue'] : null);
+    }
+    const body = !holder.name ? ''
+      : canSkip ? w('party.aiErrorFallbackBody', { name: holder.name, retry: w('error.retry'), skip: w('party.aiContinue') })
+        : w('party.aiErrorBody', { name: holder.name, retry: w('error.retry') });
+    return row('party.aiError', body);
+  }
+  if (status === 'off' || status === 'card_unavailable') return row('party.aiOff', '');
+  return null;
+}
+
+const READ_DAY_PAGES = new Set(['read', 'dawn', 'result', 'event', 'cands', 'withdrawn']);
+
+function pendingAiVoteTarget(s) {
+  const order = Array.isArray(s.step?.order) ? s.step.order : [];
+  const voted = new Set(s.voted ?? []);
+  const pending = order.filter((id) => !voted.has(id));
+  if (!pending.some((id) => !s.humans.includes(id))) return null;
+  const cur = order[s.step.at ?? 0];
+  const humansLeft = pending.some((id) => s.humans.includes(id));
+  return (!cur || !s.humans.includes(cur) || !humansLeft) ? { seat: 0 } : null;
+}
+
+function pendingAiRunTarget(s) {
+  const order = Array.isArray(s.step?.order) ? s.step.order : [];
+  const at = s.step?.at ?? 0;
+  return at < order.length && order.some((id) => !s.humans.includes(id)) ? { seat: 0 } : null;
+}
+
+/**
+ * Identifies whether a multiplayer daytime screen is currently waiting on an AI step
+ * (never triggers on night, full-human tables, ended matches, or when the viewer has their own turn).
+ * Covers live wait screens (`wait`, `voting`, `askwait`) as well as caught-up reading pages
+ * (`read`, `dawn`, `result`, `event`, `cands`, `withdrawn`) while the next daytime AI step is in flight.
+ * Returns `{ seat }` (`seat > 0` for a public AI speech, `seat: 0` for simultaneous vote/run
+ * or hidden hunter/badge choice so no hidden actor is ever leaked), or `null`.
+ */
+export function slowAiDayTarget(s, m, { hasAiSeats, aiStatus, caughtUp = false } = {}) {
+  if (!s || !m || m.night || s.phase !== 'day' || !hasAiSeats || aiStatus !== 'ready' || s.myTurn) return null;
+  const v = m.page?.v;
+  if (v === 'wait') {
+    if (m.next) {
+      const seatId = s.seats[m.next - 1];
+      return seatId && !s.humans.includes(seatId) ? { seat: m.next } : null;
+    }
+    if (s.step?.kind === 'choose') {
+      const actor = s.step.seat;
+      return !actor || !s.humans.includes(actor) ? { seat: 0 } : null;
+    }
+    return null;
+  }
+  if (v === 'voting' && s.step?.kind === 'vote') return pendingAiVoteTarget(s);
+  if (v === 'askwait' && s.step?.kind === 'run') return pendingAiRunTarget(s);
+  if (caughtUp && READ_DAY_PAGES.has(v) && s.step) {
+    if (s.step.kind === 'speak') {
+      const actor = Array.isArray(s.step.order) ? s.step.order[s.step.at ?? 0] : null;
+      if (!actor || s.humans.includes(actor)) return null;
+      const seat = s.seats.indexOf(actor) + 1;
+      return seat > 0 ? { seat } : null;
+    }
+    if (s.step.kind === 'choose') {
+      const actor = s.step.seat;
+      return !actor || !s.humans.includes(actor) ? { seat: 0 } : null;
+    }
+    if (s.step.kind === 'vote') return pendingAiVoteTarget(s);
+    if (s.step.kind === 'run') return pendingAiRunTarget(s);
+  }
+  return null;
+}
+
+/** Gentle daytime slow-AI hint bar matching single-player timing (45s / 120s) and copy without halting or auto-aborting.
+ * `seat === 0` renders a generic step title (for simultaneous votes/runs and hidden hunter/badge choices). */
+export function roomSlowRow(waited, seat, holder, w) {
+  if (!(waited >= 45)) return null;
+  const over2m = waited >= 120;
+  const title = seat
+    ? w(over2m ? 'status.slow2.title' : 'status.slow.title', { seat: w('common.seatNo', { n: seat }) })
+    : w(over2m ? 'status.slowStep2.title' : 'status.slowStep.title');
+  const body = holder?.self ? w(over2m ? 'status.slow2.body' : 'status.slow.body') : '';
+  const main = holder?.self ? ['roomstop', 'top.stop'] : null;
+  return { info: true, own: true, title, body, lead: '', more: '', code: '', main, side: null };
+}

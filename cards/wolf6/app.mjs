@@ -8,7 +8,7 @@ import { asRead, factsOf, beatsOf, suspicion } from './facts.mjs';
 import { startPages, unread, settle, forward, back, toLatest, mayRun, livePage, loadedPages, notEntered, nightLeft } from './pages.mjs';
 import { absentMs, createNight, planNight, paceOf } from './night.mjs';
 import { modelOf, pageOf, words, LOOKS } from './model.mjs';
-import { statusOf, holds, haltOf, WHY } from './status.mjs';
+import { statusOf, holds, haltOf, WHY, roomAiRow, roomSlowRow, slowAiDayTarget } from './status.mjs';
 import { sameLine, heldLabels } from './line.mjs';
 import { createTaking, stopHolds, stopNow } from './taking.mjs';
 import { LONG_CHECK_S, SLOW_S, sinceSent } from './waiting.mjs';
@@ -21,6 +21,7 @@ import { createArrival, createKeeper } from './arrival.mjs';
 import { screenOf, topBar, nextOf, padOf, lineBar, typingLine, dockOf, zoomOf, barOf, lockOf, panelOf, sideOf, sideTabs, tabOf, tableOf, waited, guideOf } from './view.mjs';
 import { sentencesOf } from './talk.mjs';
 import { blips } from './sound.mjs';
+import { createParty, autoChoiceForTimeout, nightOf, renumber, HOLD_MS } from './party.mjs';
 import css from './style.mjs';
 
 const NOTES_KEY = 'wolf6:match', SETUP_KEY = 'wolf6:table', MUTE_KEY = 'wolf6:muted', FULL_KEY = 'wolf6:nofull';
@@ -118,17 +119,26 @@ export async function play(sdk, manifest, load) {
   const sound = blips();
   const juice = (key) => { if (!muted) sound.play(key); };
   const mark = () => { dirty = true; };
-  const s0 = () => game.state;
+  // Friends at the table (party.mjs), or null: without rooms on the platform it is never made. While
+  // on, the match is the room's, as this player may see it, and nothing of this chat's own match runs:
+  // no AI of this page, no saves, no night clock, no barrier.
+  let party = null, sending = false, turnedAt = 0, lastLeft = null, lastTimeoutSeq = 0, lastAutoKey = '', endShown = false;
+  const together = () => Boolean(party?.on);
+  const emptyTable = def.initial('party');
+  const s0 = () => (together() ? party.view ?? emptyTable : game.state);
+  const runOf = (s) => (together() ? s.table.runId : matchKey(T, s));
+  const notesKey = () => (together() ? `${NOTES_KEY}:${party.self}` : NOTES_KEY);
   const num = (id) => s0().seats.indexOf(id) + 1;
   const seatId = (n) => s0().seats[n - 1];
   const me = () => s0().human;
-  const saveNotes = () => { notes.pages = p; notes.night = night ? { day: night.day, own: night.own, ...night.clock.keep() } : null; store.set(NOTES_KEY, notes); };
-  function loadNotes() {
-    const runId = matchKey(T, s0()), saved = store.get(NOTES_KEY);
+  const saveNotes = (key = notesKey()) => { notes.pages = p; notes.night = night ? { day: night.day, own: night.own, ...night.clock.keep() } : null; store.set(key, notes); };
+  function loadNotesFor(runId, key) {
+    const saved = store.get(key);
     notes = saved?.runId === runId ? { ...blank(runId), ...saved } : { ...blank(runId), showMarks: saved?.showMarks !== false };
     if (ta.value !== notes.draft) ta.value = notes.draft;
     showModels(); // a label kept secret in one match says nothing about the next
   }
+  function loadNotes() { loadNotesFor(runOf(s0()), notesKey()); }
 
   const rowNow = () => game.slots?.list().find((x) => x.current) ?? null;
   const onPage = (s) => notes.runId === matchKey(T, s) && !arrival.on;
@@ -186,7 +196,7 @@ export async function play(sdk, manifest, load) {
   const live = () => game.capabilities.contexts && game.capabilities.saves;
   const HELD = ['needs_reconcile', 'locked', 'rate_limited', 'failed_uncharged', 'failed_charged', 'insufficient', 'tool_unsupported'];
   const held = () => HELD.includes(turnUx.getState().status);
-  const inFlight = () => busy || turnUx.getState().status === 'running';
+  const inFlight = () => !together() && (busy || turnUx.getState().status === 'running');
   const failedCtx = () => stepInfo(game.turn.retryable?.()?.steps?.[0]?.step ?? turnUx.getState().error?.step)?.ctx ?? null;
   const seatOfCtx = (ctx) => s0().seats.find((id) => s0().ctx[id] === ctx) ?? null;
   // Votes, the election and the pack's picks go out as one plan for the seats up to the player's
@@ -305,7 +315,8 @@ export async function play(sdk, manifest, load) {
     p = next; ui.sel = null; ui.explodeAsk = false; showLine(null);
     const e = to === 'live' ? null : beatsOf(s0()).find((x) => x.seq === to), k = e?.action?.kind;
     if (e && ['explode', 'shot', 'claw'].includes(k)) juice(k); else if (e?.action?.meta?.why && ['exile', 'tie', 'sheriff', 'badge-lost'].includes(k)) juice('vote:reveal');
-    if (to === 'live' && s0().phase === 'end' && !night) { juice('match:end'); void game.save.checkpoint().catch(() => {}); }
+    turnedAt = Date.now();
+    if (to === 'live' && s0().phase === 'end' && !night) { juice('match:end'); if (!together()) void game.save.checkpoint().catch(() => {}); }
     saveNotes(); mark();
   }
   // The platform's bubble counts the calls under way: at night when it shows, for how long and with
@@ -320,7 +331,10 @@ export async function play(sdk, manifest, load) {
   function tick() {
     if (!booted) return;
     const now = Date.now(), s = s0();
-    hideBubble(); onFull(); link();
+    hideBubble(); onFull();
+    if (!party && sdk.capabilities?.().rooms) openParty();
+    if (together()) { partyTick(now); return; }
+    link();
     // The core stored the match after all (its chat could be read again): it goes on by itself.
     if (keeper.lost && game.slots?.list().some((x) => x.current)) { slotsSeen = null; keeper.retry(); mark(); }
     if (!paused && !barrier.blocked && !held()) clock += now - clockAt;
@@ -362,9 +376,10 @@ export async function play(sdk, manifest, load) {
   }
 
   // ---- the player's moves
-  const myTurn = (kind) => { const a = current(s0()); return a?.seat === me() && a.kind === kind; };
+  const myTurn = (kind) => { if (together()) return s0().myTurn?.kind === kind; const a = current(s0()); return a?.seat === me() && a.kind === kind; };
   const canExplode = () => { const s = s0(); return inPlay() && s.step?.kind === 'speak' && s.step.why !== 'last' && isWolf(s.secret.roles[me()]) && aliveIds(s).includes(me()); };
   function act(cmd, args) {
+    if (together()) return tell(cmd, args);
     const r = game.dispatch(cmd, args, { source: 'player' });
     if (r.ok) { ui.sel = null; if (cmd === 'vote') { notes.queued = undefined; saveNotes(); juice('vote:placed'); } turnUx.refresh(); } else console.warn('Move refused', cmd, r.error?.message ?? r.error);
     mark();
@@ -399,7 +414,7 @@ export async function play(sdk, manifest, load) {
     if (!n) return;
     if (step === 'wolves') {
       const say = (root.querySelector('#wf-packsay')?.value ?? '').trim().slice(0, LIMITS.say);
-      if (ui.signal && !m.tonight.signalled) game.dispatch('signal', { key: ui.signal }, { source: 'player' });
+      if (ui.signal && !m.tonight.signalled) { if (together()) void party.act('signal', { key: ui.signal }).catch(() => {}); else game.dispatch('signal', { key: ui.signal }, { source: 'player' }); }
       act('night_choice', { use: 'kill', target, ...(say ? { say } : {}) });
     } else act('night_choice', { use: step === 'guard' ? 'guard' : 'check', target });
   }
@@ -457,6 +472,7 @@ export async function play(sdk, manifest, load) {
     if (padNow.my) padBtn.removeAttribute('aria-expanded'); else padBtn.setAttribute('aria-expanded', String(toolsOpen));
     const x = box.pt.querySelector('.chips')?.scrollLeft ?? 0;
     if (fill('pt', padNow.tools) && x) { const c = box.pt.querySelector('.chips'); if (c) c.scrollLeft = x; }
+    padBtn.disabled = together() && padNow.my && (sending || !party.online);
     count(); grow();
   }
   // The bar beside the sentence just underlined. line: { i, k } or null.
@@ -471,8 +487,8 @@ export async function play(sdk, manifest, load) {
     box.qbar.hidden = false;
     lineTimer = setTimeout(() => { showLine(null); mark(); }, added ? 1600 : 8000);
   }
-  // ---- the phone keyboard. The platform shrinks the page to what is still visible
-  // (moonstage docs/mobile-display.md), so a sudden loss of height while typing means a keyboard.
+  // ---- the phone keyboard. The platform shrinks the page to what is still visible,
+  // so a sudden loss of height while typing means a keyboard.
   let openH = 0, kbBack = null, userMoved = false;
   const topLine = () => { const t = box.stage.getBoundingClientRect().top; return [...box.stage.querySelectorAll('.speech .s,.wrap>*,.after>*')].find((e) => e.getBoundingClientRect().bottom > t + 4) ?? null; };
   function keyboard() {
@@ -503,6 +519,7 @@ export async function play(sdk, manifest, load) {
   // The advisor's own context reads only what the player's seat can see. It is asked when the
   // player presses for it: every answer is charged.
   async function askAdvisor() {
+    if (together()) { void party.advisor.ask(); return; }
     if (advice?.busy || inFlight() || !live()) return;
     const call = new AbortController(), mine = { busy: true, stop: () => call.abort() }, late = setTimeout(() => { mine.slow = true; mark(); }, SLOW_S * 1000);
     advice = mine; mark();
@@ -765,19 +782,46 @@ export async function play(sdk, manifest, load) {
     const role = playing ? s.secret.roles[me()] : null;
     if (ui.sheet?.k === 'saves' || ui.sheet?.k === 'menu' || !slotsSeen) slotsSeen = { ...slotUsage(), rows: ui.sheet?.k === 'saves' ? slotRows().sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || (b.savedAt ?? 0) - (a.savedAt ?? 0)) : [] };
     const view = { ...ui, ran: notes.ran, waited: waitedFor(), muted, full: fullBtn() ? isFull() : null, stopping: Boolean(st.stopping), stopped: paused && !st.stopping, flying: inFlight(), fast: Boolean(fast), advice,
-      advisorOn: playing && ui.setup.advisor && live(), canAdvise: live() && playing && !inFlight(), canExplode: Boolean(role) && isWolf(role) && canExplode(), updated, unlinked,
+      advisorOn: playing && ui.setup.advisor && live() && !together(), canAdvise: live() && playing && !inFlight(), canExplode: Boolean(role) && isWolf(role) && canExplode(), updated, unlinked,
       ownModels: Object.keys(shownModels).length > 0, modelsBusy, savesBusy, savesNote, slots: { ...slotsSeen, here: ui.sheet?.full ? readSaveName(nameSave(s0())) : null, unsaved: unstored() && !inFlight(), low: roomLow() }, canSaveCopy: playing && Boolean(game.slots), canSkip: false, starting, packs, pack: packNow(), mix: mixNow(), more: moreCast, badPacks: packNotes, packsMoved, lost,
       modelName: (n) => shownModels[s.ctx?.[seatId(n)]]?.full || w('models.followChat'),
       lobbyModel: (n) => { const x = rosterSeat(AI_CONTEXTS[n - 1]); return x?.modelId ? fullName(x) : ''; } };
-    const m = modelOf({ s, p, notes, ui: view, lang, art, artUrl, layout, night: night?.clock.view() ?? null, role: roleUp, held: night?.done || night?.hold ? { page: { v: 'night', night: { ...night.clock.view(), step: null, mine: false, slow: false, wait: night.done ? 'over' : 'turn' } }, seat: 0, mine: !night.done } : newPage });
+    // Nothing of the match alone is offered at a table of friends: fast hides the skip to dawn.
+    if (party) view.rooms = true;
+    if (together()) {
+      const pa = party.advisor.view();
+      const activePlay = playing && s.phase !== 'end';
+      if (ui.sheet?.k === 'adv' && (!activePlay || !pa.available)) ui.sheet = null;
+      Object.assign(view, {
+        party: { members: party.members },
+        fast: true,
+        stopped: false,
+        stopping: false,
+        advisorOn: activePlay && pa.available,
+        canAdvise: activePlay && pa.available,
+        advice: {
+          busy: pa.busy,
+          slow: pa.slow,
+          out: pa.busy || (pa.error && pa.error !== 'insufficient_credits' && pa.error !== 'cancelled') ? null : pa.answer,
+          failed: Boolean(pa.error && pa.error !== 'insufficient_credits' && pa.error !== 'cancelled'),
+          error: pa.error,
+        },
+      });
+    }
+    const m = modelOf({ s, p, notes, ui: view, lang, art, artUrl, layout, names: together() && playing ? party.names() : null, night: together() ? partyNight() : night?.clock.view() ?? null, role: roleUp, held: night?.done || night?.hold ? { page: { v: 'night', night: { ...night.clock.view(), step: null, mine: false, slow: false, wait: night.done ? 'over' : 'turn' } }, seat: 0, mine: !night.done } : newPage });
     // Out by what the page has told, never by what the rules already know.
     view.advisorOn &&= !m.iAmOut;
+    if (together()) {
+      view.canAdvise &&= !m.iAmOut;
+      return m;
+    }
     view.canSkip = m.iAmOut && ['read', 'wait'].includes(m.page.v) && (m.page.e?.phase ?? m.page.why) === 'day' && !fast;
     return m;
   }
   function barNow(m) {
     const s = s0(), a = current(s), st = turnUx.getState();
     if (!inPlay() || roleUp) return null;
+    if (together()) return partyBar(m);
     const ctx = held() ? failedCtx() : null, seat = ctx ? seatOfCtx(ctx) : a && a.seat !== me() ? a.seat : null;
     // An AI's choice (a shot, the badge) is waited for without saying whose it is.
     const secret = a?.kind === 'choose' && a.seat !== me(), hidden = m.night || dark() || secret;
@@ -811,12 +855,15 @@ export async function play(sdk, manifest, load) {
     for (const u of Object.values(look?.backgrounds ?? {})) if (!tried.has(u)) { tried.add(u); const i = new Image(); i.onerror = () => { lost.add(u); mark(); }; i.src = u; }
   }
   const tried = new Set();
+  // The opening page stands before a match alone is set up, never over one that is being played.
+  const covered = () => Boolean(party?.covers) && s0().phase === 'lobby';
+  const shut = () => !together() && Boolean(arrival.on || game.locked);
   let pageKey = '', cur = null, shown = null, bar = null;
   function paint() {
     if (!booted) return;
     // The player's own move may have brought new pages: turn to the first of them before drawing,
     // or the live page would show for a moment what those pages are about to tell.
-    if (inPlay() && !roleUp && !night && !fast) follow();
+    if (together()) partyFollow(); else if (inPlay() && !roleUp && !night && !fast) follow();
     dirty = false;
     const m = model();
     shown = m; bar = barNow(m); m.ui.halt = haltOf(bar, inFlight()); cur = screenOf(m);
@@ -849,9 +896,14 @@ export async function play(sdk, manifest, load) {
     nowSaid = cur.now ?? '';
     paintSide(m, turned);
     fill('zoom', box.zoom.hidden ? '' : zoomOf(m)); box.zoom.style.setProperty('--zc', Math.ceil(m.n / 2));
-    fill('lock', game.locked ? lockOf(m, game.locked === 'newer_progress' ? 'HR-NEWER-SAVE' : 'HR-SAVE-UNCHECKED') : '');
-    for (const k of ['stage', 'side', 'tbl', 'dock', 'actions', 'status']) box[k].inert = Boolean(arrival.on || game.locked);
-    pad.inert = Boolean(arrival.on || game.locked);
+    fill('lock', game.locked && !together() ? lockOf(m, game.locked === 'newer_progress' ? 'HR-NEWER-SAVE' : 'HR-SAVE-UNCHECKED') : '');
+    for (const k of ['stage', 'side', 'tbl', 'dock', 'actions', 'status']) box[k].inert = shut();
+    pad.inert = shut();
+    if (party) { app.inert = covered(); partyBox.place.hidden = !covered(); root.classList.toggle('party', together());
+      // In the page only while friends play: one more part of the grid moves what is placed by itself.
+      for (const x of [partyBox.strip, partyBox.hold]) if (!together()) x.remove(); else if (!x.isConnected) app.append(x);
+      const slot = together() && root.querySelector('#wf-foot');
+      if (slot && partyBox.again.parentElement !== slot) slot.append(partyBox.again); }
     paintClock(); keyboard(); paintTyping(); fit(); sliders(); anchor();
   }
   let barSaid = '', nowSaid = '', nxSeen = '', mentionAt = -1;
@@ -1006,10 +1058,17 @@ export async function play(sdk, manifest, load) {
     return turnUx.reportText(st.error?.step ? { ...st, error: { ...st.error, step: st.error.step.replace(/^(wolf_speech|last_words_shot)/, 'table_speech') } } : st);
   }
   const ACT = {
+    friends() { if (party && !inPlay()) { ta.blur(); ui.sheet = null; party.open(); mark(); } },
+    members() { void party.openMembers(); },
+    roompay() { void party.pay().then((ok) => { if (!ok) toast(w('party.payFailed')); }); },
+    roomretry() { party.retryAi()?.catch((e) => { console.warn('The AI was not asked again', e?.code || e?.message || e); toast(w('party.failed')); }); },
+    roomstop() { party.stopAi()?.catch((e) => { console.warn('Could not stop AI', e?.code || e?.message || e); toast(w('party.failed')); }); },
+    roomfallback() { party.useFallbackAi()?.catch((e) => { console.warn('Could not switch to fallback AI', e?.code || e?.message || e); toast(w('party.failed')); }); },
+    leaveroom(d) { if (d.k !== 'yes' && inPlay() && s0().phase !== 'end' && me()) { openSheet({ k: 'leave' }); return; } ui.sheet = null; void party.leave(); mark(); },
     next() { if (night) { if (night.done) endNight(); else if (night.hold) { night.hold = false; night.open = true; mark(); } return; } turnTo(forward(s0(), p)); }, prev() { turnTo(back(s0(), p)); },
     fromsave() { void turnUx.continueFromSave().catch(() => {}); }, tools() { toolsOpen = !toolsOpen; mark(); }, roomok() { room.asked = true; mark(); },
-    enter() { roleUp = false; mark(); }, deal, ok: confirmPick, skip: skipPick, send, stop,
-    ack() { if (night) { night.acked = true; mark(); } },
+    enter() { roleUp = false; if (together()) { notes.entered = true; saveNotes(); } mark(); }, deal, ok: confirmPick, skip: skipPick, send, stop,
+    ack() { if (together()) { notes.acked = s0().day; saveNotes(); mark(); return; } if (night) { night.acked = true; mark(); } },
     sel(d) { ui.sel = Number(d.n); if (ui.sheet) ui.sheet = null; mark(); }, potion(d) { ui.potion = d.k; ui.sel = null; mark(); }, signal(d) { ui.signal = ui.signal === d.k ? null : d.k; ui.packSay = root.querySelector('#wf-packsay')?.value ?? ''; mark(); },
     run(d) { const join = d.k === '1'; if (act('run', { join })) { notes.ran = join; saveNotes(); } }, dir(d) { act('choose', { target: null, dir: Number(d.k) }); },
     ex(d) { if (d.k !== '2') { ui.explodeAsk = d.k === '1'; mark(); return; } ui.explodeAsk = false; ui.sheet = null; if (inFlight()) { explodeWaits = true; turnUx.stop(); } else act('explode', {}); mark(); },
@@ -1017,7 +1076,7 @@ export async function play(sdk, manifest, load) {
     retry() { void resumeTurn(); }, resume() { void resumeTurn(); }, check() { hold(false); void check(); }, clear() { switched = 0; mark(); }, lineall() { void switchLine(); }, lineone() { if (line && !modelsBusy) void goOn(line.ctx); }, more() { more = !more; mark(); },
     copy() { const text = [w('error.reportTitle'), (dark() || current(s0())?.kind === 'choose') && inPlay() ? bar?.code : dayReport() || bar?.code].filter(Boolean).join('\n'); void navigator.clipboard?.writeText(text).then(() => toast(w('error.copied')), () => {}); },
     seat(d) { openSheet({ k: 'seat', n: Number(d.n), t: d.t }); }, me() { openSheet({ k: 'seat', n: num(me()) }); }, src(d) { openSheet({ k: 'src', i: Number(d.i), q: d.q }); },
-    rec() { if (ui.rtab === 'w' && !shown.iAmOut) ui.rtab = 't'; openSheet({ k: 'rec' }); }, table() { records('t'); }, watch() { records('w'); }, menu() { openSheet({ k: 'menu' }); }, adv() { openSheet({ k: 'adv' }); }, saves() { openSheet({ k: 'saves' }); }, models() { openSheet({ k: 'models' }); }, skipped() { openSheet({ k: 'skip' }); },
+    rec() { if (ui.rtab === 'w' && (!shown.iAmOut || shown.over)) ui.rtab = 't'; openSheet({ k: 'rec' }); }, table() { records('t'); }, watch() { records('w'); }, menu() { openSheet({ k: 'menu' }); }, adv() { openSheet({ k: 'adv' }); }, saves() { openSheet({ k: 'saves' }); }, models() { openSheet({ k: 'models' }); }, skipped() { openSheet({ k: 'skip' }); },
     guide(d, e) { const by = e.target.closest('[data-a="guide"]'); if (guide?.pin && guide.by === by) { hideGuide(true); return; } showGuide(by, true); if (!typing()) box.guide.querySelector('.x').focus({ preventScroll: true }); },
     guideOff() { hideGuide(true); },
     close() { ui.sheet = null; ui.explodeAsk = false; mark(); paintNow(); if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true }); },
@@ -1065,7 +1124,7 @@ export async function play(sdk, manifest, load) {
       mark();
     }, advisor0() { ui.setup.advisor = !ui.setup.advisor; mark(); },
     again(d) { if (d.k !== 'role') ui.setup.prefer = 'random'; void freshGame(); },
-    model(d) { void (d.n ? pickSeatModel(Number(d.n)) : switchModel()); }, mall() { void allModels(() => roster.clearSeatModels()); }, mrnd() { void allModels(() => roster.randomizeSeatModels()); }, advise() { void askAdvisor(); },
+    model(d) { void (d.n ? pickSeatModel(Number(d.n)) : switchModel()); }, mall() { void allModels(() => roster.clearSeatModels()); }, mrnd() { void allModels(() => roster.randomizeSeatModels()); }, advise() { void askAdvisor(); }, advstop() { if (together()) party.advisor.cancel(); },
     leave() { exit.click(); },
     fs() { fullBtn()?.click(); }, snd() { muted = !muted; store.set(MUTE_KEY, muted); mark(); },
     svdel() { savesNote = ''; ui.sheet = { k: 'saves', del: !ui.sheet.del }; mark(); }, svask(d) { ui.sheet = { ...ui.sheet, ask: d.i || undefined }; mark(); showAsk(); }, svdel1(d) { void deleteSave(d.i); }, svold() { void deleteOld(Boolean(ui.sheet?.deal)); },
@@ -1110,7 +1169,7 @@ export async function play(sdk, manifest, load) {
     // A click beside the explanation only puts it away; the bars around the page keep working.
     if (guide && !e.target.closest('#wf-guide,[data-a="guide"]')) { hideGuide(); if (e.target.closest('#wf-stage,#wf-sheet,#wf-side,#wf-tbl')) return; }
     const b = e.target.closest('[data-a]');
-    if (!b || !b.dataset.a || b.disabled || !root.contains(b) || ((arrival.on || game.locked) && !['copy', 'leave'].includes(b.dataset.a))) return;
+    if (!b || !b.dataset.a || b.disabled || !root.contains(b) || (shut() && !['copy', 'leave'].includes(b.dataset.a))) return;
     ACT[b.dataset.a]?.(b.dataset, e);
     if (dirty) paintNow();
   });
@@ -1130,7 +1189,7 @@ export async function play(sdk, manifest, load) {
   });
   root.addEventListener('scroll', (e) => { const c = e.target; if (!c.classList?.contains('chips')) return; if (c.dataset.row) rowAt[c.dataset.row] = c.scrollLeft; sliders(); }, true);
   const onKey = (e) => {
-    if (!booted || barrier.blocked || arrival.on || game.locked || picking || !cur) return;
+    if (!booted || (!together() && barrier.blocked) || shut() || picking || !cur || covered()) return;
     if (e.key === 'Escape') { if (guide) hideGuide(true); else if (!box.zoom.hidden) zoom(false); else if (ui.sheet) ACT.close(); return; }
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '')) return;
     if (e.target?.id === 'wf-speech' && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
@@ -1147,6 +1206,176 @@ export async function play(sdk, manifest, load) {
     if (dirty) paintNow();
   };
   document.addEventListener('keydown', onKey);
+
+  // ---- a table of friends. The rules, the night and the deadlines are the room's (room.mjs); the
+  // page turns itself where the table does not wait: at a night, and at the player's own turn.
+  const partyBox = {};
+  // The night's page comes at once for the player's own part; otherwise after what was being read.
+  const partyNight = () => { const n = nightOf(s0(), notes.acked); return n && (n.step || (p.at === 'live' && unread(s0(), p) === 0)) ? n : null; };
+  // Who sits where is on the lobby's pictures already, so the deal keeps it.
+  const castOf = (n) => Object.keys(LOOKS)[n - 1];
+  const seatLook = (x, i = 0) => LOOKS[castOf(Number(String(x?.seatId ?? '').split('_')[1]) || (i + 1))]?.[0] ?? null;
+  const timeoutNotice = (lt) => {
+    if (!lt) return '';
+    if (lt.step === 'witch' && lt.use === 'pass') return w('party.timeoutWitchPass');
+    if (lt.step === 'guard' && lt.use === 'pass') return w('party.timeoutGuardPass');
+    if (lt.step === 'shot' || lt.step === 'claw') return w('party.timeoutShotPass');
+    return w('party.timeoutAuto');
+  };
+  function openParty() {
+    for (const k of ['place', 'strip', 'hold', 'again']) partyBox[k] = Object.assign(document.createElement('div'), { id: k === 'place' ? 'wf-room' : `wf-${k}` });
+    root.append(partyBox.place);
+    party = createParty({ sdk, T, load, lang, ...partyBox, words: { title: w('top.title'), intro: w('party.intro'), level: w('setup.level'), levels: { easy: w('setup.levelEasy'), standard: w('setup.levelStandard'), advanced: w('setup.levelAdvanced') } }, castOf,
+      memo: () => notes.own, keep: (x) => { notes.own = x; saveNotes(); },
+      getSeen: () => p.seen, getTags: () => notes.marks,
+      describe: (x) => { const seat = w('common.seatNo', { n: x.n }); return { label: w(x.night ? 'top.night' : 'top.day', { day: x.d }),
+        text: x.k === 'say' ? x.text : x.k === 'vote' ? w(x.n ? 'party.didVote' : 'party.didAbstain', { seat }) : x.k === 'check' ? w('recap.check', { seat, result: w(x.wolf ? 'mark.wolf' : 'mark.good') }) : x.k === 'save' ? w('party.didSave') : x.k === 'poison' ? w('party.didPoison') : w(`recap.${x.k}`, { seat }) }; },
+      look: {
+        art: artUrl('bg-night'),
+        seatArt: (x) => (x.kind === 'empty' ? artUrl('role-back') : artUrl('char-' + seatLook(x))),
+        seatName: (x, i) => { const k = seatLook(x, i); return k ? w('cast.name.' + k) : ''; },
+      },
+      onAlone: () => { void alone(); }, onChange: mark, onView: partyView, onLeft: () => { Object.assign(ui, { sheet: null, sel: null }); roleUp = false; ta.blur(); partyOver(); } });
+    mark();
+  }
+  const closeOverlayForEnd = () => { ui.sheet = null; ui.explodeAsk = false; zoom(false); hideGuide(); };
+  function partyView(now, was) {
+    if (was?.table.runId !== now.table.runId) {
+      const selfKey = `${NOTES_KEY}:${party?.self || sdk.room?.info?.()?.self || ''}`;
+      loadNotesFor(now.table.runId, selfKey); count();
+      Object.assign(ui, { sheet: null, sel: null, guess: [], skipped: [], open: new Set(), pin: 'seat', mind: 0, potion: undefined, packSay: '', signal: null, explodeAsk: false });
+      newPage = null; lastLive = null; watch = { key: '', since: 0 }; turnedAt = 0; lastAutoKey = '';
+      lastTimeoutSeq = now.lastTimeout?.seq ?? 0;
+      roleUp = false;
+      if (now.phase === 'end') {
+        p = toLatest(now, startPages());
+        endShown = true;
+        closeOverlayForEnd();
+        saveNotes(selfKey);
+      } else {
+        endShown = false;
+        const lastBeat = beatsOf(now).at(-1)?.seq ?? 0;
+        p = Number.isFinite(notes.pages?.seen)
+          ? { seen: Math.min(notes.pages.seen, lastBeat), at: 'live' }
+          : (lastBeat ? { seen: lastBeat, at: lastBeat } : startPages());
+      }
+    } else {
+      const to = renumber(was, now);
+      p = { seen: to(p.seen), at: to(p.at) };
+      notes.lines = notes.lines.map((x) => ({ ...x, i: to(x.i) }));
+      if (now.phase === 'end' && was.phase !== 'end') closeOverlayForEnd();
+      if (now.phase === 'night' && was.phase !== 'night') { juice('night:start'); Object.assign(ui, { sel: null, potion: undefined, packSay: '', signal: null }); }
+      if (now.phase !== 'night' && was.phase === 'night') juice(now.out.length > was.out.length ? 'dawn:death' : 'dawn:safe');
+      // A choice asked for again, or one that closed: what was picked for the last one goes.
+      if (JSON.stringify([now.myTurn?.kind, now.myTurn?.why, now.secret.packRound]) !== JSON.stringify([was.myTurn?.kind, was.myTurn?.why, was.secret.packRound])) ui.sel = null;
+      if (now.lastTimeout && now.lastTimeout.seq > lastTimeoutSeq) {
+        lastTimeoutSeq = now.lastTimeout.seq;
+        const msg = timeoutNotice(now.lastTimeout);
+        if (msg) toast(msg);
+      }
+    }
+    // The table comes first and the player's own card a moment later.
+    if (now.role && (was?.table.runId !== now.table.runId || !was.role) && !notes.entered && now.phase === 'night' && now.day === 1) { roleUp = true; juice('card:flip'); }
+    mark();
+  }
+  const isSheriffOutcome = (e) => e?.action?.kind === 'sheriff' || e?.action?.kind === 'badge-lost';
+  // The role stays up while there is time to read it, but never over a move the player has to make.
+  function partyFollow() {
+    const s = s0();
+    if (!inPlay()) return;
+    if (roleUp) { if (!s.myTurn && s.phase === 'night') return; ACT.enter(); }
+    if (s.phase === 'end') {
+      if (endShown) return;
+      const behind = unread(s, p);
+      if (p.at === 'live') {
+        if (behind === 0) { endShown = true; closeOverlayForEnd(); return; }
+        if (behind === 1) {
+          if (typing()) { follow(); return; }
+          newPage = null; turnTo(settle(s, p)); return;
+        }
+        if (typing()) { follow(); return; }
+        endShown = true; closeOverlayForEnd(); turnTo(toLatest(s, p)); return;
+      }
+      if (behind > 0) {
+        if (typing()) return;
+        endShown = true; closeOverlayForEnd(); turnTo(toLatest(s, p)); return;
+      }
+      if (Date.now() - turnedAt >= HOLD_MS && !typing()) { endShown = true; closeOverlayForEnd(); turnTo(toLatest(s, p)); return; }
+      return;
+    }
+    if (partyNight()?.step) { if (p.at !== 'live' || unread(s, p)) { ta.blur(); turnTo(toLatest(s, p)); } return; }
+    const beats = beatsOf(s), curBeat = p.at === 'live' ? null : beats.find((e) => e.seq === p.at);
+    const onSheriffResult = isSheriffOutcome(curBeat), unreadSheriff = beats.find((e) => e.seq > p.seen && isSheriffOutcome(e));
+    if (onSheriffResult && s.myTurn?.until != null && s.myTurn.until - party.now() <= 15_000) {
+      ta.blur(); turnTo(toLatest(s, p)); return;
+    }
+    const last = beats.at(-1)?.seq ?? 0, behind = unread(s, p) > 0, read = Date.now() - turnedAt >= HOLD_MS && !typing();
+    // What the player said last is no news to them.
+    if (s.phase === 'night' && p.at === 'live' && behind && beats.every((e) => e.seq <= p.seen || e.speaker === s.viewer)) { turnTo(toLatest(s, p)); return; }
+    if (s.phase === 'night' && read && (behind || p.at !== 'live') && !onSheriffResult) {
+      turnTo(unreadSheriff ? { seen: unreadSheriff.seq, at: unreadSheriff.seq } : behind ? { seen: last, at: last } : toLatest(s, p));
+      return;
+    }
+    if (s.myTurn && behind && read && p.at !== 'live' && !onSheriffResult) {
+      turnTo(unreadSheriff ? { seen: unreadSheriff.seq, at: unreadSheriff.seq } : { seen: last, at: last });
+      return;
+    }
+    if (!partyNight()) follow();
+  }
+  function partyBar(m) {
+    const s = s0(), until = s.myTurn?.until, row = (title, body) => ({ info: true, own: true, title, body, lead: '', more: '', code: '', main: null, side: null });
+    // Nothing moves until this is seen to, so it comes before the rest. Full-human tables stay quiet.
+    const ai = s.phase === 'end' || !party.hasAiSeats ? null : roomAiRow(party.ai?.status, party.holder, w, party.ai?.failCount ?? 0);
+    if (ai) return ai;
+    if (s.takeover.length) return row(w('party.aiPlays'), w('party.aiPlaysBody'));
+    if (until) return row(w('party.yourTurn'), w('party.left', { n: lastLeft ?? Math.max(0, Math.ceil((until - party.now()) / 1000)) }));
+    const lastBeatSeq = beatsOf(s).at(-1)?.seq ?? 0;
+    const caughtUp = unread(s, p) === 0 && (p.at === 'live' || p.at === lastBeatSeq);
+    const slowTarget = slowAiDayTarget(s, m, { hasAiSeats: party.hasAiSeats, aiStatus: party.ai?.status, caughtUp });
+    if (slowTarget) {
+      return roomSlowRow(m.ui.waited ?? 0, slowTarget.seat, party.holder, w);
+    }
+    return null;
+  }
+  function partyTick(now) {
+    clock += now - clockAt; clockAt = now;
+    party.tick();
+    const s = s0(), until = s.myTurn?.until, leftMs = until ? until - party.now() : null, left = leftMs !== null ? Math.max(0, Math.ceil(leftMs / 1000)) : null;
+    if (left !== lastLeft) { lastLeft = left; mark(); }
+    if (inPlay() && !sending && leftMs !== null && leftMs <= 900) {
+      const autoKey = `${s.table.runId}|${s.day}|${s.phase}|${s.night?.step ?? s.step?.kind ?? ''}|${until}`;
+      if (autoKey !== lastAutoKey) {
+        const picked = autoChoiceForTimeout(s, ui);
+        if (picked) {
+          lastAutoKey = autoKey;
+          if (tell(picked.cmd, picked.args)) toast(w('party.timeoutSentChoice'));
+        }
+      }
+    }
+    const key = s.step
+      ? (s.step.kind === 'vote'
+        ? `vote|${s.day}|${s.step.why ?? ''}|${s.step.open ?? ''}|${party.ai?.status ?? ''}`
+        : s.step.kind === 'run'
+          ? `run|${s.day}|${s.step.why ?? ''}|${party.ai?.status ?? ''}`
+          : `${s.table.events.length}|${s.step.kind}|${s.step.at ?? ''}|${party.ai?.status ?? ''}`)
+      : s.phase;
+    if (key !== watch.key) watch = { key, since: clock };
+    if (inPlay() && (p.at !== 'live' || unread(s, p))) partyFollow();
+    if (dirty) paint(); else paintClock();
+  }
+  // Sends the move to the room lead; the updated table state arrives back as a new view.
+  function tell(cmd, args) {
+    if (sending) return false;
+    if (!party.online) { notes.queued = undefined; toast(w('party.offline')); mark(); return false; }
+    sending = true; mark();
+    party.act(cmd, args).then(() => { ui.sel = null; if (cmd === 'vote') juice('vote:placed'); }, (e) => {
+      console.warn('Move not sent', cmd, e?.code || e?.message || e);
+      if (cmd === 'vote') notes.queued = undefined;
+      if (cmd === 'speak' && !ta.value) { ta.value = notes.draft = args.text; count(); }
+      toast(w('party.failed'));
+    }).finally(() => { sending = false; saveNotes(); mark(); });
+    return true;
+  }
 
   // ---- lifecycle
   let timer = null;
@@ -1166,7 +1395,7 @@ export async function play(sdk, manifest, load) {
     onNewGame: () => { void freshGame(true).then((ok) => { if (!ok) barrier.offerRestore(); }); } });
   exit = barrier.closeButton();
   sdk.on('stage:close', putAway);
-  sdk.on('dispose', () => { booted = false; stopClock(); ro.disconnect(); document.removeEventListener('keydown', onKey); barrier.dispose(); dlc.dispose(); sound.close(); });
+  sdk.on('dispose', () => { booted = false; stopClock(); ro.disconnect(); document.removeEventListener('keydown', onKey); party?.destroy(); barrier.dispose(); dlc.dispose(); sound.close(); });
 
   // A restored match opens on the last page this device read; without a record, on the newest.
   // loaded: another save was opened, not the page.
@@ -1197,40 +1426,49 @@ export async function play(sdk, manifest, load) {
   }
   // A few words that go away by themselves; the page behind them can be read and used at once.
   function sayWhere() { if (resumed) toast(w('status.resume.title', { day: resumed.day, seat: w('common.seatNo', { n: resumed.seat }) })); resumed = null; }
-  game.on('state:change', (e) => { if (e.reason === 'restore') resume({ loaded: started }); else mark(); });
-  game.on('slots:change', () => { const none = room.none; slotsSeen = null; checkRoom(); freed(none); mark(); });
+  game.on('state:change', (e) => { if (together()) return; if (e.reason === 'restore') resume({ loaded: started }); else mark(); });
+  game.on('slots:change', () => { if (together()) return; const none = room.none; slotsSeen = null; checkRoom(); freed(none); mark(); });
 
   hideBubble();
-  let started = false;
-  // The chat may change while its match is being read: the answer was for the chat left behind then,
-  // and a new game would put an end to the reading of this one's. So this one's is read first.
-  // Nothing after the loop waits before the page is settled: a change there would lose its cover.
-  let restored = false, readIn = -1, chat;
-  const first = currentChat().then((id) => { here ??= id; });
-  game.on('state:change', (e) => { if (e.reason === 'restore') readIn = arrival.count; });
-  do {
-    chat = arrival.count;
-    restored = await game.save.restore();
-    if (chat === arrival.count) await barrier.whenPlayable();
-    restored ||= readIn === chat;
-    if (!restored && chat === arrival.count) await first;
-  } while (chat !== arrival.count);
-  if (!restored && !barrier.restoreOffered) {
-    if (game.save.startNew(seed()) === false) barrier.offerRestore();
-    arrival.done();
+  let started = false, aloneOn = false;
+  if (sdk.capabilities?.().rooms) openParty();
+  // Someone with a link, or back after a reload, goes to the table: this chat's own match is read only
+  // if they play alone afterwards.
+  if (together()) { barrier.mounted(); booted = true; started = true; ro.observe(root); measure(); startClock(); paintNow(); } else await alone();
+  async function alone() {
+    if (aloneOn) { mark(); return; }
+    aloneOn = true; started = false;
+    // The chat may change while its match is being read: the answer was for the chat left behind then,
+    // and a new game would put an end to the reading of this one's. So this one's is read first.
+    // Nothing after the loop waits before the page is settled: a change there would lose its cover.
+    let restored = false, readIn = -1, chat;
+    const first = currentChat().then((id) => { here ??= id; });
+    game.on('state:change', (e) => { if (e.reason === 'restore') readIn = arrival.count; });
+    do {
+      chat = arrival.count;
+      restored = await game.save.restore();
+      if (chat === arrival.count) await barrier.whenPlayable();
+      restored ||= readIn === chat;
+      if (!restored && chat === arrival.count) await first;
+    } while (chat !== arrival.count);
+    if (!restored && !barrier.restoreOffered) {
+      if (game.save.startNew(seed()) === false) barrier.offerRestore();
+      arrival.done();
+    }
+    // This chat was playing a match of the version before: say why it is not here.
+    if (!restored) { updated = oldSaves(sdk.save, def.id).some((x) => x.conversation && x.conversation === here); }
+    if (restored) resume(); else { loadNotes(); count(); }
+    await barrier.mounted();
+    if (!booted) { booted = true; ro.observe(root); measure(); startClock(); }
+    // A step left on its way is checked by the turn component, which then finishes that turn.
+    started = true; soonTill = Date.now() + 1500;
+    void lookAtPacks();
+    turnUx.refresh();
+    mark(); paintNow(); sayWhere();
+    // After the save is back: what comes with a reload is told on the page it belongs to.
+    void dlc.load();
   }
-  // This chat was playing a match of the version before: say why it is not here.
-  if (!restored) { updated = oldSaves(sdk.save, def.id).some((x) => x.conversation && x.conversation === here); }
-  if (restored) resume(); else { loadNotes(); count(); }
-  await barrier.mounted();
-  if (!booted) { booted = true; ro.observe(root); measure(); startClock(); }
-  // A step left on its way is checked by the turn component, which then finishes that turn.
-  started = true; soonTill = Date.now() + 1500;
-  void lookAtPacks();
-  turnUx.refresh();
-  mark(); paintNow(); sayWhere();
-  // After the save is back: what comes with a reload is told on the page it belongs to.
-  void dlc.load();
+  function partyOver() { endShown = false; if (aloneOn) resume(); else p = startPages(); mark(); }
 
   async function currentChat() {
     try { return (await sdk.archive.list()).items.find((x) => x.isCurrent)?.id ?? null; } catch { return null; }
