@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate as tick } from 'node:timers/promises';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture } from '../conformance/fixture.mjs';
 import { decodeSlot } from '../src/slot-codec.mjs';
+import { settle } from './support/settle.mjs';
 
 async function start(f, slots = true) {
   const game = createGame(definition(), f.sdk, { seed: 'one', slots });
@@ -62,7 +62,7 @@ test('a host declaring a smaller write window is respected before sending', asyn
   assert.ok((await game.save.checkpoint(undefined, { critical: true })).ok);
   assert.ok((await game.save.checkpoint(undefined, { critical: true })).ok);
   const last = move(game);
-  await tick();
+  await settle();
   assert.equal(f.writes.length, 2);
   t.mock.timers.tick(60_051);
   assert.ok((await last).ok);

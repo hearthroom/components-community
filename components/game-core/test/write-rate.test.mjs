@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate as tick } from 'node:timers/promises';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture, planSteps } from '../conformance/fixture.mjs';
 import { LIVE_KEY } from '../src/live-record.mjs';
+import { settle } from './support/settle.mjs';
 
 // `rate` is what the stage states, `holds` what it really takes in a minute. Pages share that.
 function stage(t, { rate, holds = Infinity } = {}) {
@@ -35,7 +35,7 @@ function stage(t, { rate, holds = Infinity } = {}) {
       return { f, load, game, save(options) { assert.ok(game.dispatch('move', { by: 1 }).ok); return game.save.checkpoint(undefined, options); } };
     },
     async advance(ms = 0, step = 1000) {
-      for (let at = 0; at < ms || !at; at += step) { t.mock.timers.tick(Math.min(step, ms)); for (let i = 0; i < 6; i++) await tick(); }
+      for (let at = 0; at < ms || !at; at += step) { t.mock.timers.tick(Math.min(step, ms)); await settle(); }
     },
   };
 }

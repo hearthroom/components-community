@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate as tick } from 'node:timers/promises';
 import { createGame } from '../src/index.mjs';
 import { definition, fixture, planSteps } from '../conformance/fixture.mjs';
+import { settle } from './support/settle.mjs';
 
 async function setup(t, limit = 12, slots = true) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
@@ -18,7 +18,7 @@ async function setup(t, limit = 12, slots = true) {
     assert.ok(g.dispatch('move', { by: 1 }).ok);
     return g.save.checkpoint(label, { critical });
   }
-  return { f, g, save, load, async advance(ms = 0) { t.mock.timers.tick(ms); for (let i=0;i<5;i++) await tick(); } };
+  return { f, g, save, load, async advance(ms = 0) { t.mock.timers.tick(ms); await settle(); } };
 }
 
 test('only the newest waiting frame is written and every caller learns the saved revision', async t => {
