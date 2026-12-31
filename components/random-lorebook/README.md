@@ -58,19 +58,19 @@ export async function start({ sdk, url, use }) {
   const { default: def } = await import(url('game/pools.mjs'));
   const P = create(def);
   const sync = createChatStateSync({ sdk, schema: { rl: { owner: 'code', initial: '' } } });
-
-  // Save all three of game: S (what's been drawn, pity), turn (turn count), run (this playthrough's random value).
-  // Unsaved, everything resets and redraws on reopening; without run in the seed, every player gets the same encounters in every game.
-  let game;
   const prog = { main: { act: 1 } };   // wire up your own story progress
 
   sdk.stage.open('full');
   const root = sdk.stage.el();
-  root.innerHTML = '<p><button style="min-height:44px">Stroll the market</button></p><pre style="white-space:pre-wrap"></pre>';
+  root.innerHTML = '<p><button style="min-height:44px" disabled>Stroll the market</button></p><pre style="white-space:pre-wrap"></pre>';
   const [go, shown] = root.querySelectorAll('button, pre');
 
   go.onclick = async () => {
     go.disabled = true;
+    // Save all three of game: S (what's been drawn, pity), turn (turn count), run (this playthrough's random value — without it in the seed, every player gets the same encounters).
+    // Re-read from the save on every click: if the player just rewound, the newer draws still held in memory must not be saved back.
+    const saved = sync.getState().rl;
+    const game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
     game.turn += 1;
     const r = draw(P, game.S, { pool: 'night market', prog, turn: game.turn, seed: `${game.run}:market:${game.turn}` });
     game.S = r.S;
@@ -87,8 +87,7 @@ export async function start({ sdk, url, use }) {
   };
 
   await sync.start();
-  const saved = sync.getState().rl;
-  game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
+  go.disabled = false;   // the button opens only once the save is loaded, so an early click can't lose anything
 }
 ```
 

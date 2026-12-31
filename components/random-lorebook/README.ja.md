@@ -58,19 +58,19 @@ export async function start({ sdk, url, use }) {
   const { default: def } = await import(url('game/pools.mjs'));
   const P = create(def);
   const sync = createChatStateSync({ sdk, schema: { rl: { owner: 'code', initial: '' } } });
-
-  // game は三つとも保存：S（抽選結果と天井）、turn（ターン数）、run（このプレイスルーの乱数値）。
-  // 保存しないと再開時に全部リセットされて引き直しになり、run がシードに入らないと全プレイヤーが毎回同じ遭遇順になります。
-  let game;
   const prog = { メイン: { act: 1 } };   // 自分の進行度につなぐ
 
   sdk.stage.open('full');
   const root = sdk.stage.el();
-  root.innerHTML = '<p><button style="min-height:44px">夜市を歩く</button></p><pre style="white-space:pre-wrap"></pre>';
+  root.innerHTML = '<p><button style="min-height:44px" disabled>夜市を歩く</button></p><pre style="white-space:pre-wrap"></pre>';
   const [go, shown] = root.querySelectorAll('button, pre');
 
   go.onclick = async () => {
     go.disabled = true;
+    // game は三つとも保存：S（抽選結果と天井）、turn（ターン数）、run（このプレイスルーの乱数値。シードに入れないと全プレイヤーが同じ遭遇順になります）。
+    // クリックのたびにセーブから読み直す：プレイヤーが巻き戻した直後に、メモリに残った新しい結果を保存し直さないためです。
+    const saved = sync.getState().rl;
+    const game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
     game.turn += 1;
     const r = draw(P, game.S, { pool: '夜市', prog, turn: game.turn, seed: `${game.run}:夜市:${game.turn}` });
     game.S = r.S;
@@ -87,8 +87,7 @@ export async function start({ sdk, url, use }) {
   };
 
   await sync.start();
-  const saved = sync.getState().rl;
-  game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
+  go.disabled = false;   // セーブの読み込みが終わるまでボタンは開かないので、早押しで何かを失うことはありません
 }
 ```
 

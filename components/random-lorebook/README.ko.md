@@ -58,19 +58,19 @@ export async function start({ sdk, url, use }) {
   const { default: def } = await import(url('game/pools.mjs'));
   const P = create(def);
   const sync = createChatStateSync({ sdk, schema: { rl: { owner: 'code', initial: '' } } });
-
-  // game 세 가지 모두 저장: S(추첨 기록과 천장), turn(턴 수), run(이 플레이스루의 난수 값).
-  // 저장하지 않으면 다시 열 때 전부 초기화되어 다시 뽑고, run 이 시드에 없으면 모든 플레이어가 매판 같은 조우 순서를 봅니다.
-  let game;
   const prog = { 메인: { act: 1 } };   // 자기 진행도에 연결
 
   sdk.stage.open('full');
   const root = sdk.stage.el();
-  root.innerHTML = '<p><button style="min-height:44px">야시장 걷기</button></p><pre style="white-space:pre-wrap"></pre>';
+  root.innerHTML = '<p><button style="min-height:44px" disabled>야시장 걷기</button></p><pre style="white-space:pre-wrap"></pre>';
   const [go, shown] = root.querySelectorAll('button, pre');
 
   go.onclick = async () => {
     go.disabled = true;
+    // game 세 가지 모두 저장: S(추첨 기록과 천장), turn(턴 수), run(이 플레이스루의 난수 값. 시드에 없으면 모든 플레이어가 같은 조우 순서를 봅니다).
+    // 클릭할 때마다 저장본에서 다시 읽기: 플레이어가 방금 되감았다면, 메모리에 남은 더 새로운 결과를 도로 저장하지 않기 위해서입니다.
+    const saved = sync.getState().rl;
+    const game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
     game.turn += 1;
     const r = draw(P, game.S, { pool: '야시장', prog, turn: game.turn, seed: `${game.run}:야시장:${game.turn}` });
     game.S = r.S;
@@ -87,8 +87,7 @@ export async function start({ sdk, url, use }) {
   };
 
   await sync.start();
-  const saved = sync.getState().rl;
-  game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
+  go.disabled = false;   // 저장본을 다 읽은 뒤에야 버튼이 열리므로, 일찍 눌러도 잃는 것은 없습니다
 }
 ```
 

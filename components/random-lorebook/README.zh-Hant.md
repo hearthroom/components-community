@@ -59,23 +59,23 @@ export async function start({ sdk, url, use }) {
   const { default: def } = await import(url('game/pools.mjs'));
   const P = create(def);
   const sync = createChatStateSync({ sdk, schema: { rl: { owner: 'code', initial: '' } } });
-
-  // game 三樣都要存：S（抽過什麼、保底）、turn（回合數）、run（這一局的隨機值）。
-  // 不存的話重開就全部歸零重抽；run 沒進種子的話，所有玩家每一局的遭遇順序都一模一樣。
-  let game;
   const prog = { 主線: { act: 1 } };   // 接你自己的劇情進度
 
   sdk.stage.open('full');
   const root = sdk.stage.el();
-  root.innerHTML = '<p><button style="min-height:44px">逛夜市</button></p><pre style="white-space:pre-wrap"></pre>';
+  root.innerHTML = '<p><button style="min-height:44px" disabled>逛夜市</button></p><pre style="white-space:pre-wrap"></pre>';
   const [go, shown] = root.querySelectorAll('button, pre');
 
   go.onclick = async () => {
     go.disabled = true;
+    // game 三樣都要存：S（抽過什麼、保底）、turn（回合數）、run（這一局的隨機值；沒進種子的話人人同局同遭遇）。
+    // 每次點擊都從存檔重讀：玩家剛倒回的話，記憶體裡留著的較新結果才不會被存回去。
+    const saved = sync.getState().rl;
+    const game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
     game.turn += 1;
     const r = draw(P, game.S, { pool: '夜市', prog, turn: game.turn, seed: `${game.run}:夜市:${game.turn}` });
     game.S = r.S;
-    sync.applyCodePatch({ rl: JSON.stringify(game) });   // 跟聊天一起存，玩家倒回時抽的結果也跟著回去
+    sync.applyCodePatch({ rl: JSON.stringify(game) });   // 跟聊天一起存，倒回時抽的結果跟著回去
     const said = attach(P, game.S, { said: '我在夜市裡逛著', prog }) + (r.code ? `\n${r.code}` : '');
     try {
       await sdk.message.send(said);
@@ -88,8 +88,7 @@ export async function start({ sdk, url, use }) {
   };
 
   await sync.start();
-  const saved = sync.getState().rl;
-  game = saved ? JSON.parse(saved) : { S: {}, turn: 0, run: Math.random().toString(36).slice(2, 10) };
+  go.disabled = false;   // 存檔讀完才開放按，太早點不會弄丟任何東西
 }
 ```
 
