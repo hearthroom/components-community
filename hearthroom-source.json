@@ -16,6 +16,7 @@
     "components/ai-judge",
     "components/ai-narrator",
     "components/ai-player-roster",
+    "components/audio-mixer",
     "components/beat-pager",
     "components/chat-check-roll",
     "components/chat-state-sync",

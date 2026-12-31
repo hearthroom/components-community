@@ -94,6 +94,50 @@
       "dir": "components/ai-player-roster"
     },
     {
+      "id": "community/audio-mixer",
+      "version": "1.0.0",
+      "kind": "library",
+      "engine": "none",
+      "title": {
+        "en": "Audio mixer",
+        "ja": "音声ミキサー",
+        "ko": "오디오 믹서",
+        "zh-Hans": "音频混音器",
+        "zh-Hant": "音檔混音器"
+      },
+      "summary": {
+        "en": "Mix recorded music, ambient loops, and priority sound effects with smooth fades, ducking, and tab-hide silence.",
+        "ja": "録音したBGM・環境ループ・優先効果音をなめらかにフェードし、ダッキングやタブ非表示時の消音まで扱えます。",
+        "ko": "녹음된 배경음악, 여러 환경 루프, 우선 효과음을 부드러운 페이드와 덕킹, 탭 전환 시 음소거까지 함께 믹싱해요.",
+        "zh-Hans": "混合实录配乐、多组环境循环与重点音效，内置首击解锁、淡换、压低背景与切页静音。",
+        "zh-Hant": "混合實錄配樂、多組環境循環與重點音效，內建首擊解鎖、淡換、壓低背景與切頁靜音。"
+      },
+      "keywords": [
+        "audio",
+        "mixer",
+        "music",
+        "ambient",
+        "crossfade",
+        "ducking",
+        "web audio",
+        "mp3",
+        "ogg",
+        "混音",
+        "配樂",
+        "配乐",
+        "環境音",
+        "环境音",
+        "淡入淡出",
+        "ミキサー",
+        "BGM",
+        "오디오",
+        "믹서"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/audio-mixer"
+    },
+    {
       "id": "community/beat-pager",
       "version": "1.0.4",
       "kind": "ui",

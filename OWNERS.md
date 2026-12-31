@@ -10,6 +10,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [ai-judge](components/ai-judge/README.md) | Hearthroom team, looking for an owner |
 | [ai-narrator](components/ai-narrator/README.md) | Hearthroom team, looking for an owner |
 | [ai-player-roster](components/ai-player-roster/README.md) | Hearthroom team, looking for an owner |
+| [audio-mixer](components/audio-mixer/README.md) | Hearthroom team, looking for an owner |
 | [beat-pager](components/beat-pager/README.md) | Hearthroom team, looking for an owner |
 | [chat-check-roll](components/chat-check-roll/README.md) | Hearthroom team, looking for an owner |
 | [chat-state-sync](components/chat-state-sync/README.md) | Hearthroom team, looking for an owner |
