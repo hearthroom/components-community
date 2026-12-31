@@ -70,6 +70,8 @@ test('one way out for every sound', { skip }, async (t) => {
   const chrome = await browser();
   t.after(async () => { await chrome.close(); server.close(); });
   const page = await chrome.page(`http://127.0.0.1:${server.address().port}/`);
+  // The browser hands the page over before it has loaded. On a slow machine the first mix would run in an empty tab.
+  for (let n = 0; n < 300 && !(await page.run("document.title === 'mix' && document.readyState === 'complete'")); n++) await new Promise((resolve) => { setTimeout(resolve, 100); });
   const mix = async (options) => JSON.parse(await page.run(`(${render})(${JSON.stringify(options)}).then(JSON.stringify, (error) => JSON.stringify({ error: String(error) }))`));
 
   await t.test('a mix below the limit comes out as it went in', async () => {
