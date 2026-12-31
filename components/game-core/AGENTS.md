@@ -186,6 +186,8 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
   one slot write. The core uses a positive writesPerMinute hint from save.limits()
   when available, paces conservatively otherwise and respects rate-limit replies.
+  The platform counts writes per player: every card, tab and device of the same player
+  shares the limit, so another one can use up part of it.
   Up to a stated forty-eight, ordinary checkpoints are paced as if it were twenty. Above
   that, twenty-eight stay free for the records of paid calls: at sixty, ordinary
   checkpoints use up to thirty-one.
