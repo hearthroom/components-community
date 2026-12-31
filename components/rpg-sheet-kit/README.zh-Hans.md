@@ -243,7 +243,37 @@ sdk.on('message:done', (message) => {
 | `parseSheetOpsBlock(text, tag?)` | 读出 `rpg-ops` 区块，返回 `{ ok, ops, cleanText, reason }`。`cleanText` 是拿掉区块后的文字。 |
 | `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | 生成卡片工具的定义。里面没有道具代号，要让 AI 改已有道具，请把 `getPublicSummary()` 一起给它。 |
 
-其他导出：`applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments`，以及常量 `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT`。改颜色时，在外层元素设置 `--hr-sheet-accent` 这类变量，完整列表在 `SHEET_CSS_VARS`。
+### `createSlotBag(options?, initial?)`
+
+纯数据的固定格位背包：同一种道具叠满一格后会自动溢出到下一个空格，不影响原有的 `createInventory` 与 `createRpgSheet`。
+
+```js
+const { createSlotBag } = await use('rpg-sheet-kit');
+const bag = createSlotBag({ size: 6, defaultMaxStack: 5, stackLimits: { arrow: 20 } });
+bag.add('arrow', 25);       // 第 0 格 arrow ×20、第 1 格 arrow ×5
+bag.takeAt(0, 3);           // 从第 0 格拿走 3 个，剩 17 个
+bag.swapOrMerge(1, 0);      // 同道具合并：第 0 格补回 ×20，第 1 格剩 ×2
+bag.totalOf('arrow');       // 22
+```
+
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `size` | `8` | 固定格数（正整数）。 |
+| `defaultMaxStack` | `99` | 单格默认堆叠上限（正整数）。 |
+| `stackLimits` | `{}` | 各道具专属堆叠上限，例如 `{ arrow: 20, potion: 3 }`。 |
+| `slots`／`initial` | 空 | 可选，创建时直接还原的格位数组或快照 `{ slots }`；上限缩小时会自动重排，数据损坏时抛出 `TypeError`。 |
+| `onOverflow` | 无 | 可选回调 `(items) => void`，接收构造函数读档装不下的剩余道具；未传且超出容量时抛出 `RangeError`（附 `err.overflow`）。 |
+
+| 成员 | 说明 |
+|---|---|
+| `add(itemId, qty?, { partial? })` | 先补未满的旧格，再占空格；默认装不下返回 `bag_full` 且不改动，传 `{ partial: true }` 则装满可容纳的量并返回 `overflow`。 |
+| `remove(itemId, qty?)` | 跨格扣除（优先扣后面的格位），数量不足返回 `insufficient_qty` 且不改动。 |
+| `takeAt(index, qty?)`、`discardAt(index, qty?)`、`clear()` | 从指定格取出或丢弃（`discardAt(index)` 不填数量会清空该格），或清空整个背包。 |
+| `swap(from, to)`、`merge(from, to)`、`swapOrMerge(from, to)` | 交换两格、合并同道具堆叠，或按格位内容自动交换／合并。两格是同一种道具、目标格又已满时，返回 `stack_full` 且不改动。 |
+| `getSlot(i)`、`getSlots()`、`totalOf(id)`、`usedSlots()`、`emptySlots()`、`isFull()`、`maxStackOf(id)`、`freeSpaceFor(id)`、`canAdd(id, qty?)`、`size` | 查询格位内容、总数与剩余可放空间。 |
+| `toJSON()`、`fromJSON(snapshot)`、`onChange(fn)` | 无损存读 JSON 快照：`fromJSON` 在格数或堆叠上限缩小时会自动重排进空格，返回 `{ ok: true, repacked, overflow, snapshot }` 把装不下的交还给作者；损坏存档返回 `{ ok: false, reason: 'invalid_snapshot', errors, overflow: [], snapshot }` 且保留原有背包内容。 |
+
+其他导出：`applySheetOps`、`createInventory`、`createSlotBag`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments`，以及常量 `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT`。改颜色时，在外层元素设置 `--hr-sheet-accent` 这类变量，完整列表在 `SHEET_CSS_VARS`。
 
 ## 错误处理
 
@@ -256,9 +286,10 @@ sdk.on('message:done', (message) => {
 | `insufficient_qty` | 数量不够，没有扣。 |
 | `not_consumable`、`not_equippable` | 道具没有设置 `consumable` 或 `slot`。 |
 | `stack_full`、`bag_full` | 超过堆叠上限或背包格数。 |
+| `invalid_slot`、`empty_slot`、`same_slot`、`different_item`、`invalid_snapshot` | `createSlotBag` 格位超出范围、为空、起终点相同、`merge` 两格道具不同，或 `fromJSON` 读到损坏存档（原背包内容不变）。 |
 | `too_many_ops` | 一次给太多变更，提高 `maxOps`。 |
 
-会抛出 `TypeError` 的情况：`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`，以及 `buildSheetToolSchema` 的名称不合规定。初始数据里没有 `id` 或数量不对的项目会直接跳过，不会提示。
+会抛出 `TypeError` 的情况：`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`、`createSlotBag` 的 `size`／`defaultMaxStack` 不合法或构造函数 `initial` 损坏，以及 `buildSheetToolSchema` 的名称不合规定（构造函数 `initial` 超出容量且未传 `onOverflow` 时抛出带 `err.overflow` 的 `RangeError`）。`createInventory` 初始数据里没有 `id` 或数量不对的项目会直接跳过，不会提示。
 
 ## 限制与常见问题
 

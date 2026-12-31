@@ -10,7 +10,9 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [ai-judge](components/ai-judge/README.md) | Hearthroom team, looking for an owner |
 | [ai-narrator](components/ai-narrator/README.md) | Hearthroom team, looking for an owner |
 | [ai-player-roster](components/ai-player-roster/README.md) | Hearthroom team, looking for an owner |
+| [audio-mixer](components/audio-mixer/README.md) | Hearthroom team, looking for an owner |
 | [beat-pager](components/beat-pager/README.md) | Hearthroom team, looking for an owner |
+| [character-knowledge](components/character-knowledge/README.md) | Hearthroom team, looking for an owner |
 | [chat-check-roll](components/chat-check-roll/README.md) | Hearthroom team, looking for an owner |
 | [chat-state-sync](components/chat-state-sync/README.md) | Hearthroom team, looking for an owner |
 | [chronicle-lookup](components/chronicle-lookup/README.md) | Pikapikapi |
@@ -37,6 +39,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [sfx-synth](components/sfx-synth/README.md) | Hearthroom team, looking for an owner |
 | [template-harbor](components/template-harbor/README.md) | Hearthroom team, looking for an owner |
 | [three-facade](components/three-facade/README.md) | Hearthroom team, looking for an owner |
+| [three-quality](components/three-quality/README.md) | Hearthroom team, looking for an owner |
 | [timeline-lint](components/timeline-lint/README.md) | Pikapikapi |
 | [virtual-input](components/virtual-input/README.md) | Hearthroom team, looking for an owner |
 | [wait-stage](components/wait-stage/README.md) | Hearthroom team, looking for an owner |

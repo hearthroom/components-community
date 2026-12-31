@@ -1,39 +1,40 @@
 {
-  "id": "community/game-hud-kit",
-  "version": "1.0.5",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "zh-Hant": "遊戲頂欄",
-    "zh-Hans": "游戏顶栏",
-    "en": "Game top bar",
-    "ja": "ゲーム上部バー",
-    "ko": "게임 상단 바"
-  },
-  "summary": {
-    "zh-Hant": "顯示頂欄、階段橫幅與操作提示，並列出這張卡用了哪些組件。",
-    "zh-Hans": "显示顶栏、阶段横幅与操作提示，并列出这张卡用了哪些组件。",
-    "en": "A top bar, phase banners and tips, plus a list of the components a card uses.",
-    "ja": "上部バー・段階の見出し・操作のヒントを表示し、使用中のコンポーネントも一覧にします。",
-    "ko": "상단 바, 단계 배너, 조작 도움말을 보여주고, 카드에 쓰인 컴포넌트도 나열해요."
-  },
-  "rating": "G",
   "cover": "media/cover.webp",
-  "screenshots": [
-    "media/cover.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {
-      "community/game-barrier": "^1.1.2"
-    }
-  },
+  "engine": "none",
   "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/android-fullscreen.mjs",
+      "bytes": 4138,
+      "sha256": "0e9ea982e567c3620df18a7265f0713cdf9974ca77644059a07f9d9ed7ecd747",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/guard-pointer-click.mjs",
+      "bytes": 1902,
+      "sha256": "b5c9761baec0ce6dac0aba89121a019bb57173945ec4f7b4ae756e2834aad8d1",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/index.mjs",
+      "bytes": 31053,
+      "sha256": "41eb58a71db54425c6a8ee89efc73f3e66ae55aaca945d43227eacce88e2c0ad",
+      "license": "MIT"
+    },
+    {
+      "path": "dist/place-callout.mjs",
+      "bytes": 3384,
+      "sha256": "b2cf16f0ad45dd0106e7f8b6243b547cc45fdf92b6cdc946db8f30cc7cb2b610",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/game-hud-kit",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -41,14 +42,31 @@
     "tools": [],
     "variables": null
   },
-  "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 21559,
-      "sha256": "7f7e403ea90ea311ea10d6808fdd9b78df028d7e0dbd661cb3202f17dd9f41af",
-      "license": "MIT"
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {
+      "community/game-barrier": "^1.1.2"
     }
-  ]
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "zh-Hant": "顯示頂欄、階段橫幅與操作提示，並列出這張卡用了哪些組件。",
+    "zh-Hans": "显示顶栏、阶段横幅与操作提示，并列出这张卡用了哪些组件。",
+    "en": "A top bar, phase banners and tips, plus a list of the components a card uses.",
+    "ja": "上部バー・段階の見出し・操作のヒントを表示し、使用中のコンポーネントも一覧にします。",
+    "ko": "상단 바, 단계 배너, 조작 도움말을 보여주고, 카드에 쓰인 컴포넌트도 나열해요."
+  },
+  "title": {
+    "zh-Hant": "遊戲頂欄",
+    "zh-Hans": "游戏顶栏",
+    "en": "Game top bar",
+    "ja": "ゲーム上部バー",
+    "ko": "게임 상단 바"
+  },
+  "version": "1.2.1"
 }

@@ -1,37 +1,22 @@
 {
-  "id": "community/rpg-sheet-kit",
-  "version": "1.0.4",
-  "kind": "ui",
-  "engine": "none",
-  "license": "MIT",
+  "agentGuide": "AGENTS.md",
   "authors": [
     "hearthroom"
   ],
-  "title": {
-    "en": "Inventory, relations, quests",
-    "ja": "持ち物・関係・クエスト",
-    "ko": "인벤토리, 관계, 퀘스트 창",
-    "zh-Hans": "背包、关系与任务面板",
-    "zh-Hant": "背包、關係與任務面板"
-  },
-  "summary": {
-    "en": "Adds items and gear, character relationships and quest progress to text games.",
-    "ja": "テキスト冒険カードに、持ち物と装備・人物との関係・クエストの進行を加えます。",
-    "ko": "텍스트 모험 카드에 아이템과 장비, 인물 관계, 퀘스트 진행을 더해줘요.",
-    "zh-Hans": "给文字冒险卡加上物品装备、角色关系与任务进度。",
-    "zh-Hant": "替文字冒險卡加上物品裝備、角色關係與任務進度。"
-  },
-  "rating": "G",
   "cover": "media/cover.webp",
-  "screenshots": [
-    "media/cover.webp"
-  ],
-  "requires": {
-    "protocol": 1,
-    "capabilities": [],
-    "components": {}
-  },
+  "engine": "none",
   "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 85135,
+      "sha256": "496bcedd07901445cea39d76e718ef9cd2859dc5ce4ba5e4ca2de123cf94b4de",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/rpg-sheet-kit",
+  "kind": "ui",
+  "license": "MIT",
   "provides": {
     "commands": [],
     "events": [],
@@ -39,14 +24,29 @@
     "tools": [],
     "variables": null
   },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
   "saveVersion": 1,
-  "agentGuide": "AGENTS.md",
-  "files": [
-    {
-      "path": "dist/index.mjs",
-      "bytes": 78115,
-      "sha256": "409789fe9e57e471a077c2735932565962c645200537671fd16e17c29b1e2d8e",
-      "license": "MIT"
-    }
-  ]
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Adds items and gear, character relationships and quest progress to text games.",
+    "ja": "テキスト冒険カードに、持ち物と装備・人物との関係・クエストの進行を加えます。",
+    "ko": "텍스트 모험 카드에 아이템과 장비, 인물 관계, 퀘스트 진행을 더해줘요.",
+    "zh-Hans": "给文字冒险卡加上物品装备、角色关系与任务进度。",
+    "zh-Hant": "替文字冒險卡加上物品裝備、角色關係與任務進度。"
+  },
+  "title": {
+    "en": "Inventory, relations, quests",
+    "ja": "持ち物・関係・クエスト",
+    "ko": "인벤토리, 관계, 퀘스트 창",
+    "zh-Hans": "背包、关系与任务面板",
+    "zh-Hant": "背包、關係與任務面板"
+  },
+  "version": "1.1.0"
 }

@@ -133,13 +133,114 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 | `statusSlot` | A space below the bar for your own status line, such as `community/game-turn-ux`. |
 | `destroy()` | Removes it. |
 
-It also exports `installCommand(id)`, `componentUrl(id, options)`, `guideUrl(options)`, `drawerItems`, `copyText`, `siteOf`, `headerButtons`, `iconSource` and `hudLocale`, plus `HUD_TEXT`, `HUD_BUTTONS` and `HUD_CSS_VARS` (color variables you can change, such as `--hr-hud-bg`).
+It also exports `guardPointerClick`, `placeCallout`, `installCommand(id)`, `componentUrl(id, options)`, `guideUrl(options)`, `drawerItems`, `copyText`, `siteOf`, `headerButtons`, `iconSource` and `hudLocale`, plus `HUD_TEXT`, `HUD_BUTTONS` and `HUD_CSS_VARS` (color variables you can change, such as `--hr-hud-bg`).
+
+### `guardPointerClick(root, surface?, signal?)`
+
+Prevents a single tap or click from activating two controls when pressing button A mounts a new dialog or button B at the same coordinates. Keyboard, screen-reader and programmatic activations (`detail === 0`) always fire normally.
+
+It works in two modes:
+
+- **One argument — `guardPointerClick(root)` or `guardPointerClick(root, signal)`**: Safe default for pages with ordinary `click` buttons. Touch and mouse clicks on ordinary buttons still fire as usual; only a trailing `click` (`detail > 0`) whose target switched from pressed control A to a newly mounted control B is blocked.
+- **Explicit `surface` — `guardPointerClick(root, surface, signal?)`**: For areas whose controls already commit on `pointerup`. Suppresses the trailing synthesized `click` (`detail > 0`) after any primary-button `pointerup` inside `surface`, while clicks outside `surface` are unaffected.
+
+To import only this helper without loading the top bar or HUD styles:
+
+```js
+const { guardPointerClick } = await use('game-hud-kit', 'dist/guard-pointer-click.mjs');
+// Safe default: keeps ordinary click buttons working, blocks A -> B ghost clicks
+const dispose = guardPointerClick(stageRoot, abortController.signal);
+// Or pass an explicit pointerup surface:
+// const dispose = guardPointerClick(stageRoot, hudLayer, abortController.signal);
+```
+
+| Parameter | Default | Description |
+|---|---|---|
+| `root` | Required | Ancestor element that listens for `pointerdown`, `pointercancel` and `click` in capture phase. |
+| `surface` | Omitted (target-switch mode) | Optional element whose buttons commit on `pointerup`, or an `AbortSignal` when omitting `surface`. |
+| `signal` | None | Optional `AbortSignal` to remove listeners automatically. |
+
+Returns an idempotent `dispose()` function that removes all listeners.
+
+### `createAndroidFullscreen(options?)`
+
+Automatically activates the host’s own fullscreen button (`[data-lt="fullscreen"]`) on the player’s first tap on Android phones and tablets (including Android tablets requesting Desktop site), so platform dialogs stay inside fullscreen. Does nothing on iOS, desktop browsers, or standalone PWA launches. If the player explicitly exits fullscreen, the preference is remembered and fullscreen is not forced back; switching apps, locking the screen, or header re-renders do not count as opting out.
+
+To import only this helper without loading the top bar or HUD styles:
+
+```js
+const { createAndroidFullscreen, fullscreenLabel } = await use('game-hud-kit', 'dist/android-fullscreen.mjs');
+const fs = createAndroidFullscreen({ target: stageRoot, onChange: (s) => renderToggle(s) });
+// Show a toggle in your settings only when fs.supported() is true, labelled fullscreenLabel(locale)
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `target` | `doc` | Element listened on for the player’s first tap. |
+| `storageKey` | `'lt.android.fullscreen.v1'` | `localStorage` key used to remember an explicit exit. |
+| `selector` | `'[data-lt="fullscreen"]'` | Host fullscreen control selector. |
+| `onChange` | None | Called with `{ supported, enabled, active }` when state changes. |
+| `signal` | None | Optional `AbortSignal` to dispose automatically. |
+
+Returns `{ supported(), enabled, isActive(), setEnabled(on), sync(), dispose() }`. The module also exports `isAndroidDevice(win?)`, `isStandaloneDisplay(win?)`, `fullscreenLabel(locale?)` and `FULLSCREEN_LABELS` (and all are re-exported from `dist/index.mjs`).
+
+### `placeCallout(input)`
+
+Finds where one callout box fits without covering faces, controls or boxes already placed. It is a pure function: it does not read the DOM, measure text, or decide which speaker goes first. Measure the box yourself and call it once per box.
+
+To import only this helper without loading the top bar or HUD styles:
+
+```js
+const { placeCallout } = await use('game-hud-kit', 'dist/place-callout.mjs');
+```
+
+| Input | Default | Description |
+|---|---|---|
+| `bounds` | Required | Usable rectangle `{ x, y, width, height }` in screen pixels. |
+| `anchor` | `null` | Who the box belongs to: a rectangle `{ x, y, width, height }` such as a face, a point `{ x, y }`, or `null`. Off screen counts as not visible; a partly visible rectangle counts only for the part on screen. |
+| `size` | Required | Measured box size `{ width, height }`. |
+| `avoid` | `[]` | Keep-out rectangles such as faces and controls. |
+| `placed` | `[]` | Rectangles already placed on screen. |
+| `order` | `['top', 'bottom', 'left', 'right']` | Sides to try in order. |
+
+It tries each side in `order`, clamps the box inward along the screen edge, then rejects the side when the box or its tail hits `avoid` or `placed`. The box sits 8 pixels from the anchor on the chosen side. With a rectangle, that distance starts at its edge, so pass the same face rectangle as both `anchor` and `avoid`: the box moves below or beside the face when there is no room above.
+
+Returns `{ ok: true, side, box, from, tail }` when it fits: `box` is `{ x, y, width, height }`, `from` is where the tail starts on the anchor, and `tail` is the point on the box edge where it attaches (draw from `from` to `tail`). When `anchor` is `null` or off-screen, `from` and `tail` are `null` so it never points at someone outside the picture. When no side fits, it returns `{ ok: false, side: null, box: null, from: null, tail: null, bounds }` with the usable rectangle.
+
+**Detective testimony.** Place witness lines above the witness's face; a short screen drops them below it, and a side is used when neither fits. An off-screen witness gets no tail. When nothing fits, use your reserved reading area with scrolling so required text never disappears.
+
+```js
+const pos = placeCallout({
+  bounds: readingArea,
+  anchor: speakerVisible ? faceRect : null,
+  size: measuredLineSize,
+  avoid: [faceRect, ...otherFaces, controlsRect],
+  placed: placedTestimonies,
+});
+if (pos.ok) drawCallout(pos.box, pos.from, pos.tail); // pos.tail === null: draw no tail
+else showReservedReadingArea(pos.bounds); // keep required text readable by scrolling
+```
+
+**Tactical alert.** Place the locked-target alert first, then pass its box in `placed` while placing teammate chatter. If chatter has no solution, hide the chatter, never the alert or controls.
+
+```js
+const alert = placeCallout({ bounds: safeArea, anchor: targetPoint, size: alertSize, avoid: [commandBar] });
+const chatter = placeCallout({
+  bounds: safeArea, anchor: allyPoint, size: chatterSize,
+  avoid: [commandBar], placed: alert.ok ? [alert.box] : [],
+});
+if (alert.ok) drawCallout(alert.box, alert.from, alert.tail);
+if (chatter.ok) drawCallout(chatter.box, chatter.from, chatter.tail);
+else hideChatter();
+```
 
 ## Errors
 
 | Message or situation | Cause and fix |
 |---|---|
 | `createGameHud needs a container` | The container does not exist. |
+| `guardPointerClick needs a root target` / `guardPointerClick needs a surface target` | Pass a valid DOM element or `EventTarget`. |
+| `placeCallout needs ...` | Pass valid `bounds`, `size`, `anchor` (or `null`) and `order` sides from `top`, `bottom`, `left`, `right`. |
 | `Component ids look like official/<name>` | A component’s `id` is missing `official/` or `community/`. This error appears only when “Components” is pressed, so press it once yourself first. |
 | `components must be an array` | `components` is not an array. This also appears only when “Components” is pressed. |
 | Copying fails | No error is thrown. The screen shows text you can select instead. |

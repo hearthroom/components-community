@@ -243,7 +243,37 @@ You can also use a card tool, which makes the AI less likely to get the format w
 | `parseSheetOpsBlock(text, tag?)` | Reads the `rpg-ops` block and returns `{ ok, ops, cleanText, reason }`. `cleanText` is the text with the block removed. |
 | `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | Builds the definition of a card tool. It holds no item IDs, so to let the AI change existing items, give it `getPublicSummary()` as well. |
 
-Other exports: `applySheetOps`, `createInventory`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments`, and the constants `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT`. To change colors, set variables such as `--hr-sheet-accent` on an outer element. `SHEET_CSS_VARS` has the full list.
+### `createSlotBag(options?, initial?)`
+
+A pure-data, fixed-slot bag where the same item overflows into another slot once a stack reaches its limit. Existing `createInventory` and `createRpgSheet` behavior is unchanged.
+
+```js
+const { createSlotBag } = await use('rpg-sheet-kit');
+const bag = createSlotBag({ size: 6, defaultMaxStack: 5, stackLimits: { arrow: 20 } });
+bag.add('arrow', 25);       // slot 0: arrow x20, slot 1: arrow x5
+bag.takeAt(0, 3);           // take 3 from slot 0, leaving 17
+bag.swapOrMerge(1, 0);      // same item: slot 0 is x20 again, slot 1 is x2
+bag.totalOf('arrow');       // 22
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `size` | `8` | Fixed number of slots (positive integer). |
+| `defaultMaxStack` | `99` | Default max stack size per slot (positive integer). |
+| `stackLimits` | `{}` | Per-item stack limits, e.g. `{ arrow: 20, potion: 3 }`. |
+| `slots` / `initial` | Empty | Optional initial slot array or snapshot `{ slots }` to restore. Reflows if limits shrank; throws `TypeError` if corrupted. |
+| `onOverflow` | None | Callback `(items) => void` for constructor `initial`/`slots` leftovers that cannot fit. Without it, overflowing `initial` throws `RangeError` (`err.overflow`). |
+
+| Member | Description |
+|---|---|
+| `add(itemId, qty?, { partial? })` | Fills half-full stacks first, then empty slots. Fails atomically with `bag_full` unless `{ partial: true }` is set. |
+| `remove(itemId, qty?)` | Removes across slots (draining later stacks first), or fails atomically with `insufficient_qty`. |
+| `takeAt(index, qty?)`, `discardAt(index, qty?)`, `clear()` | Takes or discards from a specific slot (`discardAt(index)` clears the whole slot), or clears the whole bag. |
+| `swap(from, to)`, `merge(from, to)`, `swapOrMerge(from, to)` | Swaps two slots, merges matching stacks up to `maxStack`, or does whichever fits. If both slots hold the same item and the target is full, it returns `stack_full` and changes nothing. |
+| `getSlot(i)`, `getSlots()`, `totalOf(id)`, `usedSlots()`, `emptySlots()`, `isFull()`, `maxStackOf(id)`, `freeSpaceFor(id)`, `canAdd(id, qty?)`, `size` | Inspect slot state and remaining capacity. |
+| `toJSON()`, `fromJSON(snapshot)`, `onChange(fn)` | Save/restore JSON snapshots without losing items: `fromJSON` reflows excess into free slots and returns `{ ok: true, repacked, overflow, snapshot }`, or `{ ok: false, reason: 'invalid_snapshot', errors, overflow: [], snapshot }` while leaving existing slots untouched. |
+
+Other exports: `applySheetOps`, `createInventory`, `createSlotBag`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments`, and the constants `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT`. To change colors, set variables such as `--hr-sheet-accent` on an outer element. `SHEET_CSS_VARS` has the full list.
 
 ## Errors
 
@@ -256,9 +286,10 @@ A failed operation usually does not throw. It returns `{ ok: false, reason }`:
 | `insufficient_qty` | Not enough of the item. Nothing was taken. |
 | `not_consumable`, `not_equippable` | The item has no `consumable` or `slot` setting. |
 | `stack_full`, `bag_full` | Over the stack limit or the number of bag slots. |
+| `invalid_slot`, `empty_slot`, `same_slot`, `different_item`, `invalid_snapshot` | `createSlotBag` slot index is out of range, empty, identical to target, holds a different item during `merge`, or `fromJSON` received a corrupted save (existing bag stays untouched). |
 | `too_many_ops` | Too many changes at once. Raise `maxOps`. |
 
-A `TypeError` is thrown for `createRpgSheetPanel needs a container`, `createRpgSheetPanel needs a sheet`, and a name that `buildSheetToolSchema` does not allow. Entries in the starting data with no `id` or a wrong quantity are skipped without a warning.
+A `TypeError` is thrown for `createRpgSheetPanel needs a container`, `createRpgSheetPanel needs a sheet`, invalid `createSlotBag` `size`/`defaultMaxStack` or corrupted constructor `initial`, and a name that `buildSheetToolSchema` does not allow (overflowing constructor `initial` without `onOverflow` throws `RangeError` with `err.overflow`). Entries in `createInventory` starting data with no `id` or a wrong quantity are skipped without a warning.
 
 ## Limits and FAQ
 

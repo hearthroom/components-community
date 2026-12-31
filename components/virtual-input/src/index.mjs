@@ -1,6 +1,8 @@
-// official/virtual-input: one action map for touch and keyboard-and-mouse. The game
+// official/virtual-input: one action map for touch, keyboard, mouse and standard gamepads. The game
 // reads axis(), pressed() and pointer(); this layer draws the touch controls, the key
 // card and the controls settings, and feeds the headless core.
+import { createPad } from './gamepad.mjs';
+export { padFamily, padButton } from './gamepad.mjs';
 import { createInputCore, keyLabel, isTextTarget } from './core.mjs';
 
 export { createInputCore, keyLabel, shapeStick, isTextTarget } from './core.mjs';
@@ -8,7 +10,7 @@ export { createInputCore, keyLabel, shapeStick, isTextTarget } from './core.mjs'
 // Player-visible copy. Placeholder wording from the UI spec; the copywriter signs it off.
 export const VIRTUAL_INPUT_TEXT = Object.freeze({
   'zh-Hant': {
-    title: '控制設定', scheme: '控制方案', auto: '自動', touch: '觸控', kbm: '鍵鼠',
+    title: '控制設定', gamepad: '手把', scheme: '控制方案', auto: '自動', touch: '觸控', kbm: '鍵鼠',
     stick: '搖桿位置', floating: '浮動', fixed: '固定',
     hand: '慣用手', leftStick: '左手搖桿', rightStick: '右手搖桿',
     action: '動作', primary: '主鍵', alt: '備用鍵', unset: '未設定',
@@ -19,7 +21,7 @@ export const VIRTUAL_INPUT_TEXT = Object.freeze({
     close: '關閉', hide: '收合', up: '上', down: '下', left: '左', right: '右', locked: '固定按鍵',
   },
   'zh-Hans': {
-    title: '控制设置', scheme: '控制方案', auto: '自动', touch: '触控', kbm: '键鼠',
+    title: '控制设置', gamepad: '手柄', scheme: '控制方案', auto: '自动', touch: '触控', kbm: '键鼠',
     stick: '摇杆位置', floating: '浮动', fixed: '固定',
     hand: '惯用手', leftStick: '左手摇杆', rightStick: '右手摇杆',
     action: '动作', primary: '主键', alt: '备用键', unset: '未设置',
@@ -30,7 +32,7 @@ export const VIRTUAL_INPUT_TEXT = Object.freeze({
     close: '关闭', hide: '收起', up: '上', down: '下', left: '左', right: '右', locked: '固定按键',
   },
   en: {
-    title: 'Controls', scheme: 'Control scheme', auto: 'Auto', touch: 'Touch', kbm: 'Keyboard',
+    title: 'Controls', gamepad: 'Gamepad', scheme: 'Control scheme', auto: 'Auto', touch: 'Touch', kbm: 'Keyboard',
     stick: 'Joystick', floating: 'Floating', fixed: 'Fixed',
     hand: 'Handedness', leftStick: 'Stick left', rightStick: 'Stick right',
     action: 'Action', primary: 'Key', alt: 'Alt key', unset: 'Not set',
@@ -41,7 +43,7 @@ export const VIRTUAL_INPUT_TEXT = Object.freeze({
     close: 'Close', hide: 'Hide', up: 'up', down: 'down', left: 'left', right: 'right', locked: 'Fixed key',
   },
   ja: {
-    title: '操作設定', scheme: '操作方法', auto: '自動', touch: 'タッチ', kbm: 'キーボード',
+    title: '操作設定', gamepad: 'ゲームパッド', scheme: '操作方法', auto: '自動', touch: 'タッチ', kbm: 'キーボード',
     stick: 'スティック', floating: 'フローティング', fixed: '固定',
     hand: '利き手', leftStick: '左スティック', rightStick: '右スティック',
     action: '操作', primary: 'キー', alt: '予備キー', unset: '未設定',
@@ -52,7 +54,7 @@ export const VIRTUAL_INPUT_TEXT = Object.freeze({
     close: '閉じる', hide: 'たたむ', up: '上', down: '下', left: '左', right: '右', locked: '固定キー',
   },
   ko: {
-    title: '조작 설정', scheme: '조작 방식', auto: '자동', touch: '터치', kbm: '키보드',
+    title: '조작 설정', gamepad: '게임패드', scheme: '조작 방식', auto: '자동', touch: '터치', kbm: '키보드',
     stick: '조이스틱', floating: '플로팅', fixed: '고정',
     hand: '주로 쓰는 손', leftStick: '왼쪽 스틱', rightStick: '오른쪽 스틱',
     action: '동작', primary: '키', alt: '보조 키', unset: '없음',
@@ -96,7 +98,7 @@ const CSS = `@layer hr-comp{
 .hr-vi--right-stick .hr-vi-btn--secondary{right:auto;left:76px}
 .hr-vi--right-stick .hr-vi-btn--aux{right:auto;left:8px}
 .hr-vi-btn[aria-pressed="true"]{background:var(--chat-accent,#ff6d97);color:#17171c}
-.hr-vi-btn:focus-visible,.hr-vi-panel button:focus-visible,.hr-vi-keys button:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:2px}
+.hr-vi-btn:focus-visible,.hr-vi-panel button:focus,.hr-vi-keys button:focus-visible{outline:2px solid var(--chat-accent,#ff6d97);outline-offset:2px}
 .hr-vi-keys{position:absolute;right:16px;bottom:var(--hr-vi-right-bottom);width:224px;box-sizing:border-box;padding:8px 10px;border:1px solid var(--chat-border,#333);border-radius:12px;background:color-mix(in srgb,var(--chat-surface,#1e1f24) 92%,transparent);pointer-events:auto;font-size:13px}
 .hr-vi-keys__head{display:flex;align-items:center;justify-content:space-between;min-height:30px;font-weight:600}
 .hr-vi-keys__row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}
@@ -175,6 +177,12 @@ export function createVirtualInput(options) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const coarse = !!win.matchMedia?.('(pointer: coarse)').matches;
   const core = createInputCore({ actions, storage: options.storage || defaultStorage(), storageKey, deadzone: touchLayout.deadzone ?? 0.14, initialScheme: coarse ? 'touch' : 'kbm' });
+  const { autoOnly = false, acceptKey } = options;
+  const drag = touchLayout.dragStick;
+  if (autoOnly && core.locked) {
+    core.lockScheme(null);
+    core.noteInput(coarse ? 'touch' : 'mouse');
+  }
   const lang = inputLocale(options.locale ?? sdk?.user?.get?.()?.locale ?? doc.documentElement.lang);
   const text = { ...VIRTUAL_INPUT_TEXT[lang], ...(options.copy || {}) };
   const radius = touchLayout.radiusPx ?? 52;
@@ -255,6 +263,11 @@ export function createVirtualInput(options) {
     btnWrap.appendChild(b);
     btnEls.set(name, b);
     let pid = null;
+    if (options.gamepad) cleanups.push(core.on('scheme:change', ({scheme}) => {
+      if (scheme !== 'gamepad') return;
+      pid = null;
+      b.setAttribute('aria-pressed', 'false');
+    }));
     listen(b, 'pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       core.noteInput(e.pointerType === 'touch' ? 'touch' : 'mouse');
@@ -266,14 +279,14 @@ export function createVirtualInput(options) {
     listen(b, 'contextmenu', (e) => e.preventDefault());
   }
 
-  let stickPid = null, stickCenter = null;
+  let stickPid = null, stickCenter = null, pendingDrag = null;
   function placeStickHome() {
     if (!stickAction) return;
     const prefs = core.prefs();
     const fixed = prefs.joystickMode === 'fixed';
     stick.classList.toggle('hr-vi-stick--fixed', fixed);
     if (stickPid !== null) return;
-    const showIdle = !fixed && !prefs.seenStick;
+    const showIdle = !drag && !fixed && !prefs.seenStick;
     stick.classList.toggle('hr-vi-stick--idle', showIdle);
     stick.hidden = !fixed && !showIdle;
     const rightSide = prefs.handedness === 'right-stick';
@@ -302,7 +315,7 @@ export function createVirtualInput(options) {
     stick.classList.remove('hr-vi-stick--idle');
     stick.classList.add('hr-vi-stick--active');
     stick.style.left = `${center.x}px`; stick.style.top = `${center.y}px`;
-    if (!core.prefs().seenStick) core.setPrefs({ seenStick: true });
+    if (!drag && !core.prefs().seenStick) core.setPrefs({ seenStick: true });
     moveStick(e);
   }
   function endStick() {
@@ -311,6 +324,21 @@ export function createVirtualInput(options) {
     stick.classList.remove('hr-vi-stick--active', 'hr-vi-stick--full');
     core.releaseStick(stickAction);
     placeStickHome();
+  }
+
+  function cancelDrag() {
+    if (!drag && !options.gamepad) return;
+    pendingDrag = null;
+    if (stickPid !== null) endStick();
+  }
+  function release() {
+    pad?.reset();
+    cancelDrag();
+    core.releaseAll();
+  }
+  function setEnabled(on) {
+    if (!on) { pad?.reset(); cancelDrag(); }
+    core.setEnabled(on);
   }
 
   // Swipes and pointer tracking for touches that are not on the stick or a button.
@@ -334,9 +362,14 @@ export function createVirtualInput(options) {
     }
     if (pointers.length) trackPointer(e, true);
     if (e.pointerType !== 'touch' || core.scheme !== 'touch' || !core.enabled) return;
+    if (drag && e.isPrimary === false) { cancelDrag(); return; }
     if (stickAction && stickPid === null && core.prefs().joystickMode === 'floating') {
       const p = localPoint(e);
-      if (inStickHalf(p.x)) { startStick(e, { x: p.x, y: p.y }); return; }
+      // Leave the down event alone. The card can keep a tap or long press,
+      // and decide once, at the threshold, whether the drag belongs to us.
+      if (drag) {
+        if (drag.region === 'all' || inStickHalf(p.x)) pendingDrag = { start: e, center: p };
+      } else if (inStickHalf(p.x)) { startStick(e, { x: p.x, y: p.y }); return; }
     }
     if (swipes.length) swipeStarts.set(e.pointerId, localPoint(e));
   });
@@ -348,10 +381,20 @@ export function createVirtualInput(options) {
     startStick(e, { x: r.left + r.width / 2 - c.left, y: r.top + r.height / 2 - c.top });
   });
   listen(win, 'pointermove', (e) => {
-    if (e.pointerId === stickPid) moveStick(e);
+    if (pendingDrag?.start.pointerId === e.pointerId) {
+      const { start, center } = pendingDrag;
+      if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= (drag.thresholdPx ?? 10)) {
+        pendingDrag = null;
+        if (!drag.accept || drag.accept(start, e)) {
+          swipeStarts.delete(e.pointerId);
+          startStick(e, center);
+        }
+      }
+    } else if (e.pointerId === stickPid) moveStick(e);
     if (pointers.length && (e.pointerType !== 'touch' || !swipeStarts.size || swipeStarts.has(e.pointerId))) trackPointer(e);
   });
   const pointerEnd = (e) => {
+    if (pendingDrag?.start.pointerId === e.pointerId) pendingDrag = null;
     if (e.pointerId === stickPid) endStick();
     if (e.pointerType === 'mouse') {
       const code = e.button === 0 ? 'Mouse0' : e.button === 2 ? 'Mouse2' : e.button === 1 ? 'Mouse1' : null;
@@ -377,14 +420,25 @@ export function createVirtualInput(options) {
   let listening = null;
   listen(win, 'keydown', (e) => {
     if (destroyed) return;
-    if (listening) { onListenKey(e); return; }
+    if (settingsOpen && core.scheme === 'gamepad') {
+      if (e.code === 'Escape') { e.preventDefault(); closeSettings(); return; }
+      listening = null;
+      core.noteInput('key');
+      return;
+    }
+    if (listening) {
+      if (e.code !== 'Escape' && acceptKey && !acceptKey(e)) return;
+      onListenKey(e);
+      return;
+    }
     if (settingsOpen) { if (e.code === 'Escape') { e.preventDefault(); closeSettings(); } return; }
+    if (acceptKey && !acceptKey(e)) return;
     const changed = core.keyDown(e.code, { target: e.target, repeat: e.repeat });
     if (changed.length || (!isTextTarget(e.target) && isBound(e.code))) e.preventDefault();
   }, true);
   listen(win, 'keyup', (e) => { core.keyUp(e.code); });
-  listen(win, 'blur', () => core.releaseAll());
-  listen(doc, 'visibilitychange', () => { if (doc.hidden) core.releaseAll(); });
+  listen(win, 'blur', release);
+  listen(doc, 'visibilitychange', () => { if (doc.hidden) release(); });
   function isBound(code) { return Object.values(core.bindings()).some((v) => (Array.isArray(v) ? v.includes(code) : Object.values(v).some((s) => s.includes(code)))); }
 
   // ---- key card (keyboard scheme)
@@ -393,7 +447,7 @@ export function createVirtualInput(options) {
   root.appendChild(keysCard); root.appendChild(keysPill);
   let keysCollapsed = false, typing = false;
   function renderKeys() {
-    const show = showKeyHints && core.scheme === 'kbm' && !settingsOpen;
+    const show = showKeyHints && core.scheme !== 'touch' && !settingsOpen;
     keysCard.hidden = !show || keysCollapsed || typing;
     keysPill.hidden = !show || (!keysCollapsed && !typing);
     keysPill.textContent = typing ? text.paused : text.keys;
@@ -406,7 +460,10 @@ export function createVirtualInput(options) {
     hide.onclick = () => { keysCollapsed = true; renderKeys(); keysPill.focus(); };
     head.appendChild(hide);
     keysCard.appendChild(head);
-    for (const row of core.hintRows().slice(0, 5)) {
+    const rows = core.scheme === 'gamepad' ? core.hintRows().map(row => ({
+      ...row, keys: row.actions.map(name => pad.hint(name)?.icon).filter(Boolean),
+    })).filter(row => row.keys.length) : core.hintRows();
+    for (const row of rows.slice(0, 5)) {
       const r = el('div', 'hr-vi-keys__row');
       r.appendChild(el('span', 'hr-vi-keys__name', { text: row.label }));
       const caps = el('span', 'hr-vi-keys__caps');
@@ -433,7 +490,7 @@ export function createVirtualInput(options) {
   function openSettings() {
     if (settingsOpen || destroyed) return;
     settingsOpen = true; returnFocus = doc.activeElement; wasEnabled = core.enabled;
-    core.setEnabled(false);
+    setEnabled(false);
     layer = el('div', 'hr-vi-layer');
     layer.addEventListener('pointerdown', (e) => { if (e.target === layer) closeSettings(); });
     root.appendChild(layer);
@@ -444,6 +501,7 @@ export function createVirtualInput(options) {
   }
   function closeSettings() {
     if (!settingsOpen) return;
+    pad?.reset();
     settingsOpen = false; listening = null; conflict = null; confirmReset = false;
     layer?.remove(); layer = null;
     core.setEnabled(wasEnabled);
@@ -490,9 +548,33 @@ export function createVirtualInput(options) {
     head.appendChild(x);
     panel.appendChild(head);
     const body = el('div', 'hr-vi-panel__body');
-    body.appendChild(seg('scheme', core.locked || 'auto', [['auto', 'auto'], ['touch', 'touch'], ['kbm', 'kbm']], (v) => core.lockScheme(v === 'auto' ? null : v)));
-    const showTouch = core.scheme === 'touch' && hasTouch;
-    if (showTouch) {
+    if (!autoOnly) body.appendChild(seg('scheme', core.locked || 'auto', [['auto', 'auto'], ['touch', 'touch'], ['kbm', 'kbm']], (v) => core.lockScheme(v === 'auto' ? null : v)));
+    const showTouch = !autoOnly && core.scheme === 'touch' && hasTouch;
+    if (core.scheme === 'gamepad') {
+      const table = el('table', 'hr-vi-table');
+      const head = el('tr');
+      for (const title of [text.action, text.gamepad]) head.appendChild(el('th', '', { scope:'col', text:title }));
+      table.appendChild(head);
+      for (const name of Object.keys(pad.bindings())) {
+        const row = el('tr');
+        row.appendChild(el('td', '', { text:defs[name].label }));
+        const cell = el('td');
+        const waiting = listening?.pad === name;
+        const key = el('button', 'hr-vi-keycap' + (waiting ? ' hr-vi-keycap--listening' : ''),
+          { type:'button', text:waiting ? text.listening : pad.hint(name).icon });
+        key.disabled = defs[name].rebindable === false;
+        key.onclick = () => {
+          listening = waiting ? null : { pad:name };
+          confirmReset = false;
+          renderSettings();
+          layer.querySelector('.hr-vi-keycap--listening')?.focus();
+        };
+        cell.appendChild(key);
+        row.appendChild(cell);
+        table.appendChild(row);
+      }
+      body.appendChild(table);
+    } else if (showTouch) {
       if (stickAction) body.appendChild(seg('stick', prefs.joystickMode, [['floating', 'floating'], ['fixed', 'fixed']], (v) => { core.setPrefs({ joystickMode: v }); applyLayout(); }));
       body.appendChild(seg('hand', prefs.handedness, [['left-stick', 'leftStick'], ['right-stick', 'rightStick']], (v) => { core.setPrefs({ handedness: v }); applyLayout(); }));
     } else {
@@ -523,7 +605,10 @@ export function createVirtualInput(options) {
             box.appendChild(el('span', 'hr-vi-conflict__text', { text: text.conflict.replace('{action}', owner?.label || conflict.with[0].action) }));
             const swap = el('button', 'hr-vi-pill-btn hr-vi-pill-btn--primary', { type: 'button', text: text.swap });
             swap.onclick = () => { core.rebind(conflict.target, conflict.code, 'swap'); conflict = null; renderSettings(); };
-            box.appendChild(swap);
+            // An empty alternate has no key to give back. In automatic mode
+            // only offer override when every owner keeps a working key.
+            const previous = dir ? bindings[name][dir] : bindings[name];
+            if (!autoOnly || previous[conflict.target.slot]) box.appendChild(swap);
             if (conflict.with.every((o) => core.canOverride(o))) {
               const over = el('button', 'hr-vi-pill-btn', { type: 'button', text: text.override });
               over.onclick = () => { core.rebind(conflict.target, conflict.code, 'override'); conflict = null; renderSettings(); };
@@ -574,7 +659,9 @@ export function createVirtualInput(options) {
     });
     const focusedIndex = layer.firstChild ? [...layer.querySelectorAll('button')].indexOf(doc.activeElement) : -1;
     layer.replaceChildren(panel);
-    if (focusedIndex >= 0 && !listening) (panel.querySelectorAll('button')[focusedIndex] || panel.querySelector('button'))?.focus();
+    if (confirmReset && core.scheme === 'gamepad') foot.querySelector('button')?.focus();
+    else if (autoOnly && conflict && !listening) panel.querySelector('.hr-vi-conflict button')?.focus();
+    else if (focusedIndex >= 0 && !listening) (panel.querySelectorAll('button')[focusedIndex] || panel.querySelector('button'))?.focus();
   }
   function onListenKey(e) {
     e.preventDefault(); e.stopPropagation();
@@ -585,6 +672,84 @@ export function createVirtualInput(options) {
     const r = core.rebind(target, e.code);
     if (r.status === 'conflict') conflict = { target, code: e.code, with: r.with };
     renderSettings();
+  }
+
+  // Only games with a mapping poll. Keep the active dialog above the game,
+  // even when the browser still grants Gamepad API access in a hidden frame.
+  let activeFamily, lastFrame, blocked = false;
+  const pad = options.gamepad && createPad(core, options.gamepad, ({ edges, family, map, dir }) => {
+    if (family !== activeFamily) {
+      activeFamily = family;
+      renderKeys();
+      if (settingsOpen) renderSettings();
+      emitLocal('gamepad:change', { family });
+    }
+    const back = family === 'nintendo' ? 0 : 1;
+    if (settingsOpen) {
+      if (listening?.pad) {
+        if (edges) {
+          const index = Math.floor(Math.log2(edges));
+          pad.bind(listening.pad, index);
+          listening = null;
+          renderSettings();
+        }
+      } else if (edges & (1 << back)) {
+        if (confirmReset) { confirmReset = false; renderSettings(); }
+        else closeSettings();
+      } else if (edges & (1 << (1 - back))) {
+        if (layer.contains(doc.activeElement)) doc.activeElement.click();
+      } else if (dir) {
+        const scope = confirmReset ? layer.querySelector('.hr-vi-panel__foot') : layer;
+        const items = [...scope.querySelectorAll('button:not(:disabled)')];
+        const at = items.indexOf(doc.activeElement);
+        const delta = dir === 'up' || dir === 'left' ? -1 : 1;
+        const item = items[(at + delta + items.length) % items.length];
+        item?.focus({ preventScroll:true });
+        item?.scrollIntoView({ block:'nearest' });
+      }
+      return true;
+    }
+    const field = doc.activeElement;
+    if (isTextTarget(field)) {
+      if (container.contains(field) && (edges & (1 << (map[options.gamepad.back] ?? back)))) {
+        field.blur();
+        pad.reset();
+      }
+      return true;
+    }
+    if (dir) emitLocal('navigate', { dir });
+    return false;
+  });
+  if (pad) {
+    const unavailable = () => {
+      if (doc.hidden || !doc.hasFocus() || !container.isConnected || (!settingsOpen && !core.enabled)) return true;
+      if (options.gamepad.accept && !options.gamepad.accept()) return true;
+      const focus = doc.activeElement;
+      if (focus && focus !== doc.body && focus !== doc.documentElement && !container.contains(focus)) return true;
+      return [...doc.querySelectorAll('dialog[open],[aria-modal="true"]')].some(node =>
+        (!container.contains(node) && !node.contains(container) || node.matches('[data-chat="alert-box"]')) && node.getClientRects().length);
+    };
+    let frame;
+    function poll(time) {
+      if (destroyed) return;
+      frame = win.requestAnimationFrame(poll);
+      const gap = time - lastFrame > 1000;
+      lastFrame = time;
+      if (unavailable()) {
+        if (!blocked) pad.reset();
+        blocked = true;
+        return;
+      }
+      if (gap || blocked) pad.reset();
+      blocked = false;
+      let pads;
+      try { pads = win.navigator.getGamepads?.(); } catch { /* denied by the embedding page */ }
+      pad.update(pads ?? [], time);
+    }
+    listen(win, 'pagehide', release);
+    listen(doc, 'focusin', e => { if (isTextTarget(e.target)) pad.reset(); });
+    frame = win.requestAnimationFrame(poll);
+    cleanups.push(() => win.cancelAnimationFrame(frame));
   }
 
   // ---- input monitor
@@ -610,7 +775,9 @@ export function createVirtualInput(options) {
   for (const event of ['action', 'axis', 'scheme:change', 'bindings:change']) {
     cleanups.push(core.on(event, () => {
       lastEvent = event;
-      if (event === 'scheme:change') { renderTouch(); renderKeys(); if (settingsOpen) renderSettings(); }
+      if (event === 'scheme:change') {
+        if (pad) { listening = null; conflict = null; confirmReset = false; }
+        cancelDrag(); renderTouch(); renderKeys(); if (settingsOpen) renderSettings(); }
       if (event === 'bindings:change') renderKeys();
       debug();
     }));
@@ -621,7 +788,7 @@ export function createVirtualInput(options) {
   renderKeys();
 
   function on(event, cb) {
-    if (event === 'swipe' || event === 'settings') {
+    if (['swipe', 'settings', 'navigate', 'gamepad:change'].includes(event)) {
       if (!localListeners.has(event)) localListeners.set(event, new Set());
       localListeners.get(event).add(cb);
       return () => localListeners.get(event)?.delete(cb);
@@ -631,6 +798,7 @@ export function createVirtualInput(options) {
 
   function destroy() {
     if (destroyed) return;
+    cancelDrag();
     closeSettings();
     destroyed = true;
     core.setEnabled(false);
@@ -647,8 +815,13 @@ export function createVirtualInput(options) {
     on,
     subscribeDebug(cb) { debugListeners.add(cb); return () => debugListeners.delete(cb); },
     openSettings, closeSettings,
-    resetBindings: core.resetBindings,
-    setEnabled: core.setEnabled,
+    resetBindings() { pad?.reset(); core.resetBindings(); },
+    padHint: name => pad?.hint(name) ?? null,
+    padBindings: () => pad?.bindings() ?? {},
+    rebindPad: (name, index) => pad?.bind(name, index) ?? false,
+    customized: () => !!pad?.customized() || JSON.stringify(core.bindings()) !== JSON.stringify(core.defaults()),
+    bindings: core.bindings,
+    setEnabled,
     showMonitor,
     destroy,
   });

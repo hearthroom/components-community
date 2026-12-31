@@ -133,13 +133,114 @@ hearthroom game preview my-game --serve
 | `statusSlot` | 頂欄下方的空位，可以放自己的狀態列，例如 `community/game-turn-ux`。 |
 | `destroy()` | 移除。 |
 
-另外匯出 `installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale`，以及 `HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（可以改的顏色變數，例如 `--hr-hud-bg`）。
+另外匯出 `guardPointerClick`、`placeCallout`、`installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale`，以及 `HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（可以改的顏色變數，例如 `--hr-hud-bg`）。
+
+### `guardPointerClick(root, surface?, signal?)`
+
+當按下按鈕 A 就立刻在同位置出現新彈層或新按鈕 B 時，防止同一指觸控或滑鼠點擊把新按鈕 B 一併按下去。鍵盤、讀屏與程式觸發的 `click`（`detail === 0`）在兩種用法下都不受影響。
+
+有兩種用法：
+
+- **只傳 `root`——`guardPointerClick(root)` 或 `guardPointerClick(root, signal)`**：安全預設模式。只聽 `click` 的普通按鈕無論手指或滑鼠都照常生效；只在「按下的是 A、緊接著的 `click`（`detail > 0`）卻落到剛出現的 B（或 A 已被移除）」時攔截。
+- **明確指定 `surface`——`guardPointerClick(root, surface, signal?)`**：用在按鈕本身於 `pointerup` 就執行的區域。凡是在 `surface` 內主鍵 `pointerup` 後緊跟的合成 `click`（`detail > 0`）一律攔截，區域外的按鈕不受影響。
+
+可以只引入這一個函式，不帶進整條頂欄與樣式：
+
+```js
+const { guardPointerClick } = await use('game-hud-kit', 'dist/guard-pointer-click.mjs');
+// 只傳 root：普通 click 按鈕照常，只擋 A -> B 穿透
+const dispose = guardPointerClick(stageRoot, abortController.signal);
+// 若某層的按鈕都在 pointerup 就執行，明確傳入該層：
+// const dispose = guardPointerClick(stageRoot, hudLayer, abortController.signal);
+```
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `root` | 必填 | 外層容器，在 capture 階段攔截 `pointerdown`、`pointercancel` 與 `click`。 |
+| `surface` | 省略（目標切換模式） | 選填，以 `pointerup` 提交按鈕的區域；省略時可直接傳 `AbortSignal`。 |
+| `signal` | 無 | 選填 `AbortSignal`，中止時自動移除監聽。 |
+
+回傳可重複呼叫的 `dispose()` 清理函式。
+
+### `createAndroidFullscreen(options?)`
+
+在 Android 手機與平板（包含開啟「電腦版網站」的 Android 平板）上，於玩家第一次點擊時自動觸發宿主原本的全螢幕按鈕（`[data-lt="fullscreen"]`），讓平台彈層留在全螢幕內。iOS、桌面瀏覽器或主畫面 PWA 獨立視窗下不會動作。玩家若主動退出全螢幕會記住設定、不再強制切回；切 App、鎖螢幕或頂欄重繪不會誤判成退出。
+
+可以只引入這個小模組，不帶進整條頂欄與樣式：
+
+```js
+const { createAndroidFullscreen, fullscreenLabel } = await use('game-hud-kit', 'dist/android-fullscreen.mjs');
+const fs = createAndroidFullscreen({ target: stageRoot, onChange: (s) => renderToggle(s) });
+// 只在 fs.supported() 為 true 時顯示設定開關，標籤用 fullscreenLabel(locale)
+```
+
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `target` | `doc` | 監聽玩家首次點擊的容器元素。 |
+| `storageKey` | `'lt.android.fullscreen.v1'` | 記住玩家主動退出設定的 `localStorage` 鍵名。 |
+| `selector` | `'[data-lt="fullscreen"]'` | 宿主全螢幕按鈕的選擇器。 |
+| `onChange` | 無 | 狀態變更時回呼 `{ supported, enabled, active }`。 |
+| `signal` | 無 | 選填 `AbortSignal`，中止時自動清理。 |
+
+回傳 `{ supported(), enabled, isActive(), setEnabled(on), sync(), dispose() }`；同檔案也匯出 `isAndroidDevice(win?)`、`isStandaloneDisplay(win?)`、`fullscreenLabel(locale?)` 與 `FULLSCREEN_LABELS`（皆同步從 `dist/index.mjs` 匯出）。
+
+### `placeCallout(input)`
+
+算出一個提示框放哪裡才不會擋到臉、操作區或已經放好的框。這是純函式：不讀 DOM、不量文字，也不決定誰先說話。框的大小由作者量好實測值後傳入，一個框算一次。
+
+可以只引入這個函式，不帶進整條頂欄與樣式：
+
+```js
+const { placeCallout } = await use('game-hud-kit', 'dist/place-callout.mjs');
+```
+
+| 輸入 | 預設 | 說明 |
+|---|---|---|
+| `bounds` | 必填 | 同一畫面座標下的可用矩形 `{ x, y, width, height }`。 |
+| `anchor` | `null` | 這個框屬於誰：臉之類的矩形 `{ x, y, width, height }`、點 `{ x, y }`，或 `null`。在畫面外視為不可見；矩形只露出一部分時，用露出的部分計算。 |
+| `size` | 必填 | 實測框大小 `{ width, height }`。 |
+| `avoid` | `[]` | 臉與操作區等禁區矩形。 |
+| `placed` | `[]` | 畫面上已經放好的框。 |
+| `order` | `['top', 'bottom', 'left', 'right']` | 候選方向次序。 |
+
+它照 `order` 依序試上、下、左、右，先把框沿畫面邊緣收回可用範圍內，再檢查框與尾巴有沒有撞到 `avoid` 或 `placed`。框在所選方向與錨點相距 8 像素。錨點是矩形時從邊上算起，所以同一張臉的矩形可以同時傳給 `anchor` 和 `avoid`：上方沒空間時，框會改放到臉的下方或側邊。
+
+放得下時回傳 `{ ok: true, side, box, from, tail }`：`box` 是 `{ x, y, width, height }`，`from` 是尾巴從錨點出發的位置，`tail` 是尾巴接在框邊上的端點（從 `from` 畫到 `tail`）；錨點是 `null` 或在畫面外時 `from` 和 `tail` 都是 `null`，不對畫外的人指。全部方向都撞到時回傳 `{ ok: false, side: null, box: null, from: null, tail: null, bounds }`，附上可用範圍。
+
+**推理遊戲的證詞。** 證詞先排在證人臉的上方；矮橫螢幕上方擠不下就放到臉的下方，兩邊都放不下再放側邊。證人在畫面外就不畫尾巴；全部放不下時改用保留的閱讀區並允許捲讀，必讀內容不能消失。
+
+```js
+const pos = placeCallout({
+  bounds: readingArea,
+  anchor: speakerVisible ? faceRect : null,
+  size: measuredLineSize,
+  avoid: [faceRect, ...otherFaces, controlsRect],
+  placed: placedTestimonies,
+});
+if (pos.ok) drawCallout(pos.box, pos.from, pos.tail); // pos.tail 為 null 時不畫尾巴
+else showReservedReadingArea(pos.bounds); // 用保留的閱讀區捲讀，必讀內容不能消失
+```
+
+**即時戰術的警報。** 鎖定目標的警報先排；排好後把它的框放進 `placed`，再排隊友短句。短句無解時暫時隱藏，不能擋住警報與指令。
+
+```js
+const alert = placeCallout({ bounds: safeArea, anchor: targetPoint, size: alertSize, avoid: [commandBar] });
+const chatter = placeCallout({
+  bounds: safeArea, anchor: allyPoint, size: chatterSize,
+  avoid: [commandBar], placed: alert.ok ? [alert.box] : [],
+});
+if (alert.ok) drawCallout(alert.box, alert.from, alert.tail);
+if (chatter.ok) drawCallout(chatter.box, chatter.from, chatter.tail);
+else hideChatter();
+```
 
 ## 錯誤處理
 
 | 訊息或情況 | 原因與處理 |
 |---|---|
 | `createGameHud needs a container` | 容器不存在。 |
+| `guardPointerClick needs a root target`／`guardPointerClick needs a surface target` | 傳入有效的 DOM 元素或 `EventTarget`。 |
+| `placeCallout needs ...` | 傳入有效的 `bounds`、`size`、`anchor`（或 `null`），以及由 `top`、`bottom`、`left`、`right` 組成的 `order`。 |
 | `Component ids look like official/<name>` | 某個組件的 `id` 沒有寫 `official/` 或 `community/`。這個錯誤在按下「組件」時才會出現，請先自己按一次。 |
 | `components must be an array` | `components` 不是陣列。同樣在按下「組件」時才會出現。 |
 | 複製失敗 | 不丟錯，畫面會改成可以選取的文字。 |
