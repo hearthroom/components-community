@@ -385,13 +385,15 @@ for (const [kind, define] of Object.entries(kinds)) for (const [name, options] o
   assert.deepEqual([again.locked, again.state.value, cut.p.ops.size, cut.storage.records()], [null, cut.value + 10, cut.sends + 1, 0]);
 });
 
-// A checkpoint is several writes of the slot, one after the other: the page goes away between any two.
-for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}: part of the checkpoint before the call arrives, the rest does not`, async () => {
+// Kill the page before, between and after whole slot commits. No partial index can arrive.
+for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}: zero, one or both checkpoints arrive before the page closes`, async () => {
   const states = new Set();
   for (const played of [1, 2]) for (let arrives = 0; arrives <= 6 * TRAVEL; arrives += TRAVEL / 2) {
     const cut = await cutOffWithSaves({ def: define(), played, arrives });
     const { header, body } = decodeSlot(cut.p.disk.get('hg-s0'));
-    states.add(`${header.rev} ${Object.keys(body.keys)} ${Object.keys(body.records).length}`);
+    assert.equal(Object.keys(body.records).length, 1);
+    assert.ok(body.records[body.keys['hg-meta'].entries.at(-1).slot]);
+    states.add(cut.p.saved());
     const at = `${played} played, ${arrives} ms`;
     const [, game] = await reopen(cut);
     assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value], at);
@@ -399,7 +401,7 @@ for (const [kind, define] of Object.entries(kinds)) test(`same browser, ${kind}:
     assert.deepEqual(rows(await game.turn.run(step)), applied, at);
     assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 10, cut.sends + 1], at);
   }
-  assert.ok(states.size >= 4, `different states of the store: ${[...states].join(' | ')}`);
+  assert.deepEqual([...states].sort(), [3, 6, 9]);
 });
 
 test('the save before the call did not arrive and the game was played on elsewhere: the record is over', async () => {
@@ -771,6 +773,8 @@ test('another device plays on in a chat this page has just opened after another 
   const phone = await p.play(p.open());
   phone.save.startNew();
   void game.save.checkpoint();
+  // Once the first is being written, or the two would be one write from before the phone's.
+  await sleep(10);
   const second = game.save.checkpoint();
   await phone.turn.run(step);
   await phone.save.checkpoint();
@@ -834,4 +838,13 @@ test('a checkpoint still being written while another device has played on: this 
   tab.travel = TRAVEL;
   assert.equal((await game.save.checkpoint()).ok, false);
   assert.equal(game.locked, 'newer_progress');
+});
+
+test('a paid call begun while the very first slot is in flight survives its arrival', async () => {
+  const cut = await cutOffWithSaves({ first: true, travel: 150, arrives: 400 });
+  assert.equal(cut.lost, false);
+  const [, game] = await reopen(cut);
+  assert.deepEqual([game.locked, Boolean(game.turn.pending()), game.state.value], [null, true, cut.value]);
+  assert.deepEqual(rows(await game.turn.resume({ manual: true })), applied);
+  assert.deepEqual([game.locked, game.state.value, cut.p.ops.size], [null, cut.value + 7, cut.sends]);
 });

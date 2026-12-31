@@ -21,9 +21,9 @@ import { keySizes } from './save-limits.mjs';
 export const LIVE_KEY = 'hg-live';
 const ROOM_LEFT = 64 * 1024;
 const DAY_MS = 24 * 60 * 60_000;
-// The stage takes 60 writes a minute and the saves pace themselves at 20: records stay well
-// inside what is left, so they never make a save wait.
-const WRITES_A_MINUTE = 28;
+// Independent live-record guard. Ordinary checkpoints also count these
+// writes when they decide how much room to leave for the next turn.
+export const WRITES_A_MINUTE = 28;
 
 /** Identifies a stored value by its content (cyrb53, two 32-bit halves, with the length). */
 export function fingerprint(value) {

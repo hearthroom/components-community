@@ -183,7 +183,26 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   at most one trailing write across consecutive turns, flush automatically on
   player dispatch, idle/max-wait, `checkpoint()`, `conversation:switch`,
   `pagehide`, `visibilitychange` (hidden), and `dispose`, and queue behind the
-  stage's 20 writes/min limit without throwing `RATE_LIMITED` or dropping state.
+  stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
+  one slot write. The core uses a positive writesPerMinute hint from save.limits()
+  when available, paces conservatively otherwise and respects rate-limit replies.
+  The platform counts writes per player: every card, tab and device of the same player
+  shares the limit, so another one can use up part of it.
+  Up to a stated forty-eight, ordinary checkpoints are paced as if it were twenty. Above
+  that, twenty-eight stay free for the records of paid calls: at sixty, ordinary
+  checkpoints use up to thirty-one.
+  Since 1.9.19, await checkpoint(undefined, { critical: true }) before showing
+  a committed transition. Freeze input until ok. On refusal or SAVE_TIMEOUT
+  (unconfirmed after eight seconds) retry the same state without replaying
+  a command. Only unnamed ordinary checkpoints can be replaced, and only by
+  a covering checkpoint of the same game. Paid records are never combined.
+  When a paid turn begins, ordinary checkpoints still waiting in line answer
+  { ok: false, reason: 'denied' }: the turn keeps that progress itself. Do not show
+  this as a failed save.
+  Since 1.9.20 a first save that fails does not keep its slot, and on a stage with
+  capabilities().saveGuard, taking, replacing or removing a slot is refused when another
+  page saved there since this page read it: a first save moves on to the next free slot,
+  replacing and removing reject with slot_conflict.
 - The replay envelope in context vars is model-visible and counts toward input
   cost. Keep secrets, author-only information and private data out of command
   arguments. Only adopted commands are stored in this envelope. Replay stops
@@ -252,6 +271,17 @@ slot_busy (a step still settling), slots_full, slot_unreadable, slot_conflict,
 save_over_budget or invalid_plan. Events: slots:change after each change;
 save:usage { key, bytes, percent } when the autosave passes 80% of the room it
 has. game-turn-ux renderSlots draws the player-facing panel.
+- Several pages of one card: each reads the store once, as it opens. When the stage compares versions
+  (sdk.capabilities().saveGuard), taking a free slot, saveAs over another one and remove() name the
+  version this page read. A slot another page took first is left alone and the game takes the next free
+  one; saveAs and remove reject with slot_conflict, after which slots.list() shows what is stored now,
+  so show it and ask again. Without saveGuard these three go by what the page read when it opened, and
+  may replace or delete what another page saved since: do not tell the player otherwise.
+- A first save that fails takes no slot: the next save looks for a free one again. Without saveGuard, one
+  that arrived after all leaves its slot behind as an older save of the same chat. A chat opened next
+  on the same page takes another slot, unless that one is the last.
+- Known limitation: the playing game's own later saves carry no version. Two pages playing the same
+  chat, or a slot deleted elsewhere and taken by another chat, can still replace one another.
 - Room comes from sdk.save.limits() ({ maxKeys, maxValueBytes, maxTotalBytes }):
   a slot may hold up to maxValueBytes, less whatever every other key of the
   card already stores of maxTotalBytes (the card's own keys count too). Without

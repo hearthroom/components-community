@@ -3,7 +3,7 @@ import { assetApi } from './assets.mjs';
 import { CHANNEL_MARK, channelSystem } from './channel.mjs';
 import { saveSystem, answered } from './saves.mjs';
 import { createSlotSaves } from './slot-save.mjs';
-import { readSaveLimits } from './save-limits.mjs';
+import { readSaveLimits, watchWrites } from './save-limits.mjs';
 import { MAX_KEYS, SLOT_KEYS } from './slot-store.mjs';
 import { turnError } from './errors.mjs';
 import { clone, commandEngine, executionId, initialMachine } from './state.mjs';
@@ -99,16 +99,18 @@ export function createGame(def, sdk, options = {}) {
   // The stage's save limits, read once: 64 KB a value on an older stage, a total shared by every
   // key on a newer one.
   const saveLimits = readSaveLimits(sdk.save);
+  const traffic = watchWrites(sdk.save);
   // save:usage fires when a write leaves the playing game's slot at 80% or more of the room it has.
-  const slots = slotOptions && sdk.save ? createSlotSaves(sdk.save, { game: def.id, name: slotLabel, limits: saveLimits, max: slotMax, storage: options.storage, onWrite: ({ key, bytes }) => {
+  const slots = slotOptions && sdk.save ? createSlotSaves(traffic.save, { game: def.id, name: slotLabel, limits: saveLimits, max: slotMax, storage: options.storage,
+    guard: () => { try { return sdk.capabilities?.().saveGuard === true; } catch { return false; } }, onWrite: ({ key, bytes }) => {
     const percent = Math.round((bytes / Math.max(1, slots.store.room(key))) * 100);
     if (percent >= 80) emit('save:usage', { key, bytes, percent });
   } }) : null;
-  const saveSdk = slots ? Object.assign(Object.create(sdk), { save: slots.save }) : sdk;
+  const saveSdk = Object.create(sdk, { save: { value: slots?.save ?? traffic.save } });
   let restoreEpoch = null;
   const afterRestore = [];
   const runtime = {
-    def, sdk: saveSdk, storage: options.storage, engine, machine, emit, capabilities, probe, slots, saveLimits,
+    def, sdk: saveSdk, storage: options.storage, engine, machine, emit, capabilities, probe, slots, saveLimits, recentWrites: traffic.recent,
     componentSaveVersions: clone({ 'official/game-core': 1, ...options.componentSaveVersions }),
     replayBase: machine, base: { kind: 'initial', seed, g: 0 }, rows: [], carry: [], sentThrough: 0,
     execution: executionId(), revision: 0, epoch: 0, turns: 0, routes: 0, busy: false, broken: false, disposed: false, routeReady: true, progressLock: null, missingSave: null,
@@ -209,7 +211,7 @@ export function createGame(def, sdk, options = {}) {
     return pass;
   }
   async function storePlaying() {
-    const saved = await saves.api.checkpoint();
+    const saved = await saves.storePlaying();
     if (!saved?.ok) throw turnError(saved?.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable', 'The game could not be saved');
   }
   // After a load or a new game: the new game is written, then the replaced game's turn

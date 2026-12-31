@@ -1,4 +1,5 @@
-import { createLocalRecord, fingerprint } from './live-record.mjs';
+import { checkpointQueue } from './checkpoint-queue.mjs';
+import { WRITES_A_MINUTE as LIVE_WRITES_A_MINUTE, createLocalRecord, fingerprint } from './live-record.mjs';
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
@@ -18,7 +19,8 @@ const MAX_HG = 8 * 1024;
 // The stage's refusals for room (moonstage create-sdk.ts save.set).
 const STAGE_FULL = /save value is too large|save quota exceeded/i;
 const PAGE_LIMIT = 100;
-const SAVE_RATE_LIMIT = 20;
+// Conservative pacing for hosts that do not advertise a write rate.
+const LEGACY_WRITES_PER_MINUTE = 20;
 const SAVE_WINDOW_MS = 60_000;
 const SAVE_WINDOW_BUFFER_MS = 50;
 const COALESCE_DEBOUNCE_MS = 2_000;
@@ -430,13 +432,25 @@ export function saveSystem(runtime) {
   // A snapshot chunk: in a slot the chunks are joined again inside it (the slot's budget is what
   // limits them); without slots each chunk is its own key.
   const chunkBytes = () => (inSlot ? limits.maxValueBytes : budget());
-  let writer = Promise.resolve();
+  const checkpoints = checkpointQueue(ordinaryDelay);
+  // One full checkpoint for the transition ahead. With a small window
+  // always allow a fresh window to make progress.
+  function ordinaryDelay() {
+    const traffic = runtime.recentWrites();
+    const cost = inSlot ? 1 : 4;
+    // A stage that takes more than twenty a minute has room for the records of paid calls as well. They
+    // never wait, so without it a minute full of saves would have them refused.
+    const spare = Math.max(0, Math.min(writeLimit, Math.max(LEGACY_WRITES_PER_MINUTE, writeLimit - LIVE_WRITES_A_MINUTE)) - 2 * cost);
+    const last = traffic[traffic.length - spare - 1];
+    return last ? Math.max(0, last.at + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - Date.now()) : 0;
+  }
   let positionConversation;
   let previousPosition;
   let currentPosition;
   let identityBlocked = false;
   const settle = hostSettle(sdk);
   const identities = new Map();
+  const writeLimit = limits.writesPerMinute ?? LEGACY_WRITES_PER_MINUTE;
   const writes = [];
   let writeQueue = Promise.resolve();
   let writeQueueActive = 0;
@@ -468,6 +482,7 @@ export function saveSystem(runtime) {
   let epochWaitController = new AbortController();
 
   function abortEpochWaits() {
+    checkpoints.reset();
     epochWaitController.abort();
     epochWaitController = new AbortController();
   }
@@ -937,7 +952,7 @@ export function saveSystem(runtime) {
     return true;
   }
 
-  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, initialRateLimitError = null } = {}) {
+  async function saveSetWithRetry(key, materialize, { epoch, signal, allowPostEpoch, isRemoval = false, position, operation, source, entries, dated = false, made, parts, pace, initialRateLimitError = null } = {}) {
     let retryAttempt = 0;
     let firstRateLimitAt = null;
     const waitSignal = combinedSignal(signal, allowPostEpoch);
@@ -947,6 +962,11 @@ export function saveSystem(runtime) {
       if (!allowPostEpoch && epoch !== runtime.epoch) throw turnError('conversation_changed', 'Conversation changed');
       if (allowPostEpoch && runtime.progressLock) return false;
       const now = Date.now();
+      if (pace) {
+        pace.first ??= now;
+        firstRateLimitAt = pace.first;
+        retryAttempt = pace.attempt++;
+      }
       firstRateLimitAt ??= now;
       if (now - firstRateLimitAt >= RATE_LIMIT_MAX_WAIT_MS) throw error;
       const retryAfterSec = Number(error?.data?.retryAfter ?? error?.retryAfter);
@@ -955,7 +975,7 @@ export function saveSystem(runtime) {
         delay = Math.max(1, Math.ceil(retryAfterSec * 1000));
       } else {
         pruneWrites(now);
-        if (writes.length >= SAVE_RATE_LIMIT) {
+        if (writes.length >= writeLimit) {
           delay = Math.max(50, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
         } else {
           delay = RATE_LIMIT_BACKOFF_MS[Math.min(retryAttempt, RATE_LIMIT_BACKOFF_MS.length - 1)];
@@ -963,6 +983,7 @@ export function saveSystem(runtime) {
       }
       retryAttempt += 1;
       const remaining = Math.max(1, RATE_LIMIT_MAX_WAIT_MS - (now - firstRateLimitAt));
+      if (pace) throw { retryIn: Math.min(delay, remaining) };
       await waitAbortable(Math.min(delay, remaining), waitSignal);
       return true;
     }
@@ -983,8 +1004,9 @@ export function saveSystem(runtime) {
           if (allowPostEpoch && runtime.progressLock) return { skipped: true };
           const now = Date.now();
           pruneWrites(now);
-          if (writes.length < SAVE_RATE_LIMIT) break;
+          if (writes.length < writeLimit) break;
           const delay = Math.max(1, writes[0] + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - now);
+          if (pace) throw { retryIn: delay };
           await waitAbortable(delay, waitSignal);
         }
       }
@@ -1023,7 +1045,7 @@ export function saveSystem(runtime) {
 
       const sentAt = Date.now();
       try {
-        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made });
+        await sdk.save.set(key, key === PENDING ? storedJournal(payload) : payload, { made, parts });
         if (key === PENDING || key === META) retireFlat(pos, op);
         writes.push(sentAt);
         return { skipped: false, meta };
@@ -1038,7 +1060,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false, made } = {}) {
+  function set(key, valueOrFn, position, operation, { remove = false, source = position, entries, signal, allowPostEpoch = false, dated = false, made, parts, pace } = {}) {
     const epoch = runtime.epoch;
     const materialize = typeof valueOrFn === 'function'
       ? valueOrFn
@@ -1047,7 +1069,7 @@ export function saveSystem(runtime) {
     const next = writeQueue.then(async () => {
       try {
         await saveSetWithRetry(key, materialize, {
-          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made,
+          epoch, signal, allowPostEpoch, isRemoval: remove, position, operation, source, entries, dated, made, parts, pace,
         });
       } finally {
         writeQueueActive -= 1;
@@ -1153,7 +1175,7 @@ export function saveSystem(runtime) {
     if (sync && writeQueueActive === 0) {
       const now = Date.now();
       pruneWrites(now);
-      if (writes.length < SAVE_RATE_LIMIT) {
+      if (writes.length < writeLimit) {
         const mat = materializeDetached();
         if (!mat) return Promise.resolve();
         try {
@@ -1751,7 +1773,7 @@ export function saveSystem(runtime) {
     }
   }
 
-  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision, made = 0, directDone = []) {
+  async function writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable = null, frameRevision = runtime.revision, made = 0, directDone = [], pace) {
     if (signal?.aborted || !runtime.routeReady || !runtime.capabilities().saves) return { ok: false, reason: 'denied' };
     checkpointInFlight += 1;
     if (dirtyTimer) { clearTimeout(dirtyTimer); dirtyTimer = null; }
@@ -1826,12 +1848,21 @@ export function saveSystem(runtime) {
           ...(label === undefined ? {} : { label: String(label).slice(0, 100) }),
         };
         entries.push(entry);
-        for (let i = 0; i < keys.length; i++) {
+        for (let i = 0; !inSlot && i < keys.length; i++) {
           if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-          await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal, dated: true });
+          // With a tiny host window a flat save can span several windows.
+          // Reuse only chunks this very frame already sent and can still read.
+          if (pace?.sent.get(keys[i]) === chunks[i] && get(keys[i]) === chunks[i]) continue;
+          await set(keys[i], chunks[i], position, undefined, { source: framePosition, entries, signal, dated: true, pace });
+          pace?.sent.set(keys[i], chunks[i]);
         }
         if (signal?.aborted || runtime.epoch !== epoch) return { ok: false, reason: 'denied' };
-        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made });
+        // In slot mode the index and its chunks belong to the same physical value.
+        const parts = inSlot ? {
+          chunks: keys.map((key, i) => [key, chunks[i]]),
+          covered: heldBy(frame.machine),
+        } : undefined;
+        await set(META, { ...old, entries }, position, undefined, { source: framePosition, signal, dated: true, made, parts, pace });
         if (epoch === runtime.epoch) checkpointRevision = frameRevision;
         if (dirtyPending && dirtyPending.epoch === epoch && dirtyPending.revision <= frameRevision) {
           discardDirty(epoch);
@@ -1843,6 +1874,7 @@ export function saveSystem(runtime) {
         return { ok: true, bytes: entry.bytes, entry, record };
       } catch (error) {
         if (signal?.aborted) return { ok: false, reason: 'denied' };
+        if (pace && error?.retryIn > 0) return { retryIn: error.retryIn };
         // The stage refuses for room too when something else wrote between the check and this.
         if (error?.code === 'save_over_budget' || (error?.code === 'INVALID_ARGS' && STAGE_FULL.test(String(error?.message ?? '')))) {
           emit('save:over-budget', { bytes: byteLength(text) });
@@ -1851,7 +1883,7 @@ export function saveSystem(runtime) {
         if (!error?.progressResult && (error?.code === 'newer_progress' || error?.code === 'progress_unverified')) {
           runtime.lockProgress(error.code);
         }
-        return { ok: false, reason: 'denied' };
+        return { ok: false, reason: 'denied', code: error?.code };
       }
     } finally {
       checkpointInFlight -= 1;
@@ -1863,24 +1895,55 @@ export function saveSystem(runtime) {
   const heldBy = (machine) => (task) => Boolean(machine && task?.completed) &&
     (task.commands?.at(-1)?.g ?? task.frame?.machine?.g ?? 0) <= machine.g && (task.turn ?? 0) <= machine.turn;
 
-  function checkpoint(label, completion, signal, retryable = runtime.exportRetryable?.() ?? null) {
-    const frame = snapshot();
+  function checkpoint(label, completion, signal, retryable = runtime.exportRetryable?.() ?? null, mode = 'internal', captured) {
+    const frame = captured?.frame ?? snapshot();
     const framePosition = statePosition ?? null;
-    const frameRevision = runtime.revision;
+    const frameRevision = captured?.revision ?? runtime.revision;
     const epoch = runtime.epoch;
-    const made = runtime.slots?.outcomes();
+    const made = captured ? captured.made : runtime.slots?.outcomes();
     const directDone = runtime.directDone?.(currentPosition?.conversation);
-    const started = writer.then(() => writeCheckpoint(label, frame, framePosition, epoch, completion, signal, retryable, frameRevision, made, directDone));
-    writer = started.catch(() => {});
-    return started;
+    const mergeable = mode !== 'internal' && label === undefined;
+    const ordinary = mergeable && mode === 'ordinary';
+    const pace = ordinary ? { attempt: 0, sent: new Map() } : null;
+    return checkpoints.enqueue({
+      epoch, execution: frame.execution, slot: runtime.slots?.active(),
+      conversation: framePosition?.conversation, history: framePosition?.historyKey,
+      revision: frameRevision, turn: frame.machine.turn, ordinary, mergeable,
+      current: () => !signal?.aborted && epoch === runtime.epoch && !runtime.disposed &&
+        (!ordinary || frame.execution === runtime.execution && frame.machine.turn === runtime.machine.turn),
+      write: async () => {
+        const result = await writeCheckpoint(label, frame, framePosition, epoch, completion, signal,
+          retryable, frameRevision, made, directDone, pace);
+        if (mode === 'internal') return result;
+        if (epoch !== runtime.epoch || signal?.aborted) return { ok: false, reason: 'denied' };
+        return result.ok ? { ...result, savedRevision: frameRevision } : result;
+      },
+    });
   }
 
-  async function guardedCheckpoint(label) {
+  async function guardedCheckpoint(label, options) {
+    const requestedRevision = runtime.revision;
+    const critical = options?.critical === true;
+    const controller = critical && new AbortController();
+    const work = saveRequested(label, critical ? 'critical' : 'ordinary', controller?.signal);
+    const result = critical ? await within(work, 8000, () => controller.abort()) : await work;
+    if (!result) return { ok: false, reason: 'unconfirmed', code: 'SAVE_TIMEOUT', requestedRevision };
+    if (result.ok) return { ok: true, bytes: result.bytes, requestedRevision, savedRevision: result.savedRevision };
+    if (!critical) return { ok: false, reason: result.reason };
+    return { ok: false, reason: result.reason, requestedRevision,
+      code: result.code ?? (result.reason === 'over-budget' ? 'save_over_budget' : 'save_unavailable') };
+  }
+
+  async function saveRequested(label, mode, signal) {
     if (runtime.busy || runtime.restoring || runtime.progressLock) return { ok: false, reason: 'denied' };
     const epoch = runtime.epoch;
+    // Binding a newly opened game may itself wait on a host read. Capture
+    // the requested state now so a named or urgent save cannot drift.
+    const captured = { frame: snapshot(), revision: runtime.revision, made: runtime.slots?.outcomes() };
+    const retryable = runtime.exportRetryable?.() ?? null;
     if ((unplaced || unlearned) && !await place().catch(() => false)) return { ok: false, reason: 'denied' };
-    if (epoch !== runtime.epoch) return { ok: false, reason: 'denied' };
-    const result = await checkpoint(label);
+    if (epoch !== runtime.epoch || signal?.aborted) return { ok: false, reason: 'denied' };
+    const result = await checkpoint(label, undefined, signal, retryable, mode, captured);
     if (result.ok && epoch === runtime.epoch && heldBy(result.record?.machine)(currentJournal())) {
       try {
         await clearPending(currentPosition, true, { heldBy: heldBy(result.record.machine) });
@@ -1889,7 +1952,7 @@ export function saveSystem(runtime) {
         if (error?.progressResult) return { ok: false, reason: 'denied' };
       }
     }
-    return result.ok ? { ok: true, bytes: result.bytes } : result;
+    return result;
   }
 
   function baseline(record) {
@@ -2348,7 +2411,7 @@ export function saveSystem(runtime) {
           runtime.adopt(machine, { kind: 'snapshot', g: machine.g, hash }, [], machine);
           // The save that was left behind is replaced now: a turn alone would keep it beside its own,
           // and a page opened later would take it for newer progress.
-          if (pass) await guardedCheckpoint().catch(() => {});
+          if (pass) await saveRequested(undefined, 'internal').catch(() => {});
           return true;
         }
       }
@@ -2950,6 +3013,7 @@ export function saveSystem(runtime) {
     api: { checkpoint: guardedCheckpoint, restore: open, stopWaiting, historyAvailable, earlier, restorable, slots, opened, startNew: start,
       export: () => canonical(snapshot()),
       import: importSnapshot, continueFromSave },
+    storePlaying: () => saveRequested(undefined, 'internal'),
     passOver, place, leavesNothing, learning: () => unlearned, playedElsewhere, opened, adoptSlot, startNewGame: startNew, start, canSwitch,
     capture, captureOutcome, lastCalls, listing, forgetReads, adoptPaidContinuation, continueFromSave, positionMatches, pendingBase, completed, writePending, validatePending, schedulePending, clearPending, packet, checkpoint, turnFrame, baseline,
     adoptPosition, settlePosition, representedPosition, paidConflict, ambiguousOperation, guardStateWrite, stateBehind,

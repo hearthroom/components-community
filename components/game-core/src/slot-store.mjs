@@ -14,8 +14,11 @@ export const LEGACY_KEYS = Object.freeze(['hg-meta', ...Array.from({ length: 6 }
 /** `spare` is the key of the record of a turn on its way ({ key, free(), giveWay() }): while free()
  * holds, it gives way to a slot, so it counts neither against the keys nor against the bytes.
  * `max`: no new slot is taken once the card uses this many keys; the slots there are stay usable.
- * `print`: identifies a stored value, for mayHold(). */
-export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS, print = () => null } = {}) {
+ * `print`: identifies a stored value, for mayHold().
+ * `guard`: whether the stage compares versions (capabilities().saveGuard). Taking a key, replacing
+ * another slot and removing one then name the version this page read, so the stage refuses them when
+ * another page wrote there since. Without it those three only know what this page read when it opened. */
+export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = null, max = MAX_KEYS, print = () => null, guard = () => false } = {}) {
   // rev last seen per key by this page: a write must start from it, so a slot another tab
   // wrote in between (or one this page never read) is never overwritten blind.
   const seen = new Map();
@@ -24,6 +27,13 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
   // may hold now, oldest first: the last value known to be stored (null: none), then each sent since.
   const sent = new Map();
   const MAX_SENT = 16;
+  // Keys read as empty whose first write failed, which may hold it all the same → its conversation.
+  const unsure = new Map();
+  // Keys with a versioned write on its way: the next one continues from its version, or it would
+  // land whether or not the first was refused.
+  const taking = new Map();
+  let off = false; // the stage said that it no longer compares versions
+  const guarded = () => !off && guard() === true && typeof save.version === 'function';
   const keys = () => (typeof save.keys === 'function' ? save.keys() : []);
   const header = (key) => readHeader(save.get(key));
   // The most this key may store now: other keys (other games, old-format keys, the card's own)
@@ -71,10 +81,13 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return rows;
   }
 
-  function freeKey() {
+  /** The key a new slot of this conversation takes. One that may hold another conversation's first save
+   * comes last: without versions, writing there would replace that save unseen. */
+  function freeKey(conversation) {
     if (usage().freeSlots <= 0) return null;
     const present = new Set(keys());
-    return SLOT_KEYS.find((key) => !present.has(key)) ?? null;
+    const free = SLOT_KEYS.filter((key) => !present.has(key));
+    return free.find((key) => !unsure.has(key) || (conversation != null && unsure.get(key) === conversation)) ?? free[0] ?? null;
   }
 
   function read(key) {
@@ -83,7 +96,27 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return result;
   }
 
-  async function write(key, fields, body, { rev, overwrite = false } = {}) {
+  const changed = () => turnError('slot_conflict', 'Another page saved this slot since it was read');
+
+  /** Whether a refused write or removal may go again: true once this page reads the store afresh and
+   * `same` says the value there is the one it meant. */
+  function again(error, same) {
+    if (error?.code === 'NOT_SUPPORTED') { off = true; return true; }
+    if (error?.code !== 'OUTDATED') throw error;
+    if (!same()) throw changed();
+    return true;
+  }
+
+  async function send(key, stored, versioned) {
+    if (!versioned) return save.set(key, stored);
+    taking.set(key, (taking.get(key) ?? 0) + 1);
+    try { await save.set(key, stored, { ifVersion: save.version(key) }); } finally {
+      const left = taking.get(key) - 1;
+      if (left) taking.set(key, left); else taking.delete(key);
+    }
+  }
+
+  async function write(key, fields, body, { rev, overwrite = false, retried = false } = {}) {
     if (!SLOT_KEYS.includes(key)) throw turnError('invalid_plan', 'Unknown save slot');
     const current = header(key);
     const exists = save.get(key) !== undefined;
@@ -97,9 +130,11 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
       // Writing on from the rev this page holds continues its game; anything else must be a
       // confirmed overwrite of a slot this page has read.
       if (base !== current.rev && !(overwrite && seen.get(key) === current.rev)) {
-        throw turnError('slot_conflict', 'Another page saved this slot since it was read');
+        throw changed();
       }
     }
+    const versioned = guarded() && (!exists || overwrite || retried || taking.has(key));
+    const read = print(save.get(key));
     const next = (current?.rev ?? 0) + 1;
     const stored = encodeSlot({ ...fields, game, rev: next, savedAt: Date.now() }, body);
     const bytes = storedBytes(stored);
@@ -118,23 +153,45 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
       if (!exists && keys().length >= MAX_KEYS && spareFree()) {
         await spare.giveWay();
       }
-      await save.set(key, stored);
+      await send(key, stored, versioned);
       const at = prints.lastIndexOf(mine);
       if (at > 0) prints.splice(0, at);
+      unsure.delete(key);
     } catch (error) {
       if (seen.get(key) === next) seen.set(key, before);
-      throw error;
+      if (!exists) unsure.set(key, fields.conversation);
+      if (!versioned || retried) throw error?.code === 'OUTDATED' ? changed() : error;
+      // An earlier write of this page that arrived without its answer is its own, if it is of the same
+      // conversation: the page may have gone on to another. So is the slot the player chose to replace,
+      // as long as it holds what they saw.
+      again(error, () => {
+        const now = print(save.get(key));
+        const own = () => prints.includes(now) && fields.conversation != null && header(key)?.conversation === fields.conversation;
+        if (now === null || !(overwrite ? now === read : own())) return false;
+        seen.set(key, header(key)?.rev);
+        return true;
+      });
+      return write(key, fields, body, { overwrite, retried: true });
     }
     return { key, rev: next, bytes };
   }
 
-  async function remove(key) {
+  async function remove(key, retried = false) {
     const current = header(key);
     if (current && current.game !== game) throw turnError('slot_conflict', 'This slot belongs to another game');
     if (current?.unsettled) throw turnError('slot_busy', 'This slot has a turn that has not settled');
-    await save.remove(key);
+    const read = print(save.get(key));
+    try {
+      await (guarded() ? save.remove(key, { ifVersion: save.version(key) }) : save.remove(key));
+    } catch (error) {
+      if (retried) throw error?.code === 'OUTDATED' ? changed() : error;
+      // Gone already, or the same value under a version this page did not know (it wrote it itself).
+      again(error, () => save.get(key) === undefined || (read !== null && print(save.get(key)) === read));
+      if (save.get(key) !== undefined) return remove(key, true);
+    }
     seen.delete(key);
     sent.delete(key);
+    unsure.delete(key);
   }
 
   async function removeLegacy() {

@@ -539,7 +539,7 @@
     },
     {
       "id": "community/game-core",
-      "version": "1.9.17",
+      "version": "1.9.20",
       "kind": "core",
       "engine": "none",
       "title": {

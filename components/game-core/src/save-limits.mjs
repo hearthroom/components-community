@@ -15,8 +15,11 @@ export function readSaveLimits(save) {
   } catch {
     stated = null;
   }
-  if (!stated || !count(stated.maxValueBytes)) return { ...LEGACY_LIMITS };
+  // Some hosts report only capacity. A write hint must not change the byte limits.
+  const rate = count(stated?.writesPerMinute) ? { writesPerMinute: stated.writesPerMinute } : {};
+  if (!count(stated?.maxValueBytes)) return { ...LEGACY_LIMITS, ...rate };
   return {
+    ...rate,
     maxKeys: count(stated.maxKeys) ? stated.maxKeys : LEGACY_LIMITS.maxKeys,
     maxValueBytes: stated.maxValueBytes,
     maxTotalBytes: count(stated.maxTotalBytes) ? stated.maxTotalBytes : null,
@@ -60,4 +63,30 @@ export function shareFor(save, limits, own) {
   const mine = new Set(own);
   const free = limits.maxTotalBytes - othersThan(keySizes(save), (k) => mine.has(k));
   return Math.max(0, Math.min(limits.maxValueBytes, Math.floor(free / mine.size)));
+}
+
+// Count actual stage requests below the slot adapter, including live calls,
+// direct receipts and slot maintenance. Never delay a paid journal here.
+export function watchWrites(save) {
+  const sent = [];
+  function recent() {
+    const now = Date.now();
+    while (sent.length && now - sent[0].at >= 60_050) sent.shift();
+    return sent;
+  }
+  if (typeof save?.set !== 'function') return { save, recent };
+  const watched = Object.create(save, {
+    set: { value: async (...args) => {
+      const entry = { at: Date.now() };
+      recent().push(entry);
+      try { return await save.set(...args); }
+      catch (error) {
+        // A refusal gives its own pacing signal and did not consume a write.
+        const index = sent.indexOf(entry);
+        if (error?.code === 'RATE_LIMITED' && index >= 0) sent.splice(index, 1);
+        throw error;
+      }
+    } },
+  });
+  return { save: watched, recent };
 }
