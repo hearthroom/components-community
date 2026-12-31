@@ -17,6 +17,7 @@
     "components/ai-narrator",
     "components/ai-player-roster",
     "components/beat-pager",
+    "components/character-knowledge",
     "components/chat-check-roll",
     "components/chat-state-sync",
     "components/chronicle-lookup",

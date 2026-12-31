@@ -1,0 +1,68 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 41585,
+      "sha256": "414c639797991a72ad9cb2c8dcea783a74889fcadfcc6570cbcc7e1707d92ede"
+    }
+  ],
+  "id": "community/character-knowledge",
+  "keywords": [
+    "knowledge",
+    "hearsay",
+    "rumor",
+    "clues",
+    "secrets",
+    "mystery",
+    "知情",
+    "傳話",
+    "線索",
+    "推理",
+    "防劇透",
+    "传话",
+    "线索",
+    "伝聞",
+    "소문"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Track who knows what, who told them, how they remember it, and whether they believe it. Give each AI character only what that character has heard.",
+    "zh-Hant": "記錄每位角色知道什麼、從誰聽來、記得哪個版本與信不信，只把角色聽過的事交給 AI。",
+    "zh-Hans": "记录每位角色知道什么、从谁听来、记得哪个版本与信不信，只把角色听过的事交给 AI。",
+    "ja": "誰が何を知り、誰から聞き、どう覚えて信じているかを記録し、そのキャラが聞いた話だけを AI に渡します。",
+    "ko": "누가 무엇을 알고, 누구에게 들었으며, 어떻게 기억하고 믿는지 기록하고, 그 캐릭터가 들은 내용만 AI에 전달합니다."
+  },
+  "title": {
+    "en": "Character knowledge",
+    "zh-Hant": "角色知情與傳話",
+    "zh-Hans": "角色知情与传话",
+    "ja": "キャラの認知と伝聞",
+    "ko": "캐릭터 인지와 전언"
+  },
+  "version": "1.0.0"
+}
