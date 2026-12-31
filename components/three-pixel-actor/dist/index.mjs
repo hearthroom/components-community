@@ -30,6 +30,7 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
     walk = [0],
     height = 1.25,
     fps = 8,
+    sizing = 'snap',
   } = spec;
   const cols = source.image.width / w,
     rows = source.image.height / h;
@@ -42,6 +43,10 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
   ) {
     throw new RangeError(spec.id ? 'Invalid sprite sheet: ' + spec.id : 'Invalid sprite sheet');
   }
+  if (sizing !== 'snap' && sizing !== 'world') {
+    throw new RangeError('Invalid sizing mode');
+  }
+  let actorHeight = height;
   const labelTexture = spec.label ? makeLabel(T, spec.label) : null;
   const texture = source.clone();
   texture.magFilter = texture.minFilter = T.NearestFilter;
@@ -119,10 +124,11 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
   );
   caster.castShadow = true;
   caster.layers.set(1);
-  caster.scale.set((height * w) / h, height, 1);
+  caster.scale.set((actorHeight * w) / h, actorHeight, 1);
   const foot = new T.Vector3(),
     top = new T.Vector3(),
-    last = new T.Vector3();
+    last = new T.Vector3(),
+    clip = new T.Vector4();
   let disposed = false,
     started = false,
     elapsed = 0,
@@ -132,6 +138,15 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
     labelTexture,
     caster,
     texture,
+    setHeight(nextHeight) {
+      if (disposed) throw new Error('Actor disposed');
+      if (!Number.isFinite(nextHeight) || nextHeight <= 0) {
+        throw new RangeError('Invalid sprite height');
+      }
+      actorHeight = nextHeight;
+      caster.scale.set((actorHeight * w) / h, actorHeight, 1);
+      scale = 0;
+    },
     update(position, camera, size, dt, depth = null, frame = null) {
       if (disposed) throw new Error('Actor disposed');
       uniforms.depthMap.value = null;
@@ -159,10 +174,40 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
       uniforms.depthMap.value = depth;
       uniforms.hasDepth.value = !!depth;
       caster.position.copy(foot);
-      caster.position.y += height / 2;
+      caster.position.y += actorHeight / 2;
       caster.rotation.y = Math.atan2(camera.position.x - foot.x, camera.position.z - foot.z);
       top.copy(foot);
-      top.y += height;
+      top.y += actorHeight;
+      if (sizing === 'world') {
+        clip.set(foot.x, foot.y, foot.z, 1).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+        if (!(clip.w > 0)) {
+          mesh.visible = false;
+          return;
+        }
+        foot.project(camera);
+        top.project(camera);
+        mesh.visible = foot.z >= -1 && foot.z <= 1 && top.y > foot.y;
+        if (!mesh.visible) return;
+        const p = camera.projectionMatrix.elements;
+        const rectW = ((actorHeight * w) / h) * p[0] / (2 * clip.w);
+        const rectH = (actorHeight * p[5]) / (2 * clip.w);
+        const footU = (1 + clip.x / clip.w) / 2;
+        const footV = (1 + clip.y / clip.w) / 2;
+        uniforms.rect.value.set(footU - rectW / 2, footV, rectW, rectH);
+        uniforms.clipZ.value.set(foot.z, top.z);
+        if (label) {
+          const { width, height: lh } = labelTexture.image;
+          const u = label.material.uniforms;
+          u.rect.value.set(
+            Math.round(footU * size.x - width / 2) / size.x,
+            ((footV + rectH) * size.y + 3) / size.y,
+            width / size.x,
+            lh / size.y,
+          );
+          u.clipZ.value.set(top.z, top.z);
+        }
+        return;
+      }
       foot.project(camera);
       top.project(camera);
       mesh.visible = foot.z >= -1 && foot.z <= 1 && top.y > foot.y;
@@ -173,13 +218,13 @@ export function createPixelActor(T, spec, makeLabel = nameplate) {
       uniforms.rect.value.set(x / size.x, y / size.y, (w * scale) / size.x, (h * scale) / size.y);
       uniforms.clipZ.value.set(foot.z, top.z);
       if (label) {
-        const { width, height } = labelTexture.image;
+        const { width, height: lh } = labelTexture.image;
         const u = label.material.uniforms;
         u.rect.value.set(
           Math.round(x + (w * scale - width) / 2) / size.x,
           (y + h * scale + 3) / size.y,
           width / size.x,
-          height / size.y,
+          lh / size.y,
         );
         u.clipZ.value.set(top.z, top.z);
       }
