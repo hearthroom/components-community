@@ -108,7 +108,7 @@ hearthroom game preview my-game --serve
 | 함수 | 설명 |
 |---|---|
 | `create({ home, worlds, people, rels, lang })` | 한 번 만들어 계속 써요. `lang`은 메모의 언어로 `zh-Hant`(기본), `zh-Hans`, `en`이에요. |
-| `attach(net, { said, here, history })` | 플레이어의 말에 메모를 붙여 돌려줘요. 겹치는 이름이 없으면 그대로 돌려줘요. `here`는 장면에 있는 사람, `history`는 플레이어의 이전 말(오래된 것부터)이에요. |
+| `attach(net, { said, here, history })` | 플레이어의 말에 메모를 붙여 돌려줘요. 말에 나왔거나 장면에 있는 사람이 `rels`에 관계가 있으면 이름이 겹치지 않아도 관계 줄이 붙어요. 겹치는 이름도 관계도 없으면 그대로 돌려줘요. `here`는 장면에 있는 사람, `history`는 플레이어의 이전 말(오래된 것부터)이에요. |
 | `note(net, 위와 같음)` | 메모만 돌려줘요. |
 | `strip(text)` | 메모를 빼고 플레이어가 쓴 글로 되돌려요. |
 | `bind(lorebook, owner, { lang })` | 고친 로어북의 사본을 돌려줘요. `owner`는 항목 번호와 세계의 짝이에요. `done`, `bad`, `long`에 고친 것과 그대로 둔 것이 나와요. |
@@ -117,6 +117,7 @@ hearthroom game preview my-game --serve
 | `fired(lorebook, messages)` | 키워드 규칙으로 어떤 항목이 들어가는지 계산해요. 테스트용이에요. |
 | `plainName(entry)` | `bind`가 고친 항목의 원래 이름이에요. |
 | `parseRel(text)` | 중국어 문장으로 쓴 관계를 읽어요. |
+| `addRel(net, rel)`／`addRel(net, text, world)` | 1.1.0. 플레이 중에 새 관계를 한 건 더하고, 다음 대사부터 적용돼요. `rel`은 `rels`의 한 건과 같은 모양이고 창(`from`/`to`/`prog`, 판정은 당신의 `active`)도 그대로 가져요. `parseRel`이 읽을 수 있는 문장도 받고, 그때는 세 번째 인자로 세계 이름을 줘요. 같은 관계를 다시 선언해도 두 건이 되지 않고 빠진 `call`만 채워요. `a`, `b`, `rel`이 빠지면 더하지 않고 `null`을 돌려줘요. 새 이름은 자동으로 사전에 들어가요. |
 
 ## 검증
 

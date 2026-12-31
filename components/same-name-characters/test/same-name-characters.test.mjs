@@ -110,3 +110,53 @@ test('other components can use the decision without the text', async () => {
   assert.equal(m.lostOf(r.T).length, 0);
   assert.equal(m.lostOf(m.resolve(net, 'Omar?').T).length, 1);
 });
+
+test('relations are listed without a shared name; with neither, the line comes back alone', async () => {
+  const m = await import('../dist/index.mjs');
+  const net = m.create({ lang: 'en', home: 'A', worlds: [{ name: 'A' }], people: [{ name: 'Zoe', world: 'A' }], rels: [{ world: 'A', a: 'Tom', rel: 'brother', b: 'Ann' }] });
+  assert.match(m.attach(net, { said: 'Hi Ann' }), /Tom is Ann's brother/);
+  assert.match(m.attach(net, { said: 'hello', here: ['Ann'] }), /Tom is Ann's brother/);
+  assert.equal(m.attach(net, { said: 'Hi Zoe', here: ['Zoe'] }), 'Hi Zoe');
+});
+
+test('1.1.0 addRel: a relation added during play works on the next line', async () => {
+  const m = await import('../dist/index.mjs');
+  const live = cast();
+  assert.doesNotMatch(note(live, { said: "Where is Pip's teacher?" }), /teacher/);
+  const r = m.addRel(live, { world: 'Frost Court', a: 'Ella', rel: 'teacher', b: 'Pip' });
+  assert.ok(r);
+  assert.match(note(live, { said: "Where is Pip's teacher?" }), /is Pip of .+'s teacher/);
+  assert.deepEqual(loads("Where is Pip's teacher?", {}, live), ['Ella, queen']);
+});
+
+test('1.1.0 addRel: declaring the same relation twice keeps one entry and fills call', async () => {
+  const m = await import('../dist/index.mjs');
+  const live = cast();
+  const r1 = m.addRel(live, { world: 'Frost Court', a: 'Ella', rel: 'guardian', b: 'Pip' });
+  const r2 = m.addRel(live, { world: 'Frost Court', a: 'Ella', rel: 'guardian', b: 'Pip', call: 'little one' });
+  assert.equal(r1, r2);
+  assert.equal(r1.call, 'little one');
+  assert.equal(live.rels.filter((x) => x.rel === 'guardian').length, 1);
+});
+
+test('1.1.0 addRel: new people enter the dictionary; bad input adds nothing', async () => {
+  const m = await import('../dist/index.mjs');
+  const live = cast();
+  const before = live.rels.length;
+  assert.ok(m.addRel(live, { world: 'Frost Court', a: 'Momo', rel: 'sister', b: 'Pip' }));
+  assert.equal((live.words['Momo'] || []).length, 1);
+  assert.equal(m.addRel(live, { a: 'x' }), null);
+  assert.equal(m.addRel(live, null), null);
+  assert.equal(m.addRel(live, 'not a relation sentence'), null);
+  assert.equal(live.rels.length, before + 1);
+});
+
+test('1.1.0 addRel: from/to/prog windows are stored and honored by active()', async () => {
+  const m = await import('../dist/index.mjs');
+  let now = 1;
+  const live = cast({ active: (r) => !r.from || r.from.y <= now });
+  m.addRel(live, { world: 'Frost Court', a: 'Ella', rel: 'creditor', b: 'Pip', from: { y: 50 } });
+  assert.doesNotMatch(note(live, { said: "Where is Pip's creditor?" }), /creditor/);
+  now = 51;
+  assert.match(note(live, { said: "Where is Pip's creditor?" }), /is Pip of .+'s creditor/);
+});

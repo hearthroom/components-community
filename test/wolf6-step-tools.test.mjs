@@ -271,14 +271,15 @@ test('a seat is told its own role, pack and night moves every turn, and nothing 
       assert.equal(you.role, role);
       assert.deepEqual(Object.entries(you.packmates ?? {}), isWolf(role) ? s.seats.filter((id) => id !== a.seat && isWolf(s.secret.roles[id])).map((id) => [id, s.out.includes(id) ? 'out' : 'alive']) : []);
       const night = (k) => s.secret.log.filter((x) => x[k]).length;
-      assert.equal((you.did ?? []).length, { seer: s.secret.checks.length, guard: night('guard'), witch: night('saved') + night('poison') }[role] ?? 0);
+      const witchSawNoSave = s.secret.log.filter((x) => x.witchSaw && !x.saved).length;
+      assert.equal((you.did ?? []).length, { seer: s.secret.checks.length, guard: night('guard'), witch: night('saved') + night('poison') + witchSawNoSave }[role] ?? 0);
       // Deal every hidden thing about the others differently: this seat's turn must read the same.
       const other = structuredClone(s); const { secret } = other;
       const hidden = s.seats.filter((id) => id !== a.seat && !(isWolf(role) && isWolf(secret.roles[id])));
       const dealt = hidden.map((id) => secret.roles[id]);
       hidden.forEach((id, k) => { secret.roles[id] = dealt[(k + 1) % dealt.length]; });
       const swap = (id) => (id ? hidden[(hidden.indexOf(id) + 1) % hidden.length] : id);
-      for (const x of secret.log) { if (role !== 'guard') x.guard = swap(x.guard); if (role !== 'witch') Object.assign(x, { poison: swap(x.poison), saved: !x.saved }); }
+      for (const x of secret.log) { if (role !== 'guard') x.guard = swap(x.guard); if (role !== 'witch') Object.assign(x, { poison: swap(x.poison), saved: !x.saved, witchSaw: swap(x.witchSaw) }); }
       if (secret.shot && secret.shot.seat !== a.seat) secret.shot = null;
       if (role !== 'seer') for (const c of secret.checks) Object.assign(c, { target: swap(c.target), wolf: !c.wolf });
       if (role !== 'witch') secret.potions = { save: !secret.potions.save, poison: !secret.potions.poison };
@@ -320,4 +321,122 @@ test('whichever turn a summary falls on, the votes and deaths of every finished 
     });
   }
   assert.ok(late > 4 && pages > 40, `${late} ${pages}`);
+});
+
+test('witch you.did records wolves attack target when witch held save and passed, and never leaks kills after save is spent', () => {
+  let verifiedNoSave = false;
+  let verifiedAfterSpent = false;
+  for (let n = 0; n < 6 && (!verifiedNoSave || !verifiedAfterSpent); n++) {
+    const g = start(`witch-saw-${n}`, 12, 'advanced');
+    // Keep witch alive by always having wolves bite a villager, guard miss, and village abstain.
+    let saveNight = null;
+    play(g, (s) => s.day > 4, (s, a, name) => {
+      const role = s.secret.roles[a.seat];
+      if (name === 'night_guard') {
+        const w = aliveIds(s).find((id) => isWolf(s.secret.roles[id]) && id !== s.secret.lastGuard);
+        return { target: w ?? 'none' };
+      }
+      if (name === 'night_wolves') {
+        const v = aliveIds(s).find((id) => s.secret.roles[id] === 'villager' && id !== s.human)
+          ?? aliveIds(s).find((id) => !isWolf(s.secret.roles[id]) && s.secret.roles[id] !== 'witch');
+        return { target: v, packChat: `N${s.day} plan from ${a.seat}` };
+      }
+      if (name === 'night_witch') {
+        // Night 1: hold save potion and intentionally pass; Night 2: spend save potion; Night 3+: save is gone!
+        if (s.day === 1) return { action: 'pass', target: 'none' };
+        if (s.day === 2 && s.secret.potions.save && s.secret.kill && s.secret.kill !== a.seat) {
+          saveNight = 2;
+          return { action: 'save', target: s.secret.kill };
+        }
+        return { action: 'pass', target: 'none' };
+      }
+      if (name === 'cast_vote') return { target: 'none' };
+      if (role === 'witch' && s.day === 2) {
+        const { you } = varsOf(s, a.seat);
+        const n1 = s.secret.log.find((x) => x.night === 1);
+        if (n1?.kill) {
+          assert.ok(
+            (you.did ?? []).includes(`night 1: wolves attacked ${n1.kill} (did not save)`),
+            `Day 2 witch you.did must include Night 1 unseen-save pass target (got ${JSON.stringify(you.did)})`
+          );
+          verifiedNoSave = true;
+        }
+      }
+      if (role === 'witch' && s.day >= 4 && saveNight === 2) {
+        const { you } = varsOf(s, a.seat);
+        const n3 = s.secret.log.find((x) => x.night === 3);
+        if (n3?.kill) {
+          assert.ok(
+            !(you.did ?? []).some((line) => line.startsWith('night 3: wolves attacked')),
+            `After spending save on Night 2, Night 3 kill must NEVER leak into witch you.did (got ${JSON.stringify(you.did)})`
+          );
+          verifiedAfterSpent = true;
+        }
+      }
+      // Verify no non-witch seat ever sees witchSaw info in you.did
+      if (role !== 'witch') {
+        const { you } = varsOf(s, a.seat);
+        assert.ok(!(you.did ?? []).some((line) => line.includes('wolves attacked')), `non-witch ${role} must never see witchSaw`);
+      }
+      return {};
+    });
+  }
+  assert.equal(verifiedNoSave, true, 'verified witchSaw recorded when witch held save and passed');
+  assert.equal(verifiedAfterSpent, true, 'verified witchSaw stays hidden after save potion is spent');
+});
+
+test('packTalk is wolf-only, survives compaction on the pastDays cadence, and keeps Night 1 plus the latest finished night', () => {
+  let sawWolfPackTalk = false;
+  let verifiedWindowTrim = false;
+  let checkedGoodSeats = 0;
+  for (let n = 0; n < 2; n++) {
+    const g = start(`packtalk-${n}`, 12, 'advanced');
+    const turns = {};
+    play(g, (s) => s.day > 5, (s, a, name) => {
+      const role = s.secret.roles[a.seat];
+      const now = nowOf(g, a.seat);
+      if (!isWolf(role)) {
+        checkedGoodSeats += 1;
+        assert.equal('packTalk' in now, false, `good seat ${a.seat} (${role}) must NEVER receive packTalk`);
+      } else {
+        const mine = (turns[a.seat] ??= []);
+        mine.push(now.packTalk ?? null);
+        const finishedWolfChats = s.table.events.filter((e) => e.channel === 'wolves' && e.kind === 'chat' && e.round < s.day && e.text);
+        if (s.day > 1 && finishedWolfChats.length > 0 && !s.out.includes(a.seat)) {
+          const recent = mine.slice(-3).findLast(Boolean);
+          assert.ok(Array.isArray(recent) && recent.length > 0, `wolf ${a.seat} ${name} day ${s.day} must have packTalk in current turn or previous two`);
+        }
+        if (now.packTalk) {
+          sawWolfPackTalk = true;
+          assert.ok(now.packTalk.every((line) => !line.startsWith(`N${s.day}:`)), 'packTalk must only include finished nights (< current day)');
+          if (s.day >= 5) {
+            // On Day 5, finished nights are 1, 2, 3, 4 -> must keep Night 1 + latest finished night (N4), omitting N2/N3.
+            const hasN1 = now.packTalk.some((line) => line.startsWith('N1:'));
+            const hasN2 = now.packTalk.some((line) => line.startsWith('N2:'));
+            const hasN3 = now.packTalk.some((line) => line.startsWith('N3:'));
+            const hasN4 = now.packTalk.some((line) => line.startsWith('N4:'));
+            if (hasN1 && hasN4) {
+              assert.equal(hasN2, false, `Day 5 packTalk must omit N2 (got ${JSON.stringify(now.packTalk)})`);
+              assert.equal(hasN3, false, `Day 5 packTalk must omit N3 (got ${JSON.stringify(now.packTalk)})`);
+              verifiedWindowTrim = true;
+            }
+          }
+        }
+      }
+      if (name === 'night_guard') {
+        const target = aliveIds(s).find((id) => !isWolf(s.secret.roles[id]) && id !== s.secret.lastGuard);
+        return { target: target ?? 'none' };
+      }
+      if (name === 'night_wolves') {
+        const guarded = s.secret.guarded;
+        const target = guarded && !isWolf(s.secret.roles[guarded]) ? guarded : aliveIds(s).find((id) => !isWolf(s.secret.roles[id]));
+        return { target, packChat: `N${s.day} ${a.seat}分工計畫` };
+      }
+      if (name === 'cast_vote') return { target: 'none' };
+      return {};
+    });
+  }
+  assert.ok(checkedGoodSeats > 100, 'checked many good-seat turns');
+  assert.equal(sawWolfPackTalk, true, 'wolves received packTalk');
+  assert.equal(verifiedWindowTrim, true, 'verified Day 5+ packTalk keeps Night 1 + latest finished night');
 });

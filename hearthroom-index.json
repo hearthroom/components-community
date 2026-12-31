@@ -203,6 +203,45 @@
       "dir": "components/chat-state-sync"
     },
     {
+      "id": "community/chronicle-lookup",
+      "version": "1.2.0",
+      "kind": "library",
+      "engine": "none",
+      "title": {
+        "en": "Chronicle lookup",
+        "ja": "年表検索",
+        "ko": "연표 조회",
+        "zh-Hans": "编年史查阅",
+        "zh-Hant": "編年史查閱"
+      },
+      "summary": {
+        "en": "Keeps the story's timeline straight: looks up dated records before each message so the AI quotes what happened instead of inventing it, and warns when someone or something should not exist yet.",
+        "ja": "物語の年表を守ります。送信前に日付つき記録を検索し、AIが創作ではなく記録どおりに語るようにし、まだ存在しないはずの人や出来事には警告を出します。",
+        "ko": "이야기의 연표를 지켜요. 보내기 전에 날짜가 있는 기록을 찾아 AI가 지어내지 않고 기록대로 말하게 하고, 아직 존재하면 안 되는 인물이나 사건에는 경고를 붙여요.",
+        "zh-Hans": "守住故事的时间线：送出前先查有日期的记录，让 AI 照记录讲而不是自己编；还没发生的人和事会附上警告。",
+        "zh-Hant": "守住故事的時間線：送出前先查有日期的紀錄，讓 AI 照紀錄講而不是自己編；還沒發生的人和事會附上警告。"
+      },
+      "keywords": [
+        "timeline",
+        "chronicle",
+        "lore",
+        "consistency",
+        "continuity",
+        "roleplay",
+        "時間線",
+        "編年史",
+        "考據",
+        "吃書",
+        "年表",
+        "年表検索",
+        "設定整合",
+        "연표"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/chronicle-lookup"
+    },
+    {
       "id": "community/context-kit",
       "version": "1.0.3",
       "kind": "core",
@@ -949,7 +988,7 @@
     },
     {
       "id": "community/same-name-characters",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "kind": "library",
       "engine": "none",
       "title": {
@@ -1160,6 +1199,45 @@
       "dir": "components/three-pixel-actor"
     },
     {
+      "id": "community/timeline-lint",
+      "version": "1.2.0",
+      "kind": "library",
+      "engine": "none",
+      "title": {
+        "en": "Timeline lint",
+        "ja": "年表の矛盾チェック",
+        "ko": "연표 모순 검사",
+        "zh-Hans": "时间线矛盾检查",
+        "zh-Hant": "時間線矛盾檢查"
+      },
+      "summary": {
+        "en": "Author-side check before publishing: finds where world-book entries disagree with the timeline, such as a dead character written as alive, people from different eras, or a name shared across worlds.",
+        "ja": "公開前に使う作者向けチェック：世界設定の項目と年表の食い違いを見つけます。死亡した人物が生きているように書かれている、時代の違う人物が並んでいる、複数の世界に同じ名前がある、の三種類です。",
+        "ko": "공개 전에 쓰는 작가용 검사예요. 세계관 항목과 연표가 어긋나는 곳을 찾아요. 죽은 인물을 산 사람처럼 쓴 경우, 시대가 다른 인물이 함께 나온 경우, 여러 세계에 같은 이름이 있는 경우예요.",
+        "zh-Hans": "上架前跑一次的作者端检查：找出世界书词条跟时间线对不上的地方，例如死人写成还活着、不同时代的人凑在一起、同名没标是哪个世界。",
+        "zh-Hant": "上架前跑一次的作者端檢查：找出世界書詞條跟時間線對不上的地方，例如死人寫成還活著、不同時代的人湊在一起、同名沒標是哪個世界。"
+      },
+      "keywords": [
+        "timeline",
+        "lint",
+        "lore",
+        "world book",
+        "consistency",
+        "continuity",
+        "roleplay",
+        "時間線",
+        "世界書",
+        "矛盾檢查",
+        "吃書",
+        "年表",
+        "設定整合",
+        "연표"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/timeline-lint"
+    },
+    {
       "id": "community/virtual-input",
       "version": "1.0.4",
       "kind": "ui",
@@ -1221,7 +1299,7 @@
     },
     {
       "id": "community/wolf6",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "kind": "template",
       "engine": "dom",
       "title": {
@@ -1232,11 +1310,11 @@
         "zh-Hant": "狼人殺完整範例"
       },
       "summary": {
-        "en": "Full source of a 6-to-12-player Werewolf game with AI players who keep secrets.",
-        "ja": "6〜12 人で遊ぶ人狼のソースコード一式。AI はそれぞれ役職と記憶を持ちます。",
-        "ko": "6~12명용 늑대인간의 전체 소스 코드예요. AI마다 역할과 기억이 따로 있어요.",
-        "zh-Hans": "6～12 人狼人杀的完整源代码，每位 AI 各有身份与记忆。",
-        "zh-Hant": "6～12 人狼人殺的完整原始碼，每位 AI 各有身分與記憶。"
+        "en": "Full source of a 6-to-12-player Werewolf game for solo or multiplayer rooms with AI fill and private memories.",
+        "ja": "6〜12 人の人狼ゲームのソースコード一式。ソロでも友だちとのルーム対戦（空席は AI 補充）でも遊べます。",
+        "ko": "6~12명용 늑대인간 전체 소스 코드예요. 혼자서도, 친구와 방을 열어 AI가 빈자리를 채우며 함께할 수도 있어요.",
+        "zh-Hans": "6～12 人狼人杀的完整源代码，支持单人与多人开房（空位 AI 补满），每位 AI 各有身份与记忆。",
+        "zh-Hant": "6～12 人狼人殺的完整原始碼，支援單人與多人開房（空位 AI 補滿），每位 AI 各有身分與記憶。"
       },
       "keywords": [
         "werewolf",

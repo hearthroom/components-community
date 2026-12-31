@@ -108,7 +108,7 @@ hearthroom game preview my-game --serve
 | 函式 | 說明 |
 |---|---|
 | `create({ home, worlds, people, rels, lang })` | 建立一次，重複使用。`lang` 是附註的語言：`zh-Hant`（預設）、`zh-Hans`、`en`。 |
-| `attach(net, { said, here, history })` | 回傳玩家的話加上附註；沒有同名的人就原樣回傳。`here` 是場上的人，`history` 是玩家前幾句，舊的在前。 |
+| `attach(net, { said, here, history })` | 回傳玩家的話加上附註。提到或在場的人登記過關係，就算沒有同名，也會附上關係那一行；沒有同名也沒有關係，就原樣回傳。`here` 是場上的人，`history` 是玩家前幾句，舊的在前。 |
 | `note(net, 同上)` | 只要附註的文字。 |
 | `strip(text)` | 拿掉附註，還原玩家打的字。 |
 | `bind(lorebook, owner, { lang })` | 回傳改好的世界書，不改原本的。`owner` 是「條目序號 → 世界」。`done`、`bad`、`long` 列出改了哪些、哪些沒加。 |
@@ -117,6 +117,7 @@ hearthroom game preview my-game --serve
 | `fired(lorebook, messages)` | 照關鍵字規則算出哪幾條會載入，測試用。 |
 | `plainName(entry)` | `bind` 改過的條目，還原成原本的名稱。 |
 | `parseRel(text)` | 把「艾拉是小皮的媽媽」讀成一筆關係。只讀中文。 |
+| `addRel(net, rel)`／`addRel(net, text, world)` | 1.1.0。遊戲進行中加一筆新關係，下一句就生效。`rel` 跟 `rels` 的一筆同形，窗（`from`／`to`／`prog`，由你的 `active` 看）照帶。也吃 `parseRel` 讀得懂的一句話，這時第三個參數給世界名。重複宣告同一筆不會加第二次、只補漏掉的 `call`；缺 `a`、`b`、`rel` 不加，回 `null`。新名字自動進詞典。 |
 
 ## 實測
 

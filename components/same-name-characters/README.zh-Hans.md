@@ -108,7 +108,7 @@ hearthroom game preview my-game --serve
 | 函数 | 说明 |
 |---|---|
 | `create({ home, worlds, people, rels, lang })` | 创建一次，重复使用。`lang` 是附注的语言：`zh-Hant`（默认）、`zh-Hans`、`en`。 |
-| `attach(net, { said, here, history })` | 返回玩家的话加上附注；没有同名的人就原样返回。`here` 是场上的人，`history` 是玩家前几句，旧的在前。 |
+| `attach(net, { said, here, history })` | 返回玩家的话加上附注。提到或在场的人登记过关系，就算没有同名，也会附上关系那一行；没有同名也没有关系，就原样返回。`here` 是场上的人，`history` 是玩家前几句，旧的在前。 |
 | `note(net, 同上)` | 只要附注的文字。 |
 | `strip(text)` | 去掉附注，还原玩家输入的字。 |
 | `bind(lorebook, owner, { lang })` | 返回改好的世界书，不改原来的。`owner` 是“条目序号 → 世界”。`done`、`bad`、`long` 列出改了哪些、哪些没加。 |
@@ -117,6 +117,7 @@ hearthroom game preview my-game --serve
 | `fired(lorebook, messages)` | 按关键词规则算出哪几条会加载，测试用。 |
 | `plainName(entry)` | `bind` 改过的条目，还原成原来的名称。 |
 | `parseRel(text)` | 把“艾拉是小皮的妈妈”读成一条关系。只读中文。 |
+| `addRel(net, rel)`／`addRel(net, text, world)` | 1.1.0。游戏进行中加一条新关系，下一句就生效。`rel` 和 `rels` 的一条同形，窗（`from`／`to`／`prog`，由你的 `active` 看）照带。也吃 `parseRel` 读得懂的一句话，这时第三个参数给世界名。重复声明同一条不会加第二次、只补漏掉的 `call`；缺 `a`、`b`、`rel` 不加，回 `null`。新名字自动进词典。 |
 
 ## 实测
 

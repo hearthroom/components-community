@@ -8,7 +8,7 @@
 // makeWolf(T) takes the table module, so the card can load it from its asset manifest.
 import { readPack, readMix, castFrom, PACK_PEOPLE } from './packs.mjs';
 export const ALL_SEATS = Array.from({ length: 12 }, (_, i) => `seat_${i + 1}`);
-export const AI_CONTEXTS = Array.from({ length: 11 }, (_, i) => `ai_${i + 1}`);
+export const AI_CONTEXTS = Array.from({ length: 12 }, (_, i) => `ai_${i + 1}`);
 export const SIZES = [6, 7, 8, 9, 10, 11, 12];
 export const ROLES = ['wolf', 'wolfking', 'whitewolf', 'seer', 'witch', 'hunter', 'guard', 'villager'];
 export const WOLF_TEAM = ['wolf', 'wolfking', 'whitewolf'];
@@ -103,6 +103,30 @@ const seatList = { type: 'string', enum: [...ALL_SEATS, 'none'] };
 
 export const aliveIds = (s) => s.seats.filter((id) => !s.out.includes(id));
 
+/** The seats dealt to human players in this match (supports old single-human saves without `humans`). */
+export const humansOf = (s) => (Array.isArray(s?.humans) ? s.humans : s?.human ? [s.human] : []);
+/** Human seats currently temporarily controlled by AI. */
+export const takeoverOf = (s) => (Array.isArray(s?.takeover) ? s.takeover : []);
+/** Whether a seat belongs to a human player (even while temporarily taken over by AI). */
+export const isHumanSeat = (s, seatId) => Boolean(seatId) && humansOf(s).includes(seatId);
+/** Whether a human seat is currently temporarily controlled by AI. */
+export const isAiTakenOver = (s, seatId) => isHumanSeat(s, seatId) && takeoverOf(s).includes(seatId);
+/** Whether a seat is currently controlled by a human (not an AI seat and not taken over by AI). */
+export const isHuman = (s, seatId) => isHumanSeat(s, seatId) && !takeoverOf(s).includes(seatId);
+
+/** Human seats that may submit an action right now (concurrently during vote/run, otherwise only current). */
+export function pendingHumans(s) {
+  if (s.phase === 'day' && s.step?.kind === 'vote') {
+    return s.step.order.filter((id) => isHuman(s, id) && !s.voted.includes(id));
+  }
+  if (s.phase === 'day' && s.step?.kind === 'run') {
+    const runs = s.secret?.runs ?? {};
+    return s.step.order.filter((id) => isHuman(s, id) && !(id in runs));
+  }
+  const a = current(s);
+  return a && isHuman(s, a.seat) ? [a.seat] : [];
+}
+
 /** Who is asked to act now: { seat, kind, why } or null. Night answers read the secret: never show an AI seat then. */
 /**
  * Which match the page's own records (notes, seat model labels) belong to: the runId the deal
@@ -146,7 +170,7 @@ const mayShoot = (s, seat, how) => ['hunter', 'wolfking'].includes(s.secret.role
 /** The move an AI seat plays when no model answer is available: legal, plain, deterministic. */
 export function autoMove(s) {
   const a = current(s);
-  if (!a || a.seat === s.human) return null;
+  if (!a || isHuman(s, a.seat)) return null;
   const alive = aliveIds(s);
   const role = s.secret.roles[a.seat];
   const turn = s.table.nextSeq;
@@ -178,11 +202,14 @@ export function autoMove(s) {
 }
 
 /** The player's one-line title for the match. suspect: the seat the player marked as a wolf, if any. */
-export function humanTitle(s, { suspect } = {}) {
-  const role = s.secret.roles[s.human];
-  if (role === 'seer' && s.secret.checks.some((c) => c.night === 1 && c.wolf)) return 'firstNightCheck';
+export function humanTitle(s, { suspect, seat } = {}) {
+  const me = seat !== undefined ? seat : s.human;
+  const roles = s.revealed ?? s.secret?.roles ?? {};
+  const role = me ? roles[me] : null;
+  const checks = s.secret?.checks ?? [];
+  if (role === 'seer' && checks.some((c) => c.night === 1 && c.wolf && (!c.seer || c.seer === me))) return 'firstNightCheck';
   if (isWolf(role)) return s.winner === 'wolf' ? 'wolfKing' : 'caught';
-  if (suspect && isWolf(s.secret.roles[suspect])) return 'sixthSense';
+  if (suspect && isWolf(roles[suspect])) return 'sixthSense';
   return s.winner === 'good' ? 'goodWin' : 'fooled';
 }
 
@@ -192,9 +219,10 @@ export function humanTitle(s, { suspect } = {}) {
  * the longest.
  */
 export function bestThought(s) {
-  const lines = s.table.events.filter((e) => e.kind === 'thought' && e.speaker !== s.human && e.text);
+  const lines = s.table.events.filter((e) => e.kind === 'thought' && !isHumanSeat(s, e.speaker) && e.text);
   if (!lines.length) return null;
-  const wolf = (id) => isWolf(s.secret.roles[id]);
+  const roles = s.revealed ?? s.secret?.roles ?? {};
+  const wolf = (id) => isWolf(roles[id]);
   const framed = (e) => s.table.events.some((x) => x.kind === 'speech' && x.speaker === e.speaker && x.round === e.round && x.target && !wolf(x.target));
   const score = (e) => (wolf(e.speaker) ? 1000 + (framed(e) ? 1000 : 0) : 0) + e.text.length;
   const best = lines.reduce((a, b) => (score(b) > score(a) ? b : a));
@@ -257,7 +285,7 @@ export function toolFor(s) {
   return { vote: 'cast_vote', choose: 'pick_seat' }[a.kind] ?? null;
 }
 /** The step that asks this seat, through its own context, for what is up now. */
-export const stepFor = (s, seat) => `${toolFor(s)}_${s.ctx[seat]}`;
+export const stepFor = (s, seat) => (!isHuman(s, seat) && s.ctx?.[seat] && toolFor(s) ? `${toolFor(s)}_${s.ctx[seat]}` : null);
 /** Which context a step asks and what kind of turn it is, or null for another game's step. */
 export function stepInfo(step) {
   const [, tool, ctx] = /^(.+)_(ai_\d+)$/.exec(step ?? '') ?? [];
@@ -295,52 +323,351 @@ export const ADVISOR_TOOL = {
   },
 };
 /** What the advisor is told: only the player's own seat's view, never the hidden state. */
-export function advisorVars(T, s, { tags = {}, language = 'en' } = {}) {
-  const me = s.human;
-  const role = s.secret.roles[me];
-  const record = T.attachTable(s.table).getPrivateTranscript(me).map((e) => {
+export function advisorVars(T, s, { tags = {}, language = 'en', seat } = {}) {
+  const me = seat !== undefined ? seat : (s.human ?? null);
+  const role = me ? (s.secret?.roles?.[me] ?? null) : null;
+  let events = [];
+  if (me) {
+    if (s.table && s.table.version !== undefined) {
+      events = T.attachTable(s.table).getPrivateTranscript(me);
+    } else if (Array.isArray(s.table?.events)) {
+      const seatRow = s.table.seats?.find((x) => x.seatId === me);
+      const channels = new Set(seatRow?.channels ?? ['public']);
+      const cutoff = !seatRow || seatRow.alive ? Infinity : (seatRow.eliminatedAtSeq ?? 0);
+      events = s.table.events.filter((e) => e.seq <= cutoff && channels.has(e.channel));
+    }
+  }
+  const record = events.map((e) => {
     const target = e.target ?? e.action?.target ?? null;
     return { day: e.round, phase: e.phase, channel: e.channel, from: e.speaker, kind: e.kind, ...(e.text ? { text: e.text } : {}), ...(target ? { target } : {}) };
   });
   return {
     seat: me, role, language, day: s.day, living: aliveIds(s), sheriff: s.sheriff,
     board: { players: s.seats.length, sheriff: hasSheriff(s.n) }, count: countOf(s),
-    ...(isWolf(role) ? { packmates: s.seats.filter((id) => id !== me && isWolf(s.secret.roles[id])) } : {}),
-    ...(role === 'witch' ? { potions: { ...s.secret.potions } } : {}),
+    ...(isWolf(role) ? { packmates: s.seats.filter((id) => id !== me && isWolf(s.secret?.roles?.[id])) } : {}),
+    ...(role === 'witch' && s.secret?.potions ? { potions: { ...s.secret.potions } } : {}),
     tags, record,
   };
 }
+
+/**
+ * Pure per-seat projection of the match state for multiplayer: returns plain JSON containing only
+ * what `seatId` (or a spectator when `seatId` is null) is allowed to see right now. Never includes
+ * other seats' hidden roles, wolf pack talk for non-wolves, another seat's seer checks, witch
+ * potions or night victim for non-witches (or for a witch without save potion), guard history for
+ * non-guards, unrevealed votes/runs of other seats, night turn order, dawn/shot secrets, or AI
+ * briefs/thoughts before the match ends.
+ */
+export function seatView(s, seatId = null, { peek = false } = {}) {
+  const me = seatId && s.seats.includes(seatId) ? seatId : null;
+  const over = s.phase === 'end';
+  const sec = s.secret ?? {};
+  const myRole = me ? (sec.roles?.[me] ?? null) : null;
+  const wolf = Boolean(myRole && isWolf(myRole));
+  const isOut = Boolean(me && s.out.includes(me));
+  // A living player can never peek at hidden roles.
+  const allowPeek = Boolean(peek && !over && (!me || isOut));
+
+  const roles = {};
+  if (over && s.revealed) Object.assign(roles, s.revealed);
+  else if (allowPeek && sec.roles) Object.assign(roles, sec.roles);
+  else if (me && myRole) {
+    roles[me] = myRole;
+    if (wolf && sec.roles) {
+      for (const id of s.seats) if (isWolf(sec.roles[id])) roles[id] = sec.roles[id];
+    }
+  }
+
+  const act = current(s);
+  const myNightActing = Boolean(me && s.phase === 'night' && act?.kind === 'night' && act.seat === me && isHuman(s, me));
+  const myWolfNight = Boolean(wolf && !isOut && s.phase === 'night' && s.night?.step === 'wolves');
+  const witchVictimVisible = Boolean(
+    myRole === 'witch' && !isOut && s.phase === 'night' && sec.potions?.save &&
+    (s.night?.step === 'witch' || s.table.events.some((e) => e.round === s.day && e.channel === `private:${me}` && e.action?.kind === 'victim'))
+  );
+
+  const visibleEvent = (e) => {
+    if (e.channel === 'public') return true;
+    if (over && e.kind === 'thought') return true;
+    if (!me) return false;
+    if (e.kind === 'brief' || e.kind === 'thought') return false;
+    if (e.channel === `private:${me}`) return true;
+    if (e.channel === 'wolves' && wolf) {
+      return !Array.isArray(e.audience) || e.audience.includes(me);
+    }
+    return false;
+  };
+  const visEvents = s.table.events.filter(visibleEvent);
+  // Keep public and private events ahead of end-of-match AI thoughts so public/private seqs
+  // never shift when `phase === 'end'` reveals inner thoughts.
+  const orderedEvents = over
+    ? [...visEvents.filter((e) => e.kind !== 'thought'), ...visEvents.filter((e) => e.kind === 'thought')]
+    : visEvents;
+  // Renumber visible events contiguously per viewer so hidden events never create seq gaps
+  // that reveal wolf pack rounds, living gods, or AI takeover briefs/thoughts.
+  const evictedPublic = s.table.evictedThroughSeq > 0 && s.phase !== 'lobby'
+    && !orderedEvents.some((e) => e.channel === 'public' && e.round === 1 && e.action?.kind === 'night');
+  const seqOffset = evictedPublic ? 1 : 0;
+  const viewEvents = orderedEvents.map((e, i) => {
+    const out = { seq: seqOffset + i + 1, round: e.round, phase: e.phase, channel: e.channel, speaker: e.speaker, kind: e.kind, text: e.text, target: e.target };
+    if (e.action !== undefined) out.action = structuredClone(e.action);
+    return out;
+  });
+
+  // Derive viewer seqs for deaths, badges, votes, step.open and eliminatedAtSeq purely from
+  // public events in viewEvents (never from raw table seqs).
+  const deathSeqBySeat = new Map();
+  const badgeViewSeqs = [];
+  const voteOpenSeqs = [];
+  const voteResultSeqs = [];
+  for (const e of viewEvents) {
+    if (e.channel !== 'public') continue;
+    const k = e.action?.kind;
+    if (k === 'dawn') {
+      for (const n of e.action.meta?.out ?? []) {
+        const id = s.seats[n - 1];
+        if (id && !deathSeqBySeat.has(id)) deathSeqBySeat.set(id, e.seq);
+      }
+    } else if (['exile', 'explode', 'shot', 'claw'].includes(k) && e.action.target) {
+      if (!deathSeqBySeat.has(e.action.target)) deathSeqBySeat.set(e.action.target, e.seq);
+    }
+    if (k === 'sheriff' || k === 'badge' || k === 'badge-lost' || (k === 'explode' && ['campaign', 'sheriffpk'].includes(e.phase))) {
+      badgeViewSeqs.push(e.seq);
+    }
+    if (k === 'vote-open') voteOpenSeqs.push(e.seq);
+    if (['exile', 'tie', 'sheriff', 'badge-lost'].includes(k) && VOTE_WHY.includes(e.action.meta?.why)) {
+      voteResultSeqs.push(e.seq);
+    }
+  }
+  const openVoteSeq = s.step?.kind === 'vote' ? (voteOpenSeqs.at(-1) ?? 0) : null;
+  const countedOpenSeqs = s.step?.kind === 'vote' ? voteOpenSeqs.slice(0, -1) : voteOpenSeqs;
+  const badgeList = s.badges ?? [];
+  const viewBadges = badgeList.map((b, i) => {
+    const idx = badgeViewSeqs.length - badgeList.length + i;
+    return { ...b, seq: idx >= 0 ? badgeViewSeqs[idx] : 0 };
+  });
+  const viewVotes = s.votes.map((v, i) => {
+    const rIdx = voteResultSeqs.length - s.votes.length + i;
+    const oIdx = countedOpenSeqs.length - s.votes.length + i;
+    return {
+      ...v,
+      open: oIdx >= 0 ? countedOpenSeqs[oIdx] : 0,
+      seq: rIdx >= 0 ? voteResultSeqs[rIdx] : 0,
+      ballots: v.ballots.map((b) => [...b]),
+    };
+  });
+
+  let step = null;
+  if (s.step) {
+    if (s.step.kind === 'choose' && s.step.why === 'shoot' && s.step.seat !== me) {
+      step = { kind: 'choose', why: null, seat: null };
+    } else if (s.step.kind === 'run') {
+      // Sort by seat number so internal human-before-AI ordering never reveals a night takeover.
+      step = { kind: 'run', why: s.step.why, order: [...s.step.order].sort((a, b) => num(a) - num(b)), at: Object.keys(sec.runs ?? {}).length };
+    } else {
+      step = {
+        ...s.step,
+        ...(s.step.order ? { order: [...s.step.order] } : {}),
+        ...(s.step.cands ? { cands: [...s.step.cands] } : {}),
+        ...(s.step.kind === 'vote' ? { open: openVoteSeq } : {}),
+      };
+    }
+  }
+
+  const night = s.phase === 'night' && s.night
+    ? { step: myNightActing || myWolfNight ? s.night.step : null }
+    : null;
+
+  const canActNow = Boolean(me && isHuman(s, me));
+  let myTurn = null;
+  if (canActNow) {
+    if (myNightActing) {
+      myTurn = { kind: 'night', why: s.night.step };
+    } else if (s.phase === 'day' && s.step?.kind === 'vote' && s.step.order.includes(me) && !s.voted.includes(me)) {
+      myTurn = { kind: 'vote', why: s.step.why, cands: [...s.step.cands] };
+    } else if (s.phase === 'day' && s.step?.kind === 'run' && s.step.order.includes(me) && !(me in (sec.runs ?? {}))) {
+      myTurn = { kind: 'run', why: s.step.why };
+    } else if (s.phase === 'day' && act?.seat === me && (act.kind === 'speak' || act.kind === 'choose')) {
+      myTurn = { kind: act.kind, why: act.why };
+    }
+  }
+
+  return {
+    phase: s.phase,
+    match: s.match,
+    day: s.day,
+    lang: s.lang,
+    n: s.n,
+    level: s.level,
+    human: me,
+    viewer: me,
+    role: myRole,
+    humans: [...humansOf(s)],
+    // Only tell the viewer about their own AI takeover, never expose other seats disconnecting.
+    takeover: me && isAiTakenOver(s, me) ? [me] : [],
+    seats: [...s.seats],
+    cast: { ...s.cast },
+    ...(s.pack ? { pack: structuredClone(s.pack) } : {}),
+    night,
+    step,
+    myTurn,
+    out: [...s.out],
+    voted: [...s.voted],
+    deaths: s.deaths.map((d) => ({ ...d, seq: deathSeqBySeat.get(d.seat) ?? 0 })),
+    sheriff: s.sheriff,
+    badgeLost: Boolean(s.badgeLost),
+    badges: viewBadges,
+    campaign: s.campaign ? { cands: [...s.campaign.cands] } : null,
+    lastNight: [...(s.lastNight ?? [])],
+    votes: viewVotes,
+    winner: over ? s.winner : null,
+    revealed: over && s.revealed ? { ...s.revealed } : null,
+    log: over && s.log ? s.log.map((x) => ({ ...x, check: x.check ? { ...x.check } : null, died: [...x.died] })) : null,
+    table: {
+      runId: s.table.runId,
+      // Never expose activeSeat to viewers: binding a taken-over human seat during day would reveal AI control.
+      activeSeat: null,
+      evictedThroughSeq: evictedPublic ? 1 : 0,
+      seats: s.table.seats.map((row) => ({
+        seatId: row.seatId,
+        // Other seats reflect static human ownership so takeover never flips isHuman in another player's view.
+        isHuman: row.seatId === me ? row.isHuman : isHumanSeat(s, row.seatId),
+        label: row.label,
+        alive: row.alive,
+        eliminatedAtSeq: row.alive ? null : (deathSeqBySeat.get(row.seatId) ?? 0),
+        channels: row.seatId === me ? [...row.channels] : ['public'],
+      })),
+      events: viewEvents,
+    },
+    secret: {
+      roles,
+      pending: myNightActing ? [me] : [],
+      picks: myWolfNight ? { ...sec.picks } : {},
+      packRound: myWolfNight ? sec.packRound : 0,
+      kill: witchVictimVisible ? sec.kill : null,
+      saved: myRole === 'witch' ? Boolean(sec.saved) : false,
+      poisoned: myRole === 'witch' ? sec.poisoned : null,
+      guarded: myRole === 'guard' ? sec.guarded : null,
+      lastGuard: myRole === 'guard' ? sec.lastGuard : null,
+      potions: myRole === 'witch' && sec.potions ? { ...sec.potions } : null,
+      checks: myRole === 'seer' && Array.isArray(sec.checks) ? sec.checks.filter((c) => c.seer === me).map((c) => ({ ...c })) : [],
+      votes: me && sec.votes?.[me] ? { [me]: { target: sec.votes[me].target } } : {},
+      runs: me && sec.runs && me in sec.runs ? { [me]: sec.runs[me] } : {},
+      dawn: [],
+      shot: null,
+      log: [],
+    },
+  };
+}
+function fmtCountRange(lo, hi, singular, plural) {
+  return lo === hi ? `${lo} ${lo === 1 ? singular : plural}` : `${lo}-${hi} ${plural}`;
+}
 // What a seat needs to count with, in words: how this board is won, what was dealt, how many
-// live, and whose role the table has shown. In test matches on 2026-12-22 seats took a nine-seat
-// board for one won by numbers and lost track of the wolves: the brief gives the win rule once,
-// as a code. Public facts only. Every past turn's input is replayed to its seat, so each word
-// here is paid for again on every later turn: keep it short.
+// live, who is out so far, whose role the table has shown, and the arithmetic range of living
+// roles still possible from those public facts alone. Public facts only (never reads s.secret).
+// Every past turn's input is replayed to its seat, so keep each field short.
 export function countOf(s) {
   const board = boardOf(s.n, s.level);
   const wolves = WOLF_TEAM.reduce((sum, r) => sum + (board[r] ?? 0), 0);
   const king = ['wolfking', 'whitewolf'].find((r) => board[r]);
   const gods = GODS.filter((r) => board[r]);
-  const shown = shownRoles(s, board);
+  const villagers = board.villager ?? 0;
+  const deaths = s.deaths ?? [];
+  const living = aliveIds(s).length;
+  const { lines: shown, knownWolfOut, knownGodOut, ambigShootOut } = shownMeta(s, board);
+  const unrevealedOut = Math.max(0, deaths.length - knownWolfOut - knownGodOut - ambigShootOut);
+
+  // `finishIfWon` runs before every normal day/night step, and night deaths are not buried until
+  // dawn. So during night (including a hidden AI night-shoot prompt) and normal day steps, all
+  // deaths already in `s.out`/`s.deaths` have survived a win check; only daytime death-resolution
+  // steps (`last` words and `shoot`/`claw`/`badge` picks) and `end` skip that assumption.
+  const deathSettled = s.phase === 'night'
+    || (s.phase === 'day' && s.step?.why !== 'last' && !(s.step?.kind === 'choose' && s.step?.why !== 'direction'));
+
+  const effWolfOut = knownWolfOut + (ambigShootOut >= 2 ? 1 : 0);
+  const effGodOut = knownGodOut + (ambigShootOut >= 2 ? 1 : 0);
+  const effAmbig = ambigShootOut === 1 ? 1 : 0;
+
+  const solve = (checkOngoing) => {
+    let minW = Infinity, maxW = -Infinity;
+    let minG = Infinity, maxG = -Infinity;
+    let minV = Infinity, maxV = -Infinity;
+    let minGood = Infinity, maxGood = -Infinity;
+    const maxAliveW = Math.max(0, wolves - effWolfOut);
+    const maxAliveG = Math.max(0, gods.length - effGodOut);
+    for (let w = 0; w <= maxAliveW; w++) {
+      for (let g = 0; g <= maxAliveG; g++) {
+        const v = living - w - g;
+        if (v < 0 || v > villagers) continue;
+        if (effAmbig && (maxAliveW - w) + (maxAliveG - g) < 1) continue;
+        const good = g + v;
+        if (checkOngoing) {
+          if (w <= 0) continue;
+          if (edgeWin(s.n)) {
+            if (g <= 0 || v <= 0) continue;
+          } else if (w >= good) {
+            continue;
+          }
+        }
+        if (w < minW) minW = w;
+        if (w > maxW) maxW = w;
+        if (g < minG) minG = g;
+        if (g > maxG) maxG = g;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+        if (good < minGood) minGood = good;
+        if (good > maxGood) maxGood = good;
+      }
+    }
+    return minW <= maxW ? { minW, maxW, minG, maxG, minV, maxV, minGood, maxGood } : null;
+  };
+
+  const bounds = solve(deathSettled) ?? solve(false);
+  const wTxt = fmtCountRange(bounds.minW, bounds.maxW, 'wolf', 'wolves');
+  const gTxt = fmtCountRange(bounds.minG, bounds.maxG, 'god', 'gods');
+  const vTxt = fmtCountRange(bounds.minV, bounds.maxV, 'villager', 'villagers');
+  const goodTxt = fmtCountRange(bounds.minGood, bounds.maxGood, 'good', 'good');
+  const tail = unrevealedOut > 0
+    ? `from ${living} living, ${unrevealedOut} out unrevealed`
+    : `from ${living} living`;
+  const left = edgeWin(s.n)
+    ? `${wTxt}, ${gTxt}, ${vTxt} (${tail})`
+    : `${wTxt}, ${goodTxt} (${gTxt}, ${vTxt}; ${tail})`;
+
   return {
     win: edgeWin(s.n)
-      ? 'wolves win when every god or every villager is out, not on numbers'
-      : 'wolves win once they are at least half of the living seats',
-    dealt: `${wolves} wolves${king ? ` (one ${king})` : ''}, ${gods.length} gods (${gods.join(', ')}), ${board.villager} villager${board.villager === 1 ? '' : 's'}`,
-    living: aliveIds(s).length,
+      ? 'clear-one-side: wolves win only when every god or every villager is out, not on numbers'
+      : 'outnumber: wolves win once they are at least half of the living seats',
+    dealt: `${wolves} wolves${king ? ` (one ${king})` : ''}, ${gods.length} gods (${gods.join(', ')}), ${villagers} villager${villagers === 1 ? '' : 's'}`,
+    living,
+    out: deaths.length ? deaths.map((d) => `${d.seat} (D${d.day} ${d.how})`).join(', ') : 'none',
     ...(shown.length ? { shown: shown.join('; ') } : {}),
+    left,
   };
 }
 // The seats whose role a public line has shown: one that exploded, and one that took a seat down
 // with it. A seat that holds its shot is told so alone, so it is not listed. The shooter is kept
 // with the death, since the table drops its oldest events; a match saved before that has only the
 // table's line, and may also hold a public line for a shot not taken.
-function shownRoles(s, board) {
+function shownMeta(s, board) {
   const said = s.table.events.filter((e) => e.channel === 'public' && ['shot', 'noshot'].includes(e.action?.kind));
   const shooters = new Set([...s.deaths.map((d) => d.by), ...said.map((e) => e.action.meta.by)]);
-  return s.deaths.flatMap(({ seat, how, day }) => {
-    if (how === 'explode') return [`${seat} is ${s.deaths.some((x) => x.how === 'claw' && x.day === day) ? 'the whitewolf' : 'a wolf'}`];
-    return shooters.has(num(seat)) ? [`${seat} is the hunter${board.wolfking ? ' or the wolfking' : ''}`] : [];
-  });
+  const lines = [];
+  let knownWolfOut = 0;
+  let knownGodOut = 0;
+  let ambigShootOut = 0;
+  for (const { seat, how, day } of s.deaths) {
+    if (how === 'explode') {
+      knownWolfOut += 1;
+      lines.push(`${seat} is ${s.deaths.some((x) => x.how === 'claw' && x.day === day) ? 'the whitewolf' : 'a wolf'}`);
+    } else if (shooters.has(num(seat))) {
+      if (board.wolfking && board.hunter) ambigShootOut += 1;
+      else if (board.wolfking) knownWolfOut += 1;
+      else knownGodOut += 1;
+      lines.push(`${seat} is the hunter${board.wolfking ? ' or the wolfking' : ''}`);
+    }
+  }
+  return { lines, knownWolfOut, knownGodOut, ambigShootOut };
 }
 const VOTE_NAMES = { sheriff: 'sheriff vote', sheriffpk: 'sheriff runoff', day: 'vote', pk: 'runoff' };
 const TASK_PURPOSE = { night: 'An AI seat takes its night action', speak: 'An AI seat speaks in the day', vote: 'An AI seat votes', choose: 'An AI seat picks a seat', run: 'An AI seat decides about the sheriff election' };
@@ -370,25 +697,42 @@ export function makeWolf(T) {
     return Array.from({ length: n }, (_, k) => s.seats[(((i + dir * k) % n) + n) % n]);
   };
 
+  // Monotonic per-match step counter: bumped only when a new night/day step opens (never on
+  // concurrent human votes, campaign runs, wolf signals, or seat takeovers) so multiplayer AI
+  // idempotency keys stay identical across lead failover.
+  const bumpTurn = (s) => { s.turnId = (s.turnId ?? 0) + 1; };
+
   // ---- night
   function enterStep(s, t, step, rng) {
     s.night = { step };
+    bumpTurn(s);
     const sec = s.secret;
     if (step === 'guard') sec.pending = roleAlive(s, (r) => r === 'guard');
     else if (step === 'wolves') {
       // The first wolf to answer hears nothing of the others until morning, so another one opens
       // each night: the next in seat order after last night's.
       const wolves = roleAlive(s, isWolf);
-      const ai = wolves.filter((id) => id !== s.human);
-      const lead = ai.find((id) => num(id) > num(sec.packLead ?? 'seat_0')) ?? ai[0];
-      sec.packLead = lead ?? null;
+      const ai = wolves.filter((id) => !isHuman(s, id));
+      const humans = wolves.filter((id) => isHuman(s, id));
+      const rotate = (list) => {
+        if (!list.length) return [];
+        const lead = list.find((id) => num(id) > num(sec.packLead ?? 'seat_0')) ?? list[0];
+        sec.packLead = lead;
+        const at = list.indexOf(lead);
+        return [...list.slice(at), ...list.slice(0, at)];
+      };
       sec.packRound = 1;
-      sec.pending = [...ai.slice(ai.indexOf(lead)), ...ai.slice(0, ai.indexOf(lead)), ...wolves.filter((id) => id === s.human)];
+      if (ai.length) sec.pending = [...rotate(ai), ...humans];
+      else {
+        if (!humans.length) sec.packLead = null;
+        sec.pending = rotate(humans);
+      }
     } else if (step === 'seer') sec.pending = roleAlive(s, (r) => r === 'seer');
     else {
       const witch = roleAlive(s, (r) => r === 'witch')[0];
       sec.pending = witch && (sec.potions.save || sec.potions.poison) ? [witch] : [];
       if (sec.pending.length && sec.potions.save && sec.kill) {
+        sec.witchSaw = sec.kill;
         say(t, s, 'night', { channel: 'private:' + witch, text: `Tonight the wolves attacked ${label(sec.kill)}.`, action: { kind: 'victim', target: sec.kill } });
       }
     }
@@ -413,6 +757,7 @@ export function makeWolf(T) {
       // The same wolves answer again, in the same order, now with everything the first round said.
       if (sec.packRound < PACK_ROUNDS && new Set(Object.values(sec.picks)).size > 1) {
         sec.packRound++;
+        bumpTurn(s);
         sec.pending = Object.keys(sec.picks);
         sec.picks = {};
         return;
@@ -435,9 +780,10 @@ export function makeWolf(T) {
     // not. Not on night 1, where last words carry the shot and the election comes before the news.
     // Before the seer's step: a player who is the seer would notice a wait after their own check.
     if (s.day > 1 && !s.secret.shot && s.night.step === order.filter((x) => x !== 'seer').at(-1)) {
-      const shooter = nightDeaths(s).find((d) => d.seat !== s.human && mayShoot(s, d.seat, d.how))?.seat;
+      const shooter = nightDeaths(s).find((d) => !isHuman(s, d.seat) && mayShoot(s, d.seat, d.how))?.seat;
       if (shooter) {
         s.secret.shot = { seat: shooter, asked: true };
+        bumpTurn(s);
         if (chooseOptions(s, shooter, 'shoot').length) return;
         s.secret.shot = { seat: shooter, target: null };
       }
@@ -450,7 +796,7 @@ export function makeWolf(T) {
     s.phase = 'night';
     s.step = null;
     s.queue = [];
-    Object.assign(s.secret, { pending: [], picks: {}, packRound: 0, kill: null, saved: false, poisoned: null, guarded: null, shot: null });
+    Object.assign(s.secret, { pending: [], picks: {}, packRound: 0, kill: null, witchSaw: null, saved: false, poisoned: null, guarded: null, shot: null });
     say(t, s, 'night', { channel: 'public', text: `Night ${s.day} falls.`, action: { kind: 'night' } });
     enterStep(s, t, nightSteps(s.n, s.level)[0], rng);
   }
@@ -485,7 +831,7 @@ export function makeWolf(T) {
     const sec = s.secret;
     const died = nightDeaths(s);
     const check = sec.checks.find((c) => c.night === s.day);
-    sec.log.push({ night: s.day, guard: sec.guarded, kill: sec.kill, saved: sec.saved, poison: sec.poisoned,
+    sec.log.push({ night: s.day, guard: sec.guarded, kill: sec.kill, witchSaw: sec.witchSaw ?? null, saved: sec.saved, poison: sec.poisoned,
       check: check ? { seer: check.seer, target: check.target, wolf: check.wolf } : null, died: died.map((d) => d.seat) });
     sec.lastGuard = sec.guarded;
     sec.dawn = died;
@@ -565,7 +911,7 @@ export function makeWolf(T) {
       }
       case 'talk': {
         if (s.sheriff && alive.includes(s.sheriff)) {
-          if (s.sheriff === s.human) { s.step = { kind: 'choose', why: 'direction', seat: s.human }; return; }
+          if (isHuman(s, s.sheriff)) { s.step = { kind: 'choose', why: 'direction', seat: s.sheriff }; bumpTurn(s); return; }
           s.queue.unshift({ do: 'talkFrom', dir: rng.int(2) ? 1 : -1 });
           return;
         }
@@ -589,6 +935,7 @@ export function makeWolf(T) {
         const order = item.why === 'last' ? item.order : item.order.filter((id) => alive.includes(id));
         if (!order.length) return;
         s.step = { kind: 'speak', why: item.why, order, at: 0 };
+        bumpTurn(s);
         return;
       }
       case 'vote': {
@@ -599,11 +946,13 @@ export function makeWolf(T) {
         s.secret.votes = {};
         const { seq: open } = say(t, s, 'vote', { channel: 'public', text: `Day ${s.day}: time to vote (${item.why}).`, action: { kind: 'vote-open', meta: { why: item.why } } });
         s.step = { kind: 'vote', why: item.why, order: voters, at: 0, cands, open };
+        bumpTurn(s);
         return;
       }
       case 'choose': {
         if (item.why !== 'badge' && item.why !== 'claw' && !chooseOptions(s, item.seat, item.why).length) return;
         s.step = { kind: 'choose', why: item.why, seat: item.seat };
+        bumpTurn(s);
         return;
       }
       case 'shot':
@@ -616,15 +965,16 @@ export function makeWolf(T) {
     }
   }
 
-  // ---- the election. Every living seat is asked, the player first, and the answers stay in the
+  // ---- the election. Every living seat is asked, the players first, and the answers stay in the
   // secret until the last one is in, so nobody (the page included) learns a choice early.
   function askElection(s, why, seats) {
     s.secret.runs = {};
-    s.step = { kind: 'run', why, order: [...seats].sort((a, b) => (b === s.human) - (a === s.human)), at: 0 };
+    s.step = { kind: 'run', why, order: [...seats].sort((a, b) => (isHuman(s, b) ? 1 : 0) - (isHuman(s, a) ? 1 : 0) || num(a) - num(b)), at: 0 };
+    bumpTurn(s);
   }
   function runMove(s, t, actor, choice, rng) {
     s.secret.runs[actor] = choice;
-    s.step.at++;
+    while (s.step.at < s.step.order.length && s.step.order[s.step.at] in s.secret.runs) s.step.at++;
     if (s.step.at < s.step.order.length) { bindNext(s, t); return; }
     const { why, order } = s.step;
     const by = (c) => order.filter((id) => s.secret.runs[id] === c).sort((a, b) => num(a) - num(b));
@@ -732,7 +1082,7 @@ export function makeWolf(T) {
       sec.picks[actor] = pick;
       const packSize = roleAlive(s, isWolf).length;
       if (line && packSize > 1) t.pushEvent({ round: s.day, phase: 'night', channel: 'wolves', speaker: actor, kind: 'chat', text: line });
-      if (actor !== s.human || packSize > 1) {
+      if (!isHuman(s, actor) || packSize > 1) {
         t.pushEvent({ round: s.day, phase: 'night', channel: 'wolves', speaker: actor, kind: 'pick', text: `${label(actor)} wants ${label(pick)}.`, action: { kind: 'pick', target: pick } });
       }
     } else if (step === 'seer') {
@@ -758,7 +1108,7 @@ export function makeWolf(T) {
   }
   // Votes and the pack's picks run as one plan of consecutive AI seats (fewer save writes than
   // one turn each): after an AI seat answers, the next AI seat in the same round is bound here.
-  const batched = (s, a) => a && a.seat !== s.human && (a.kind === 'vote' || a.kind === 'run' || (a.kind === 'night' && s.night.step === 'wolves'));
+  const batched = (s, a) => a && !isHuman(s, a.seat) && (a.kind === 'vote' || a.kind === 'run' || (a.kind === 'night' && s.night.step === 'wolves'));
   function bindNext(s, t) {
     const a = current(s);
     if (batched(s, a) && !s.table.activeSeat) t.beginSeatTurn(a.seat);
@@ -785,6 +1135,7 @@ export function makeWolf(T) {
     if (s.step.at >= s.step.order.length) { s.step = null; go(s, t, rng); }
   }
   function explode(s, t, actor, rng) {
+    if (s.table.activeSeat) t.endSeatTurn({ advanceCursor: false });
     const during = s.step.why;
     const campaign = during === 'campaign' || during === 'sheriffpk';
     kill(s, t, actor, 'explode');
@@ -802,7 +1153,11 @@ export function makeWolf(T) {
     s.secret.votes[actor] = { target, reason: reason || '' };
     s.voted.push(actor);
   }
-  function afterVote(s, t, rng) { s.step.at++; if (s.step.at >= s.step.order.length) tally(s, t, rng); else bindNext(s, t); }
+  function afterVote(s, t, rng) {
+    while (s.step.at < s.step.order.length && s.voted.includes(s.step.order[s.step.at])) s.step.at++;
+    if (s.step.at >= s.step.order.length) tally(s, t, rng);
+    else bindNext(s, t);
+  }
 
   function shoot(s, t, actor, target) {
     if (target) {
@@ -834,7 +1189,7 @@ export function makeWolf(T) {
   // ---- AI commands: a model answer advances the seat's cursor, a fallback leaves it for the retry
   const aiValidate = (kind) => (s) => {
     const a = current(s);
-    if (!a || a.kind !== kind || a.seat === s.human) return 'Not an AI seat\'s turn';
+    if (!a || a.kind !== kind || isHuman(s, a.seat)) return 'Not an AI seat\'s turn';
     if (s.table.activeSeat !== a.seat) return 'Bind the acting seat first';
     return null;
   };
@@ -921,9 +1276,15 @@ export function makeWolf(T) {
     apply: (s, args, ctx) => aiApply(STEP_TASK[name], true)(s, fitAnswer(args, current(s).why), ctx),
   });
 
-  const humanValidate = (kind) => (s) => {
+  const resolveHuman = (s, seat) => {
+    if (seat !== undefined) return isHuman(s, seat) ? seat : null;
+    const list = humansOf(s);
+    return list.length === 1 && isHuman(s, list[0]) ? list[0] : null;
+  };
+  const humanValidate = (kind) => (s, args) => {
+    const actor = resolveHuman(s, args?.seat);
     const a = current(s);
-    return a && a.kind === kind && a.seat === s.human ? null : 'Not your turn';
+    return actor && a && a.kind === kind && a.seat === actor ? null : 'Not your turn';
   };
 
   // What one AI seat is told. Its context keeps no history between calls (history: none):
@@ -974,7 +1335,10 @@ export function makeWolf(T) {
     const role = roles[seatId];
     const did = role === 'seer' ? checks.map((c) => [c.night, `${c.target} is ${c.wolf ? 'a wolf' : 'good'}`])
       : role === 'guard' ? log.filter((n) => n.guard).map((n) => [n.night, `guarded ${n.guard}`])
-        : role === 'witch' ? log.flatMap((n) => [...(n.saved ? [[n.night, `saved ${n.kill}`]] : []), ...(n.poison ? [[n.night, `poisoned ${n.poison}`]] : [])]) : [];
+        : role === 'witch' ? log.flatMap((n) => [
+          ...(n.saved ? [[n.night, `saved ${n.kill}`]] : n.witchSaw ? [[n.night, `wolves attacked ${n.witchSaw} (did not save)`]] : []),
+          ...(n.poison ? [[n.night, `poisoned ${n.poison}`]] : []),
+        ]) : [];
     return {
       role,
       ...(isWolf(role) ? { packmates: Object.fromEntries(packOf(s, seatId).map((id) => [id, s.out.includes(id) ? 'out' : 'alive'])) } : {}),
@@ -997,10 +1361,57 @@ export function makeWolf(T) {
       return `day ${day}: ${[...votes, `out ${out.join(', ') || 'nobody'}`].join('; ')}`;
     });
   }
+  // Finished nights' wolf pack chat: Night 1 (initial role split) plus the latest finished night,
+  // one latest line per speaking wolf, fair-share capped per night so ordinary games keep full
+  // role-split plans while worst-case long matches stay bounded. Sent on the pastDays cadence.
+  const PACK_TALK_NIGHT_CHARS = 90;
+  function packTalkNight(events, round) {
+    const byWolf = new Map();
+    for (const e of events) {
+      if (e.channel === 'wolves' && e.kind === 'chat' && e.text && e.round === round) {
+        byWolf.set(e.speaker, e.text.trim());
+      }
+    }
+    const entries = [...byWolf.entries()].filter(([, text]) => text);
+    if (!entries.length) return null;
+    // Fair-share the night budget so short acks leave full room for the main plan line.
+    const cap = new Map();
+    let rem = PACK_TALK_NIGHT_CHARS;
+    let left = entries.map(([seat, text]) => ({ seat, text }));
+    while (left.length) {
+      const share = Math.max(1, Math.floor(rem / left.length));
+      const next = [];
+      let used = 0;
+      for (const item of left) {
+        if (item.text.length <= share) {
+          cap.set(item.seat, item.text);
+          used += item.text.length;
+        } else {
+          next.push(item);
+        }
+      }
+      if (next.length === left.length) {
+        for (const item of next) {
+          const take = Math.max(1, Math.floor(rem / next.length));
+          cap.set(item.seat, item.text.length > take ? `${item.text.slice(0, Math.max(1, take - 1))}…` : item.text);
+        }
+        break;
+      }
+      rem -= used;
+      left = next;
+    }
+    return `N${round}: ${entries.map(([seat]) => `${num(seat)} ${cap.get(seat)}`).join('; ')}`;
+  }
+  function packTalk(s) {
+    const nights = s.day <= 2 ? [1] : [1, s.day - 1];
+    return nights.map((r) => packTalkNight(s.table.events, r)).filter(Boolean);
+  }
   function seatNow(s, seatId, task, tool) {
     const role = s.secret.roles[seatId];
     const a = current(s);
     const why = a?.seat === seatId ? a.why : null;
+    const periodic = s.day > 1 && ((task === 'speak' && why === 'day') || (why === 'shoot' && s.phase === 'night') || (task === 'night' && !(why === 'wolves' && s.secret.packRound > 1)));
+    const packChats = periodic && isWolf(role) ? packTalk(s) : [];
     return {
       day: s.day,
       count: countOf(s),
@@ -1016,7 +1427,8 @@ export function makeWolf(T) {
       ...((task === 'choose' && why) || tool === 'last_words_shot' ? { options: chooseOptions(s, seatId, task === 'choose' ? why : 'shoot') } : {}),
       ...(task === 'choose' && s.phase === 'night' ? { outTonight: nightDeaths(s).map((d) => d.seat) } : {}),
       ...(task === 'speak' && a?.seat === seatId && s.step?.kind === 'speak' ? { speakingOrder: speakingOrder(s.step) } : {}),
-      ...(s.day > 1 && ((task === 'speak' && why === 'day') || (why === 'shoot' && s.phase === 'night') || (task === 'night' && !(why === 'wolves' && s.secret.packRound > 1))) ? { pastDays: pastDays(s) } : {}),
+      ...(periodic ? { pastDays: pastDays(s) } : {}),
+      ...(packChats.length ? { packTalk: packChats } : {}),
       ...(() => { const u = briefUpdate(s, seatId); return u ? { briefUpdate: u } : {}; })(),
     };
   }
@@ -1041,10 +1453,10 @@ export function makeWolf(T) {
     }
   }
 
-  const freshSecret = () => ({ roles: {}, pending: [], picks: {}, kill: null, saved: false, poisoned: null, guarded: null, shot: null, lastGuard: null, packLead: null,
+  const freshSecret = () => ({ roles: {}, pending: [], picks: {}, kill: null, witchSaw: null, saved: false, poisoned: null, guarded: null, shot: null, lastGuard: null, packLead: null,
     potions: { save: true, poison: true }, checks: [], votes: {}, runs: {}, dawn: [], log: [] });
   const seatRows = (s, roles) => s.seats.map((id) => ({
-    seatId: id, isHuman: id === s.human, ...(id === s.human ? {} : { contextId: s.ctx[id] }),
+    seatId: id, isHuman: isHuman(s, id), ...(isHuman(s, id) ? {} : { contextId: s.ctx[id] }),
     channels: roles ? channels(id, roles[id]) : ['public'], label: label(id),
   }));
   const LOBBY = { n: 6, human: 'seat_1' };
@@ -1058,7 +1470,7 @@ export function makeWolf(T) {
     saveVersion: 1,
     initial: (seed) => {
       const s = {
-        phase: 'lobby', seed: String(seed), match: 0, day: 0, lang: 'en', n: LOBBY.n, level: 'easy', human: LOBBY.human, seats: lobbySeats,
+        phase: 'lobby', seed: String(seed), match: 0, day: 0, turnId: 0, lang: 'en', n: LOBBY.n, level: 'easy', human: LOBBY.human, humans: [LOBBY.human], takeover: [], seats: lobbySeats,
         ctx: lobbyCtx, cast: {}, night: null, step: null, queue: [], out: [], voted: [], deaths: [], sheriff: null, badgeLost: false, badges: [],
         campaign: null, lastNight: [], votes: [], winner: null, revealed: null, log: null, secret: freshSecret(),
       };
@@ -1074,7 +1486,7 @@ export function makeWolf(T) {
     },
     // Everything the page or a non-table step may read: never roles, picks, potions or open votes.
     project: (s) => ({
-      phase: s.phase, match: s.match, day: s.day, n: s.n, level: s.level, human: s.human, seats: s.seats, cast: s.cast,
+      phase: s.phase, match: s.match, day: s.day, n: s.n, level: s.level, human: s.human, humans: humansOf(s), takeover: takeoverOf(s), seats: s.seats, cast: s.cast,
       nightStep: s.phase === 'night' ? s.night.step : null, step: s.step, out: s.out, voted: s.voted, deaths: s.deaths,
       sheriff: s.sheriff, votes: s.votes, winner: s.winner, revealed: s.revealed, log: s.log, table: tableOf(s).publicView(),
     }),
@@ -1083,17 +1495,29 @@ export function makeWolf(T) {
         description: 'Deal roles for a board and start the first night',
         sources: ['player'],
         schema: { type: 'object', additionalProperties: false, required: ['players', 'level', 'prefer', 'lang'],
-          properties: { players: { enum: SIZES }, level: { enum: LEVELS }, prefer: { enum: ['random', ...ROLES] }, lang: { type: 'string', maxLength: 16 }, pack: { type: 'object' }, mix: { type: 'object' } } },
-        validate: (s, { players, level, pack, mix }) => (s.phase !== 'lobby' && s.phase !== 'end' ? 'A match is already running'
-          : !BOARDS[players]?.[level] ? 'No such board' : pack && !readPack(pack, { dealt: true }).pack ? 'This character pack cannot be read'
-          : mix && !readMix(mix, { n: players, own: PERSONAS }).mix ? 'This cast cannot be read' : null),
-        apply(s, { players, level, prefer, lang, pack: raw, mix: picked }, { rng }) {
+          properties: { players: { enum: SIZES }, level: { enum: LEVELS }, prefer: { enum: ['random', ...ROLES] }, lang: { type: 'string', maxLength: 16 }, pack: { type: 'object' }, mix: { type: 'object' },
+            humans: { type: 'array', items: { enum: ALL_SEATS }, uniqueItems: true },
+            cast: { type: 'object' } } },
+        validate(s, { players, level, pack, mix, humans }) {
+          if (s.phase !== 'lobby' && s.phase !== 'end') return 'A match is already running';
+          if (!BOARDS[players]?.[level]) return 'No such board';
+          if (pack && !readPack(pack, { dealt: true }).pack) return 'This character pack cannot be read';
+          if (mix && !readMix(mix, { n: players, own: PERSONAS }).mix) return 'This cast cannot be read';
+          if (humans !== undefined) {
+            const seats = ALL_SEATS.slice(0, players);
+            if (!humans.every((id) => seats.includes(id))) return 'Human seat is not at this table';
+            if (players - humans.length > AI_CONTEXTS.length) return 'Too many AI seats for this table';
+          }
+          return null;
+        },
+        apply(s, { players, level, prefer, lang, pack: raw, mix: picked, humans: givenHumans, cast: givenCast }, { rng }) {
           const board = BOARDS[players][level];
           const deck = Object.entries(board).flatMap(([r, k]) => Array(k).fill(r));
           const seats = ALL_SEATS.slice(0, players);
-          const human = seats[rng.int(players)];
+          const humanList = givenHumans === undefined ? [seats[rng.int(players)]] : seats.filter((id) => givenHumans.includes(id));
+          const human = humanList[0] ?? null;
           const roles = {};
-          if (prefer !== 'random' && deck.includes(prefer)) { deck.splice(deck.indexOf(prefer), 1); roles[human] = prefer; }
+          if (human && prefer !== 'random' && deck.includes(prefer)) { deck.splice(deck.indexOf(prefer), 1); roles[human] = prefer; }
           for (let i = deck.length - 1; i > 0; i--) { const j = rng.int(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
           for (const id of seats) if (!roles[id]) roles[id] = deck.shift();
           const pack = raw ? readPack(raw, { dealt: true }).pack : null;
@@ -1105,12 +1529,30 @@ export function makeWolf(T) {
           for (let i = pool.length - 1; i > 0; i--) { const j = rng.int(i + 1); [pool[i], pool[j]] = [pool[j], pool[i]]; }
           pool = pool.filter(Boolean);
           // The player's person changes places with whoever was drawn for that seat.
-          if (mix?.mine) { const at = seats.indexOf(human), from = pool.indexOf(mix.mine); [pool[at], pool[from]] = [pool[from], pool[at]]; }
+          if (human && mix?.mine) { const at = seats.indexOf(human), from = pool.indexOf(mix.mine); [pool[at], pool[from]] = [pool[from], pool[at]]; }
+          let castMap = Object.fromEntries(seats.map((id, i) => [id, pool[i]]));
+          if (!pack && !mix && givenCast && typeof givenCast === 'object' && !Array.isArray(givenCast)) {
+            const entries = Object.entries(givenCast);
+            const used = new Set();
+            let valid = entries.length > 0;
+            for (const [seatId, key] of entries) {
+              if (!seats.includes(seatId) || typeof key !== 'string' || !Object.hasOwn(PERSONAS, key) || used.has(key)) {
+                valid = false;
+                break;
+              }
+              used.add(key);
+            }
+            if (valid) {
+              const rest = pool.filter((k) => !used.has(k));
+              castMap = Object.fromEntries(seats.map((id) => [id, Object.hasOwn(givenCast, id) ? givenCast[id] : rest.shift()]));
+            }
+          }
           s.match++;
           Object.assign(s, {
-            n: players, level, human, seats, ctx: Object.fromEntries(seats.filter((id) => id !== human).map((id, i) => [id, AI_CONTEXTS[i]])),
-            cast: Object.fromEntries(seats.map((id, i) => [id, pool[i]])),
-            day: 1, lang, night: null, step: null, queue: [], out: [], voted: [], deaths: [], sheriff: null, badgeLost: false, badges: [],
+            n: players, level, human, humans: humanList, takeover: [], seats,
+            ctx: Object.fromEntries(seats.filter((id) => !humanList.includes(id)).map((id, i) => [id, AI_CONTEXTS[i]])),
+            cast: castMap,
+            day: 1, turnId: 0, lang, night: null, step: null, queue: [], out: [], voted: [], deaths: [], sheriff: null, badgeLost: false, badges: [],
             campaign: null, lastNight: [], votes: [], winner: null, revealed: null, log: null,
           });
           // Kept whole in the match: the DLC may be off, gone or changed the next time it is opened.
@@ -1122,18 +1564,91 @@ export function makeWolf(T) {
           fitLimits(s);
           const t = tableOf(s);
           t.resetRun(T.deriveRunId(s.seed, s.match), seatRows(s, roles));
-          for (const id of seats) if (id !== human) t.pushBrief(id, { seatId: id, ...seatBrief(s, id) });
+          for (const id of seats) if (!isHuman(s, id)) t.pushBrief(id, { seatId: id, ...seatBrief(s, id) });
           const wolves = seats.filter((id) => isWolf(roles[id]));
           say(t, s, 'deal', { channel: 'wolves', text: `The wolves are ${wolves.map((id) => `${label(id)} (${roles[id]})`).join(', ')}.`, action: { kind: 'pack' } });
           startNight(s, t, rng);
           return [{ type: 'deal', match: s.match }];
         },
       },
+      takeover: {
+        description: 'Temporarily hand a human seat to AI control',
+        sources: ['player', 'system'],
+        schema: { type: 'object', additionalProperties: false, required: ['seat'], properties: { seat: { enum: ALL_SEATS } } },
+        validate(s, { seat }) {
+          if (s.phase === 'lobby' || s.phase === 'end') return 'No match is running';
+          if (!isHumanSeat(s, seat)) return 'Not a human seat';
+          if (isAiTakenOver(s, seat)) return 'Seat is already taken over by AI';
+          return null;
+        },
+        apply(s, { seat }, { rng }) {
+          if (!Array.isArray(s.humans)) s.humans = humansOf(s);
+          if (!Array.isArray(s.takeover)) s.takeover = [];
+          s.takeover.push(seat);
+          const t = tableOf(s);
+          const row = s.table.seats.find((x) => x.seatId === seat);
+          // Bind a dedicated AI context to this seat for the rest of the match so another seat
+          // can never inherit this seat's private brief on the channel stream.
+          let ctx = s.ctx[seat] ?? null;
+          if (!ctx && row?.alive) {
+            const used = new Set(Object.values(s.ctx));
+            ctx = AI_CONTEXTS.find((id) => !used.has(id)) ?? null;
+            if (ctx) s.ctx[seat] = ctx;
+          }
+          if (row) {
+            row.isHuman = false;
+            row.contextId = ctx;
+            row.instanceKey = ctx ? (s.table.channel ? T.channelInstanceKey(ctx) : T.makeInstanceKey(s.table.runId, seat)) : null;
+          }
+          if (ctx && s.table.channel) {
+            // Bump channel match number so game-core marks the stream stale and replays the kept
+            // brief plus all prior visible events (including public/wolf/private lines) for `ctx`.
+            s.table.channel += 1;
+            if (!s.table.events.some((e) => e.kind === 'brief' && e.channel === `private:${seat}`)) {
+              t.pushBrief(seat, { seatId: seat, ...seatBrief(s, seat) });
+            }
+          }
+          if (s.phase === 'day' && s.step?.kind === 'choose' && s.step.why === 'direction' && s.step.seat === seat) {
+            s.step = null;
+            s.queue.unshift({ do: 'talkFrom', dir: rng.int(2) ? 1 : -1 });
+            go(s, t, rng);
+          }
+          return [{ type: 'takeover', seat }];
+        },
+      },
+      handback: {
+        description: 'Return an AI-taken-over human seat to human control',
+        sources: ['player', 'system'],
+        schema: { type: 'object', additionalProperties: false, required: ['seat'], properties: { seat: { enum: ALL_SEATS } } },
+        validate(s, { seat }) {
+          if (s.phase === 'lobby' || s.phase === 'end') return 'No match is running';
+          if (!isHumanSeat(s, seat)) return 'Not a human seat';
+          if (!isAiTakenOver(s, seat)) return 'Seat is not taken over by AI';
+          return null;
+        },
+        apply(s, { seat }, { rng }) {
+          s.takeover = takeoverOf(s).filter((id) => id !== seat);
+          const t = tableOf(s);
+          if (s.table.activeSeat === seat) t.endSeatTurn({ advanceCursor: false });
+          const row = s.table.seats.find((x) => x.seatId === seat);
+          if (row) {
+            row.isHuman = true;
+            row.contextId = null;
+            row.instanceKey = null;
+          }
+          // If AI was mid-night-shot for this seat, cancel it so the human hunter decides after dawn.
+          if (s.phase === 'night' && s.secret.shot?.asked && s.secret.shot.seat === seat) {
+            s.secret.shot = null;
+            leaveStep(s, t, rng);
+          }
+          return [{ type: 'handback', seat }];
+        },
+      },
       begin_turn: {
         description: 'Bind the AI seat that acts next',
         sources: ['system'],
         schema: { type: 'object', additionalProperties: false, required: ['seatId'], properties: { seatId: { enum: ALL_SEATS } } },
-        validate: (s, { seatId }) => (seatId !== s.human && current(s)?.seat === seatId ? null : 'That seat is not up'),
+        validate: (s, { seatId }) => (!isHuman(s, seatId) && current(s)?.seat === seatId ? null : 'That seat is not up'),
         apply(s, { seatId }) {
           const t = tableOf(s);
           t.beginSeatTurn(seatId);
@@ -1151,18 +1666,21 @@ export function makeWolf(T) {
         sources: ['player'],
         schema: { type: 'object', additionalProperties: false, required: ['use', 'target'],
           properties: { use: { enum: ['guard', 'kill', 'save', 'poison', 'check', 'pass'] }, target: { enum: [...ALL_SEATS, null] },
-            say: { type: 'string', maxLength: LIMITS.say } } },
-        validate(s, { use, target, say: line }) {
-          const no = humanValidate('night')(s);
+            say: { type: 'string', maxLength: LIMITS.say }, seat: { enum: ALL_SEATS } } },
+        validate(s, args) {
+          const { use, target, say: line, seat } = args;
+          const no = humanValidate('night')(s, args);
           if (no) return no;
+          const actor = resolveHuman(s, seat);
           const want = { guard: ['guard', 'pass'], wolves: ['kill'], seer: ['check'], witch: ['save', 'poison', 'pass'] }[s.night.step];
           if (!want.includes(use)) return 'Not this night step';
           const draft = structuredClone(s);
-          return nightMove(draft, tableOf(draft), s.human, use, use === 'pass' ? null : target, null, true, line?.trim());
+          return nightMove(draft, tableOf(draft), actor, use, use === 'pass' ? null : target, null, true, line?.trim());
         },
-        apply(s, { use, target, say: line }, { rng }) {
+        apply(s, { use, target, say: line, seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
           const t = tableOf(s);
-          nightMove(s, t, s.human, use, use === 'pass' ? null : target, null, true, line?.trim());
+          nightMove(s, t, actor, use, use === 'pass' ? null : target, null, true, line?.trim());
           afterNightMove(s, t, rng);
           return [{ type: 'night:acted' }];
         },
@@ -1170,86 +1688,103 @@ export function makeWolf(T) {
       signal: {
         description: 'A wolf player signals the pack',
         sources: ['player'],
-        schema: { type: 'object', additionalProperties: false, required: ['key'], properties: { key: { enum: Object.keys(SIGNALS) } } },
-        validate(s) {
-          if (s.phase !== 'night' || !isWolf(s.secret.roles[s.human]) || !aliveIds(s).includes(s.human)) return 'Only a wolf signals, at night';
-          return s.table.events.some((e) => e.kind === 'signal' && e.round === s.day) ? 'One signal a night' : null;
+        schema: { type: 'object', additionalProperties: false, required: ['key'], properties: { key: { enum: Object.keys(SIGNALS) }, seat: { enum: ALL_SEATS } } },
+        validate(s, { seat }) {
+          const actor = resolveHuman(s, seat);
+          if (!actor || s.phase !== 'night' || !isWolf(s.secret.roles[actor]) || !aliveIds(s).includes(actor)) return 'Only a wolf signals, at night';
+          return s.table.events.some((e) => e.kind === 'signal' && e.round === s.day && e.speaker === actor) ? 'One signal a night' : null;
         },
-        apply(s, { key }) {
-          tableOf(s).pushEvent({ round: s.day, phase: 'night', channel: 'wolves', speaker: s.human, kind: 'signal', text: SIGNALS[key] });
+        apply(s, { key, seat }) {
+          const actor = resolveHuman(s, seat);
+          tableOf(s).pushEvent({ round: s.day, phase: 'night', channel: 'wolves', speaker: actor, kind: 'signal', text: SIGNALS[key] });
           return [{ type: 'signal' }];
         },
       },
       run: {
         description: 'The player runs for sheriff or stays out; asked again after the speeches, stays in the race (join) or withdraws',
         sources: ['player'],
-        schema: { type: 'object', additionalProperties: false, required: ['join'], properties: { join: { type: 'boolean' } } },
-        validate: humanValidate('run'),
-        apply(s, { join }, { rng }) {
+        schema: { type: 'object', additionalProperties: false, required: ['join'], properties: { join: { type: 'boolean' }, seat: { enum: ALL_SEATS } } },
+        validate(s, { seat }) {
+          const actor = resolveHuman(s, seat);
+          if (!actor || s.phase !== 'day' || s.step?.kind !== 'run' || !s.step.order.includes(actor)) return 'Not your turn';
+          return actor in s.secret.runs ? 'Already answered' : null;
+        },
+        apply(s, { join, seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
           const [yes, no] = s.step.why === 'run' ? ['run', 'stay'] : ['stay', 'withdraw'];
-          runMove(s, tableOf(s), s.human, join ? yes : no, rng);
+          runMove(s, tableOf(s), actor, join ? yes : no, rng);
           return [{ type: 'run' }];
         },
       },
       speak: {
         description: 'The player speaks',
         sources: ['player'],
-        schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', maxLength: LIMITS.playerSpeech } } },
+        schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', maxLength: LIMITS.playerSpeech }, seat: { enum: ALL_SEATS } } },
         validate: humanValidate('speak'),
-        apply(s, { text }, { rng }) {
+        apply(s, { text, seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
           fitLimits(s);
           const t = tableOf(s);
-          speakMove(s, t, s.human, text.trim(), null, '');
+          speakMove(s, t, actor, text.trim(), null, '');
           afterSpeak(s, t, rng);
-          return [{ type: 'speech', seat: s.human }];
+          return [{ type: 'speech', seat: actor }];
         },
       },
       explode: {
         description: 'A wolf player reveals and explodes during a speech round',
         sources: ['player'],
-        schema: { type: 'object', additionalProperties: false, properties: {} },
-        validate: (s) => (canExplode(s, s.human) ? null : 'Only a living wolf, during speeches'),
-        apply(s, _args, { rng }) {
-          explode(s, tableOf(s), s.human, rng);
+        schema: { type: 'object', additionalProperties: false, properties: { seat: { enum: ALL_SEATS } } },
+        validate: (s, { seat }) => {
+          const actor = resolveHuman(s, seat);
+          return actor && canExplode(s, actor) ? null : 'Only a living wolf, during speeches';
+        },
+        apply(s, { seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
+          explode(s, tableOf(s), actor, rng);
           return [{ type: 'explode' }];
         },
       },
       vote: {
         description: 'The player votes, or abstains with null',
         sources: ['player'],
-        schema: { type: 'object', additionalProperties: false, required: ['target'], properties: { target: { enum: [...ALL_SEATS, null] } } },
-        validate(s, { target }) {
-          const no = humanValidate('vote')(s);
-          if (no) return no;
-          return target === null || (target !== s.human && s.step.cands.includes(target)) ? null : 'Pick one of the candidates';
+        schema: { type: 'object', additionalProperties: false, required: ['target'], properties: { target: { enum: [...ALL_SEATS, null] }, seat: { enum: ALL_SEATS } } },
+        validate(s, { target, seat }) {
+          const actor = resolveHuman(s, seat);
+          if (!actor || s.phase !== 'day' || s.step?.kind !== 'vote' || !s.step.order.includes(actor)) return 'Not your turn';
+          if (s.voted.includes(actor)) return 'Already voted';
+          return target === null || (target !== actor && s.step.cands.includes(target)) ? null : 'Pick one of the candidates';
         },
-        apply(s, { target }, { rng }) {
+        apply(s, { target, seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
           const t = tableOf(s);
-          voteMove(s, s.human, target, '');
+          voteMove(s, actor, target, '');
           afterVote(s, t, rng);
-          return [{ type: 'voted', seat: s.human }];
+          return [{ type: 'voted', seat: actor }];
         },
       },
       choose: {
         description: 'The player picks a seat (shoot, badge, claw) or a direction for the day\'s speeches',
         sources: ['player'],
         schema: { type: 'object', additionalProperties: false, required: ['target'],
-          properties: { target: { enum: [...ALL_SEATS, null] }, dir: { enum: [1, -1] } } },
-        validate(s, { target, dir }) {
-          const no = humanValidate('choose')(s);
+          properties: { target: { enum: [...ALL_SEATS, null] }, dir: { enum: [1, -1] }, seat: { enum: ALL_SEATS } } },
+        validate(s, args) {
+          const { target, dir, seat } = args;
+          const no = humanValidate('choose')(s, args);
           if (no) return no;
+          const actor = resolveHuman(s, seat);
           const why = s.step.why;
           if (why === 'direction') return dir === 1 || dir === -1 ? null : 'Pick a direction';
           if (target === null) return why === 'claw' ? 'Pick a seat' : null;
-          return chooseOptions(s, s.human, why).includes(target) ? null : 'Pick another living seat';
+          return chooseOptions(s, actor, why).includes(target) ? null : 'Pick another living seat';
         },
-        apply(s, { target, dir }, { rng }) {
+        apply(s, { target, dir, seat }, { rng }) {
+          const actor = resolveHuman(s, seat);
           const t = tableOf(s);
           if (s.step.why === 'direction') {
             s.step = null;
             s.queue.unshift({ do: 'talkFrom', dir });
             go(s, t, rng);
-          } else chooseMove(s, t, s.human, target, rng);
+          } else chooseMove(s, t, actor, target, rng);
           return [{ type: 'chose' }];
         },
       },

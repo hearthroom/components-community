@@ -49,3 +49,7 @@ A private card with four messages to one platform model, without a comparison ar
 - Agent mode, two messages: the AI searched for the name by itself and read both entries. It did not finish its answers, so these do not show whether it would have mixed them.
 
 SHA-256 of `raw.jsonl` with LF line endings: `bacdd3cabca6c89f06888b12491a5dea39f2e302e419e419007b17d539b7694d`
+
+## 1.1.0 (2026-12-30)
+
+New export `addRel`: add a relation while the game runs (same shape as a `rels` entry, windows included; also a sentence `parseRel` can read). Idempotent per (a, b, rel); new names enter the dictionary automatically. The experiment above was not rerun: `addRel` only appends to the same `rels` list that `create` builds, and the decision rules are untouched. Covered by tests instead: component tests 16 → 20 (`npm test`), source self-checks 45, all green; dist 13448 bytes, sha256 matches `component.json`.

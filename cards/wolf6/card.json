@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "name": "狼人殺大亂鬥",
-  "summary": "12 位個性不同的人物同桌，來一局狼人殺。每個人都由 AI 扮演，會推理、會說謊，也會為了自保把你投出去。6～12 人局，從預言家、女巫、獵人到白狼王都有，不用湊人，隨時能開。同桌的人也能換成《崩壞：星穹鐵道》或《原神》的人物。打完翻牌，還能看每個人當時心裡在想什麼。",
+  "summary": "6～12 人狼人殺，一個人能跟 AI 同桌推理，也能開房間傳連結和朋友一起玩，人沒湊齊由 AI 補位。從預言家、女巫、獵人到白狼王都有，同桌的人物還能換成多款作品的人物包。單人與多人局都能找軍師給建議，打完翻牌還能看每晚行動和每個人的心裡話。",
   "tags": [
     "遊戲",
     "官方示範",
@@ -22,16 +22,28 @@
       6426,
       3871,
       1684,
-      4182
+      4182,
+      3859,
+      7178
     ],
     "promoImages": [
       "promo/day.webp",
       "promo/vote.webp",
-      "promo/end.webp"
+      "promo/end.webp",
+      "promo/lobby.webp"
     ]
   },
   "hosting": {
     "assets": "library"
+  },
+  "roomFunding": {
+    "modes": [
+      "host",
+      "split"
+    ],
+    "spendingShown": "after_room",
+    "seated": true,
+    "freeFallback": "custom"
   },
   "tools": [
     {

@@ -108,7 +108,7 @@ If your card shows player messages in the chat, add this rule to `rules` in `rul
 | Function | What it does |
 |---|---|
 | `create({ home, worlds, people, rels, lang })` | Call once and reuse. `lang` is the language of the note: `zh-Hant` (default), `zh-Hans` or `en`. |
-| `attach(net, { said, here, history })` | Returns the player's line with the note added, or the line alone when no shared name is involved. `here` lists who is in the scene. `history` holds the player's earlier lines, oldest first. |
+| `attach(net, { said, here, history })` | Returns the player's line with the note added. Someone who is mentioned or in the scene and has a relation in `rels` gets the relation line even if their name is not shared. With no shared name and no relation, the line comes back alone. `here` lists who is in the scene. `history` holds the player's earlier lines, oldest first. |
 | `note(net, same)` | Returns only the note. |
 | `strip(text)` | Removes the note and returns what the player typed. |
 | `bind(lorebook, owner, { lang })` | Returns a changed copy of the lorebook. `owner` maps entry index to world. `done`, `bad` and `long` list what was changed and what was not. |
@@ -117,6 +117,7 @@ If your card shows player messages in the chat, add this rule to `rules` in `rul
 | `fired(lorebook, messages)` | Works out which entries load by the keyword rules. For tests. |
 | `plainName(entry)` | The original name of an entry changed by `bind`. |
 | `parseRel(text)` | Reads a relation written as a Chinese sentence. |
+| `addRel(net, rel)` / `addRel(net, text, world)` | 1.1.0. Adds a relation while the game runs; it counts from the next line. `rel` has the same shape as one entry of `rels`, windows (`from`/`to`/`prog`, read by your `active`) included. A sentence `parseRel` can read also works, with the world name as the third argument. Declaring the same relation again keeps one entry and only fills a missing `call`; without `a`, `b` and `rel` nothing is added and `null` comes back. New names enter the dictionary by themselves. |
 
 ## Tested
 

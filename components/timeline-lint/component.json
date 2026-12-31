@@ -1,0 +1,67 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "Pikapikapi"
+  ],
+  "cover": "media/cover.webp",
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 46162,
+      "sha256": "a28bb11d43cb49c81fe71f6dd1be2e335c311d47181d24a75fe94a2b3d1d3134"
+    }
+  ],
+  "id": "community/timeline-lint",
+  "keywords": [
+    "timeline",
+    "lint",
+    "lore",
+    "world book",
+    "consistency",
+    "continuity",
+    "roleplay",
+    "時間線",
+    "世界書",
+    "矛盾檢查",
+    "吃書",
+    "年表",
+    "設定整合",
+    "연표"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/cover.webp"
+  ],
+  "summary": {
+    "en": "Author-side check before publishing: finds where world-book entries disagree with the timeline, such as a dead character written as alive, people from different eras, or a name shared across worlds.",
+    "ja": "公開前に使う作者向けチェック：世界設定の項目と年表の食い違いを見つけます。死亡した人物が生きているように書かれている、時代の違う人物が並んでいる、複数の世界に同じ名前がある、の三種類です。",
+    "ko": "공개 전에 쓰는 작가용 검사예요. 세계관 항목과 연표가 어긋나는 곳을 찾아요. 죽은 인물을 산 사람처럼 쓴 경우, 시대가 다른 인물이 함께 나온 경우, 여러 세계에 같은 이름이 있는 경우예요.",
+    "zh-Hans": "上架前跑一次的作者端检查：找出世界书词条跟时间线对不上的地方，例如死人写成还活着、不同时代的人凑在一起、同名没标是哪个世界。",
+    "zh-Hant": "上架前跑一次的作者端檢查：找出世界書詞條跟時間線對不上的地方，例如死人寫成還活著、不同時代的人湊在一起、同名沒標是哪個世界。"
+  },
+  "title": {
+    "en": "Timeline lint",
+    "ja": "年表の矛盾チェック",
+    "ko": "연표 모순 검사",
+    "zh-Hans": "时间线矛盾检查",
+    "zh-Hant": "時間線矛盾檢查"
+  },
+  "version": "1.2.0"
+}

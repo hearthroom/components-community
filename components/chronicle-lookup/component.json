@@ -1,0 +1,67 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "Pikapikapi"
+  ],
+  "engine": "none",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 46527,
+      "sha256": "b4b1789d2b3d19be772e12c88e3819141af3573736683436184875df7dc81d6d"
+    }
+  ],
+  "id": "community/chronicle-lookup",
+  "keywords": [
+    "timeline",
+    "chronicle",
+    "lore",
+    "consistency",
+    "continuity",
+    "roleplay",
+    "時間線",
+    "編年史",
+    "考據",
+    "吃書",
+    "年表",
+    "年表検索",
+    "設定整合",
+    "연표"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "summary": {
+    "en": "Keeps the story's timeline straight: looks up dated records before each message so the AI quotes what happened instead of inventing it, and warns when someone or something should not exist yet.",
+    "ja": "物語の年表を守ります。送信前に日付つき記録を検索し、AIが創作ではなく記録どおりに語るようにし、まだ存在しないはずの人や出来事には警告を出します。",
+    "ko": "이야기의 연표를 지켜요. 보내기 전에 날짜가 있는 기록을 찾아 AI가 지어내지 않고 기록대로 말하게 하고, 아직 존재하면 안 되는 인물이나 사건에는 경고를 붙여요.",
+    "zh-Hans": "守住故事的时间线：送出前先查有日期的记录，让 AI 照记录讲而不是自己编；还没发生的人和事会附上警告。",
+    "zh-Hant": "守住故事的時間線：送出前先查有日期的紀錄，讓 AI 照紀錄講而不是自己編；還沒發生的人和事會附上警告。"
+  },
+  "title": {
+    "en": "Chronicle lookup",
+    "ja": "年表検索",
+    "ko": "연표 조회",
+    "zh-Hans": "编年史查阅",
+    "zh-Hant": "編年史查閱"
+  },
+  "version": "1.2.0",
+  "cover": "media/cover.webp",
+  "screenshots": [
+    "media/cover.webp"
+  ]
+}

@@ -108,7 +108,7 @@ hearthroom game preview my-game --serve
 | 関数 | 説明 |
 |---|---|
 | `create({ home, worlds, people, rels, lang })` | 一度作って使い回します。`lang` は注記の言語で、`zh-Hant`（既定）、`zh-Hans`、`en` です。 |
-| `attach(net, { said, here, history })` | 発言に注記を付けて返します。同名の人が関係しなければそのまま返します。`here` はその場の人、`history` はプレイヤーの前の発言（古い順）です。 |
+| `attach(net, { said, here, history })` | 発言に注記を付けて返します。発言に出た人やその場の人に `rels` の関係があれば、同名でなくても関係の行が付きます。同名も関係もなければそのまま返します。`here` はその場の人、`history` はプレイヤーの前の発言（古い順）です。 |
 | `note(net, 同じ)` | 注記だけを返します。 |
 | `strip(text)` | 注記を取り除き、プレイヤーが打った文に戻します。 |
 | `bind(lorebook, owner, { lang })` | 変更したロアブックの写しを返します。`owner` は項目の番号から世界への対応です。`done`、`bad`、`long` で変更の有無が分かります。 |
@@ -117,6 +117,7 @@ hearthroom game preview my-game --serve
 | `fired(lorebook, messages)` | キーワードの規則で読み込まれる項目を調べます。テスト用です。 |
 | `plainName(entry)` | `bind` が変えた項目の、元の名前です。 |
 | `parseRel(text)` | 中国語の文で書いた関係を読み取ります。 |
+| `addRel(net, rel)`／`addRel(net, text, world)` | 1.1.0。プレイ中に新しい関係を 1 件追加し、次の発言から効きます。`rel` は `rels` の 1 件と同じ形で、窓（`from`／`to`／`prog`、判定はあなたの `active`）もそのまま持てます。`parseRel` が読める文も渡せて、その場合は第 3 引数に世界名を。同じ関係をもう一度宣言しても 2 件にはならず、抜けていた `call` だけ補います。`a`・`b`・`rel` が欠けると何も足さず `null` を返します。新しい名前は自動で辞書に入ります。 |
 
 ## 検証
 

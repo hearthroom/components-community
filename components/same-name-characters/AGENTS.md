@@ -66,6 +66,12 @@ function bind(lorebook, owner: Record<number, string>, o?: { lang?: Lang }): { l
 function fired(lorebook, messages: string[]): object[];
 function plainName(entry): string;
 function parseRel(text: string): { a; b; rel; call } | null;     // Chinese sentences only
+function addRel(net, rel: { world; a; rel; b; call?; from?; to?; prog? } | string, world?: string): object | null;
+// 1.1.0. Adds a relation at runtime; effective from the next line. Same shape as one rels entry
+// (windows included; your active() decides when they hold). A string parseRel can read is accepted
+// with the world as the third argument. Idempotent per (a, b, rel): repeats return the existing
+// entry and only fill a missing call. Missing a/b/rel -> returns null, adds nothing. New names
+// enter the dictionary automatically.
 ```
 
 - `home` defaults to the first world.
@@ -88,7 +94,7 @@ Only entries whose shared keyword belongs to two or more different worlds in `ow
 - `lang` in `bind` and in `create` should match, so the entry and the note use the same words.
 - Markers contain the world and the name. Renaming either means running `bind` again with the new `owner`, and creating `cast.mjs` again.
 - The keyword test of the platform sees the whole message, so hide the note with a display rule (README.md). Do not remove it before sending.
-- The note names the relatives of the person it picks, and the platform scans the note too, so the entries of those relatives load as well. If that is too much text, leave the relation out of `rels` or switch it off with `active`.
+- The note lists the relations in `rels` of everyone who is mentioned or in `here`, up to 10, also when no name is shared. The platform scans the note too, so the entries of those relatives load as well, on every message while that person is in the scene. List only the relations that help to tell characters apart. If that is too much text, leave the relation out of `rels` or switch it off with `active`.
 - Same input, same output. There is nothing to save, and rewinding is safe as long as `history` comes from `sdk.history`.
 - If a line names a character and it stays unclear who is meant, nobody's marker is added and the note asks the AI to let someone in the scene ask. This happens when `home` has nobody by that name.
 - Two characters with the same name in the **same** world cannot be told apart by world. Give them different names in `people` and in their keywords.

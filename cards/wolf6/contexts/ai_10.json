@@ -60,5 +60,9 @@
     },
     "maxBytes": 65536
   },
-  "maxOutputTokens": 32000
+  "maxOutputTokens": 32000,
+  "room": {
+    "role": "shared",
+    "allowTakeover": true
+  }
 }

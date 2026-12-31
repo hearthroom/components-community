@@ -100,4 +100,15 @@ function parseRel(s) {
   s = String(s || "").trim().replace(/^[-*•・]\s*/, "").replace(/[。.]$/, ""); const m = /^(.+?)\s*是\s*(.+)的\s*([^的，,]+?)(?:\s*[，,]\s*(?:平常)?叫(?:他|她|牠|它|對方)?\s*[「『"“]?(.+?)[」』"”]?)?$/.exec(s);
   return m ? { a: m[1].trim(), b: m[2].trim(), rel: m[3].trim(), call: (m[4] || "").trim() } : null;
 }
-export { create, resolve, same, explain, lostOf, note, attach, strip, groups, peopleOf, bind, fired, plainName, parseRel };
+function addRel(M, r, world) {
+  if (typeof r === "string") { const p = parseRel(r); if (!p) return null; r = Object.assign(p, world != null ? { world } : null); }
+  if (!r || !r.a || !r.b || !r.rel) return null;
+  const A = M.put(M.who(r.world, String(r.a))), B = M.put(M.who(r.world, String(r.b)));
+  if (!A || !B) return null;
+  const old = M.rels.find(x => same(x.A, A) && same(x.B, B) && x.rel === r.rel);
+  if (old) { if (r.call && !old.call) old.call = r.call; return old; }
+  const n = Object.assign({}, r, { A, B });
+  M.rels.push(n);
+  return n;
+}
+export { create, resolve, same, explain, lostOf, note, attach, strip, groups, peopleOf, bind, fired, plainName, parseRel, addRel };

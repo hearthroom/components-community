@@ -13,6 +13,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [beat-pager](components/beat-pager/README.md) | Hearthroom team, looking for an owner |
 | [chat-check-roll](components/chat-check-roll/README.md) | Hearthroom team, looking for an owner |
 | [chat-state-sync](components/chat-state-sync/README.md) | Hearthroom team, looking for an owner |
+| [chronicle-lookup](components/chronicle-lookup/README.md) | Pikapikapi |
 | [context-kit](components/context-kit/README.md) | Hearthroom team, looking for an owner |
 | [dlc-manager](components/dlc-manager/README.md) | Hearthroom team, looking for an owner |
 | [engine-godot](components/engine-godot/README.md) | Hearthroom team, looking for an owner |
@@ -35,6 +36,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [same-name-characters](components/same-name-characters/README.md) | Pikapikapi |
 | [sfx-synth](components/sfx-synth/README.md) | Hearthroom team, looking for an owner |
 | [template-harbor](components/template-harbor/README.md) | Hearthroom team, looking for an owner |
+| [timeline-lint](components/timeline-lint/README.md) | Pikapikapi |
 | [virtual-input](components/virtual-input/README.md) | Hearthroom team, looking for an owner |
 | [wait-stage](components/wait-stage/README.md) | Hearthroom team, looking for an owner |
 | [world-map-1850](components/world-map-1850/README.md) | Hearthroom team, looking for an owner |

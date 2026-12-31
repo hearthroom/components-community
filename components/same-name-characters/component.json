@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 12882,
-      "sha256": "938783e7d2f3bcc001089ab69a3836390d1efce0f89f8526714a44c8fddf722a",
+      "bytes": 13448,
+      "sha256": "8e8ce8b6cff096ecbb584d44196a48a9ba78382179393f60f8d2286f74ee4493",
       "license": "MIT"
     }
   ],
@@ -68,5 +68,5 @@
     "ja": "同名キャラの区別",
     "ko": "동명 캐릭터 구분"
   },
-  "version": "1.0.0"
+  "version": "1.1.0"
 }
