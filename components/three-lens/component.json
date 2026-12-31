@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 5316,
-      "sha256": "9038766a2f603c567d5f5cfaa3bfb42af2989e8febdc1358b0a22ea3c8c514ee",
+      "bytes": 8526,
+      "sha256": "07f2877692b4f1eea67a43e07b7166acbc83d2cb0c6b859b466c349986855ace",
       "license": "MIT"
     }
   ],
@@ -59,5 +59,5 @@
     "ja": "被写界深度と光のにじみ",
     "ko": "피사계 심도와 빛 번짐"
   },
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

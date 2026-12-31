@@ -4,6 +4,7 @@
 
 export { SHEET_TEXT, sheetLocale, formatCopy } from './copy.mjs';
 export { createInventory } from './inventory.mjs';
+export { createSlotBag } from './slot-bag.mjs';
 export { createRelations, normalizeSegments } from './relations.mjs';
 export { createQuestLedger } from './quests.mjs';
 export { createRpgSheet } from './sheet.mjs';

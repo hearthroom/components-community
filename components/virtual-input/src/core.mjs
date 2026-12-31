@@ -102,7 +102,7 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
   if (storage && (typeof storageKey !== 'string' || !storageKey)) fail('storageKey is required with storage');
   if (!(deadzone >= 0 && deadzone < 1)) fail('deadzone must be in [0, 1)');
   const defaults = defaultBindings(defs);
-  let prefs = { ...DEFAULT_PREFS };
+  let prefs = { ...DEFAULT_PREFS }, padMaps = {};
   let bindings = clone(defaults), lock = null, scheme = initialScheme === 'touch' ? 'touch' : 'kbm', enabled = true;
   const held = new Set(), sticks = new Map(), listeners = new Map();
   let loadStatus = 'default';
@@ -125,6 +125,7 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
     }
     if (raw.lock === 'touch' || raw.lock === 'kbm') { lock = raw.lock; scheme = lock; }
     prefs = cleanPrefs(prefs, raw.prefs);
+    if (object(raw.padMaps)) padMaps = raw.padMaps;
     loadStatus = 'restored';
   })();
 
@@ -134,7 +135,7 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
   function persist() {
     if (!storage) return;
     try {
-      const result = storage.set(storageKey, JSON.stringify({ v: SAVE_VERSION, bindings, lock, prefs }));
+      const result = storage.set(storageKey, JSON.stringify({ v: SAVE_VERSION, bindings, lock, prefs, padMaps }));
       if (result && typeof result.then === 'function') result.then(null, () => {});
     } catch { /* storage refused: bindings still apply for this page */ }
   }
@@ -195,6 +196,7 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
 
   function resetBindings() {
     bindings = clone(defaults);
+    padMaps = {};
     held.clear();
     persist();
     emit('bindings:change', bindingsSnapshot());
@@ -264,9 +266,9 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
   function pressedBy(action, code) { return bindings[action].filter((k) => held.has(k)).length === 1 && held.has(code); }
 
   /** Virtual stick from the touch layer, raw vector in [-1, 1]; screen y grows downward. */
-  function setStick(action, x, y) {
+  function setStick(action, x, y, zone = deadzone) {
     if (defs[action]?.type !== 'axis2d') return;
-    sticks.set(action, shapeStick(x, y, deadzone));
+    sticks.set(action, shapeStick(x, y, zone));
     const c = { type: 'axis', action, value: axis(action) };
     emit('axis', c);
     return c.value;
@@ -299,7 +301,7 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
 
   // Which device the player used last. A locked scheme stays until unlocked.
   function noteInput(kind) {
-    const next = kind === 'touch' ? 'touch' : kind === 'key' || kind === 'mouse' ? 'kbm' : null;
+    const next = kind === 'gamepad' ? 'gamepad' : kind === 'touch' ? 'touch' : kind === 'key' || kind === 'mouse' ? 'kbm' : null;
     if (!next || lock || next === scheme) return;
     scheme = next;
     held.clear(); sticks.clear();
@@ -341,6 +343,13 @@ export function createInputCore({ actions, storage, storageKey, deadzone = 0.14,
     get enabled() { return enabled; },
     loadStatus,
     actions: defs,
+    padMaps: () => clone(padMaps),
+    savePadMap(family, map) {
+      if (map) padMaps[family] = clone(map);
+      else delete padMaps[family];
+      persist();
+      emit('bindings:change', bindingsSnapshot());
+    },
     axis, pressed, keyDown, keyUp, setStick, releaseStick, setButton,
     bindings: bindingsSnapshot, defaults: () => clone(defaults), rebind, resetBindings, canOverride, hintRows,
     prefs: () => ({ ...prefs }), setPrefs,

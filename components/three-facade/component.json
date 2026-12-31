@@ -1,0 +1,69 @@
+{
+  "agentGuide": "AGENTS.md",
+  "authors": [
+    "hearthroom"
+  ],
+  "cover": "media/preview.webp",
+  "engine": "three",
+  "entry": "dist/index.mjs",
+  "files": [
+    {
+      "path": "dist/index.mjs",
+      "bytes": 10160,
+      "sha256": "dc13050a4ae3eba2434d631e28a64b8ead9c7fe3e23c601d5309cc4a2d135769",
+      "license": "MIT"
+    }
+  ],
+  "id": "community/three-facade",
+  "keywords": [
+    "facade",
+    "HD-2D",
+    "shopfront",
+    "roof",
+    "window",
+    "pixel art",
+    "立面",
+    "屋頂",
+    "櫃檯",
+    "门窗",
+    "屋顶",
+    "屋根",
+    "窓",
+    "지붕",
+    "창문"
+  ],
+  "kind": "library",
+  "license": "MIT",
+  "provides": {
+    "commands": [],
+    "events": [],
+    "contexts": [],
+    "tools": [],
+    "variables": null
+  },
+  "rating": "G",
+  "requires": {
+    "protocol": 1,
+    "capabilities": [],
+    "components": {}
+  },
+  "saveVersion": 1,
+  "screenshots": [
+    "media/preview.webp"
+  ],
+  "summary": {
+    "en": "Build a shopfront from a drawing. Open the door, light the windows or swap just the roof.",
+    "zh-Hant": "把正面畫稿立成街屋。門可以開，窗可以亮，下雪時只要換屋頂。",
+    "zh-Hans": "把正面画稿搭成沿街小店。可以开门、点亮窗户，下雪时只换屋顶。",
+    "ja": "正面の絵から店を組み立てます。扉を開けたり、窓に明かりをともしたり、屋根だけを雪景色に替えたりできます。",
+    "ko": "정면 그림으로 가게를 세우세요. 문을 열고 창에 불을 켜거나 지붕만 눈 덮인 모습으로 바꿀 수 있어요."
+  },
+  "title": {
+    "en": "Layered building fronts",
+    "zh-Hant": "分層房屋立面",
+    "zh-Hans": "分层房屋立面",
+    "ja": "レイヤーで作る建物の正面",
+    "ko": "레이어로 만드는 건물 정면"
+  },
+  "version": "0.1.0"
+}

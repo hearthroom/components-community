@@ -133,13 +133,114 @@ hearthroom game preview my-game --serve
 | `statusSlot` | バーの下の空きスペースです。`community/game-turn-ux` のような独自の状態表示を置けます。 |
 | `destroy()` | 取り除きます。 |
 
-ほかに `installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale` と、`HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（`--hr-hud-bg` など、変更できる色の変数）もエクスポートしています。
+ほかに `guardPointerClick`、`placeCallout`、`installCommand(id)`、`componentUrl(id, options)`、`guideUrl(options)`、`drawerItems`、`copyText`、`siteOf`、`headerButtons`、`iconSource`、`hudLocale` と、`HUD_TEXT`、`HUD_BUTTONS`、`HUD_CSS_VARS`（`--hr-hud-bg` など、変更できる色の変数）もエクスポートしています。
+
+### `guardPointerClick(root, surface?, signal?)`
+
+ボタン A を押した直後に同じ座標へ新しいダイアログやボタン B が重なったとき、1 回のタップやクリックで B まで誤って押されるのを防ぎます。キーボード・スクリーンリーダー・プログラムからの操作（`detail === 0`）はどちらの使い方でもそのまま通します。
+
+使い方は 2 通りあります。
+
+- **引数 1 つ（`guardPointerClick(root)` または `guardPointerClick(root, signal)`）**：通常の `click` ボタンを使う画面向けの安全な既定モードです。タッチでもマウスでも通常のボタンはそのまま動作し、押した対象 A とは別の新しく現れた対象 B へ流れた `click`（`detail > 0`）だけを止めます。
+- **`surface` を明示（`guardPointerClick(root, surface, signal?)`）**：ボタンが `pointerup` で確定する領域向けです。`surface` 内の主ボタン `pointerup` に続く合成 `click`（`detail > 0`）をすべて止め、領域外のクリックには影響しません。
+
+上部バーやスタイルを読み込まず、この関数だけ単独で取り込めます。
+
+```js
+const { guardPointerClick } = await use('game-hud-kit', 'dist/guard-pointer-click.mjs');
+// 引数 1 つ：通常の click ボタンはそのまま、A -> B の貫通だけを防止
+const dispose = guardPointerClick(stageRoot, abortController.signal);
+// pointerup で確定する領域を明示する場合：
+// const dispose = guardPointerClick(stageRoot, hudLayer, abortController.signal);
+```
+
+| 引数 | 初期値 | 説明 |
+|---|---|---|
+| `root` | 必須 | キャプチャ段階で `pointerdown`・`pointercancel`・`click` を受け取る外側の要素です。 |
+| `surface` | 省略（対象切替モード） | `pointerup` で操作を確定する領域です。省略時は `AbortSignal` を直接渡せます。 |
+| `signal` | なし | 省略可能な `AbortSignal` です。中断時にリスナーを自動で外します。 |
+
+何度呼んでも安全な `dispose()` 関数を返します。
+
+### `createAndroidFullscreen(options?)`
+
+Android のスマートフォン・タブレット（PC 版サイトを表示中の Android タブレットを含む）で、プレイヤーの最初のタップ時にホスト側の全画面ボタン（`[data-lt="fullscreen"]`）を自動で押し、プラットフォームのダイアログを全画面内に保ちます。iOS・デスクトップブラウザー・ホーム画面からの PWA 起動では何もしません。プレイヤーが自分で全画面を終了した場合は設定を記憶して強制し直さず、アプリ切替・画面ロック・ヘッダー再描画は終了扱いしません。
+
+上部バーやスタイルを読み込まず、このモジュールだけ単独で取り込めます。
+
+```js
+const { createAndroidFullscreen, fullscreenLabel } = await use('game-hud-kit', 'dist/android-fullscreen.mjs');
+const fs = createAndroidFullscreen({ target: stageRoot, onChange: (s) => renderToggle(s) });
+// fs.supported() が true のときだけ設定トグルを表示し、ラベルに fullscreenLabel(locale) を使う
+```
+
+| オプション | 初期値 | 説明 |
+|---|---|---|
+| `target` | `doc` | 最初のタップを監視する要素です。 |
+| `storageKey` | `'lt.android.fullscreen.v1'` | プレイヤーの終了選択を保存する `localStorage` キーです。 |
+| `selector` | `'[data-lt="fullscreen"]'` | ホストの全画面ボタンのセレクターです。 |
+| `onChange` | なし | 状態変化時に `{ supported, enabled, active }` で呼ばれます。 |
+| `signal` | なし | 省略可能な `AbortSignal` です。中断時に自動で片付けます。 |
+
+`{ supported(), enabled, isActive(), setEnabled(on), sync(), dispose() }` を返します。同ファイルから `isAndroidDevice(win?)`・`isStandaloneDisplay(win?)`・`fullscreenLabel(locale?)`・`FULLSCREEN_LABELS` もエクスポートしています（`dist/index.mjs` からも利用できます）。
+
+### `placeCallout(input)`
+
+顔・操作エリア・すでに置いた枠を避けて、1 つの吹き出し枠を置く場所を計算します。純粋な関数で、DOM を読まず、文字を測らず、誰が先に話すかも決めません。枠の大きさは実測した値を渡し、枠ひとつにつき 1 回呼んでください。
+
+上部バーやスタイルを読み込まず、この関数だけ単独で取り込めます。
+
+```js
+const { placeCallout } = await use('game-hud-kit', 'dist/place-callout.mjs');
+```
+
+| 入力 | 初期値 | 説明 |
+|---|---|---|
+| `bounds` | 必須 | 同じ画面座標での使える矩形 `{ x, y, width, height }`。 |
+| `anchor` | `null` | 枠が誰のものか。顔などの矩形 `{ x, y, width, height }`、点 `{ x, y }`、または `null`。画面外なら見えないものとし、矩形の一部だけが見えているときは、見えている部分で計算します。 |
+| `size` | 必須 | 実測した枠の大きさ `{ width, height }`。 |
+| `avoid` | `[]` | 顔や操作エリアなど避けたい矩形。 |
+| `placed` | `[]` | 画面にすでに置いた枠。 |
+| `order` | `['top', 'bottom', 'left', 'right']` | 試す方向の順番。 |
+
+`order` の順に上・下・左・右を試し、枠を画面端に沿って内側へ収めてから、枠としっぽが `avoid` や `placed` にぶつかる方向を捨てます。枠は選んだ方向でアンカーから 8 ピクセル離れます。矩形を渡すと辺から数えるので、同じ顔の矩形を `anchor` と `avoid` の両方に渡せます。上に入らなければ、枠は顔の下か横に移ります。
+
+置けるときは `{ ok: true, side, box, from, tail }` を返します。`box` は `{ x, y, width, height }`、`from` はしっぽがアンカーから出る位置、`tail` はしっぽが枠の辺につく端点で、`from` から `tail` へ描きます。`anchor` が `null` か画面外なら `from` と `tail` は `null` になり、画面の外の人を指しません。どの方向もぶつかるときは `{ ok: false, side: null, box: null, from: null, tail: null, bounds }` と使える範囲を返します。
+
+**推理ゲームの証言。** 証言は証人の顔の上に置きます。横長の低い画面で上が入らなければ顔の下へ、どちらも入らなければ横へ回します。証人が画面外ならしっぽは描きません。どこにも置けないときは確保しておいた読み物エリアでスクロールさせ、必読の内容を消さないでください。
+
+```js
+const pos = placeCallout({
+  bounds: readingArea,
+  anchor: speakerVisible ? faceRect : null,
+  size: measuredLineSize,
+  avoid: [faceRect, ...otherFaces, controlsRect],
+  placed: placedTestimonies,
+});
+if (pos.ok) drawCallout(pos.box, pos.from, pos.tail); // pos.tail === null ならしっぽを描かない
+else showReservedReadingArea(pos.bounds); // 必読の内容は確保したエリアでスクロールして読めるようにする
+```
+
+**リアルタイム戦術の警報。** ロックした目標の警報を先に置き、その枠を `placed` に入れてから仲間の短いセリフを並べます。セリフが置けないときは一時的に隠し、警報や操作を塞がないようにします。
+
+```js
+const alert = placeCallout({ bounds: safeArea, anchor: targetPoint, size: alertSize, avoid: [commandBar] });
+const chatter = placeCallout({
+  bounds: safeArea, anchor: allyPoint, size: chatterSize,
+  avoid: [commandBar], placed: alert.ok ? [alert.box] : [],
+});
+if (alert.ok) drawCallout(alert.box, alert.from, alert.tail);
+if (chatter.ok) drawCallout(chatter.box, chatter.from, chatter.tail);
+else hideChatter();
+```
 
 ## エラー処理
 
 | メッセージや状況 | 原因と対処 |
 |---|---|
 | `createGameHud needs a container` | コンテナがありません。 |
+| `guardPointerClick needs a root target` / `guardPointerClick needs a surface target` | 有効な DOM 要素または `EventTarget` を渡してください。 |
+| `placeCallout needs ...` | 有効な `bounds`・`size`・`anchor`（または `null`）と、`top`・`bottom`・`left`・`right` からなる `order` を渡してください。 |
 | `Component ids look like official/<name>` | いずれかのコンポーネントの `id` に `official/` か `community/` が付いていません。このエラーは「コンポーネント」を押したときに初めて出るので、先に自分で一度押してください。 |
 | `components must be an array` | `components` が配列ではありません。このエラーも「コンポーネント」を押したときに初めて出ます。 |
 | コピーの失敗 | エラーは投げず、画面が選択できるテキストに切り替わります。 |

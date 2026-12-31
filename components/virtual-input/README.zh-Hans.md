@@ -1,6 +1,6 @@
 # 触控摇杆与按键
 
-一份设置，同时支持手机触屏和电脑键盘鼠标。手机上会出现摇杆和按钮，电脑上改用按键并显示键位提示，玩家也能自己改键。程序只问“现在往哪里移动、有没有按加速”，不用管玩家用什么设备。
+触控、键鼠和手柄共用一套动作，玩家可以自行改键。
 
 **什么时候用**：需要即时操作的游戏，例如移动、跳跃、射击。只有菜单和按钮的卡片不需要。
 
@@ -137,10 +137,23 @@ hearthroom game preview my-game --serve
 | `container` | 是 | 游戏画面的元素，摇杆和按钮会放在里面。要设 `position: relative`。 |
 | `storageKey` | 是 | 保存玩家改键的名称，每个游戏用不同的。 |
 | `actions` | 是 | 你的动作，见下表。 |
-| `touchLayout` | 否 | 触屏布局：`joystickMode`（`floating` 跟着手指、`fixed` 固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。 |
+| `touchLayout` | 否 | 触屏布局：`joystickMode`（`floating` 跟着手指、`fixed` 固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。`dragStick` 可以做到轻点选取、拖动才移动，见最后一节。 |
+| `gamepad` | 否 | 启用手柄，字段见下表。 |
 | `showKeyHints` | 否 | 电脑上要不要显示键位提示，默认要。 |
+| `autoOnly` | 否 | 始终跟随最近一次使用的输入，并隐藏模式切换，玩家仍可改键。默认关闭。 |
+| `acceptKey` | 否 | 接收按键事件的函数。返回 `true` 就处理这个键，`false` 交还游戏或浏览器。松开按键时一定会解除按住状态。 |
 | `sdk`、`locale`、`copy` | 否 | 界面语言与文字。给 `sdk` 就会用玩家的语言。 |
 | `storage` | 否 | 自己的保存方式 `{ get, set }`，默认存在浏览器里。 |
+
+### `gamepad` 的字段
+
+| 字段 | 说明 |
+|---|---|
+| `axis` | 左摇杆和十字键要控制的 `axis2d` 动作名称。 |
+| `buttons` | 每个动作用哪个按键，写成 `{ 动作: 按键 }`。按键填 `'accept'`、`'cancel'` 或标准编号 0–11，不能重复。 |
+| `deadzone` | 摇杆要推多远才算数，0 以上、小于 1，默认 0.2。 |
+| `back` | 玩家在输入框打字时，用来离开输入框的动作。不填就用手柄本身的返回键。 |
+| `accept` | 函数。返回 `false` 就暂停读取手柄，例如自己的菜单盖住游戏时。 |
 
 ### 动作种类
 
@@ -162,8 +175,13 @@ hearthroom game preview my-game --serve
 | `axis(name)` | 移动方向 `{ x, y }`，各在 -1 到 1 之间，往下是正。 |
 | `pressed(name)` | 按钮是不是按着。 |
 | `pointer(name)` | 指针位置 `{ x, y, nx, ny, down }`，`nx`、`ny` 是 0 到 1 的比例。 |
-| `scheme` | 玩家现在用的是 `touch` 还是 `kbm`。 |
-| `on(event, fn)` | 监听 `action`、`axis`、`swipe`、`scheme:change`、`bindings:change`、`settings`，返回取消函数。 |
+| `scheme` | `touch` / `kbm` / `gamepad` |
+| `padHint(action)` | 返回按键名称和图标，未绑定时为 null。 |
+| `bindings()` | 当前键盘鼠标按键设置的副本。收到 `bindings:change` 后要重新读取。 |
+| `padBindings()` | 当前手柄按键设置的副本。 |
+| `rebindPad(action, index)` | 交换这类手柄的按键。无效或固定的设置会返回 false。 |
+| `customized()` | 键盘或手柄按键与默认设置不同时为 true。 |
+| `on(event, fn)` | 监听 `action`、`axis`、`swipe`、`navigate`、`gamepad:change`、`scheme:change`、`bindings:change`、`settings`，返回取消函数。 |
 | `openSettings()`、`closeSettings()` | 打开、关闭控制设置。打开时游戏收不到操作。 |
 | `resetBindings()` | 恢复默认按键。 |
 | `setEnabled(on)` | 暂停或恢复所有操作，例如播放剧情时。 |
@@ -199,4 +217,46 @@ hearthroom game preview my-game --serve
 不会，焦点在输入框时按键不算游戏操作。
 
 **支持游戏手柄吗？**
-目前不支持。
+支持。让游戏获得焦点，按一下手柄按键。浏览器提供标准布局时，可以使用 Xbox、PlayStation 和 Nintendo Switch Pro。其他标准手柄用位置图标。
+
+左摇杆和十字键都能移动。确认与返回根据手柄使用 A／B 或 ×／○。自动模式会根据最近的操作切换提示。在控制设置中选动作，再按新按键即可交换。每种手柄单独保存设置。
+
+浏览器禁止读取或没有标准布局时，仍可使用触控或键鼠。
+
+```js
+const input = createVirtualInput({
+  container: field, storageKey: 'my-controls', autoOnly: true,
+  actions: {
+    move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+      keys: { up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD' } },
+    use: { type: 'button', label: 'Use', keys: ['Space'] },
+    back: { type: 'button', label: 'Back', keys: ['Escape'] }
+  },
+  gamepad: { axis: 'move', buttons: { use: 'accept', back: 'cancel' }, back: 'back' }
+})
+input.on('gamepad:change', () => { field.title = input.padHint('use').label })
+```
+
+## 轻点选择，拖动才移动
+
+设置 `touchLayout.dragStick` 后，手指拖动才会显示浮动摇杆，轻点仍由游戏处理。
+
+| 字段 | 说明 |
+|---|---|
+| `region` | 可以开始拖动的范围：`'half'` 是摇杆那半边，`'all'` 是整个画面。默认 `'half'`。 |
+| `thresholdPx` | 手指移动多远才算拖动，单位是 CSS 像素，默认 10。 |
+| `accept` | `(start, event)`，达到距离时调用一次。返回 `true` 交给摇杆，`false` 留给游戏。不填就一律交给摇杆。 |
+
+```js
+const pad = createVirtualInput({
+  container: field, storageKey: 'controls', autoOnly: true,
+  actions: { move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+    keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' } } },
+  touchLayout: { dragStick: { region: 'all', thresholdPx: 10,
+    accept: (start, event) => start.target === field && event.isPrimary } },
+  acceptKey: event => !event.isComposing && !event.ctrlKey && !event.metaKey,
+})
+const refresh = () => { field.title = pad.bindings().move.up.filter(Boolean).join(' / ') }
+refresh()
+pad.on('bindings:change', refresh)
+```
