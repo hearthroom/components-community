@@ -14,7 +14,7 @@ Local stage, Chrome 159, Unity 6000.7.1f1, WebGL 2. AI and saves were simulated.
 
 ## Install
 
-**Uploads do not yet accept `.data`. Complete steps 1 and 2 locally and continue with step 3 when uploads are available.**
+**`.data` files upload directly.** Use Hearthroom CLI 0.13.53 or newer, complete steps 1–4 and preview the card before pushing or uploading it.
 
 [templates/Starter](https://github.com/hearthroom/components-community/tree/main/components/engine-unity/templates/Starter) · [C#](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-interactingwithbrowserscripting.html) · [Web](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-templates.html)
 
@@ -60,7 +60,7 @@ node -e "const a=require('./my-game/assets/manifest.json').assets; for(const ext
 
 **4. Preview the card**
 
-Stop if any of the four keys is missing, since checks can skip `.data`. Play a round, save, load, exit and reopen the game.
+All four keys must be present in the asset manifest; stop if any is missing. Play a round, save, load, exit and reopen the game.
 
 ```sh
 hearthroom game check my-game
@@ -120,14 +120,14 @@ Follow the [three-witness tutorial](../../docs/stage-engines/README.md) to insta
 
 Two friends choose a rune in secret. Tide beats Ember, Ember beats Grove, and Grove beats Tide. Both choices appear together. The game uses `community/multiplayer-turns` for the simultaneous move. With no room support it opens a practice match against the computer.
 
-For a **local preview**, build the Starter as in step 1. From this component's source folder, use a CLI with `game preview --players` and a browser with SharedWorker. This copies the local player into a disposable card. The launcher names the original `.data` file explicitly so preview also works when the manifest scanner skips it. Keep the export local.
+For a **local preview**, build the Starter as in step 1. From this component's source folder, use a CLI with `game preview --players` and a browser with SharedWorker. This copies the local player into a disposable card. The launcher names the original `.data` file explicitly. Keep the export local.
 
 ```sh
 test ! -e duel &&
 hearthroom game init duel --engine dom &&
 hearthroom component add community/multiplayer-turns@1.0.0 --dir duel &&
-mkdir -p duel/assets/components/community/engine-unity@0.6.0/dist duel/assets/stars &&
-cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.0/dist/ &&
+mkdir -p duel/assets/components/community/engine-unity@0.6.1/dist duel/assets/stars &&
+cp dist/index.mjs duel/assets/components/community/engine-unity@0.6.1/dist/ &&
 cp templates/rooms/rules.json duel/rules.json &&
 cp templates/main.mjs templates/rooms/definition.mjs duel/assets/game/ &&
 cp Starter/Build/Stars/Build/Stars.loader.js Starter/Build/Stars/Build/Stars.framework.js Starter/Build/Stars/Build/Stars.wasm Starter/Build/Stars/Build/Stars.data duel/assets/stars/ &&

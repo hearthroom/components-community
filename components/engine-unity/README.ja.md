@@ -12,7 +12,7 @@
 
 ## インストール
 
-**現在は `.data` をアップロードできません。まず手順 1 と 2 を試し、対応後に手順 3 から進めてください。**
+**`.data` ファイルはそのままアップロードできます。** Hearthroom CLI 0.13.53 以降を使い、手順 1〜4 でカードをプレビューしてから、そのままプッシュまたはアップロードしてください。
 
 [templates/Starter](https://github.com/hearthroom/components-community/tree/main/components/engine-unity/templates/Starter) · [C#](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-interactingwithbrowserscripting.html) · [Web](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-templates.html)
 
@@ -58,7 +58,7 @@ node -e "const a=require('./my-game/assets/manifest.json').assets; for(const ext
 
 **4. プレビューする**
 
-チェックが通っても `.data` が抜ける場合があるので、四つのキーが揃わなければ中止します。プレビューでセーブ、ロード、終了、再開を試します。
+四つのキーが一つでも欠けていれば中止します。四つともアセットマニフェストに含まれているか確認してください。プレビューでセーブ、ロード、終了、再開を試します。
 
 ```sh
 hearthroom game check my-game

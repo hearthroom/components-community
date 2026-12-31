@@ -10,11 +10,11 @@
 
 若已經有專案，先裝同版的 Unity UPM 套件或啟用 Godot 外掛，再把腳本與 JSON 放進下列位置。要沿用既有場景時，將呼叫接到場景原有的操作，並把啟動腳本的資源鍵對齊這次匯出。
 
-### Unity 僅供本機預覽
+### Unity
 
-正式站尚未開放上傳 Unity 的 `.data` 檔案。目前可以匯出遊戲、執行離線檢查，並用 CLI 在本機試玩。請保留同一次建置的四個檔案，先不要上傳卡片。
+正式站接受未壓縮的 Unity `.data` 檔案上傳。匯出遊戲、執行離線檢查、在本機試玩後，就可以上傳卡片。請保留同一次建置的四個檔案。
 
-準備 Unity 6000.7.1f1 與 Web Build Support、Node.js 和 Hearthroom CLI 0.13.52。用一份新的組件原始碼，從倉庫根目錄執行下列指令。
+準備 Unity 6000.7.1f1 與 Web Build Support、Node.js 和 Hearthroom CLI 0.13.53。用一份新的組件原始碼，從倉庫根目錄執行下列指令。
 
 ```sh
 set -e
@@ -28,7 +28,7 @@ cp templates/stage-seats/stage-seats-case.json Starter/Assets/Resources/
 
 在 Unity 開啟 `Starter`，切換到 Web，選 **Five Stars → Build Web**。回到倉庫根目錄執行下一段。第一次初始化可能會下載 game-core，Unity 組件則直接取用這份原始碼的打包檔。
 
-請保留 `components/engine-unity/templates/rules.json` 的啟動規則。它在內嵌清單裡宣告了 `"stars/Stars.data":{"path":"stars/Stars.data"}`。CLI 0.13.52 掃描媒體時會略過這個檔案。若清空內嵌清單，即使離線檢查通過，啟動時仍會出現 `asset_missing`。
+請保留 `components/engine-unity/templates/rules.json` 的啟動規則。它在內嵌清單裡宣告了 `"stars/Stars.data":{"path":"stars/Stars.data"}`。CLI 0.13.53 會掃描並檢查 `.data` 檔案（`media manifest` 與 `game check`）。
 
 ```sh
 set -e
@@ -36,8 +36,8 @@ hearthroom game init witnesses --engine dom
 engine=components/engine-unity
 sample=templates/stage-seats
 build=Starter/Build/Stars/Build
-mkdir -p witnesses/assets/components/community/engine-unity@0.6.0/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
-cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.6.0/dist/
+mkdir -p witnesses/assets/components/community/engine-unity@0.6.1/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
+cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.6.1/dist/
 cp "$engine/templates/rules.json" witnesses/rules.json
 cp "$engine/templates/main.mjs" "$sample/card/definition.mjs" witnesses/assets/game/
 cp "$build/Stars.loader.js" "$build/Stars.framework.js" "$build/Stars.wasm" "$build/Stars.data" witnesses/assets/stars/

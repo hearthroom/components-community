@@ -1,6 +1,6 @@
 # Unity 6 Web player (experimental)
 
-Tested with Unity 6000.7.1f1 on Chrome 159 in a local stage with simulated services, desktop and emulated touch only. Uploads do not yet accept .data. Use a matching single-threaded WebGL 2 build with compression and data caching disabled. Check your Unity license. Keep the editor project outside card assets. The install contains the JavaScript entry. Copy the embedded package and starter from the matching component source.
+Tested with Unity 6000.7.1f1 on Chrome 159 in a local stage with simulated services, desktop and emulated touch only. `.data` files upload directly. Use a matching single-threaded WebGL 2 build with compression and data caching disabled. Check your Unity license. Keep the editor project outside card assets. The install contains the JavaScript entry. Copy the embedded package and starter from the matching component source.
 
 ```js
 const { createUnityAdapter } = await import(game.assets.url('engine/unity'));

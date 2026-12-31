@@ -12,7 +12,7 @@
 
 ## 설치
 
-**아직 `.data` 파일을 업로드할 수 없습니다. 먼저 1~2단계를 진행하고 업로드가 가능해지면 3단계부터 계속하세요.**
+**`.data` 파일은 바로 업로드할 수 있습니다.** Hearthroom CLI 0.13.53 이상을 사용해 1~4단계로 미리 보기를 마친 뒤 평소처럼 올리세요.
 
 [templates/Starter](https://github.com/hearthroom/components-community/tree/main/components/engine-unity/templates/Starter) · [C#](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-interactingwithbrowserscripting.html) · [Web](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-templates.html)
 
@@ -58,7 +58,7 @@ node -e "const a=require('./my-game/assets/manifest.json').assets; for(const ext
 
 **4. 카드 미리 보기**
 
-검사를 통과해도 `.data`가 빠질 수 있으니 키가 하나라도 없으면 중단하세요. 미리 보기에서 저장, 불러오기, 종료 및 다시 열기를 확인하세요.
+키가 하나라도 없으면 중단하세요. 네 파일 모두 에셋 매니페스트에 들어 있는지 확인하세요. 미리 보기에서 저장, 불러오기, 종료 및 다시 열기를 확인하세요.
 
 ```sh
 hearthroom game check my-game

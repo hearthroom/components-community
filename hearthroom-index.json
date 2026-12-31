@@ -470,7 +470,7 @@
     },
     {
       "id": "community/engine-unity",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "kind": "engine-adapter",
       "engine": "dom",
       "title": {

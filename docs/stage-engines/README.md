@@ -10,11 +10,11 @@ If you show players an estimate, use `expectedCharge` from `context.quote`. The 
 
 For an existing project, add the matching Unity UPM package or enable the Godot add-on, then copy the script and JSON as shown below. If you already have a game scene, wire the calls to your scene's own actions. Update its launcher's asset keys to match the Web export.
 
-### Unity · local preview only
+### Unity
 
-The site does not yet accept Unity `.data` uploads. You can export the game, run the offline checks and play it in the local CLI preview. Keep all four files together and do not upload the card.
+The site accepts uncompressed Unity `.data` uploads. Export the game, run the offline checks, preview it locally and upload the card. Keep all four files from the same build together.
 
-Run these commands from the root of the component source repository in a fresh checkout. Use Unity 6000.7.1f1 with Web Build Support, Node.js and Hearthroom CLI 0.13.52.
+Run these commands from the root of the component source repository in a fresh checkout. Use Unity 6000.7.1f1 with Web Build Support, Node.js and Hearthroom CLI 0.13.53.
 
 ```sh
 set -e
@@ -28,7 +28,7 @@ cp templates/stage-seats/stage-seats-case.json Starter/Assets/Resources/
 
 Open `Starter` in Unity, switch to Web and select **Five Stars → Build Web**. Back at the repository root, run the block below. The first initialization may download game-core. The local copy of the Unity adapter comes from this checkout.
 
-Keep `components/engine-unity/templates/rules.json` as the launch rule. It declares `"stars/Stars.data":{"path":"stars/Stars.data"}` inside the embedded manifest. CLI 0.13.52 skips this file during the media scan, so an empty launch manifest can pass the offline check and still fail with `asset_missing` at startup.
+Keep `components/engine-unity/templates/rules.json` as the launch rule. It declares `"stars/Stars.data":{"path":"stars/Stars.data"}` inside the embedded manifest. CLI 0.13.53 scans `.data` files and checks them during `media manifest` and `game check`.
 
 ```sh
 set -e
@@ -36,8 +36,8 @@ hearthroom game init witnesses --engine dom
 engine=components/engine-unity
 sample=templates/stage-seats
 build=Starter/Build/Stars/Build
-mkdir -p witnesses/assets/components/community/engine-unity@0.6.0/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
-cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.6.0/dist/
+mkdir -p witnesses/assets/components/community/engine-unity@0.6.1/dist witnesses/assets/stars witnesses/assets/game witnesses/contexts
+cp "$engine/dist/index.mjs" witnesses/assets/components/community/engine-unity@0.6.1/dist/
 cp "$engine/templates/rules.json" witnesses/rules.json
 cp "$engine/templates/main.mjs" "$sample/card/definition.mjs" witnesses/assets/game/
 cp "$build/Stars.loader.js" "$build/Stars.framework.js" "$build/Stars.wasm" "$build/Stars.data" witnesses/assets/stars/
