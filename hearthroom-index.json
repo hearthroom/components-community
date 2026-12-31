@@ -1199,6 +1199,39 @@
       "dir": "components/three-pixel-actor"
     },
     {
+      "id": "community/three-quality",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "3D graphics settings",
+        "ja": "3D画質設定",
+        "ko": "3D 그래픽 설정",
+        "zh-Hans": "3D 画质设置",
+        "zh-Hant": "3D 畫質設定"
+      },
+      "summary": {
+        "en": "Choose edge smoothing and graphics presets. Lower effects when frames stay slow while keeping player overrides.",
+        "ja": "画質やアンチエイリアスを選べます。動作が重くなったら、手動設定を残して効果を抑えられます。",
+        "ko": "화질과 안티앨리어싱을 선택합니다. 화면이 계속 끊기면 직접 선택한 항목은 유지하고 효과를 줄일 수 있습니다.",
+        "zh-Hans": "让玩家选择抗锯齿与画质。持续卡顿时能调低特效，保留玩家手动选择的项目。",
+        "zh-Hant": "讓玩家選擇抗鋸齒與畫質。持續卡頓時能調低特效，保留玩家手動選的項目。"
+      },
+      "keywords": [
+        "MSAA",
+        "FXAA",
+        "anti-aliasing",
+        "quality",
+        "抗鋸齒",
+        "抗锯齿",
+        "画質",
+        "화질"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-quality"
+    },
+    {
       "id": "community/timeline-lint",
       "version": "1.2.0",
       "kind": "library",

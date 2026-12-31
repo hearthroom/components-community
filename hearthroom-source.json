@@ -50,6 +50,7 @@
     "components/three-assets",
     "components/three-pixel-actor",
     "components/three-lens",
+    "components/three-quality",
     "components/timeline-lint",
     "components/virtual-input",
     "components/wait-stage",
