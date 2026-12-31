@@ -243,7 +243,37 @@ sdk.on('message:done', (message) => {
 | `parseSheetOpsBlock(text, tag?)` | `rpg-ops` 블록을 읽어 `{ ok, ops, cleanText, reason }` 객체를 돌려줘요. `cleanText`는 블록을 뺀 글이에요. |
 | `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | 카드 도구 정의를 만들어요. 정의에는 아이템 ID가 없어서, AI가 기존 아이템을 바꾸게 하려면 `getPublicSummary()` 결과도 함께 줘야 해요. |
 
-그 밖에 `applySheetOps`, `createInventory`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments` 함수와 `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT` 상수를 내보내요. 색을 바꾸려면 바깥 요소에 `--hr-sheet-accent` 같은 변수를 지정하세요. 전체 목록은 `SHEET_CSS_VARS`에 있어요.
+### `createSlotBag(options?, initial?)`
+
+DOM 없이 데이터만 다루는 고정 칸 가방이에요. 같은 아이템이 한 칸의 최대치를 넘기면 자동으로 빈 칸에 이어서 쌓여요. 기존 `createInventory`와 `createRpgSheet` 동작은 그대로예요.
+
+```js
+const { createSlotBag } = await use('rpg-sheet-kit');
+const bag = createSlotBag({ size: 6, defaultMaxStack: 5, stackLimits: { arrow: 20 } });
+bag.add('arrow', 25);       // 0번 칸 arrow ×20, 1번 칸 arrow ×5
+bag.takeAt(0, 3);           // 0번 칸에서 3개를 꺼내 17개가 남음
+bag.swapOrMerge(1, 0);      // 같은 아이템 합치기: 0번 칸은 다시 ×20, 1번 칸은 ×2
+bag.totalOf('arrow');       // 22
+```
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `size` | `8` | 고정 칸 수예요(양의 정수). |
+| `defaultMaxStack` | `99` | 칸당 기본 최대 겹침 수예요(양의 정수). |
+| `stackLimits` | `{}` | 아이템별 최대 겹침 수예요. 예: `{ arrow: 20, potion: 3 }`. |
+| `slots` / `initial` | 비어 있음 | 만들 때 바로 복원할 칸 배열이나 스냅샷 `{ slots }`이에요. 한도가 줄면 빈 칸으로 재배치하며, 손상된 데이터면 `TypeError`를 던져요. |
+| `onOverflow` | 없음 | 생성자 불러오기에서 넘친 아이템을 받는 콜백 `(items) => void`이에요. 생략했는데 용량을 넘기면 `RangeError`(`err.overflow` 포함)를 던져요. |
+
+| 멤버 | 설명 |
+|---|---|
+| `add(itemId, qty?, { partial? })` | 덜 찬 칸을 먼저 채운 뒤 빈 칸을 써요. 기본은 자리가 모자라면 `bag_full`을 돌려주고 바꾸지 않으며, `{ partial: true }`를 넘기면 들어가는 만큼만 채우고 `overflow`를 돌려줘요. |
+| `remove(itemId, qty?)` | 여러 칸에서 차례로 빼요(뒤쪽 칸 우선). 모자라면 `insufficient_qty`를 돌려주고 바꾸지 않아요. |
+| `takeAt(index, qty?)`, `discardAt(index, qty?)`, `clear()` | 특정 칸에서 꺼내거나 버리고(`discardAt(index)`는 수량을 비우면 그 칸을 비워요), `clear()`로 가방 전체를 비워요. |
+| `swap(from, to)`, `merge(from, to)`, `swapOrMerge(from, to)` | 두 칸을 맞바꾸거나 같은 아이템을 합치고, 상황에 맞춰 자동으로 처리해요. 두 칸이 같은 아이템이고 대상 칸이 가득 차 있으면 `stack_full`을 돌려주고 아무것도 바꾸지 않아요. |
+| `getSlot(i)`, `getSlots()`, `totalOf(id)`, `usedSlots()`, `emptySlots()`, `isFull()`, `maxStackOf(id)`, `freeSpaceFor(id)`, `canAdd(id, qty?)`, `size` | 칸 내용, 총수량, 남은 수용량을 확인해요. |
+| `toJSON()`, `fromJSON(snapshot)`, `onChange(fn)` | 아이템 유실 없이 JSON 스냅샷을 저장·복원해요. `fromJSON`은 칸 수나 겹침 한도가 줄었을 때 빈 칸으로 재배치하고 `{ ok: true, repacked, overflow, snapshot }`으로 넘친 몫을 돌려줘요. 손상된 저장은 기존 칸을 그대로 둔 채 `{ ok: false, reason: 'invalid_snapshot', errors, overflow: [], snapshot }`을 돌려줘요. |
+
+그 밖에 `applySheetOps`, `createInventory`, `createSlotBag`, `createRelations`, `createQuestLedger`, `fillInputDraft`, `renderCrossingMeter`, `renderTimelineTrack`, `normalizeSegments` 함수와 `SHEET_OPS`, `SHEET_CSS_VARS`, `SHEET_TEXT` 상수를 내보내요. 색을 바꾸려면 바깥 요소에 `--hr-sheet-accent` 같은 변수를 지정하세요. 전체 목록은 `SHEET_CSS_VARS`에 있어요.
 
 ## 오류 처리
 
@@ -256,9 +286,10 @@ sdk.on('message:done', (message) => {
 | `insufficient_qty` | 수량이 모자라요. 아무것도 줄지 않았어요. |
 | `not_consumable`, `not_equippable` | 아이템에 `consumable`이나 `slot` 설정이 없어요. |
 | `stack_full`, `bag_full` | 겹칠 수 있는 한도나 가방 칸 수를 넘었어요. |
+| `invalid_slot`, `empty_slot`, `same_slot`, `different_item`, `invalid_snapshot` | `createSlotBag`의 칸 번호가 범위를 벗어나거나 비어 있거나 같고, `merge`에서 다른 아이템을 지정했거나, `fromJSON`에 손상된 저장이 들어왔어요(기존 칸 유지). |
 | `too_many_ops` | 한 번에 넘긴 변경이 너무 많아요. `maxOps` 값을 올리세요. |
 
-`TypeError`가 발생하는 경우는 `createRpgSheetPanel needs a container`, `createRpgSheetPanel needs a sheet`, 그리고 `buildSheetToolSchema`의 이름이 규칙에 맞지 않을 때예요. 처음 데이터에서 `id` 값이 없거나 수량이 잘못된 항목은 알림 없이 건너뛰어요.
+`TypeError`가 발생하는 경우는 `createRpgSheetPanel needs a container`, `createRpgSheetPanel needs a sheet`, 잘못된 `createSlotBag`의 `size`·`defaultMaxStack`이나 손상된 생성자 `initial`, 그리고 `buildSheetToolSchema`의 이름이 규칙에 맞지 않을 때예요(생성자 `initial`이 용량을 넘기고 `onOverflow`가 없으면 `err.overflow`를 담은 `RangeError`를 던져요). `createInventory` 처음 데이터에서 `id` 값이 없거나 수량이 잘못된 항목은 알림 없이 건너뛰어요.
 
 ## 제한과 자주 묻는 질문
 

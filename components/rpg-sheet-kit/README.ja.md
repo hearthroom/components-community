@@ -243,7 +243,37 @@ sdk.on('message:done', (message) => {
 | `parseSheetOpsBlock(text, tag?)` | `rpg-ops` ブロックを読み取り、`{ ok, ops, cleanText, reason }` を返します。`cleanText` はブロックを取り除いた文章です。 |
 | `buildSheetToolSchema(sheet, { name, maxOps, allowedOps })` | カードのツール定義を作ります。定義には道具の ID が含まれないので、すでにある道具を AI に変更させるには `getPublicSummary()` も一緒に渡してください。 |
 
-ほかに `applySheetOps`、`createInventory`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments` と、定数の `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT` を公開しています。色を変えるには、外側の要素に `--hr-sheet-accent` などの変数を設定します。すべての変数は `SHEET_CSS_VARS` にあります。
+### `createSlotBag(options?, initial?)`
+
+純粋なデータだけで動く固定スロット型のバッグです。同じ道具が 1 枠の上限に達すると、自動的に別の空き枠へあふれて収まります。既存の `createInventory` と `createRpgSheet` の動作は変わりません。
+
+```js
+const { createSlotBag } = await use('rpg-sheet-kit');
+const bag = createSlotBag({ size: 6, defaultMaxStack: 5, stackLimits: { arrow: 20 } });
+bag.add('arrow', 25);       // 枠 0 に arrow ×20、枠 1 に arrow ×5
+bag.takeAt(0, 3);           // 枠 0 から 3 個取り出し、残りは 17 個
+bag.swapOrMerge(1, 0);      // 同じ道具をまとめる：枠 0 は ×20 に戻り、枠 1 は ×2
+bag.totalOf('arrow');       // 22
+```
+
+| オプション | 既定 | 説明 |
+|---|---|---|
+| `size` | `8` | 固定の枠数（正の整数）。 |
+| `defaultMaxStack` | `99` | 1 枠あたりの既定の重ね上限（正の整数）。 |
+| `stackLimits` | `{}` | 道具ごとの上限です。例：`{ arrow: 20, potion: 3 }`。 |
+| `slots` / `initial` | 空 | 作成時に復元する枠の配列またはスナップショット `{ slots }`。上限縮小時は自動で再配置し、壊れたデータは `TypeError` を投げます。 |
+| `onOverflow` | なし | コンストラクタ読み込みで入りきらない余りを受け取るコールバック `(items) => void`。省略時にあふれると `RangeError`（`err.overflow` 付き）を投げます。 |
+
+| メンバー | 説明 |
+|---|---|
+| `add(itemId, qty?, { partial? })` | 未満の既存枠を先に埋め、残りを空き枠に入れます。既定は入りきらないと `bag_full` で無変更、`{ partial: true }` で入る分だけ詰めて `overflow` を返します。 |
+| `remove(itemId, qty?)` | 複数の枠からまとめて減らします（後ろの枠から優先）。足りなければ `insufficient_qty` で無変更。 |
+| `takeAt(index, qty?)`、`discardAt(index, qty?)`、`clear()` | 指定した枠から取り出す・捨てる（`discardAt(index)` は数量省略で枠ごと空にします）、または全体を空にします。 |
+| `swap(from, to)`、`merge(from, to)`、`swapOrMerge(from, to)` | 2 枠の入れ替え、同じ道具の統合、または状況に応じた自動処理。同じ道具で移動先の枠が満杯なら `stack_full` を返し、何も変えません。 |
+| `getSlot(i)`、`getSlots()`、`totalOf(id)`、`usedSlots()`、`emptySlots()`、`isFull()`、`maxStackOf(id)`、`freeSpaceFor(id)`、`canAdd(id, qty?)`、`size` | 枠の中身・合計数・残り容量を調べます。 |
+| `toJSON()`、`fromJSON(snapshot)`、`onChange(fn)` | 道具を失わない JSON 保存・復元。`fromJSON` は枠数や上限の縮小時に空き枠へ再配置し、`{ ok: true, repacked, overflow, snapshot }` で余りを返します。壊れたデータは既存の枠を保ったまま `{ ok: false, reason: 'invalid_snapshot', errors, overflow: [], snapshot }` を返します。 |
+
+ほかに `applySheetOps`、`createInventory`、`createSlotBag`、`createRelations`、`createQuestLedger`、`fillInputDraft`、`renderCrossingMeter`、`renderTimelineTrack`、`normalizeSegments` と、定数の `SHEET_OPS`、`SHEET_CSS_VARS`、`SHEET_TEXT` を公開しています。色を変えるには、外側の要素に `--hr-sheet-accent` などの変数を設定します。すべての変数は `SHEET_CSS_VARS` にあります。
 
 ## エラー処理
 
@@ -256,9 +286,10 @@ sdk.on('message:done', (message) => {
 | `insufficient_qty` | 数が足りません。何も減っていません。 |
 | `not_consumable`、`not_equippable` | 道具に `consumable` または `slot` が設定されていません。 |
 | `stack_full`、`bag_full` | 重ねられる上限か、持ち物の枠数を超えています。 |
+| `invalid_slot`、`empty_slot`、`same_slot`、`different_item`、`invalid_snapshot` | `createSlotBag` の枠番号が範囲外・空・同じ枠、`merge` で異なる道具を指定、または `fromJSON` に壊れたデータ（既存の枠は保持）。 |
 | `too_many_ops` | 一度に渡した変更が多すぎます。`maxOps` を増やします。 |
 
-`TypeError` が発生するのは、`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`、そして `buildSheetToolSchema` の名前が規則に合わない場合です。最初のデータのうち、`id` がない項目や数量がおかしい項目は、警告なしに読み飛ばします。
+`TypeError` が発生するのは、`createRpgSheetPanel needs a container`、`createRpgSheetPanel needs a sheet`、`createSlotBag` の不正な `size`／`defaultMaxStack` または壊れたコンストラクタ `initial`、そして `buildSheetToolSchema` の名前が規則に合わない場合です（コンストラクタ `initial` が容量を超えて `onOverflow` がない場合は `err.overflow` 付きの `RangeError`）。`createInventory` の最初のデータのうち、`id` がない項目や数量がおかしい項目は、警告なしに読み飛ばします。
 
 ## 制限とよくある質問
 

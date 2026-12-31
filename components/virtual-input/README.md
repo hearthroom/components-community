@@ -1,6 +1,6 @@
 # Touch joystick and keys
 
-One setup that supports both touch on phones and keyboard and mouse on computers. Phones get a joystick and buttons; computers use keys and show key hints, and players can change the keys themselves. Your code only asks “which way to move, and is boost pressed”, whatever device the player uses.
+Use touch, keyboard, mouse and gamepads with one action map and adjustable buttons.
 
 **When to use it**: Games with real-time controls, such as moving, jumping or shooting. Cards with only menus and buttons do not need it.
 
@@ -137,10 +137,23 @@ Open the address printed in the terminal. Press Ctrl-C to stop the preview.
 | `container` | Yes | The element of the game screen, where the joystick and buttons go. Set `position: relative` on it. |
 | `storageKey` | Yes | The name under which the player’s key changes are saved. Use a different one for each game. |
 | `actions` | Yes | Your actions, described in the table below. |
-| `touchLayout` | No | The touch layout: `joystickMode` (`floating` follows the finger, `fixed` stays put), `handedness` (`left-stick`, `right-stick`), `radiusPx` (52), `deadzone` (0.14), `safeBottomPx` (16). |
+| `touchLayout` | No | The touch layout: `joystickMode` (`floating` follows the finger, `fixed` stays put), `handedness` (`left-stick`, `right-stick`), `radiusPx` (52), `deadzone` (0.14), `safeBottomPx` (16). Set `dragStick` for tap-to-select, drag-to-move; see the last section. |
+| `gamepad` | No | Turns on controllers. Its fields are listed below. |
 | `showKeyHints` | No | Whether to show key hints on computers. On by default. |
+| `autoOnly` | No | Always follow the last input used and hide the mode switch. Keys can still be changed. Off by default. |
+| `acceptKey` | No | A function that receives the key event. Return `true` to use the key, `false` to leave it to the game or browser. Releasing a key always ends the press. |
 | `sdk`, `locale`, `copy` | No | The interface language and text. Pass `sdk` to use the player’s language. |
 | `storage` | No | Your own storage `{ get, set }`. By default the browser stores it. |
+
+### `gamepad` fields
+
+| Field | Description |
+|---|---|
+| `axis` | The name of the `axis2d` action driven by the left stick and D-pad. |
+| `buttons` | Which button triggers each action, as `{ action: button }`: `'accept'`, `'cancel'` or a standard index 0–11. Use each button once. |
+| `deadzone` | How far the stick must move before it counts, from 0 up to but not including 1. Default 0.2. |
+| `back` | The action that leaves a text box while the player is typing. Without it, the controller’s own back button does this. |
+| `accept` | A function. Return `false` to stop reading the controller, for example while your own menu covers the game. |
 
 ### Action types
 
@@ -162,8 +175,13 @@ Key codes are the browser’s `KeyboardEvent.code`, such as `KeyW`, `Space` and 
 | `axis(name)` | The movement direction `{ x, y }`, each from -1 to 1. Down is positive. |
 | `pressed(name)` | Whether the button is held down. |
 | `pointer(name)` | The pointer position `{ x, y, nx, ny, down }`, where `nx` and `ny` are ratios from 0 to 1. |
-| `scheme` | Whether the player is using `touch` or `kbm` right now. |
-| `on(event, fn)` | Listens for `action`, `axis`, `swipe`, `scheme:change`, `bindings:change` or `settings`, and returns a function that stops listening. |
+| `scheme` | `touch` / `kbm` / `gamepad` |
+| `padHint(action)` | Button label and icon, or null for an unbound action. |
+| `bindings()` | A copy of the active keyboard and mouse bindings. Read it again on `bindings:change`. |
+| `padBindings()` | A copy of the active controller bindings. |
+| `rebindPad(action, index)` | Swap buttons for this controller family. Returns false for invalid or fixed bindings. |
+| `customized()` | True if keyboard or controller bindings differ from defaults. |
+| `on(event, fn)` | Listens for `action`, `axis`, `swipe`, `navigate`, `gamepad:change`, `scheme:change`, `bindings:change` or `settings`, and returns a function that stops listening. |
 | `openSettings()`, `closeSettings()` | Open and close the control settings. While open, the game receives no input. |
 | `resetBindings()` | Restores the default keys. |
 | `setEnabled(on)` | Pauses or resumes all input, for example during a story scene. |
@@ -199,4 +217,46 @@ For movement and holding, yes: read `axis()` and `pressed()` in your game loop. 
 No. While a text box has focus, keys do not count as game input.
 
 **Are gamepads supported?**
-Not at present.
+Yes. Focus the game and press a button. Xbox, PlayStation and Nintendo Switch Pro controllers need a browser that exposes a standard mapping. Unknown standard devices use position symbols.
+
+The left stick and D-pad share movement. Confirm and back follow the controller (A/B or ×/○). In automatic mode, hints follow the last input. In Controls, select an action and press another button to swap. Changes are saved separately for each family.
+
+If the browser blocks access or provides no standard mapping, use touch or keyboard and mouse.
+
+```js
+const input = createVirtualInput({
+  container: field, storageKey: 'my-controls', autoOnly: true,
+  actions: {
+    move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+      keys: { up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD' } },
+    use: { type: 'button', label: 'Use', keys: ['Space'] },
+    back: { type: 'button', label: 'Back', keys: ['Escape'] }
+  },
+  gamepad: { axis: 'move', buttons: { use: 'accept', back: 'cancel' }, back: 'back' }
+})
+input.on('gamepad:change', () => { field.title = input.padHint('use').label })
+```
+
+## Share a surface between taps and movement
+
+Set `touchLayout.dragStick` and the floating stick waits for a drag. A tap stays with your game.
+
+| Field | Description |
+|---|---|
+| `region` | Where a drag can start: `'half'` is the stick’s half of the screen, `'all'` is the whole surface. Default `'half'`. |
+| `thresholdPx` | How far the finger must move, in CSS pixels, before it counts as a drag. Default 10. |
+| `accept` | `(start, event)`, called once at that distance. Return `true` to start the stick, `false` to leave the drag to your game. Without it, every drag starts the stick. |
+
+```js
+const pad = createVirtualInput({
+  container: field, storageKey: 'controls', autoOnly: true,
+  actions: { move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+    keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' } } },
+  touchLayout: { dragStick: { region: 'all', thresholdPx: 10,
+    accept: (start, event) => start.target === field && event.isPrimary } },
+  acceptKey: event => !event.isComposing && !event.ctrlKey && !event.metaKey,
+})
+const refresh = () => { field.title = pad.bindings().move.up.filter(Boolean).join(' / ') }
+refresh()
+pad.on('bindings:change', refresh)
+```
