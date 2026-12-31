@@ -181,7 +181,11 @@ test('a slow receipt is unconfirmed at the deadline, a retry cannot overtake it'
 
 test('a tiny flat quota does not restart a partially written checkpoint forever', async t => {
   const { f, save, advance } = await setup(t, 1, false);
+  const entered = Promise.withResolvers(), set = f.sdk.save.set;
+  f.sdk.save.set = (...args) => { entered.resolve(); return set(...args); };
   const first = save();
+  // The state is really compressed first, which takes as long as the machine is busy.
+  await entered.promise;
   await advance();
   assert.deepEqual(f.writes, ['hg-0']);
   await advance(61000);
