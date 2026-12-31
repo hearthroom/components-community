@@ -5,8 +5,15 @@
 
 import { siteOf, componentUrl, guideUrl, drawerItems, installCommand, copyText, headerButtons, iconSource, HUD_BUTTONS } from './core.mjs';
 import { HUD_TEXT, hudLocale } from './copy.mjs';
+import { guardPointerClick } from './guard-pointer-click.mjs';
+import { placeCallout } from './place-callout.mjs';
+import { createAndroidFullscreen, isAndroidDevice, isStandaloneDisplay, fullscreenLabel, FULLSCREEN_LABELS } from './android-fullscreen.mjs';
 
-export { siteOf, componentUrl, guideUrl, drawerItems, installCommand, copyText, headerButtons, iconSource, HUD_BUTTONS, HUD_TEXT, hudLocale };
+export {
+  siteOf, componentUrl, guideUrl, drawerItems, installCommand, copyText, headerButtons, iconSource,
+  HUD_BUTTONS, HUD_TEXT, hudLocale, guardPointerClick, placeCallout,
+  createAndroidFullscreen, isAndroidDevice, isStandaloneDisplay, fullscreenLabel, FULLSCREEN_LABELS,
+};
 
 /** CSS custom properties an author may set on the card root (or any ancestor) to restyle the kit.
  * Unset, each one follows the chat page theme in light and dark mode. */

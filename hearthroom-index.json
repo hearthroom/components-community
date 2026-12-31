@@ -175,6 +175,46 @@
       "dir": "components/beat-pager"
     },
     {
+      "id": "community/character-knowledge",
+      "version": "1.0.0",
+      "kind": "library",
+      "engine": "none",
+      "title": {
+        "en": "Character knowledge",
+        "ja": "キャラの認知と伝聞",
+        "ko": "캐릭터 인지와 전언",
+        "zh-Hans": "角色知情与传话",
+        "zh-Hant": "角色知情與傳話"
+      },
+      "summary": {
+        "en": "Track who knows what, who told them, how they remember it, and whether they believe it. Give each AI character only what that character has heard.",
+        "ja": "誰が何を知り、誰から聞き、どう覚えて信じているかを記録し、そのキャラが聞いた話だけを AI に渡します。",
+        "ko": "누가 무엇을 알고, 누구에게 들었으며, 어떻게 기억하고 믿는지 기록하고, 그 캐릭터가 들은 내용만 AI에 전달합니다.",
+        "zh-Hans": "记录每位角色知道什么、从谁听来、记得哪个版本与信不信，只把角色听过的事交给 AI。",
+        "zh-Hant": "記錄每位角色知道什麼、從誰聽來、記得哪個版本與信不信，只把角色聽過的事交給 AI。"
+      },
+      "keywords": [
+        "knowledge",
+        "hearsay",
+        "rumor",
+        "clues",
+        "secrets",
+        "mystery",
+        "知情",
+        "傳話",
+        "線索",
+        "推理",
+        "防劇透",
+        "传话",
+        "线索",
+        "伝聞",
+        "소문"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/character-knowledge"
+    },
+    {
       "id": "community/chat-check-roll",
       "version": "1.0.3",
       "kind": "ui",
@@ -597,7 +637,7 @@
     },
     {
       "id": "community/game-hud-kit",
-      "version": "1.0.5",
+      "version": "1.2.1",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -1009,7 +1049,7 @@
     },
     {
       "id": "community/rpg-sheet-kit",
-      "version": "1.0.4",
+      "version": "1.1.0",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -1175,7 +1215,7 @@
     },
     {
       "id": "community/three-lens",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "kind": "library",
       "engine": "three",
       "title": {
@@ -1209,7 +1249,7 @@
     },
     {
       "id": "community/three-pixel-actor",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "kind": "library",
       "engine": "three",
       "title": {
@@ -1241,6 +1281,39 @@
       "rating": "G",
       "license": "MIT",
       "dir": "components/three-pixel-actor"
+    },
+    {
+      "id": "community/three-quality",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "3D graphics settings",
+        "ja": "3D画質設定",
+        "ko": "3D 그래픽 설정",
+        "zh-Hans": "3D 画质设置",
+        "zh-Hant": "3D 畫質設定"
+      },
+      "summary": {
+        "en": "Choose edge smoothing and graphics presets. Lower effects when frames stay slow while keeping player overrides.",
+        "ja": "画質やアンチエイリアスを選べます。動作が重くなったら、手動設定を残して効果を抑えられます。",
+        "ko": "화질과 안티앨리어싱을 선택합니다. 화면이 계속 끊기면 직접 선택한 항목은 유지하고 효과를 줄일 수 있습니다.",
+        "zh-Hans": "让玩家选择抗锯齿与画质。持续卡顿时能调低特效，保留玩家手动选择的项目。",
+        "zh-Hant": "讓玩家選擇抗鋸齒與畫質。持續卡頓時能調低特效，保留玩家手動選的項目。"
+      },
+      "keywords": [
+        "MSAA",
+        "FXAA",
+        "anti-aliasing",
+        "quality",
+        "抗鋸齒",
+        "抗锯齿",
+        "画質",
+        "화질"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-quality"
     },
     {
       "id": "community/timeline-lint",
@@ -1283,7 +1356,7 @@
     },
     {
       "id": "community/virtual-input",
-      "version": "1.0.4",
+      "version": "1.2.0",
       "kind": "ui",
       "engine": "none",
       "title": {
@@ -1294,11 +1367,11 @@
         "zh-Hant": "觸控搖桿與按鍵"
       },
       "summary": {
-        "en": "One set of controls for touch joysticks, keyboard and mouse, with rebinding.",
-        "ja": "1 つの操作設定で、スマホのスティック・キーボードとマウス・キー変更に対応します。",
-        "ko": "조작 설정 하나로 터치 조이스틱, 키보드와 마우스, 키 변경을 모두 지원해요.",
-        "zh-Hans": "用同一份操作设置支持手机摇杆、键盘鼠标与自定义按键。",
-        "zh-Hant": "用同一份操作設定支援手機搖桿、鍵盤滑鼠與自訂按鍵。"
+        "en": "Use touch, keyboard, mouse and gamepads with one action map and adjustable buttons.",
+        "ja": "タッチ、キーボード、マウス、ゲームパッドに同じ操作を割り当て、ボタンを変更できます。",
+        "ko": "터치, 키보드, 마우스, 게임패드에서 같은 동작을 사용하고 버튼을 바꿀 수 있어요.",
+        "zh-Hans": "触控、键鼠和手柄共用一套动作，玩家可以自行改键。",
+        "zh-Hant": "觸控、鍵鼠與手把共用一套動作，玩家可以自己改鍵。"
       },
       "rating": "G",
       "license": "MIT",

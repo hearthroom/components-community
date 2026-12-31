@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 38224,
-      "sha256": "caadbd009435f00cf4cd88fedd323e9406f684f06bb846d90883f426981e4a92",
+      "bytes": 46163,
+      "sha256": "0a7db6f783d0e3600b300f611d24fb9479e8374c0ed93b74549d20e02531bc3b",
       "license": "MIT"
     }
   ],
@@ -35,11 +35,11 @@
     "media/preview.webp"
   ],
   "summary": {
-    "zh-Hant": "用同一份操作設定支援手機搖桿、鍵盤滑鼠與自訂按鍵。",
-    "en": "One set of controls for touch joysticks, keyboard and mouse, with rebinding.",
-    "zh-Hans": "用同一份操作设置支持手机摇杆、键盘鼠标与自定义按键。",
-    "ja": "1 つの操作設定で、スマホのスティック・キーボードとマウス・キー変更に対応します。",
-    "ko": "조작 설정 하나로 터치 조이스틱, 키보드와 마우스, 키 변경을 모두 지원해요."
+    "zh-Hant": "觸控、鍵鼠與手把共用一套動作，玩家可以自己改鍵。",
+    "en": "Use touch, keyboard, mouse and gamepads with one action map and adjustable buttons.",
+    "zh-Hans": "触控、键鼠和手柄共用一套动作，玩家可以自行改键。",
+    "ja": "タッチ、キーボード、マウス、ゲームパッドに同じ操作を割り当て、ボタンを変更できます。",
+    "ko": "터치, 키보드, 마우스, 게임패드에서 같은 동작을 사용하고 버튼을 바꿀 수 있어요."
   },
   "title": {
     "zh-Hant": "觸控搖桿與按鍵",
@@ -48,5 +48,5 @@
     "ja": "タッチ操作とキー設定",
     "ko": "터치 조이스틱과 키"
   },
-  "version": "1.0.4"
+  "version": "1.2.0"
 }

@@ -34,6 +34,58 @@ Load the bundle from the card's asset manifest and create the header once the ba
   header: false draws no header: place barrier.closeButton() and a button that calls
   hud.openComponentsDrawer() yourself. The back button cannot be hidden otherwise.
 - Call hud.destroy() when the game view goes away.
+- Standalone touch/mouse ghost-click guard (zero HUD code or CSS loaded):
+
+    const { guardPointerClick } = await use('game-hud-kit', 'dist/guard-pointer-click.mjs');
+    // 1-arg (safe default): keeps ordinary click-only buttons working; blocks A->B ghost clicks
+    const dispose = guardPointerClick(stageRoot, controller.signal);
+    // 2-arg (explicit pointerup surface): suppresses trailing click after any pointerup on hudLayer
+    const disposeSurface = guardPointerClick(stageRoot, hudLayer, controller.signal);
+
+  Two modes:
+  - Without `surface` (`guardPointerClick(root)` or `guardPointerClick(root, signal)`):
+    ordinary `click`-only buttons continue working for both touch and mouse; only suppresses
+    a trailing synthesized `click` (`detail > 0`) when its target switched away from the pressed
+    control (e.g. pressing A mounted a new overlay button B over the same point).
+  - With `surface` (`guardPointerClick(root, surface, signal?)`): explicitly for areas whose
+    controls commit on `pointerup`—suppresses the trailing synthesized `click` (`detail > 0`)
+    after any primary-button `pointerup` inside `surface`.
+  In both modes, keyboard, screen-reader and programmatic activations (`detail === 0`) pass
+  through untouched. Also re-exported from `dist/index.mjs`; returns an idempotent `dispose()`.
+- Standalone Android auto-fullscreen helper (zero HUD code or CSS loaded):
+
+    const { createAndroidFullscreen, fullscreenLabel } = await use('game-hud-kit', 'dist/android-fullscreen.mjs');
+    const fs = createAndroidFullscreen({ target: stageRoot, onChange: syncSettings, signal: controller.signal });
+
+  Clicks the host's own `[data-lt="fullscreen"]` control once on the player's first tap on
+  Android phones/tablets (including tablets requesting Desktop site) so host dialogs stay
+  inside fullscreen, without calling `requestFullscreen()` directly. Remembers explicit player
+  exits in `localStorage` (`lt.android.fullscreen.v1`), ignores transient button unmount,
+  app switch (`doc.hidden`), `pagehide`, or `dispose`, and stays silent on iOS/desktop/PWA.
+  Exposes `supported()`, `enabled`, `isActive()`, `setEnabled(on)`, `sync()`, `dispose()`,
+  plus `isAndroidDevice(win?)`, `isStandaloneDisplay(win?)`, `fullscreenLabel(locale?)`,
+  and `FULLSCREEN_LABELS`. Also re-exported from `dist/index.mjs`.
+- Standalone DOM-free callout placement (zero HUD code or CSS loaded):
+
+    const { placeCallout } = await use('game-hud-kit', 'dist/place-callout.mjs');
+    const pos = placeCallout({
+      bounds: { x, y, width, height }, anchor: faceRect /* { x, y, width, height }, a point { x, y }, or null */,
+      size: { width, height }, avoid: [faceRect, ...otherFaces, controlsRect], placed: placedBoxes,
+      order: ['top', 'bottom', 'left', 'right'],
+    });
+
+  Pure function: no DOM, no text measurement, no speaking order. Tries `order` sides,
+  clamps the box inward inside `bounds`, then rejects a side when the box or its tail hits
+  `avoid` or `placed`; the box sits 8 px from the anchor. For a rect anchor the distance is
+  measured from the chosen edge, so pass the same face rect as `anchor` and in `avoid`; the
+  box then falls below or beside the face when there is no room above. A partly visible rect
+  counts only for its visible part. Returns
+  `{ ok: true, side, box: { x, y, width, height }, from: { x, y } | null, tail: { x, y } | null }`.
+  Draw the tail from `from` to `tail`; both are `null` when `anchor` is null or off screen.
+  When nothing fits, returns
+  `{ ok: false, side: null, box: null, from: null, tail: null, bounds }` with the usable bounds.
+  Also re-exported from `dist/index.mjs`. Call it once per box, feeding earlier boxes into
+  `placed`; on no solution keep required text in a reserved scrolling area.
 - Local preview: run `hearthroom game preview <card-dir>` to render the full-page
   game locally with a synthetic SDK (zero credits), capture phone (`390x844`) and
   desktop (`1440x900`) screenshots, and report console errors (add `--serve` for an
