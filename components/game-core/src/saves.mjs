@@ -1,5 +1,5 @@
 import { checkpointQueue } from './checkpoint-queue.mjs';
-import { createLocalRecord, fingerprint } from './live-record.mjs';
+import { WRITES_A_MINUTE as LIVE_WRITES_A_MINUTE, createLocalRecord, fingerprint } from './live-record.mjs';
 import { byteLength, canonical, clone, executionId, hashState, initialMachine } from './state.mjs';
 import { turnError } from './errors.mjs';
 import { compressValue, expandValue } from './slot-codec.mjs';
@@ -438,7 +438,9 @@ export function saveSystem(runtime) {
   function ordinaryDelay() {
     const traffic = runtime.recentWrites();
     const cost = inSlot ? 1 : 4;
-    const spare = Math.max(0, writeLimit - 2 * cost);
+    // A stage that takes more than twenty a minute has room for the records of paid calls as well. They
+    // never wait, so without it a minute full of saves would have them refused.
+    const spare = Math.max(0, Math.min(writeLimit, Math.max(LEGACY_WRITES_PER_MINUTE, writeLimit - LIVE_WRITES_A_MINUTE)) - 2 * cost);
     const last = traffic[traffic.length - spare - 1];
     return last ? Math.max(0, last.at + SAVE_WINDOW_MS + SAVE_WINDOW_BUFFER_MS - Date.now()) : 0;
   }

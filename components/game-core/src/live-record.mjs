@@ -23,7 +23,7 @@ const ROOM_LEFT = 64 * 1024;
 const DAY_MS = 24 * 60 * 60_000;
 // Independent live-record guard. Ordinary checkpoints also count these
 // writes when they decide how much room to leave for the next turn.
-const WRITES_A_MINUTE = 28;
+export const WRITES_A_MINUTE = 28;
 
 /** Identifies a stored value by its content (cyrb53, two 32-bit halves, with the length). */
 export function fingerprint(value) {

@@ -186,6 +186,8 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
   one slot write. The core uses a positive writesPerMinute hint from save.limits()
   when available, paces conservatively otherwise and respects rate-limit replies.
+  Above twenty a minute, twenty-eight of the stated writes stay free for the records of
+  paid calls: at sixty, ordinary checkpoints use up to thirty-one.
   Since 1.9.19, await checkpoint(undefined, { critical: true }) before showing
   a committed transition. Freeze input until ok. On refusal or SAVE_TIMEOUT
   (unconfirmed after eight seconds) retry the same state without replaying
