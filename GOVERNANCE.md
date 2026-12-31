@@ -8,7 +8,7 @@ Hearthroom provides the platform. The components here are maintained by the comm
 
 **Hearthroom keeps** only what running the platform needs:
 
-- the publishing automation (`.github/workflows/`) and its secrets
+- the publishing automation (`.github/workflows/` and `scripts/index-community.mjs`), its secrets, and `.github/CODEOWNERS`
 - the catalog and the website
 - removing something for a legal, licence or safety reason, with the reason given in public where possible
 

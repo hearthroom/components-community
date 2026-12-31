@@ -1,3 +1,8 @@
 # Default maintainers for all community source changes.
 # Individual component folders may also list their original author(s) below.
 * @hearthroom/community-maintainers
+
+# The publishing automation is run by the Hearthroom team (see GOVERNANCE.md).
+/.github/workflows/ @hearthroom/platform
+/.github/CODEOWNERS @hearthroom/platform
+/scripts/index-community.mjs @hearthroom/platform
