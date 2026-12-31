@@ -96,12 +96,6 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return result;
   }
 
-  /** Whether another page's save of that conversation is what a slot holds. */
-  function takenFor(key, conversation) {
-    const now = header(key);
-    return now?.game === game && now.conversation === conversation && !sent.get(key)?.includes(print(save.get(key)));
-  }
-
   const changed = () => turnError('slot_conflict', 'Another page saved this slot since it was read');
 
   /** Whether a refused write or removal may go again: true once this page reads the store afresh and
@@ -215,5 +209,5 @@ export function createSlotStore(save, { game, limits = LEGACY_LIMITS, spare = nu
     return (sent.get(key) ?? []).filter((other) => other !== now);
   }
 
-  return { takenFor, mayHold, roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
+  return { mayHold, roomNow, list, usage, freeKey, read, write, remove, removeLegacy, legacyKeys, measure, room };
 }

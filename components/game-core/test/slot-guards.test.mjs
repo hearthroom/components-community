@@ -148,23 +148,6 @@ async function saved(p) {
   return { tab, game };
 }
 
-test('two pages of one chat: a first save does not become a second slot beside the one the other page took', async () => {
-  const first = platform(), second = platform({ disk: first.disk, revs: first.revs });
-  const mine = first.open({ guard: true }), theirs = second.open({ guard: true });
-  const a = await first.play(mine), b = await second.play(theirs);
-  a.save.startNew();
-  b.save.startNew();
-  await b.turn.run(step);
-  await b.turn.run(step);
-  assert.equal((await b.save.checkpoint()).ok, true);
-  assert.equal(second.saved('hg-s0'), 6);
-  await a.turn.run(step);
-  for (let i = 0; i < 3; i++) assert.equal((await a.save.checkpoint()).ok, false, 'refused, however often it is tried');
-  assert.deepEqual(storedKeys(first), ['hg-s0'], 'one chat has one slot');
-  assert.equal(second.saved('hg-s0'), 6, 'and what was stored first is still there');
-  assert.equal((await first.play(first.open({ guard: true }))).state.value, 6, 'opened again, it goes on from that');
-});
-
 test('two pages taking their first slot at the same time get one each', async () => {
   const { first, second } = twoPages();
   const tabs = [first.open({ guard: true }), second.open({ guard: true })];
@@ -254,23 +237,6 @@ test('several writes on their way to a slot another page took all go to the next
   const reader = createSlotSaves(first.open().sdk.save, { game: 'wolf' });
   reader.bind('c1');
   assert.deepEqual([reader.save.get('hg-meta').entries[0].turn, reader.save.get('hg-mark')], [2, 'x']);
-  assert.equal(second.saved('hg-s0'), 3);
-});
-
-test('several writes on their way to the slot another page of the same chat took are all refused', async () => {
-  const first = platform(), second = platform({ disk: first.disk, revs: first.revs });
-  const tab = first.open({ guard: true });
-  await saved(second);
-  const { conversation } = decodeSlot(second.disk.get('hg-s0')).header;
-  tab.travel = 10;
-  const meta = (turn) => ({ version: 1, entries: [{ slot: 'x', keys: ['hg-0'], conversation, turn }] });
-  const { game } = decodeSlot(second.disk.get('hg-s0')).header;
-  const a = createSlotSaves(tab.sdk.save, { game, guard: () => true });
-  a.bind(conversation);
-  a.letGo?.();
-  const writes = [a.save.set('hg-meta', meta(1)), a.save.set('hg-mark', 'x'), a.save.set('hg-meta', meta(2))];
-  assert.deepEqual((await Promise.allSettled(writes)).map((r) => r.reason?.code ?? 'stored'), Array(3).fill('slot_conflict'));
-  assert.deepEqual(storedKeys(first), ['hg-s0']);
   assert.equal(second.saved('hg-s0'), 3);
 });
 

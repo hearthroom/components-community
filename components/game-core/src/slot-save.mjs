@@ -177,15 +177,11 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     }
     let started;
     let claim;
-    let target;
     try {
-      target = slot.key ?? store.freeKey(slot.conversation);
+      const target = slot.key ?? store.freeKey(slot.conversation);
       if (!target) throw Object.assign(new Error('No free save slot'), { code: 'slots_full' });
       started = store.write(target, header(slot), body(slot));
-      if (!slot.key) {
-        slot.claim = { left: 0 };
-        slot.claim.over = new Promise((done) => { slot.claim.end = done; });
-      }
+      if (!slot.key) slot.claim = { left: 0 };
       slot.key = target;
       claim = slot.claim;
       if (claim) claim.left += 1;
@@ -198,7 +194,6 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     }
     const stored = started.then((written) => {
       if (claim && owner.claim === claim) delete owner.claim;
-      claim?.end();
       delete owner.lost;
       if (parts) {
         // A later call may already have a new record or journal. Only publish
@@ -221,29 +216,17 @@ export function createSlotSaves(save, { game, onWrite, name, limits, max, storag
     }, (error) => {
       if (parts) delete owner.writingKey;
       undo();
-      if (!claim) throw error;
-      claim.left -= 1;
-      owner.lost = target;
-      if (!claim.left) claim.end();
-      const taken = error?.code === 'slot_conflict';
-      const next = () => {
-        // The page that took it plays this very conversation. In a slot beside it one chat would have two
-        // games, so this one stays with that key and is refused there until the page reads it again.
-        if (taken && slot.conversation != null && store.takenFor(target, slot.conversation)) {
-          if (parts || owner.claim === claim) owner.key = target;
-          if (owner.claim === claim) delete owner.claim;
-          throw error;
-        }
+      if (claim) {
+        claim.left -= 1;
+        owner.lost = slot.key;
         // Nothing of this game is there: another page may take the key, so the next write looks for one
         // again. One refused because another page took it first says so for those behind it too.
+        const taken = error?.code === 'slot_conflict';
         if ((taken || !claim.left) && owner.claim === claim) { owner.key = null; delete owner.claim; }
         // This page now reads what is stored there and finds the next free one.
         if (taken && tries < SLOT_KEYS.length) return persist(owner, key, value, { made, parts, tries: tries + 1 });
-        throw error;
-      };
-      // While others of this page are still on their way there, it reads its own and not who has the slot.
-      // They go on in the order they were sent, so the last of them stays the last.
-      return taken && !parts ? claim.over.then(next) : next();
+      }
+      throw error;
     });
     queue = stored.catch(() => {});
     return stored;
