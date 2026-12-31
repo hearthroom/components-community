@@ -200,7 +200,8 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   Since 1.9.20 a first save that fails does not keep its slot, and on a stage with
   capabilities().saveGuard, taking, replacing or removing a slot is refused when another
   page saved there since this page read it: a first save moves on to the next free slot,
-  replacing and removing reject with slot_conflict.
+  or is refused when that page plays the same chat; replacing and removing reject with
+  slot_conflict.
 - The replay envelope in context vars is model-visible and counts toward input
   cost. Keep secrets, author-only information and private data out of command
   arguments. Only adopted commands are stored in this envelope. Replay stops
