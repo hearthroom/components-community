@@ -1130,6 +1130,46 @@
       "dir": "components/three-assets"
     },
     {
+      "id": "community/three-facade",
+      "version": "0.1.0",
+      "kind": "library",
+      "engine": "three",
+      "title": {
+        "en": "Layered building fronts",
+        "ja": "レイヤーで作る建物の正面",
+        "ko": "레이어로 만드는 건물 정면",
+        "zh-Hans": "分层房屋立面",
+        "zh-Hant": "分層房屋立面"
+      },
+      "summary": {
+        "en": "Build a shopfront from a drawing. Open the door, light the windows or swap just the roof.",
+        "ja": "正面の絵から店を組み立てます。扉を開けたり、窓に明かりをともしたり、屋根だけを雪景色に替えたりできます。",
+        "ko": "정면 그림으로 가게를 세우세요. 문을 열고 창에 불을 켜거나 지붕만 눈 덮인 모습으로 바꿀 수 있어요.",
+        "zh-Hans": "把正面画稿搭成沿街小店。可以开门、点亮窗户，下雪时只换屋顶。",
+        "zh-Hant": "把正面畫稿立成街屋。門可以開，窗可以亮，下雪時只要換屋頂。"
+      },
+      "keywords": [
+        "facade",
+        "HD-2D",
+        "shopfront",
+        "roof",
+        "window",
+        "pixel art",
+        "立面",
+        "屋頂",
+        "櫃檯",
+        "门窗",
+        "屋顶",
+        "屋根",
+        "窓",
+        "지붕",
+        "창문"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/three-facade"
+    },
+    {
       "id": "community/three-lens",
       "version": "0.1.0",
       "kind": "library",

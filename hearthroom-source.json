@@ -49,6 +49,7 @@
     "components/template-harbor",
     "components/three-assets",
     "components/three-pixel-actor",
+    "components/three-facade",
     "components/three-lens",
     "components/timeline-lint",
     "components/virtual-input",

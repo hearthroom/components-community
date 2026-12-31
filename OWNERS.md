@@ -36,6 +36,7 @@ The owner decides on changes to a component and is asked first on its pull reque
 | [same-name-characters](components/same-name-characters/README.md) | Pikapikapi |
 | [sfx-synth](components/sfx-synth/README.md) | Hearthroom team, looking for an owner |
 | [template-harbor](components/template-harbor/README.md) | Hearthroom team, looking for an owner |
+| [three-facade](components/three-facade/README.md) | Hearthroom team, looking for an owner |
 | [timeline-lint](components/timeline-lint/README.md) | Pikapikapi |
 | [virtual-input](components/virtual-input/README.md) | Hearthroom team, looking for an owner |
 | [wait-stage](components/wait-stage/README.md) | Hearthroom team, looking for an owner |
