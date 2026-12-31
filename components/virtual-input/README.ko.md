@@ -1,6 +1,6 @@
 # 터치 조이스틱과 키
 
-설정 하나로 휴대폰 터치와 컴퓨터 키보드·마우스를 모두 지원해요. 휴대폰에는 조이스틱과 버튼이 나오고, 컴퓨터에서는 키로 조작하며 키 안내가 보여요. 플레이어가 직접 키를 바꿀 수도 있어요. 프로그램은 ‘지금 어느 쪽으로 움직이는지, 가속을 눌렀는지’만 물으면 되고, 플레이어가 어떤 기기를 쓰는지는 신경 쓰지 않아도 돼요.
+터치, 키보드, 마우스, 게임패드에서 같은 동작을 사용하고 버튼을 바꿀 수 있어요.
 
 **언제 쓰나요**: 이동, 점프, 사격처럼 실시간 조작이 필요한 게임에 알맞아요. 메뉴와 버튼만 있는 카드에는 필요 없어요.
 
@@ -137,10 +137,23 @@ hearthroom game preview my-game --serve
 | `container` | 예 | 게임 화면 요소이며, 조이스틱과 버튼이 이 안에 놓여요. `position: relative`를 설정해야 해요. |
 | `storageKey` | 예 | 플레이어가 바꾼 키를 저장하는 이름이에요. 게임마다 다르게 쓰세요. |
 | `actions` | 예 | 게임의 동작이에요. 아래 표를 보세요. |
-| `touchLayout` | 아니요 | 터치 배치예요: `joystickMode`(`floating`은 손가락을 따라가고 `fixed`는 고정), `handedness`(`left-stick`, `right-stick`), `radiusPx`(52), `deadzone`(0.14), `safeBottomPx`(16). |
+| `touchLayout` | 아니요 | 터치 배치예요: `joystickMode`(`floating`은 손가락을 따라가고 `fixed`는 고정), `handedness`(`left-stick`, `right-stick`), `radiusPx`(52), `deadzone`(0.14), `safeBottomPx`(16). `dragStick`을 설정하면 탭으로 선택하고 드래그할 때만 움직여요. 마지막 절을 참고하세요. |
+| `gamepad` | 아니요 | 게임패드를 켜요. 항목은 아래 표를 참고하세요. |
 | `showKeyHints` | 아니요 | 컴퓨터에서 키 안내를 보여줄지 정해요. 기본값은 보여주기예요. |
+| `autoOnly` | 아니요 | 마지막으로 사용한 입력을 항상 따라가고 모드 전환을 숨겨요. 키는 그대로 바꿀 수 있어요. 기본값은 꺼짐이에요. |
+| `acceptKey` | 아니요 | 키 이벤트를 받는 함수예요. `true`를 반환하면 그 키를 처리하고, `false`를 반환하면 게임이나 브라우저에 맡겨요. 키를 놓으면 누른 상태는 항상 풀려요. |
 | `sdk`, `locale`, `copy` | 아니요 | 화면 언어와 문구예요. `sdk` 값을 주면 플레이어의 언어를 써요. |
 | `storage` | 아니요 | 직접 만든 저장 방식 `{ get, set }`이에요. 기본값은 브라우저에 저장하기예요. |
+
+### `gamepad` 항목
+
+| 항목 | 설명 |
+|---|---|
+| `axis` | 왼쪽 스틱과 십자 키로 움직일 `axis2d` 동작의 이름이에요. |
+| `buttons` | 동작마다 쓸 버튼이에요. `{ 동작: 버튼 }` 형태로 `'accept'`, `'cancel'` 또는 표준 번호 0~11을 넣으세요. 같은 버튼은 한 번만 쓸 수 있어요. |
+| `deadzone` | 스틱을 얼마나 기울여야 입력으로 볼지 정해요. 0 이상 1 미만이고 기본값은 0.2예요. |
+| `back` | 입력창에 글을 쓰는 중에 입력창에서 빠져나오는 동작이에요. 생략하면 게임패드의 원래 뒤로 버튼을 써요. |
+| `accept` | 함수예요. `false`를 반환하면 게임패드를 읽지 않아요. 직접 만든 메뉴가 게임을 덮고 있을 때 쓰세요. |
 
 ### 동작 종류
 
@@ -162,8 +175,13 @@ hearthroom game preview my-game --serve
 | `axis(name)` | 이동 방향 `{ x, y }`이며 각각 -1에서 1 사이예요. 아래쪽이 양수예요. |
 | `pressed(name)` | 버튼을 누르고 있는지 알려줘요. |
 | `pointer(name)` | 포인터 위치 `{ x, y, nx, ny, down }`이에요. `nx`, `ny` 값은 0에서 1 사이의 비율이에요. |
-| `scheme` | 플레이어가 지금 `touch`, `kbm` 중 어느 쪽을 쓰는지 알려줘요. |
-| `on(event, fn)` | `action`, `axis`, `swipe`, `scheme:change`, `bindings:change`, `settings` 이벤트를 듣고, 해제 함수를 돌려줘요. |
+| `scheme` | `touch` / `kbm` / `gamepad` |
+| `padHint(action)` | 버튼 이름과 아이콘을 반환해요. 지정하지 않으면 null이에요. |
+| `bindings()` | 현재 키보드와 마우스 설정의 복사본이에요. `bindings:change`가 발생하면 다시 읽으세요. |
+| `padBindings()` | 현재 게임패드 버튼 설정의 복사본이에요. |
+| `rebindPad(action, index)` | 기종별로 버튼을 맞바꿔요. 잘못된 값이거나 고정된 버튼이면 false를 반환해요. |
+| `customized()` | 키나 버튼이 기본 설정과 다르면 true예요. |
+| `on(event, fn)` | `action`, `axis`, `swipe`, `navigate`, `gamepad:change`, `scheme:change`, `bindings:change`, `settings` 이벤트를 듣고, 해제 함수를 돌려줘요. |
 | `openSettings()`, `closeSettings()` | 조작 설정을 열고 닫아요. 열려 있는 동안 게임은 조작을 받지 않아요. |
 | `resetBindings()` | 기본 키로 되돌려요. |
 | `setEnabled(on)` | 스토리를 재생할 때처럼 모든 조작을 잠시 멈추거나 다시 켜요. |
@@ -199,4 +217,46 @@ hearthroom game preview my-game --serve
 아니요. 입력창에 포커스가 있으면 키 입력은 게임 조작으로 치지 않아요.
 
 **게임패드를 지원하나요?**
-지금은 지원하지 않아요.
+네. 게임에 포커스를 두고 버튼을 누르세요. 브라우저에서 표준 배열로 인식하는 Xbox, PlayStation, Nintendo Switch Pro 컨트롤러를 지원해요. 기종을 모르면 버튼 위치로 표시해요.
+
+왼쪽 스틱과 방향 패드로 이동해요. 확인과 취소는 기종에 따라 A/B 또는 ×/○예요. 자동 모드에서는 마지막으로 사용한 기기에 맞춰 안내가 바뀌어요. 조작 설정에서 동작을 고른 다음 새 버튼을 누르면 두 버튼이 서로 바뀌고 기종별로 저장돼요.
+
+브라우저에서 접근을 막거나 표준 배열을 제공하지 않아도 터치와 키보드, 마우스를 쓸 수 있어요.
+
+```js
+const input = createVirtualInput({
+  container: field, storageKey: 'my-controls', autoOnly: true,
+  actions: {
+    move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+      keys: { up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD' } },
+    use: { type: 'button', label: 'Use', keys: ['Space'] },
+    back: { type: 'button', label: 'Back', keys: ['Escape'] }
+  },
+  gamepad: { axis: 'move', buttons: { use: 'accept', back: 'cancel' }, back: 'back' }
+})
+input.on('gamepad:change', () => { field.title = input.padHint('use').label })
+```
+
+## 탭으로 선택하고 드래그로 이동하기
+
+`touchLayout.dragStick`을 설정하면 드래그할 때만 스틱이 나타나요. 탭은 그대로 게임에 전달돼요.
+
+| 항목 | 설명 |
+|---|---|
+| `region` | 드래그를 시작할 수 있는 범위예요. `'half'`는 스틱 쪽 절반, `'all'`은 화면 전체예요. 기본값은 `'half'`예요. |
+| `thresholdPx` | 손가락이 얼마나 움직여야 드래그로 볼지 정해요. 단위는 CSS 픽셀이고 기본값은 10이에요. |
+| `accept` | `(start, event)`. 그 거리에 닿으면 한 번 호출돼요. `true`를 반환하면 스틱이, `false`를 반환하면 게임이 동작을 받아요. 생략하면 항상 스틱이 받아요. |
+
+```js
+const pad = createVirtualInput({
+  container: field, storageKey: 'controls', autoOnly: true,
+  actions: { move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+    keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' } } },
+  touchLayout: { dragStick: { region: 'all', thresholdPx: 10,
+    accept: (start, event) => start.target === field && event.isPrimary } },
+  acceptKey: event => !event.isComposing && !event.ctrlKey && !event.metaKey,
+})
+const refresh = () => { field.title = pad.bindings().move.up.filter(Boolean).join(' / ') }
+refresh()
+pad.on('bindings:change', refresh)
+```

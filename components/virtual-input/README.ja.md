@@ -1,6 +1,6 @@
 # タッチ操作とキー設定
 
-一つの設定で、スマートフォンのタッチ操作と、パソコンのキーボード・マウスの両方に対応します。スマートフォンではスティックとボタンが表示され、パソコンではキー操作になってキーの案内が出ます。プレイヤーはキーを自分で変えることもできます。プログラムは「今どちらに動くか、加速を押しているか」を調べるだけで、プレイヤーがどの端末を使っているかを気にする必要はありません。
+タッチ、キーボード、マウス、ゲームパッドに同じ操作を割り当て、ボタンを変更できます。
 
 **使いどころ**：移動・ジャンプ・射撃のような、リアルタイムの操作が必要なゲームに向いています。メニューとボタンだけのカードには必要ありません。
 
@@ -137,10 +137,23 @@ hearthroom game preview my-game --serve
 | `container` | はい | ゲーム画面の要素で、この中にスティックとボタンを置きます。`position: relative` を指定してください。 |
 | `storageKey` | はい | プレイヤーが変えたキーを保存する名前です。ゲームごとに違う名前にします。 |
 | `actions` | はい | ゲームで使う操作です。下の表を参照してください。 |
-| `touchLayout` | いいえ | タッチ操作の配置：`joystickMode`（`floating` は指に追従、`fixed` は固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。 |
+| `touchLayout` | いいえ | タッチ操作の配置：`joystickMode`（`floating` は指に追従、`fixed` は固定）、`handedness`（`left-stick`、`right-stick`）、`radiusPx`（52）、`deadzone`（0.14）、`safeBottomPx`（16）。`dragStick` を設定すると、タップで選択、ドラッグで移動にできます。最後の節を参照してください。 |
+| `gamepad` | いいえ | ゲームパッドを有効にします。項目は下の表を参照してください。 |
 | `showKeyHints` | いいえ | パソコンでキーの案内を表示するかどうかで、既定では表示します。 |
+| `autoOnly` | いいえ | 最後に使った入力に常に合わせ、モード切り替えを隠します。キーの変更はできます。既定ではオフです。 |
+| `acceptKey` | いいえ | キーイベントを受け取る関数です。`true` を返すとそのキーを使い、`false` を返すとゲームやブラウザに任せます。キーを離すと、押した状態は必ず解除されます。 |
 | `sdk`、`locale`、`copy` | いいえ | 画面の言語と文言です。`sdk` を渡すとプレイヤーの言語になります。 |
 | `storage` | いいえ | 自前の保存方法 `{ get, set }` です。既定ではブラウザーに保存します。 |
+
+### `gamepad` の項目
+
+| 項目 | 説明 |
+|---|---|
+| `axis` | 左スティックと十字キーで動かす `axis2d` の操作名。 |
+| `buttons` | 各操作に使うボタン。`{ 操作: ボタン }` の形で、`'accept'`、`'cancel'`、標準番号 0～11 のいずれかを指定します。同じボタンは一度しか使えません。 |
+| `deadzone` | スティックをどこまで倒したら入力とみなすか。0 以上 1 未満で、既定値は 0.2 です。 |
+| `back` | 入力欄で文字を打っているときに、入力欄から抜ける操作。省略すると、ゲームパッド本来の「戻る」ボタンを使います。 |
+| `accept` | 関数。`false` を返すとゲームパッドの読み取りを止めます。独自のメニューがゲームを覆っているときなどに使います。 |
 
 ### 操作の種類
 
@@ -162,8 +175,13 @@ hearthroom game preview my-game --serve
 | `axis(name)` | 移動方向 `{ x, y }` で、それぞれ -1 から 1 の間です。下向きが正です。 |
 | `pressed(name)` | ボタンが押されているかどうかです。 |
 | `pointer(name)` | ポインターの位置 `{ x, y, nx, ny, down }` です。`nx`、`ny` は 0 から 1 の割合です。 |
-| `scheme` | プレイヤーが今使っているのが `touch` か `kbm` かを示します。 |
-| `on(event, fn)` | `action`、`axis`、`swipe`、`scheme:change`、`bindings:change`、`settings` を監視し、解除する関数を返します。 |
+| `scheme` | `touch` / `kbm` / `gamepad` |
+| `padHint(action)` | ボタン名とアイコンを返します。未設定の場合は null です。 |
+| `bindings()` | 現在のキーボードとマウスの割り当てのコピーです。`bindings:change` を受け取ったら読み直してください。 |
+| `padBindings()` | 現在のゲームパッドの割り当てのコピーです。 |
+| `rebindPad(action, index)` | 機種別にボタンを入れ替えます。無効または固定の場合は false を返します。 |
+| `customized()` | キーまたはボタンを初期設定から変更していると true になります。 |
+| `on(event, fn)` | `action`、`axis`、`swipe`、`navigate`、`gamepad:change`、`scheme:change`、`bindings:change`、`settings` を監視し、解除する関数を返します。 |
 | `openSettings()`、`closeSettings()` | 操作設定を開閉します。開いている間、ゲームには操作が届きません。 |
 | `resetBindings()` | 既定のキーに戻します。 |
 | `setEnabled(on)` | ストーリーの再生中など、すべての操作を一時停止・再開します。 |
@@ -199,4 +217,46 @@ hearthroom game preview my-game --serve
 動きません。入力欄にフォーカスがある間、キー入力はゲームの操作になりません。
 
 **ゲームパッドに対応していますか？**
-今のところ対応していません。
+はい。ゲームにフォーカスを合わせ、ボタンを押してください。ブラウザーが標準配列で認識する Xbox、PlayStation、Nintendo Switch Pro コントローラーに対応します。機種が不明な場合はボタンの位置を表示します。
+
+左スティックと方向ボタンで移動できます。決定と戻るは機種に応じて A／B または ×／○ です。自動モードでは最後に使った機器の表示に切り替わります。操作設定で操作を選び、新しいボタンを押すと割り当てが入れ替わり、機種別に保存されます。
+
+ブラウザーがアクセスを制限している場合や標準配列がない場合も、タッチやキーボード、マウスが使えます。
+
+```js
+const input = createVirtualInput({
+  container: field, storageKey: 'my-controls', autoOnly: true,
+  actions: {
+    move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+      keys: { up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD' } },
+    use: { type: 'button', label: 'Use', keys: ['Space'] },
+    back: { type: 'button', label: 'Back', keys: ['Escape'] }
+  },
+  gamepad: { axis: 'move', buttons: { use: 'accept', back: 'cancel' }, back: 'back' }
+})
+input.on('gamepad:change', () => { field.title = input.padHint('use').label })
+```
+
+## タップで選択し、ドラッグで移動する
+
+`touchLayout.dragStick` を設定すると、ドラッグしたときだけスティックが現れます。タップはそのままゲームに届きます。
+
+| 項目 | 説明 |
+|---|---|
+| `region` | ドラッグを始められる範囲。`'half'` はスティック側の半分、`'all'` は画面全体です。既定値は `'half'`。 |
+| `thresholdPx` | 指がどれだけ動いたらドラッグとみなすか。単位は CSS ピクセルで、既定値は 10 です。 |
+| `accept` | `(start, event)`。その距離に達したときに一度だけ呼ばれます。`true` を返すとスティックが、`false` を返すとゲームが操作を受け取ります。省略すると常にスティックが受け取ります。 |
+
+```js
+const pad = createVirtualInput({
+  container: field, storageKey: 'controls', autoOnly: true,
+  actions: { move: { type: 'axis2d', label: 'Move', touch: 'joystick',
+    keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' } } },
+  touchLayout: { dragStick: { region: 'all', thresholdPx: 10,
+    accept: (start, event) => start.target === field && event.isPrimary } },
+  acceptKey: event => !event.isComposing && !event.ctrlKey && !event.metaKey,
+})
+const refresh = () => { field.title = pad.bindings().move.up.filter(Boolean).join(' / ') }
+refresh()
+pad.on('bindings:change', refresh)
+```

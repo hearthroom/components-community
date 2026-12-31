@@ -9,8 +9,8 @@
   "files": [
     {
       "path": "dist/index.mjs",
-      "bytes": 7057,
-      "sha256": "9ef7e37abffa0af22ae9cb39509dedece4bceb5521d03927c09afd0f99f94945",
+      "bytes": 8801,
+      "sha256": "a653c6e8be5a95c5c85ec0280714791a43d52fd980d7a863a3e57a65b8b8fbd5",
       "license": "MIT"
     }
   ],
@@ -60,5 +60,5 @@
     "ja": "ドット絵の歩行アニメ",
     "ko": "픽셀 캐릭터 걷기 애니메이션"
   },
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
