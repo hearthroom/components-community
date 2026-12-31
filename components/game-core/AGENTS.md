@@ -186,13 +186,17 @@ sandbox sdk and the asset manifest supplied by the card bootstrap.
   stage's save limit. Since 1.9.18 a slot checkpoint publishes its data and index in
   one slot write. The core uses a positive writesPerMinute hint from save.limits()
   when available, paces conservatively otherwise and respects rate-limit replies.
-  Above twenty a minute, twenty-eight of the stated writes stay free for the records of
-  paid calls: at sixty, ordinary checkpoints use up to thirty-one.
+  Up to a stated forty-eight, ordinary checkpoints are paced as if it were twenty. Above
+  that, twenty-eight stay free for the records of paid calls: at sixty, ordinary
+  checkpoints use up to thirty-one.
   Since 1.9.19, await checkpoint(undefined, { critical: true }) before showing
   a committed transition. Freeze input until ok. On refusal or SAVE_TIMEOUT
   (unconfirmed after eight seconds) retry the same state without replaying
   a command. Only unnamed ordinary checkpoints can be replaced, and only by
   a covering checkpoint of the same game. Paid records are never combined.
+  When a paid turn begins, ordinary checkpoints still waiting in line answer
+  { ok: false, reason: 'denied' }: the turn keeps that progress itself. Do not show
+  this as a failed save.
   Since 1.9.20 a first save that fails does not keep its slot, and on a stage with
   capabilities().saveGuard, taking, replacing or removing a slot is refused when another
   page saved there since this page read it: a first save moves on to the next free slot,
