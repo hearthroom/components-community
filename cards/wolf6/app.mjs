@@ -39,6 +39,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function play(sdk, manifest, load) {
   const lang = wolfLocale(sdk.user?.get?.()?.locale);
   const w = words(lang);
+  // Why the chat has no records: the only thing that tells a visitor from a signed-in player whose chat did
+  // not open. Read before the core listens to the chat, since the platform then says 'revoked' for both.
+  let noChat = '';
+  function seeChat() {
+    let r; try { r = sdk.history?.capabilities?.()?.reason; } catch { /* the last known one stands */ }
+    if (!r || r === 'revoked' || r === noChat) return false;
+    noChat = r; return true;
+  }
+  seeChat();
 
   // ---- the frame. Regions are filled by paint(); the draft box is a node of its own that no
   // repaint touches, so words, caret and keyboard stay while the match moves on around it.
@@ -334,6 +343,7 @@ export async function play(sdk, manifest, load) {
     hideBubble(); onFull();
     if (!party && sdk.capabilities?.().rooms) openParty();
     if (together()) { partyTick(now); return; }
+    if (seeChat()) mark();
     link();
     // The core stored the match after all (its chat could be read again): it goes on by itself.
     if (keeper.lost && game.slots?.list().some((x) => x.current)) { slotsSeen = null; keeper.retry(); mark(); }
@@ -826,7 +836,7 @@ export async function play(sdk, manifest, load) {
     // An AI's choice (a shot, the badge) is waited for without saying whose it is.
     const secret = a?.kind === 'choose' && a.seat !== me(), hidden = m.night || dark() || secret;
     const why = [...WHY, 'line_down'].includes(st.error?.key) ? TURN_TEXT[turnLocale(lang)][`e_${st.error.key}`] : '';
-    return statusOf({ turn: st, why, rejoin: TURN_TEXT[turnLocale(lang)].rejoining ?? '', seat: seat && !hidden ? num(seat) : 0, night: m.night || dark(), secret, speech: a?.kind === 'speak', paused, waited: inFlight() && ready() ? waitedFor() : 0, idle: (clock - idleSince) / 1000, saveFull: unstored(), flying: inFlight(), lost: keeper.lost, saveLow: roomLow(), out: m.iAmOut,
+    return statusOf({ turn: st, why, rejoin: TURN_TEXT[turnLocale(lang)].rejoining ?? '', seat: seat && !hidden ? num(seat) : 0, night: m.night || dark(), secret, speech: a?.kind === 'speak', paused, waited: inFlight() && ready() ? waitedFor() : 0, idle: (clock - idleSince) / 1000, saveFull: unstored(), flying: inFlight(), lost: keeper.lost, guest: noChat === 'not_authenticated', saveLow: roomLow(), out: m.iAmOut,
       checking: taking.on || checkSoon(), checkedFor: checkAt ? (Date.now() - checkAt) / 1000 : 0, toVote: fast === 'vote' && s.phase === 'day' ? { left: s.step?.kind === 'speak' ? Math.max(0, s.step.order.length - s.step.at) : 0 } : null, checked: taking.checked, line: line && { model: line.name, down: line.down }, switched: Boolean(switched) && (ui.switchedSeat || true)}, w);
   }
   const REGIONS = {};

@@ -12,6 +12,7 @@ import * as barrier from '../components/game-barrier/src/index.mjs';
 import * as table from '../components/multi-context-table/src/index.mjs';
 import * as turnUx from '../components/game-turn-ux/src/index.mjs';
 import * as roster from '../components/ai-player-roster/src/index.mjs';
+import { TEXT } from '../cards/wolf6/text.mjs';
 import * as dlc from '../components/dlc-manager/src/index.mjs';
 
 const PARTS = { core, barrier, 'multi-context-table': table, 'game-turn-ux': turnUx, 'ai-player-roster': roster, 'dlc-manager': dlc };
@@ -21,7 +22,7 @@ const FILE = new URL('./fixtures/wolf6-page.json', import.meta.url);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The platform. A room is `rooms`; without one, touching it is written down and fails. AI never answers. */
-function platform(body, stored, rooms) {
+function platform(body, stored, rooms, chat = {}) {
   const f = fixture({ stored }), box = document.createElement('div'), reached = [];
   body.append(box);
   const sdk = { ...f.sdk, reached, emit: f.emit, calls: f.calls,
@@ -29,15 +30,15 @@ function platform(body, stored, rooms) {
     user: { get: () => ({ locale: 'zh-Hant' }) },
     stage: { el: () => box, open() {}, close() {}, visible: () => true },
     workshop: { list: async () => ({ items: [] }) },
-    context: { ...f.sdk.context, models: async () => [], showRunning: async () => {}, run: (id) => { f.calls.push(['run', id]); return new Promise(() => {}); } } };
+    context: { ...f.sdk.context, models: async () => [], showRunning: async () => {}, run: (id) => { f.calls.push(['run', id]); return new Promise(() => {}); } }, ...chat };
   Object.defineProperty(sdk, 'room', { get() { if (rooms) return rooms; const e = Object.assign(new Error('NOT_SUPPORTED: sdk.room'), { code: 'NOT_SUPPORTED' }); reached.push(e.stack); throw e; } });
   return sdk;
 }
 /** Nobody in it, no invite: what a page with rooms sees before the player makes one. */
 const noRoom = () => ({ info: () => null, pending: () => null, members: () => [], connection: () => 'closed', limits: () => ({}), now: () => Date.now(), lead: { get: () => ({ id: null, term: 0, self: false }) }, data: { get: () => undefined, keys: () => [], version: () => null } });
 
-async function open(saves, rooms, kept) {
-  const page = smallPage(kept), sdk = platform(page.body, saves, rooms);
+async function open(saves, rooms, kept, chat) {
+  const page = smallPage(kept), sdk = platform(page.body, saves, rooms, chat);
   const load = (k) => PARTS[k];
   const { play } = await import('../cards/wolf6/app.mjs');
   await Promise.race([play(sdk, { version: 1, assets: {} }, load), wait(4000).then(() => { if (!rooms) throw new Error('the card did not open'); })]);
@@ -87,4 +88,50 @@ test('with rooms, a match alone is the same match on the same pages', async () =
   assert.match(now.pages.setup, door);
   now.pages.setup = now.pages.setup.replace(door, '');
   assert.deepEqual(now, was);
+});
+
+/** A chat that never opened, as the platform shows it: an empty list, no records, and `reason` says why
+ * until someone listens to the chat. From then on a card in the sandbox reads 'revoked', whoever plays. */
+function noChat(reason, { sandbox = true } = {}) {
+  let caps = { version: 1, available: false, reason };
+  return {
+    signIn() { caps = { version: 1, available: false, reason: 'no_conversation' }; },
+    archive: { list: async () => ({ items: [], count: 0, limit: 20 }) },
+    history: { capabilities: () => ({ ...caps }), list: async () => { throw Object.assign(new Error('HISTORY_UNAVAILABLE'), { code: 'HISTORY_UNAVAILABLE' }); },
+      onChange(tell) { queueMicrotask(() => { if (sandbox) caps = { ...caps, reason: 'revoked' }; tell({ conversationKey: null, previousRevision: null, revision: null, kind: 'unavailable', changes: [], part: 0, final: true }); }); return () => {}; } },
+  };
+}
+const firstNight = (chat, then) => same(async () => {
+  const x = await open(new Map(), null, new Map(), chat);
+  try {
+    await x.tap('[data-a="deal"]'); await x.tap('[data-a="enter"]'); await wait(600);
+    if (then) { then(); await wait(1500); }
+    return { text: x.app().textContent, again: x.page.body.querySelectorAll('[data-a="resave"]').length, asked: x.sdk.calls.some((c) => c[0] === 'run') };
+  } finally { x.close(); }
+});
+
+for (const sandbox of [true, false]) test(`a visitor who is not signed in is told to sign in, and is not asked to try again (${sandbox ? 'sandbox' : 'page'})`, async () => {
+  const { text, again, asked } = await firstNight(noChat('not_authenticated', { sandbox }));
+  assert.ok(text.includes(TEXT['zh-Hant']['status.signin.title']), text.slice(0, 400));
+  assert.ok(text.includes(TEXT['zh-Hant']['status.signin.body']));
+  assert.ok(!text.includes(TEXT['zh-Hant']['status.lost.title']));
+  assert.equal(again, 0); assert.equal(asked, false);
+});
+
+test('once signed in on the same page, a match that still cannot be stored offers the retry again', async () => {
+  const chat = noChat('not_authenticated'), { text, again } = await firstNight(chat, chat.signIn);
+  assert.ok(text.includes(TEXT['zh-Hant']['status.lost.title']), text.slice(0, 400)); assert.ok(again > 0);
+});
+
+test('a signed-in player whose match cannot be stored keeps the retry, also with no chat on the list', async () => {
+  const { text, again, asked } = await firstNight(noChat('no_conversation'));
+  assert.ok(text.includes(TEXT['zh-Hant']['status.lost.title']), text.slice(0, 400));
+  assert.ok(!text.includes(TEXT['zh-Hant']['status.signin.title']));
+  assert.ok(again > 0); assert.equal(asked, false);
+});
+
+test('a signed-in player whose match is stored sees neither', async () => {
+  const { text, asked } = await firstNight();
+  for (const k of ['status.lost.title', 'status.signin.title']) assert.ok(!text.includes(TEXT['zh-Hant'][k]), k);
+  assert.equal(asked, true);
 });

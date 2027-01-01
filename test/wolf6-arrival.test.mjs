@@ -31,6 +31,14 @@ test('a match that cannot be stored says so, with a way on, and nobody seems at 
   }
 });
 
+test('without an account the bar asks to sign in and offers no retry', () => {
+  for (const night of [true, false]) {
+    const bar = statusOf({ turn: { status: 'idle' }, night, seat: 3, lost: true, guest: true }, (k) => k);
+    assert.deepEqual([bar.title, bar.body, bar.main, bar.side, haltOf(bar)], ['status.signin.title', 'status.signin.body', null, null, 'next.halted']);
+  }
+  assert.equal(statusOf({ turn: { status: 'idle' }, seat: 3, guest: true }, (k) => k), null, 'only once the match could not be stored');
+});
+
 test('without credits every page says so, the night included', () => {
   for (const x of [{ night: true, seat: 0 }, { night: false, seat: 0, secret: true }, { night: false, seat: 3 }]) {
     const bar = statusOf({ turn: { status: 'insufficient', canRetry: true }, ...x }, (k) => k);
@@ -39,10 +47,10 @@ test('without credits every page says so, the night included', () => {
 });
 
 test('the words of a match without a place stand under their own language', () => {
-  const only = { 'zh-Hant': /[會顯牌局動]/, 'zh-Hans': /[会显牌局动]/, en: /^[\x20-\x7e’“”]+$/, ja: /[\u3040-\u30ff]/, ko: /[\uac00-\ud7af]/ };
-  for (const [lang, re] of Object.entries(only)) for (const k of ['status.lost.title', 'status.lost.body']) {
+  const only = { 'zh-Hant': /[會顯牌局動後]/, 'zh-Hans': /[会显牌局动后]/, en: /^[\x20-\x7e’“”]+$/, ja: /[\u3040-\u30ff]/, ko: /[\uac00-\ud7af]/ };
+  for (const [lang, re] of Object.entries(only)) for (const k of ['status.lost.title', 'status.lost.body', 'status.signin.title', 'status.signin.body']) {
     assert.match(TEXT[lang][k] ?? '', re, `${lang} ${k}`);
-    if (lang === 'zh-Hant') assert.doesNotMatch(TEXT[lang][k], /[会显动这对话读个]/, k);
-    if (lang === 'zh-Hans') assert.doesNotMatch(TEXT[lang][k], /[會顯動這對話讀個]/, k);
+    if (lang === 'zh-Hant') assert.doesNotMatch(TEXT[lang][k], /[会显动这对话读个后录请带发]/, k);
+    if (lang === 'zh-Hans') assert.doesNotMatch(TEXT[lang][k], /[會顯動這對話讀個後錄請帶發]/, k);
   }
 });
