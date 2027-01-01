@@ -17,7 +17,7 @@ export const WHY = ['signed_out', 'charge_cap', 'conversations_full', 'context_f
  *   what it was switched to, '' for the chat's own, { down } that the line is out of service
  *   toVote: { left } the player skips to the vote, with that many seats still to speak,
  *   out: the player watches, checking: a check is running, checkedFor: for how many seconds, checked: it came back with nothing,
- *   lost: the match could not be written to the saves,
+ *   lost: the match could not be written to the saves, guest: because nobody is signed in,
  *   rejoin: the component's words for asking again after the line gave no answer,
  *   why: the component's sentence for trouble of its own kind (WHY), or for a line out of service
  * @returns null or { info, title, body, more, code, main, side, own, act }
@@ -45,6 +45,8 @@ export function statusOf(x, w) {
   // With a call on its way the match has found its place, though that is written once the call is settled.
   if (x.saveFull && !x.flying) return row({ own: true, full: true, title: w('status.savefull.title'), body: w('status.savefull.body'), more: w('status.savefull.more'), main: ['saves', 'error.viewSaves'], code });
   // A match without a place among the saves is not played on: no AI is asked before it has one.
+  // A visitor's match is never kept, so for them trying again would not help.
+  if (x.lost && x.guest && !x.flying) return row({ title: w('status.signin.title'), body: w('status.signin.body') });
   if (x.lost && !x.flying) return row({ title: w('status.lost.title'), body: w('status.lost.body'), more: w('status.savefull.more'), main: ['resave', 'error.retry'] });
   // The line gave no answer and the same step is asked about again: the component's own words, which name no seat.
   if (turn.rejoining && x.rejoin) return row({ info: true, title: x.rejoin });
