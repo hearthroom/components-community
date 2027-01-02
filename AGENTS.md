@@ -165,6 +165,8 @@ Component detail pages render `README.md` (or the visitor's `README.<lang>.md`) 
    hearthroom component pack --check --catalog --target community --base "$(git rev-parse upstream/main)"
    ```
    Both commands must exit with code `0`.
+
+   Then try it the way an author gets it: copy only the files listed under `files` in `component.json` to an empty folder and follow your README there. Tests that run next to your source cannot notice a file missing from that list. `components/template-hd2d-scene/test/start.test.mjs` shows one way to automate this.
 5. **Commit and open a Pull Request**:
    - Keep one PR scoped to one component addition or version bump. (If component B depends on new component A, merge and publish A first.)
    - Commit all component files plus the updated `components/<name>/component.json` and root `hearthroom-index.json`.
