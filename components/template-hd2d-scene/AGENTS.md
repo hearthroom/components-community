@@ -5,12 +5,12 @@ Makes a separate folder in which an AI assistant turns a sentence, or an author'
 ## Set it up
 
 ```sh
-node <card>/assets/components/community/template-hd2d-scene@0.1.0/start.mjs my-scene
+node <card>/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
 cd my-scene && npm install
 node shot.mjs wide
 ```
 
-- `start.mjs <folder>` refuses a folder that exists. It copies `kit/` and packs `kit/pages/` into `step.pack`.
+- `start.mjs <folder>` refuses a folder that exists. It copies `.author/kit/` and packs `.author/kit/pages/` into `step.pack`.
 - Needs Node.js 22 or later and Chrome. Set `CHROME` if Chrome is not found. `npm install` fetches three.js 0.187.0; nothing else uses the network.
 - An orange block in the picture means the empty scene works.
 - Remove the component from the card afterwards with `hearthroom component remove community/template-hd2d-scene --dir <card>`. The new folder does not depend on it.

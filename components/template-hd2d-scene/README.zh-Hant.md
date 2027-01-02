@@ -152,7 +152,7 @@ GPT 6.3 Astra 拿到後面那段富士山的題目，先想好了這裡的來歷
 ```sh
 hearthroom game init my-game --engine dom --language zh-Hant
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.0/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ node shot.mjs wide
 
 - `my-scene` 建好後自己就能用，所以第四行把組件移走。`my-game` 是為了下載才開的，不做卡片就可以刪掉。
 - 本來就在做遊戲卡片，可以跳過第一行，把 `my-game` 換成那張卡片的夾子。
-- 第三行的 `0.1.0` 是版本號。找不到檔案的話，看一下 `my-game/assets/components/community/` 裡的夾子叫什麼，照著改。
+- 第三行的 `0.1.1` 是版本號。找不到檔案的話，看一下 `my-game/assets/components/community/` 裡的夾子叫什麼，照著改。
 
 ## 最小範例
 

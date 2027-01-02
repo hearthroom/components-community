@@ -152,7 +152,7 @@ Node.js 22 이상, Chrome, [`hearthroom` 명령](https://cli.hearthroom.club/), 
 ```sh
 hearthroom game init my-game --engine dom --language ko
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.0/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ node shot.mjs wide
 
 - `my-scene`은 혼자서도 쓸 수 있어 넷째 줄에서 컴포넌트를 뺍니다. `my-game`은 내려받기용이므로 카드를 만들지 않으면 지워도 됩니다.
 - 이미 게임 카드를 만들고 있다면 첫 줄을 건너뛰고 `my-game` 대신 그 카드의 폴더를 쓰세요.
-- 셋째 줄의 `0.1.0`은 버전입니다. 파일을 찾을 수 없으면 `my-game/assets/components/community/` 안의 폴더 이름을 확인해 바꾸세요.
+- 셋째 줄의 `0.1.1`은 버전입니다. 파일을 찾을 수 없으면 `my-game/assets/components/community/` 안의 폴더 이름을 확인해 바꾸세요.
 
 ## 최소 예제
 
