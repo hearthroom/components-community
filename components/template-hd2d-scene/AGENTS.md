@@ -5,7 +5,7 @@ Makes a separate folder in which an AI assistant turns a sentence, or an author'
 ## Set it up
 
 ```sh
-node <card>/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
+node <card>/assets/components/community/template-hd2d-scene@0.1.2/start.mjs my-scene
 cd my-scene && npm install
 node shot.mjs wide
 ```

@@ -119,20 +119,20 @@ For each result, a fresh DeepSeek session looked at six pictures and answered th
 |---|---|---|
 | GPT 6.3 Astra | In town you can tell why everything is where it is: the water wheel by the waterfall, the storehouse by the fields. The higher you go, the fewer people there are, and the ridge makes you want to stop. | Too much blur in the foreground and background, like "a miniature model". Up on the path there is "only scenery", and the end does not feel like arriving. (There is a shrine halfway up, but it was not in the six pictures we showed.) |
 | Gemini 4 Neon | Warm windows before sunrise, a red torii in the snow and lanterns reflected in a pool. People thin out as you climb, "the most successful piece of storytelling in the six pictures". | The lava at the foot of the mountain looks like "black rock nobody finished texturing". Behind the highest place everything is a blur: "a good place for a photo, not a good place to end". |
-| Claude Opus 5.6 | In town you can tell why things are where they are: the water wheel, people washing vegetables by the stream, the smithy. The teahouse halfway up has a fire, a hot pot and a dog, and is where the AI looking at the pictures most wanted to stop. | The higher you go, the harder it is to say why things are there. At the highest place you cannot see how the path gets there, as if the traveller had been "teleported up". (You can walk there. The picture just does not show how.) |
+| Claude Opus 5.6 | In town you can mostly tell why things are where they are: the water wheel, the smithy, the radishes hung out to dry. At the end, one lone figure in the snow makes you want to stop. | Things are "arranged too much like a stage set", and the houses are so crowded that you cannot make out a normal street. Between the halfway point and the highest place the path is not visible, as if the traveller had "teleported". (You can walk there. The pictures just do not show how.) |
 
 ### Time and usage
 
 | | DeepSeek V4.1 Flash | DeepSeek V4.1 Flash | GPT 6.3 Astra | Gemini 4 Neon | Claude Opus 5.6 |
 |---|---|---|---|---|---|
 | HD-2D World Generator | Without | With | With | With | With |
-| Time | 1 h 23 min | 5 h 10 min | 1 h 56 min | 2 h 15 min | about 8 h 30 min, still being improved |
-| New input read | about 150K tokens | about 2.95M tokens | about 2.33M tokens | about 250K tokens, main agent only | to be added when finished |
-| Output, with thinking | about 380K tokens | about 2.08M tokens | about 250K tokens | about 70K tokens, main agent only | to be added when finished |
+| Time | 1 h 23 min | 5 h 10 min | 1 h 56 min | 2 h 15 min | 9 h 45 min |
+| New input read | about 150K tokens | about 2.95M tokens | about 2.33M tokens | about 250K tokens, main agent only | about 13.6M tokens |
+| Output, with thinking | about 380K tokens | about 2.08M tokens | about 250K tokens | about 70K tokens, main agent only | about 2.48M tokens |
 | Can walk halfway up and back | Yes | Yes | Yes | Yes | Yes |
 
 - Gemini used sub-agents too, but its log does not include their usage, so the real numbers are higher than the table shows.
-- Opus 5.6 is still improving its scene. This is a version saved partway, and we will update it. It hit our time limit once, and we asked it to carry on and finish. Before its map was finished it asked Fable 5.2 for advice a few times. Opus 5.6 wrote the whole scene.
+- Opus 5.6 and its sub-agents asked Fable 5.2 for advice as they worked, 93 times in all. Opus 5.6 wrote the whole scene. Fable's usage is not in the table: about 7.4M tokens read and 660K written. Opus hit our time limit once, and we asked it to carry on and finish.
 
 ### Limits of this comparison
 
@@ -152,7 +152,7 @@ This library was made for game cards on Hearthroom, so `hearthroom` only downloa
 ```sh
 hearthroom game init my-game --engine dom --language en
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.2/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ Open `wide.png`. If you see an orange block, everything works. The scene is stil
 
 - `my-scene` works on its own, so the fourth line removes the component. `my-game` was only there for the download. Delete it if you are not making a card.
 - If you are already making a game card, skip the first line and write that card's folder in place of `my-game` in the others.
-- `0.1.1` in the third line is the version. If the file is not found, look in `my-game/assets/components/community/` for the real folder name and use that.
+- `0.1.2` in the third line is the version. If the file is not found, look in `my-game/assets/components/community/` for the real folder name and use that.
 
 ## Minimal example
 
@@ -238,7 +238,7 @@ Our original briefs are all here: [Mount Fuji](examples/fuji.md), [salt village]
 
 - **Good for**: places people walk through, such as towns, villages, mountain paths, harbours, inns and ruins. That covers role-playing, management, adventure and puzzle games.
 - **Not tried**: interiors, caves, battle scenes and maps generated while playing. You can try, but we do not know how well it works.
-- **Not for**: times when you need a picture quickly. The four Mount Fuji scenes made with the component took from about two to more than eight hours each.
+- **Not for**: times when you need a picture quickly. The four Mount Fuji scenes made with the component took from about two to almost ten hours each.
 
 ## What it still does badly
 
