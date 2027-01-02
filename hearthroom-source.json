@@ -50,6 +50,7 @@
     "components/same-name-characters",
     "components/sfx-synth",
     "components/template-harbor",
+    "components/template-hd2d-scene",
     "components/three-assets",
     "components/three-pixel-actor",
     "components/three-facade",

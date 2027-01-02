@@ -1225,6 +1225,49 @@
       "dir": "components/template-harbor"
     },
     {
+      "id": "community/template-hd2d-scene",
+      "version": "0.1.0",
+      "kind": "template",
+      "engine": "three",
+      "title": {
+        "en": "HD-2D World Generator",
+        "ja": "HD-2Dワールドジェネレーター",
+        "ko": "HD-2D 월드 제너레이터",
+        "zh-Hans": "HD-2D 世界生成器",
+        "zh-Hant": "HD-2D 世界生成器"
+      },
+      "summary": {
+        "en": "Give your AI assistant one sentence or your own setting. It makes the world, the map and a pixel-art 3D scene, with no image generator.",
+        "ja": "ひと言のお題や自分の設定を渡すと、AI が世界設定、地図、ドット絵の 3D シーンを作ります。画像生成は不要です。",
+        "ko": "한 문장이나 직접 정한 설정을 주면 AI가 세계관, 지도, 픽셀 아트풍 3D 장면을 만듭니다. 이미지 생성은 필요 없습니다.",
+        "zh-Hans": "给一句话或你的设定，AI 会做出世界观、地图，和像素画风的 3D 场景。不需要生图。",
+        "zh-Hant": "給一句話或你的設定，AI 會做出世界觀、地圖，和像素畫風的 3D 場景。不需要生圖。"
+      },
+      "keywords": [
+        "HD-2D",
+        "pixel art",
+        "scene",
+        "town",
+        "worldbuilding",
+        "map",
+        "diorama",
+        "像素",
+        "場景",
+        "小鎮",
+        "世界觀",
+        "地圖",
+        "场景",
+        "小镇",
+        "ドット絵",
+        "シーン",
+        "픽셀 아트",
+        "장면"
+      ],
+      "rating": "G",
+      "license": "MIT",
+      "dir": "components/template-hd2d-scene"
+    },
+    {
       "id": "community/three-assets",
       "version": "0.1.0",
       "kind": "library",
