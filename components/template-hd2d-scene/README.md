@@ -152,7 +152,7 @@ This library was made for game cards on Hearthroom, so `hearthroom` only downloa
 ```sh
 hearthroom game init my-game --engine dom --language en
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.0/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ Open `wide.png`. If you see an orange block, everything works. The scene is stil
 
 - `my-scene` works on its own, so the fourth line removes the component. `my-game` was only there for the download. Delete it if you are not making a card.
 - If you are already making a game card, skip the first line and write that card's folder in place of `my-game` in the others.
-- `0.1.0` in the third line is the version. If the file is not found, look in `my-game/assets/components/community/` for the real folder name and use that.
+- `0.1.1` in the third line is the version. If the file is not found, look in `my-game/assets/components/community/` for the real folder name and use that.
 
 ## Minimal example
 

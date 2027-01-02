@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { climb } from '../kit/guide/code/ways.mjs';
-import { walk } from '../kit/guide/code/walk.mjs';
+import { climb } from '../.author/kit/guide/code/ways.mjs';
+import { walk } from '../.author/kit/guide/code/walk.mjs';
 
 // A path cut across a hillside that leans sideways: the ground on the uphill side is higher than the treads.
 const hill = (x, z) => 2 - z * .5 + x * .25, line = [[-4, hill(-4, 2) - .3, 2], [0, hill(0, 0) - .3, 0], [3, hill(3, -3) - .3, -3]];

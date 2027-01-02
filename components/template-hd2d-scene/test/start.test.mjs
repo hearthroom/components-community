@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = new URL('../', import.meta.url), start = fileURLToPath(new URL('start.mjs', root));
-const parent = mkdtempSync(join(tmpdir(), 'hd2d-scene-')), name = '我的 場景', made = join(parent, name);
+const root = new URL('../', import.meta.url), parent = mkdtempSync(join(tmpdir(), 'hd2d-scene-')), name = '我的 場景', made = join(parent, name);
+// People only get the files component.json lists, so every test starts from a copy with nothing else in it.
+const installed = join(parent, 'installed'), listed = JSON.parse(readFileSync(new URL('component.json', root), 'utf8')).files.map(f => f.path), start = join(installed, 'start.mjs');
+for (const file of listed) cpSync(new URL(file, root), join(installed, file), { recursive: true });
 test.after(() => rmSync(parent, { recursive: true, force: true }));
 const node = (file, ...args) => execFileSync(process.execPath, [join(made, file), ...args], { encoding: 'utf8', cwd: made });
 
@@ -57,14 +59,14 @@ test('the first step asks for a world an author can use, apart from the working 
 
 test('every program a page names is in the folder and loads', async () => {
   const have = new Set(readdirSync(join(made, 'guide/code')));
-  for (const file of readdirSync(new URL('kit/pages/', root))) {
-    for (const [, used] of readFileSync(new URL(`kit/pages/${file}`, root), 'utf8').matchAll(/`code\/(\w+\.mjs)`/g)) assert.ok(have.has(used), `${file} names ${used}`);
+  for (const file of readdirSync(new URL('.author/kit/pages/', root))) {
+    for (const [, used] of readFileSync(new URL(`.author/kit/pages/${file}`, root), 'utf8').matchAll(/`code\/(\w+\.mjs)`/g)) assert.ok(have.has(used), `${file} names ${used}`);
   }
   for (const file of have) assert.ok(Object.keys(await import(pathToFileURL(join(made, 'guide/code', file)))).length, `${file} exports nothing`);
 });
 
 test('links between the pages lead somewhere', () => {
-  const pages = new URL('kit/pages/', root), have = new Set(readdirSync(pages));
+  const pages = new URL('.author/kit/pages/', root), have = new Set(readdirSync(pages));
   for (const file of have) for (const [, to] of readFileSync(new URL(file, pages), 'utf8').matchAll(/\]\(([^)#]+\.md)\)/g)) assert.ok(have.has(to), `${file} links to ${to}`);
 });
 

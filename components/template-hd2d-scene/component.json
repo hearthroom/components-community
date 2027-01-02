@@ -8,9 +8,224 @@
   "entry": "start.mjs",
   "files": [
     {
+      "path": ".author/kit/README.md",
+      "bytes": 8572,
+      "sha256": "a347c485c55b66ff47905ac3a344cd6d69ecc67cc29e532f3af999a9b3334626"
+    },
+    {
+      "path": ".author/kit/guide/code/bank.mjs",
+      "bytes": 4142,
+      "sha256": "e52b63a1dfb5240ab880d5f652f9814928c007231e9e56cd884ad1b4b581b5f3"
+    },
+    {
+      "path": ".author/kit/guide/code/finish.mjs",
+      "bytes": 3921,
+      "sha256": "e47bf7adc087d1645c6acfbe6c70e49b80af0981fda33f8a033c32470e1ba8fe"
+    },
+    {
+      "path": ".author/kit/guide/code/front.mjs",
+      "bytes": 4988,
+      "sha256": "32f96a1a3df7fbb4cef5e57e13b6ee104978a74cd5120d45f6d4b90975fe4235"
+    },
+    {
+      "path": ".author/kit/guide/code/ground.mjs",
+      "bytes": 8235,
+      "sha256": "f3988e8bcd1585742bd85c246dbc40fb9e5421ee85a2d768e5f3397b9d1ffd36"
+    },
+    {
+      "path": ".author/kit/guide/code/hours.mjs",
+      "bytes": 3307,
+      "sha256": "f60b3ef6c2a1e693fe3e9f060ab1ef2151c0231e4c78a77318887ab0dfef932c"
+    },
+    {
+      "path": ".author/kit/guide/code/house.mjs",
+      "bytes": 5074,
+      "sha256": "bc3fe7a83bca314f578efa6c807ee02c06c2c44c2ab0027c2d57fe79e5f79440"
+    },
+    {
+      "path": ".author/kit/guide/code/lake.mjs",
+      "bytes": 5293,
+      "sha256": "a62b53c4915ba86dea5bfc3516ab2f374c2f091e70cd1d33c3fdc9983e3422c3"
+    },
+    {
+      "path": ".author/kit/guide/code/layers.mjs",
+      "bytes": 1580,
+      "sha256": "857c37c9d5e626c3657d4038844fc2d174b0b5ba18df60b62e81a3b7f66ce9d0"
+    },
+    {
+      "path": ".author/kit/guide/code/lens.mjs",
+      "bytes": 2073,
+      "sha256": "6f34850c62e53151b6f32a4bf2d700cb8406680260388a9ce73611fcf3662239"
+    },
+    {
+      "path": ".author/kit/guide/code/measure.mjs",
+      "bytes": 1962,
+      "sha256": "b6571068068a42a3b8011ed9a1b2445bc2112c544e9431a18bd496e5e526a0dd"
+    },
+    {
+      "path": ".author/kit/guide/code/paint.mjs",
+      "bytes": 866,
+      "sha256": "6af3aec9e0a39f9987fa4ee395e09cdc2d645a2a134ba1199337803c03aa254f"
+    },
+    {
+      "path": ".author/kit/guide/code/people.mjs",
+      "bytes": 5807,
+      "sha256": "7d82133e56c5f65a06cc33c62a88d8788857ff8a3636e8167f3e49184fc09f36"
+    },
+    {
+      "path": ".author/kit/guide/code/pic.mjs",
+      "bytes": 4379,
+      "sha256": "a2eebcb3bf9166edd65d49c79fba6b53d6dfb407250ee0b07514fcf91a3506e8"
+    },
+    {
+      "path": ".author/kit/guide/code/slope.mjs",
+      "bytes": 2138,
+      "sha256": "cdd3cc9d02a165f7f63a427d2b4143947dcdd0cea5ece2ee4f285af4888774b6"
+    },
+    {
+      "path": ".author/kit/guide/code/spread.mjs",
+      "bytes": 1190,
+      "sha256": "97521c93bda4fa6dda7c3b7d82cc9e31b4379618716c48b4e5ae473f74a95baa"
+    },
+    {
+      "path": ".author/kit/guide/code/stage.mjs",
+      "bytes": 2141,
+      "sha256": "1406f6c33cace171a695580a35c92eaf3036b538f39fa8cb301bdbc02ed790bc"
+    },
+    {
+      "path": ".author/kit/guide/code/stair.mjs",
+      "bytes": 2400,
+      "sha256": "35dff6265780d2db83d3796eb12b917b11dba85fce92365bed691e20e47d8833"
+    },
+    {
+      "path": ".author/kit/guide/code/stand.mjs",
+      "bytes": 1382,
+      "sha256": "9d9313d39ba6c8d17cba33cd70c1bace4216017620486beb540e092b7747587f"
+    },
+    {
+      "path": ".author/kit/guide/code/street.mjs",
+      "bytes": 6155,
+      "sha256": "164db5efe6b40e4270de3b01a61f9422421b7ab908bee98620b62a7bd4fa5ac5"
+    },
+    {
+      "path": ".author/kit/guide/code/survey.mjs",
+      "bytes": 1179,
+      "sha256": "1e0d9331f7ebee78318a1111d4c9669ce155fc7164441a2f9f959cbab3ad8c3d"
+    },
+    {
+      "path": ".author/kit/guide/code/tree.mjs",
+      "bytes": 3202,
+      "sha256": "dd2d957453ebed3ee8e409da527b4e7d92aa34dce4a5fd1705fcf511f117d6c4"
+    },
+    {
+      "path": ".author/kit/guide/code/walk.mjs",
+      "bytes": 20210,
+      "sha256": "10a70ad0e6aa0fb7dc6b002723c91344b59b5b96edd323bb3c8f757d67687611"
+    },
+    {
+      "path": ".author/kit/guide/code/wall.mjs",
+      "bytes": 6580,
+      "sha256": "e49345a0fbee16f8764ba63b7c3f83a26052b644c282c055f142c2d4fb1a22c1"
+    },
+    {
+      "path": ".author/kit/guide/code/water.mjs",
+      "bytes": 2802,
+      "sha256": "56eea077e5fc2f581ebb7122ef37d379a41f3f8005bab3d14f4b54706febc4f9"
+    },
+    {
+      "path": ".author/kit/guide/code/ways.mjs",
+      "bytes": 22352,
+      "sha256": "bbabd5bdd653c132387047c281f563d87c21f14e0d2efd867405cebfeae83407"
+    },
+    {
+      "path": ".author/kit/index.html",
+      "bytes": 1274,
+      "sha256": "5031add56c8ccf99e226029a915fe3a90603e2fc256e47af6c4f280fd3771968"
+    },
+    {
+      "path": ".author/kit/pages/build.md",
+      "bytes": 6557,
+      "sha256": "e2c10636b75620d32d104c55b8274d6fb5b4d267c3b740701301dfcc508adf53"
+    },
+    {
+      "path": ".author/kit/pages/draw.md",
+      "bytes": 11213,
+      "sha256": "c9cb23f2c15199f2c70461f02207c981508b7015f79374a563b7e8cc6db4b5ad"
+    },
+    {
+      "path": ".author/kit/pages/end.md",
+      "bytes": 379,
+      "sha256": "d2601e00bd1579c4d6a47995497d5791918c436f758b6e1f6783674cce167f0c"
+    },
+    {
+      "path": ".author/kit/pages/finish.md",
+      "bytes": 5697,
+      "sha256": "6e8f65e5704eda71133200b690981908cdc64d0df53f551837736e57985bd7aa"
+    },
+    {
+      "path": ".author/kit/pages/first.md",
+      "bytes": 273,
+      "sha256": "1edeee5e6b25ae6e08a8b74d775d6b8c27c183c260e5b022fc1e0c04119ef76a"
+    },
+    {
+      "path": ".author/kit/pages/from-the-ground.md",
+      "bytes": 8077,
+      "sha256": "5b2f6235c0f91d5e5634d4eb95fdafa67f0427753b368dbecdea99a032cd22ba"
+    },
+    {
+      "path": ".author/kit/pages/life.md",
+      "bytes": 4480,
+      "sha256": "f59d508cd9dec4912522835f99e3c015f5a9836ea0187bb4e946b1413c89ca67"
+    },
+    {
+      "path": ".author/kit/pages/light.md",
+      "bytes": 6041,
+      "sha256": "2e4cd37e0037983b5c6714f3c75a25dae2dcd008a9747ba4042c59cc5840a5ab"
+    },
+    {
+      "path": ".author/kit/pages/map.md",
+      "bytes": 5172,
+      "sha256": "1e9c2672e0b1f7338a2e869714633948cf6401bb11e875e4f49063758ebdfd79"
+    },
+    {
+      "path": ".author/kit/pages/origin.md",
+      "bytes": 5478,
+      "sha256": "dfb7f61d29626c905e7eb857b5b25def017418d3f3e5f4ddf1a1b9c6b28cf930"
+    },
+    {
+      "path": ".author/kit/pages/pitfalls.md",
+      "bytes": 6252,
+      "sha256": "750fe6f58d97777af02eff94acb43890ffecde5a815d599c63c722b046894afb"
+    },
+    {
+      "path": ".author/kit/pages/samples.md",
+      "bytes": 8089,
+      "sha256": "e51dc5d6ef7717a29725fe57fe20aec348106bcb21613d17152f5a91df0aae4e"
+    },
+    {
+      "path": ".author/kit/pages/work.md",
+      "bytes": 2476,
+      "sha256": "204bc2b05b050439927d7d754fc66b01d0d00edd53205fd7bc137df0c8ab45c2"
+    },
+    {
+      "path": ".author/kit/scene.mjs",
+      "bytes": 409,
+      "sha256": "8d3f9408d45a783d131452b9954d534f5a1d3b5fc3d1489520dab2f0bced845c"
+    },
+    {
+      "path": ".author/kit/shot.mjs",
+      "bytes": 6813,
+      "sha256": "23cd1b55cb022808dc9cd090c3462d53b53d088919d60d04c1f465aeac6160bc"
+    },
+    {
+      "path": ".author/kit/step.mjs",
+      "bytes": 14414,
+      "sha256": "ec8edf298f81a8bb57d17f4e86d44c0d51ef97e6cadb866c5d581f8b2ccb0577"
+    },
+    {
       "path": "start.mjs",
-      "bytes": 1506,
-      "sha256": "6ea5d8717cd6c9ec858eeaa911da49138f7479c62bbbe5b49b41e4edca23a657"
+      "bytes": 1514,
+      "sha256": "31c8cfe423b04b4ff2cd6019572aeb60118c2df55ebfca977eb1e527293de9cd"
     }
   ],
   "id": "community/template-hd2d-scene",
@@ -68,5 +283,5 @@
     "ja": "HD-2Dワールドジェネレーター",
     "ko": "HD-2D 월드 제너레이터"
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

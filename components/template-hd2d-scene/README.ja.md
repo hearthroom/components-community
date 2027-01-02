@@ -152,7 +152,7 @@ Node.js 22 以降、Chrome、[`hearthroom` コマンド](https://cli.hearthroom.
 ```sh
 hearthroom game init my-game --engine dom --language ja
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.0/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ node shot.mjs wide
 
 - `my-scene` は単独で使えるので、4 行目でコンポーネントを外します。`my-game` はダウンロード用です。カードを作らないなら削除してかまいません。
 - すでにゲームカードを作っている場合は 1 行目を飛ばし、`my-game` をそのカードのフォルダーに置き換えます。
-- 3 行目の `0.1.0` はバージョンです。ファイルが見つからないときは、`my-game/assets/components/community/` にあるフォルダー名を確かめて書き換えます。
+- 3 行目の `0.1.1` はバージョンです。ファイルが見つからないときは、`my-game/assets/components/community/` にあるフォルダー名を確かめて書き換えます。
 
 ## 最小の例
 
