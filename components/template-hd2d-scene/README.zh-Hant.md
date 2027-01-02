@@ -119,20 +119,20 @@ GPT 6.3 Astra 拿到後面那段富士山的題目，先想好了這裡的來歷
 |---|---|---|
 | GPT 6.3 Astra | 山下每樣東西說得出為什麼在那裡：水車靠瀑布，倉庫靠田。越往上人越少，走到稜線會想停下來。 | 前後模糊太重，像「微縮模型」。山路上「只剩風景」，走到最後也沒有「到了」的感覺。（山路中段有一座神社，我們給它看的六張沒有拍到。） |
 | Gemini 4 Neon | 天還沒亮，窗子透著暖光；雪裡的紅鳥居、水池裡的燈影都好看。越往上人越少，是「六張裡最成功的敘事」。 | 山腳的熔岩像「沒上完材質的黑岩」。最高處的背後糊成一片，「是很好的拍照點，不是很好的終點」。 |
-| Claude Opus 5.6 | 山下的東西說得出為什麼在那裡：水車、溪邊洗菜、打鐵各有各的位置。半山的茶屋有火、熱鍋和狗，是看圖的 AI 最想停下來的地方。 | 越往上，越說不出東西為什麼在那裡。最高處看不出路怎麼接上去，像「被傳送上去」。（實際走得到，是圖上看不出來。） |
+| Claude Opus 5.6 | 山下的東西多半說得出為什麼在那裡：水車、打鐵、曬蘿蔔各有各的位置。最後的雪地只剩一個人的背影，讓人想停下來。 | 東西「排得太像佈景」，鎮上房子擠，看不出正常的街道。從半山到最高處看不出路，像「傳送」。（實際走得到，是圖上看不出來。） |
 
 ### 時間和用量
 
 | | DeepSeek V4.1 Flash | DeepSeek V4.1 Flash | GPT 6.3 Astra | Gemini 4 Neon | Claude Opus 5.6 |
 |---|---|---|---|---|---|
 | HD-2D 世界生成器 | 不帶 | 帶上 | 帶上 | 帶上 | 帶上 |
-| 時間 | 1 小時 23 分 | 5 小時 10 分 | 1 小時 56 分 | 2 小時 15 分 | 約 8 小時 30 分，還在繼續修 |
-| 讀進去的新內容 | 約 15 萬 token | 約 295 萬 token | 約 233 萬 token | 約 25 萬 token，只含主 AI | 完成後補 |
-| 寫出來的，含思考 | 約 38 萬 token | 約 208 萬 token | 約 25 萬 token | 約 7 萬 token，只含主 AI | 完成後補 |
+| 時間 | 1 小時 23 分 | 5 小時 10 分 | 1 小時 56 分 | 2 小時 15 分 | 9 小時 45 分 |
+| 讀進去的新內容 | 約 15 萬 token | 約 295 萬 token | 約 233 萬 token | 約 25 萬 token，只含主 AI | 約 1,360 萬 token |
+| 寫出來的，含思考 | 約 38 萬 token | 約 208 萬 token | 約 25 萬 token | 約 7 萬 token，只含主 AI | 約 248 萬 token |
 | 走得到半山腰再走回來 | 走得到 | 走得到 | 走得到 | 走得到 | 走得到 |
 
 - Gemini 也派了 sub-agent，但紀錄裡沒有它們的用量，所以實際比表上多。
-- Opus 5.6 還在繼續修，這裡放的是中途存下來的一版，之後會更新。它中途到了時間上限停下來一次，我們請它接著做完。畫完地圖以前，它問過 Fable 5.2 幾次意見；場景都是 Opus 5.6 寫的。
+- Opus 5.6 和它的 sub-agent 邊做邊問 Fable 5.2 的意見，一共 93 次；場景都是 Opus 5.6 寫的。Fable 的用量沒有算進表裡：讀約 740 萬、寫約 66 萬 token。Opus 中途到了時間上限停下來一次，我們請它接著做完。
 
 ### 這次比較的限制
 
@@ -152,7 +152,7 @@ GPT 6.3 Astra 拿到後面那段富士山的題目，先想好了這裡的來歷
 ```sh
 hearthroom game init my-game --engine dom --language zh-Hant
 hearthroom component add community/template-hd2d-scene --dir my-game
-node my-game/assets/components/community/template-hd2d-scene@0.1.1/start.mjs my-scene
+node my-game/assets/components/community/template-hd2d-scene@0.1.2/start.mjs my-scene
 hearthroom component remove community/template-hd2d-scene --dir my-game
 cd my-scene
 npm install
@@ -163,7 +163,7 @@ node shot.mjs wide
 
 - `my-scene` 建好後自己就能用，所以第四行把組件移走。`my-game` 是為了下載才開的，不做卡片就可以刪掉。
 - 本來就在做遊戲卡片，可以跳過第一行，把 `my-game` 換成那張卡片的夾子。
-- 第三行的 `0.1.1` 是版本號。找不到檔案的話，看一下 `my-game/assets/components/community/` 裡的夾子叫什麼，照著改。
+- 第三行的 `0.1.2` 是版本號。找不到檔案的話，看一下 `my-game/assets/components/community/` 裡的夾子叫什麼，照著改。
 
 ## 最小範例
 
@@ -238,7 +238,7 @@ node shot.mjs wide
 
 - **適合**：人在裡面走的地方，像城鎮、村子、山路、港口、驛站、遺跡。角色扮演、經營、冒險、解謎都用得上。
 - **沒試過**：室內、洞穴、戰鬥場面、會自動變出來的地圖。可以試，我們還不知道好不好。
-- **不適合**：很快就要一張圖的時候。帶上組件的四份富士山，各花了大約兩到八個多小時。
+- **不適合**：很快就要一張圖的時候。帶上組件的四份富士山，各花了大約兩個到將近十個小時。
 
 ## 還做得不好的地方
 
