@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#111;display:grid;place-items:center;height:100vh}</style>
+<script>addEventListener('error', e => window.failed ??= e.message || '有一個檔案載不進來，檢查 import 的路徑', true); addEventListener('unhandledrejection', e => window.failed ??= String(e.reason?.stack ?? e.reason))</script>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as T from 'three'
+import {build} from './scene.mjs'
+const view = new URLSearchParams(location.search).get('view') ?? 'wide'
+const h = 720, w = view === 'phone' ? Math.round(h * 390 / 844) : 1280
+const renderer = new T.WebGLRenderer({antialias: true, preserveDrawingBuffer: true})
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h); renderer.shadowMap.enabled = true; document.body.append(renderer.domElement)
+const {scene, camera, draw, trip} = await build(T, view, {w, h, renderer})
+draw ? draw() : renderer.render(scene, camera)
+if (view === 'walk') window.saves = await trip.film({renderer, scene, camera, draw, frames: new URLSearchParams(location.search).has('film')})
+window.ready = true
+</script>
